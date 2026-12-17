@@ -1,0 +1,287 @@
+/* 产业扩展：周边 Merch、同步许可 Sync、曲库买卖 Catalog Sale、彩铃收入 */
+import { Artist, FinanceReport, GameState, GenreId, MerchLine, Release, SyncOffer } from './types';
+import { Rng, clamp, round } from './rng';
+import { dollarScale, refPointScale } from './eras';
+import { GENRE_MAP } from './genres';
+import { addFans, hasTrait } from './artists';
+import { effectiveStats } from './conditions';
+import { findArtistById, news, applyStreamBoost, findReleaseById } from './releases';
+import { isArtistTouring } from './tours';
+import { roleEnabled } from './roles';
+
+/* ------------------------------- 周边 Merch ------------------------------- */
+
+export interface MerchProductDef {
+  id: string;
+  name: string;
+  icon: string;
+  cost2020: number;
+  price2020: number;
+  appeal: number; // 死忠粉购买意愿倍数
+  limitedAppeal: number;
+  minFame: number;
+  from: number;
+  limitedBonusRep: number;
+  desc: string;
+}
+
+export const MERCH_PRODUCTS: MerchProductDef[] = [
+  { id: 'poster', name: '签名海报', icon: '🖼️', cost2020: 2.5, price2020: 15, appeal: 0.95, limitedAppeal: 1.2, minFame: 1, from: 1950, limitedBonusRep: 0.6, desc: '成本最低、走量稳定的入门周边，巡演现场与官网都好卖。' },
+  { id: 'tee', name: '巡演 T 恤', icon: '👕', cost2020: 8.5, price2020: 28, appeal: 1.15, limitedAppeal: 1.0, minFame: 3, from: 1950, limitedBonusRep: 0.5, desc: '摇滚与流行演唱会的经典标配：巡演期间销量大幅提升，利润率健康。' },
+  { id: 'photocard', name: '随机小卡套装', icon: '🃏', cost2020: 3.2, price2020: 16, appeal: 1.2, limitedAppeal: 1.45, minFame: 8, from: 1995, limitedBonusRep: 1.0, desc: '偶像与流行粉圈的最爱：随机款式刺激反复购买，限量版更能引爆晒卡热潮。' },
+  { id: 'cap', name: '刺绣棒球帽', icon: '🧢', cost2020: 7, price2020: 25, appeal: 0.85, limitedAppeal: 1.0, minFame: 5, from: 1985, limitedBonusRep: 0.4, desc: '日常可穿戴的街头周边，受众更广，死忠购买意愿略低于服装主力款。' },
+  { id: 'hoodie', name: '重磅连帽卫衣', icon: '🧥', cost2020: 14, price2020: 55, appeal: 1.05, limitedAppeal: 1.15, minFame: 10, from: 1985, limitedBonusRep: 0.6, desc: '高客单价、高毛利的秋冬主力款，嘻哈与流行艺人尤其好卖。' },
+  { id: 'boxset', name: '签名彩胶礼盒', icon: '🎁', cost2020: 11, price2020: 52, appeal: 0.8, limitedAppeal: 1.5, minFame: 18, from: 2010, limitedBonusRep: 1.3, desc: '收藏级礼盒（彩胶 + 签名照 + 编号证书）：量不大但极赚，限量发售大幅提升粉圈口碑。' },
+  { id: 'perfume', name: '同名香水 / 联名款', icon: '🧴', cost2020: 18, price2020: 78, appeal: 0.7, limitedAppeal: 1.0, minFame: 42, from: 1985, limitedBonusRep: 0.8, desc: '一线明星的跨界授权产品：单价与毛利最高，但只有知名度足够才卖得动。' },
+];
+
+export const MERCH_MAP: Record<string, MerchProductDef> = Object.fromEntries(MERCH_PRODUCTS.map((m) => [m.id, m]));
+
+export function merchShareFor(artist: Artist): number {
+  // 周边经营权：全约(360) 按商务分成；经纪约公司代运营抽 15%；其余合约无周边经营权
+  if (artist.contract.type === 'full360') return artist.contract.bookingShare ?? 0.25;
+  if (artist.contract.type === 'management') return 0.15;
+  return 0;
+}
+
+export function canRunMerch(artist: Artist, year: number, product: MerchProductDef): { ok: boolean; reason?: string } {
+  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') return { ok: false, reason: '只有全约(360)与经纪约艺人由公司拥有周边经营权；唱片约/发行授权约的周边归艺人自理。' };
+  if (year < product.from) return { ok: false, reason: `${product.name}要到 ${product.from} 年才流行` };
+  if (artist.fame < product.minFame) return { ok: false, reason: `知名度不足（需要 ≥ ${product.minFame}，当前 ${Math.round(artist.fame)}）` };
+  return { ok: true };
+}
+
+export function suggestedMerchPrice(s: GameState, artist: Artist, product: MerchProductDef): number {
+  const base = product.price2020 * clamp(dollarScale(s.date.year) / (s.date.year >= 2000 ? 1.05 : 1), 0.35, 1.6) * (0.82 + clamp(artist.fame, 0, 100) / 300);
+  return Math.max(2, Math.round(base));
+}
+
+export function merchUnitCost(s: GameState, product: MerchProductDef): number {
+  return Math.max(0.5, product.cost2020 * clamp(dollarScale(s.date.year) / (s.date.year >= 2000 ? 1.05 : 1), 0.35, 1.6));
+}
+
+export function createMerchLine(s: GameState, params: { artistId: string; productId: string; price: number; stock: number; limited: boolean; name?: string }): { ok: boolean; error?: string; line?: MerchLine } {
+  const artist = s.artists.find((a) => a.id === params.artistId);
+  if (!artist) return { ok: false, error: '找不到艺人' };
+  const product = MERCH_MAP[params.productId];
+  if (!product) return { ok: false, error: '找不到产品' };
+  const chk = canRunMerch(artist, s.date.year, product);
+  if (!chk.ok) return { ok: false, error: chk.reason };
+  const stock = clamp(Math.round(params.stock), 100, 500000);
+  const unitCost = merchUnitCost(s, product);
+  const upfront = Math.round(stock * unitCost);
+  if (s.label.cash < upfront) return { ok: false, error: `现金不足：备货 ${stock.toLocaleString()} 件需预付生产成本 $${upfront.toLocaleString()}` };
+  s.label.cash -= upfront;
+  s.label.totalCosts += upfront;
+  const price = Math.max(1, params.price);
+  const weeksTotal = params.limited ? 6 : 10;
+  const line: MerchLine = {
+    id: `mc${s.seq++}`, artistId: artist.id, productId: product.id,
+    name: params.name?.trim() || `${artist.name} ${product.name}${params.limited ? '（限量版）' : ''}`,
+    icon: product.icon, price, unitCost, stock, sold: 0, weeksTotal, weeksLeft: weeksTotal, limited: params.limited,
+    createdAbsWeek: s.date.absWeek, createdYear: s.date.year, history: [], totalRevenue: 0, totalUnits: 0,
+  };
+  s.merch.push(line);
+  if (params.limited) artist.fandomRep = clamp((artist.fandomRep ?? 55) + product.limitedBonusRep, 0, 100);
+  news(s, `🛍️ ${artist.name} 周边上新：《${line.name}》`, 'info', `备货 ${stock.toLocaleString()} 件，定价 $${price}${params.limited ? '（限量发售，粉圈口碑提升）' : ''}。公司按合约分成 ${(merchShareFor(artist) * 100).toFixed(0)}%，生产成本 $${upfront.toLocaleString()} 已预付。`, 'player', product.icon);
+  return { ok: true, line };
+}
+
+/** 每周周边结算：销量由死忠粉、路人盘、话题度、巡演、节日季、限量稀缺性与定价弹性决定 */
+export function processMerch(s: GameState, rng: Rng, report: FinanceReport): void {
+  const year = s.date.year;
+  const week = s.date.week;
+  const absWeek = s.date.absWeek;
+  for (const line of s.merch) {
+    if (line.weeksLeft <= 0 || line.sold >= line.stock) continue;
+    const artist = findArtistById(s, line.artistId);
+    if (!artist) { line.weeksLeft = 0; continue; }
+    const product = MERCH_MAP[line.productId] ?? MERCH_PRODUCTS[0];
+    const share = merchShareFor({ ...artist } as Artist) || 0.15;
+    const diehard = Math.max(0, artist.diehardFans ?? 0);
+    const casual = Math.max(0, artist.fans - diehard);
+    const age = line.weeksTotal - line.weeksLeft; // 已售周数
+    const decay = Math.pow(line.limited ? 0.72 : 0.84, age);
+    const fresh = line.weeksLeft === line.weeksTotal ? 1.35 : 1; // 开售首周冲劲
+    const touring = isArtistTouring(s, artist) ? 1.85 : 1;
+    const holiday = week >= 46 || week <= 1 ? 1.3 : week <= 3 ? 0.8 : 1;
+    const buzzF = 1 + clamp((artist.buzz ?? 25) - 25, -20, 75) / 160;
+    const fanRepF = 0.6 + clamp((artist.fandomRep ?? 55) / 100, 0.2, 1.1) * 0.65;
+    const limitedF = line.limited ? product.limitedAppeal : 1;
+    const suggested = suggestedMerchPrice(s, artist, product);
+    const priceF = clamp(Math.pow(suggested / line.price, 1.0), 0.3, 1.65);
+    const baseDemand = diehard * 0.011 * product.appeal + casual * 0.00045;
+    const cap = line.limited ? Math.max(120, Math.round(diehard * 0.035)) : Infinity;
+    const mdPct = (s.storeDiscounts ?? []).find((x) => (x.scope === 'merch' || x.scope === 'bundle') && x.weeksLeft > 0)?.pct ?? 0;
+    let units = Math.round(baseDemand * decay * fresh * touring * holiday * buzzF * fanRepF * limitedF * priceF * (1 + (mdPct / 100) * 1.6) * rng.range(0.86, 1.14));
+    if (Number.isFinite(cap)) units = Math.min(units, cap);
+    units = clamp(units, 0, line.stock - line.sold);
+    const revenue = units * line.price * share * (1 - mdPct / 100);
+    line.sold += units;
+    line.totalUnits += units;
+    line.weeksLeft -= 1;
+    line.totalRevenue += revenue;
+    line.history.push({ absWeek, year, week, units, revenue });
+    if (line.history.length > 24) line.history.shift();
+    if (revenue > 0) {
+      report.revenueTotal += revenue;
+      report.bookingRevenue += revenue;
+      report.merchRevenue = (report.merchRevenue ?? 0) + revenue;
+      report.divisions.management.revenue += revenue;
+      artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + revenue;
+    }
+    if (units > 0) {
+      artist.happiness = clamp(artist.happiness + 0.3, 0, 100);
+      if (line.limited) artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.15, 0, 100);
+    }
+    if (line.weeksLeft <= 0 && line.sold > 0) {
+      const rate = line.sold / line.stock;
+      if (rate > 0.92) {
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1.2, 0, 100);
+        news(s, `🛍️ ${artist.name}《${line.name}》售罄！`, 'good', `备货 ${line.stock.toLocaleString()} 件全部售罄，累计为公司带来 $${Math.round(line.totalRevenue).toLocaleString()} 分成收入，粉丝直呼“补货”。`, 'player', product.icon);
+      } else if (rate < 0.45) {
+        news(s, `📦 ${artist.name}《${line.name}》库存积压`, 'info', `到期仅售出 ${Math.round(rate * 100)}%，剩余库存成了仓库里的纪念品。下次备货或定价可以更保守一些。`, 'player', '📦');
+      }
+    }
+  }
+  if (s.merch.length > 40) s.merch = s.merch.filter((m) => m.weeksLeft > 0 || m.history.length > 0).slice(-40);
+}
+
+/* ------------------------------- 同步许可 Sync ------------------------------- */
+
+const SYNC_TYPES: { type: SyncOffer['mediaType']; icon: string; mult: number; heat: number; buzz: number; desc: (t: string, a: string, extra: string) => string }[] = [
+  { type: '影视剧插曲', icon: '🎬', mult: 1.1, heat: 8, buzz: 6, desc: (t, a, ex) => `一部备受期待的热门${ex}剧组看中了《${t}》，希望买下同步许可作为剧中关键场景的插曲。` },
+  { type: '全国广告', icon: '📺', mult: 1.3, heat: 6, buzz: 7, desc: (t, a, ex) => `某大型品牌的全新${ex}广告 campaign 选用了《${t}》作为背景音乐，将在全国电视与网络投放。` },
+  { type: '电子游戏', icon: '🎮', mult: 0.95, heat: 7, buzz: 5, desc: (t, a, ex) => `一款重量级${ex}游戏希望把《${t}》收录进原声带并用于预告片。` },
+  { type: '综艺主题曲', icon: '📺', mult: 0.9, heat: 7, buzz: 7, desc: (t, a, ex) => `一档收视率极高的${ex}综艺节目想用《${t}》作为本季主题曲。` },
+  { type: '品牌联名', icon: '🤝', mult: 1.15, heat: 5, buzz: 6, desc: (t, a, ex) => `一个潮流${ex}品牌希望与 ${a} 联名，并把《${t}》用作联名系列的主题曲。` },
+];
+
+/** 每周生成同步许可邀约（挂在已发行的作品上） */
+export function generateSyncOffers(s: GameState, rng: Rng): void {
+  s.syncOffers = s.syncOffers.filter((o) => o.expiresAbsWeek > s.date.absWeek);
+  if (s.syncOffers.length >= 3) return;
+  if (!rng.chance(0.55)) return;
+  const year = s.date.year;
+  const scale = dollarScale(year);
+  const pool = s.releases.filter((r) => r.launched && !r.soldCatalog && !r.editionType && findArtistById(s, r.artistId) && r.releaseAbsWeek <= s.date.absWeek);
+  if (!pool.length) return;
+  const rel = rng.pick(pool);
+  const artist = findArtistById(s, rel.artistId)!;
+  if (s.syncOffers.some((o) => o.releaseId === rel.id)) return;
+  const def = rng.pick(SYNC_TYPES);
+  const hot = clamp(rel.heat / 100, 0, 1);
+  const recent = Math.exp(-Math.max(0, s.date.absWeek - rel.releaseAbsWeek) / 80);
+  const genreSync: Partial<Record<GenreId, number>> = { pop: 1.15, rnb: 1.15, rock: 1.1, hiphop: 1.1, country: 0.95, folk: 1.05, jazz: 1.0, latin: 1.05, edm: 1.1, synthpop: 1.05, soul: 1.0, disco: 0.95, funk: 1.0, punk: 0.95, metal: 0.9, grunge: 0.95, reggae: 1.0 };
+  const other = ['汽车', '饮料', '运动鞋', '手机', '时装', '快餐', '香水', '啤酒'][rng.int(0, 7)];
+  const showKind = ['悬疑剧', '都市情感剧', '年代大剧', '青春剧', '科幻大片', '喜剧电影'][rng.int(0, 5)];
+  const ex = def.type === '影视剧插曲' ? showKind : def.type === '电子游戏' ? rng.pick(['开放世界', '射击', '竞速', '角色扮演']) : def.type === '全国广告' ? other : def.type === '综艺主题曲' ? rng.pick(['音乐', '旅行', '美食', '竞技']) : other;
+  const fee = Math.round(((900 + Math.pow(artist.fame, 1.35) * 14 + rel.heat * 26 + (hasTrait(artist, 'idol') ? 120 : 0)) * def.mult * (0.65 + 0.35 * recent) * (genreSync[rel.genre] ?? 1) * scale * rng.range(0.8, 1.3)) / 100) * 100;
+  const offer: SyncOffer = {
+    id: `sy${s.seq++}`, releaseId: rel.id, artistId: artist.id, mediaType: def.type, icon: def.icon,
+    title: `${def.type} · 《${rel.title}》`,
+    desc: def.desc(rel.title, artist.name, ex),
+    fee: Math.max(500, fee), heatBoost: Math.round(def.heat * (0.7 + hot * 0.6)), buzzBoost: def.buzz, expiresAbsWeek: s.date.absWeek + 3,
+  };
+  s.syncOffers.push(offer);
+}
+
+export function applySyncOffer(s: GameState, offerId: string, auto = false): { ok: boolean; error?: string; message?: string } {
+  const idx = s.syncOffers.findIndex((o) => o.id === offerId);
+  if (idx < 0) return { ok: false, error: '该邀约已失效' };
+  const offer = s.syncOffers[idx];
+  s.syncOffers.splice(idx, 1);
+  const rel = findReleaseById(s, offer.releaseId);
+  const artist = findArtistById(s, offer.artistId);
+  s.label.cash += offer.fee;
+  s.label.totalRevenue += offer.fee;
+  if (artist) {
+    artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + offer.fee;
+    artist.happiness = clamp(artist.happiness + 3, 0, 100);
+    artist.contract.totalPaid = (artist.contract.totalPaid ?? 0) + offer.fee * 0.1;
+  }
+  if (rel) {
+    rel.heat = clamp(rel.heat + offer.heatBoost, 0, 100);
+    applyStreamBoost(rel, { weeks: 2, mult: 1.12, label: `${offer.mediaType}曝光` });
+    if (rel.status === 'catalog') rel.status = 'active';
+  }
+  if (artist) {
+    artist.buzz = clamp((artist.buzz ?? 25) + offer.buzzBoost, 0, 100);
+    artist.publicRep = clamp((artist.publicRep ?? 55) + (offer.mediaType === '全国广告' ? 0.5 : 1.2), 0, 100);
+    if (offer.mediaType === '全国广告' && (artist.prefs?.artistic ?? 50) > 68) artist.happiness = clamp(artist.happiness - 2, 0, 100);
+  }
+  const msg = `${offer.title} 达成同步许可：授权费 $${offer.fee.toLocaleString()} 入账，《${rel?.title ?? ''}》热度 +${offer.heatBoost}，流媒体获得二次曝光。`;
+  news(s, `${auto ? '【自动签约】' : ''}${offer.icon} ${offer.title}`, 'good', msg, 'player', offer.icon);
+  return { ok: true, message: msg };
+}
+
+export function declineSyncOffer(s: GameState, offerId: string): void {
+  s.syncOffers = s.syncOffers.filter((o) => o.id !== offerId);
+}
+
+/* ------------------------------- 曲库买卖 Catalog Sale ------------------------------- */
+
+export function catalogValue(s: GameState, artistId: string): number {
+  const artist = findArtistById(s, artistId);
+  if (!artist) return 0;
+  const scale = dollarScale(s.date.year);
+  const rels = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.soldCatalog);
+  if (rels.length < 2) return 0;
+  let val = 0;
+  for (const r of rels) {
+    const at = s.allTimeSingles[r.id]?.totalPoints ?? 0;
+    val += r.totalRevenue * 1.35 + (r.totalCertUnits ?? 0) * 0.55 * scale + at * 0.35;
+    if (r.kind === 'album') val += (r.peakAlbum != null && r.peakAlbum <= 10 ? 1 : 0) * 9000 * scale;
+  }
+  val += Math.pow(artist.fame, 1.5) * 420 * scale + (artist.diehardFans ?? 0) * 0.22 * scale + (artist.history.awards ?? 0) * 12000 * scale;
+  return Math.round(val / 1000) * 1000;
+}
+
+export function canSellCatalog(s: GameState, artistId: string): { ok: boolean; reason?: string; value: number } {
+  const artist = findArtistById(s, artistId);
+  if (!artist) return { ok: false, reason: '找不到艺人', value: 0 };
+  const rels = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.soldCatalog);
+  if (rels.length < 2) return { ok: false, reason: '至少需要 2 张已发行作品才能挂牌出售曲库', value: 0 };
+  const value = catalogValue(s, artistId);
+  if (value < 15000 * dollarScale(s.date.year)) return { ok: false, reason: '曲库估值过低，暂无买家感兴趣', value };
+  return { ok: true, value };
+}
+
+/** 出售某位艺人的全部曲库：一次性获得巨额现金，但以后这些作品不再为公司产生收入 */
+export function sellCatalog(s: GameState, artistId: string): { ok: boolean; error?: string; message?: string; value?: number } {
+  const chk = canSellCatalog(s, artistId);
+  if (!chk.ok) return { ok: false, error: chk.reason };
+  const artist = findArtistById(s, artistId)!;
+  const value = chk.value;
+  s.label.cash += value;
+  s.label.totalRevenue += value;
+  const count = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.soldCatalog).length;
+  for (const r of s.releases) if (r.artistId === artistId && r.launched) { r.soldCatalog = true; if (r.campaign) r.campaign.levels = {}; }
+  artist.happiness = clamp(artist.happiness + 6, 0, 100);
+  artist.fame = clamp(artist.fame + 1, 0, 100);
+  const msg = `投资机构以 $${value.toLocaleString()} 收购了 ${artist.name} 名下 ${count} 张作品的录音曲库。一次性现金到账，此后这些作品在流媒体与榜单上的收入归买方所有（仍会作为历史作品在榜）。`;
+  news(s, `💼 曲库交易：${artist.name} 曲库以 $${value.toLocaleString()} 成交`, 'money', msg, 'player', '💼');
+  return { ok: true, message: msg, value };
+}
+
+/** 彩铃/铃声下载（2003–2008）：流派与副歌抓耳度驱动的额外收入流 */
+const RINGTONE_FIT: Record<GenreId, number> = {
+  hiphop: 1.32, rnb: 1.28, pop: 1.2, edm: 1.12, latin: 1.1, country: 0.98, rock: 0.9, soul: 1.0, funk: 1.0, synthpop: 1.02, disco: 0.86, punk: 0.82, reggae: 0.9, folk: 0.62, jazz: 0.55, metal: 0.68, grunge: 0.7,
+  blues: 0.7, gospel: 0.95, classical: 0.35, swing: 0.5, rockabilly: 0.8, altrock: 0.88, indie: 0.9, emo: 1.05,
+  bluegrass: 0.5, americana: 0.85, smoothjazz: 0.7, house: 1.05, kpop: 1.3, jpop: 1.18, reggaeton: 1.22, citypop: 0.95, trap: 1.28,
+};
+
+export function calcRingtone(s: GameState, release: Release, hook: number, appealIdx: number, heatIdx: number, rng: Rng): { units: number; revenue: number } {
+  const year = s.date.year;
+  if (release.kind !== 'single' || year < 2003 || year > 2008) return { units: 0, revenue: 0 };
+  const artist = findArtistById(s, release.artistId);
+  if (!artist) return { units: 0, revenue: 0 };
+  const scale = dollarScale(year);
+  const fameIdx = 0.16 + 0.84 * Math.pow(clamp(artist.fame, 0, 100) / 100, 0.9);
+  const fit = RINGTONE_FIT[release.genre] ?? 1;
+  const units = Math.max(0, 9000 * Math.pow(fameIdx, 1.0) * fit * Math.pow(hook / 65, 1.6) * Math.pow(appealIdx, 1.1) * heatIdx * (0.8 + (year - 2003) * 0.06) * rng.range(0.8, 1.2));
+  const revenue = units * 1.35 * clamp(scale / 0.95, 0.8, 1.25);
+  return { units, revenue };
+}
+
+export { roleEnabled, round, GENRE_MAP, refPointScale, effectiveStats, addFans };

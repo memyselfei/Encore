@@ -1,0 +1,1135 @@
+/* 玩家操作（CEO 拍板）：签约/续约/赎买、制作、发行、打单控制、特别企划、营销活动、巡演、周边、员工、厂牌、办公室、治疗、转型、事件等 */
+import {
+  Artist, ArtistPolicy, ArtistPrefs, AutomationSettings, AvatarLook, BookingOffer, ChannelId, ContractType, GameState, Imprint, Project,
+  ProjectApproach, ProjectType, Release, RoleId, SalesPlan, SpecialId, StaffMember, TourTier,
+} from './types';
+import { Rng, clamp, round, stateRng } from './rng';
+import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor } from './eras';
+import { GENRES, GENRE_MAP } from './genres';
+import { APPROACHES, IMPRINT_ARCHETYPES, OFFICES, REINVENTION_ARCHETYPES, STUDIO_TIERS, THEMES } from './content';
+import {
+  addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
+} from './artists';
+import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
+import { addTrackToProject, collectTrackToProject, createProject, defaultTrackCount, producerFee, projectWeeklyCost, projectWeeks, type AddTrackOpts, type CreateProjectParams } from './projects';
+import {
+  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createEditionRelease, createSingleRelease,
+  findArtistById, findProjectById, findReleaseById, news, type ReleaseConfig,
+} from './releases';
+import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
+import { applyStunt, type StuntResult } from './stunts';
+import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_MODES, tourSponsorById, VOCAL_MODE_LIST } from './tours';
+import { createUnit, disbandUnit, recordUnitSingle } from './units';
+import { createJapanPlan, cancelJapanPlan, type JapanPlanInput } from './japanplan';
+import { acceptBooking, declineBooking } from './sim';
+import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
+import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
+import { refreshArtistStatuses } from './status';
+import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
+import { japanBaiqiOf } from './regioncharts';
+import { acquireTarget, dueDiligence, divestAcquisition } from './acquisition';
+import { upgradeManufacturing, startIdolShow, trainIdolGraduate, sendGraduateToScout } from './companyplus';
+import { changePersona, doAppearance, personaName } from './artistplus';
+import { buySoftArticle, brushScore } from './revieweco';
+import { useChartTool, type ChartToolId } from './charttools';
+import { signChannelDeal, type ChannelKind } from './channeldeals';
+import { pressingOrder, clearanceStock } from './pressing';
+import { startDiscount, type StartDiscountOpts } from './discounts';
+import { setProjectCredit, type CreditPatch } from './credits';
+import { releaseLyricVideo, releaseOfficialMv, remasterRelease, anniversaryRelease, releaseRemixAlbum, releaseTourDvd, releaseVideoWork } from './releaseextras';
+import { resolveEventChoice } from './events';
+
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+  message?: string;
+}
+
+const fail = (error: string): ActionResult => ({ ok: false, error });
+const ok = (message?: string): ActionResult => ({ ok: true, message });
+
+/* ------------------------------- 设置与确认 ------------------------------- */
+
+export function ackSummary(d: GameState, year: number): void {
+  d.lastSeenSummaryYear = year;
+}
+export function ackEra(d: GameState): void {
+  if (d.eraTransitionPending) { d.lastSeenEraId = d.eraTransitionPending; d.eraTransitionPending = null; }
+}
+export function dismissOnboarding(d: GameState): void {
+  d.onboarding.dismissed = true;
+}
+export function setPromoBudget(d: GameState, amount: number): void {
+  d.automation.weeklyPromoBudget = Math.max(0, Math.round(amount / 500) * 500);
+}
+
+export function setAutoProduceBudget(d: GameState, amount: number): void {
+  d.automation.autoProduceBudget = Math.max(0, Math.round(amount / 1000) * 1000);
+}
+export function setAutomation(d: GameState, patch: Partial<AutomationSettings>): void {
+  d.automation = { ...d.automation, ...patch };
+}
+export function setMasterAutopilot(d: GameState, on: boolean): void {
+  d.automation.masterAutopilot = on;
+  if (on) {
+    d.automation.managerEnabled = true; d.automation.bookingEnabled = true; d.automation.promoEnabled = true; d.automation.productionEnabled = true;
+    d.automation.releaseEnabled = true; d.automation.financeEnabled = true; d.automation.autoFollowUps = true; d.automation.autoTour = true; d.automation.eraAutoMode = true;
+    for (const a of d.artists) { if (a.policy === 'manual') a.policy = 'balanced'; a.autoProduce = true; }
+    for (const r of d.releases) if (r.launched && !r.soldCatalog) r.campaign.auto = true;
+  }
+}
+
+export function setArtistPolicy(d: GameState, artistId: string, policy: ArtistPolicy, autoProduce?: boolean): void {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a) return;
+  a.policy = policy;
+  if (autoProduce != null) a.autoProduce = autoProduce;
+  if (policy !== 'manual' && autoProduce == null) a.autoProduce = true;
+}
+
+export function setArtistAutoProduce(d: GameState, artistId: string, on: boolean): void {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (a) a.autoProduce = on;
+}
+
+export function setArtistAssignment(d: GameState, artistId: string, assignment: Artist['assignment']): void {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (a) { a.assignment = assignment; if (a.policy !== 'manual' && a.policy !== 'recover') a.policy = 'manual'; }
+}
+
+export function assignAgent(d: GameState, artistId: string, staffId: string | null): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a) return fail('找不到艺人');
+  if (staffId) {
+    const st = d.staff.find((x) => x.id === staffId && x.role === 'manager');
+    if (!st) return fail('找不到该经纪人');
+    if (st.assignedArtistIds?.includes(artistId)) return ok();
+    if ((st.assignedArtistIds?.length ?? 0) >= (st.capacity ?? 3)) return fail('该经纪人名下的艺人已满（最多 3 组）');
+    for (const other of d.staff) if (other.assignedArtistIds) other.assignedArtistIds = other.assignedArtistIds.filter((id) => id !== artistId);
+    st.assignedArtistIds = [...(st.assignedArtistIds ?? []), artistId];
+    a.agentId = st.id;
+    return ok(`${a.name} 现在由经纪人 ${st.name}（${'★'.repeat(st.skill)}）负责。`);
+  }
+  // 交回老板直管：检查直管上限
+  const bossCount = d.artists.filter((x) => !x.agentId && x.id !== artistId).length;
+  if (bossCount >= BOSS_AGENT_CAP) return fail(`老板最多亲自直管 ${BOSS_AGENT_CAP} 组艺人，请先雇佣经纪人。`);
+  for (const other of d.staff) if (other.assignedArtistIds) other.assignedArtistIds = other.assignedArtistIds.filter((id) => id !== artistId);
+  a.agentId = null;
+  return ok(`${a.name} 改由老板亲自直管。`);
+}
+
+export function renameArtist(d: GameState, artistId: string, name: string): void {
+  const a = findArtistById(d, artistId);
+  if (a && name.trim()) { a.name = name.trim(); if (a.members[0]) a.members[0].name = a.members[0].name; }
+}
+export function updateArtistLook(d: GameState, artistId: string, look: AvatarLook, memberId?: string): void {
+  const a = findArtistById(d, artistId);
+  if (!a) return;
+  const m = memberId ? a.members.find((x) => x.id === memberId) : a.members[0];
+  if (m) m.look = look;
+  a.look = a.members[0].look;
+}
+export function setArtistThemePref(d: GameState, artistId: string, themes: string[]): void {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (a?.prefs) a.prefs.themes = themes.slice(0, 4);
+}
+export function setArtistImprint(d: GameState, artistId: string, imprintId: string): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  const imp = d.imprints.find((i) => i.id === imprintId);
+  if (!a || !imp) return fail('找不到艺人或厂牌');
+  a.imprintId = imp.id;
+  return ok(`${a.name} 已划归「${imp.name}」${!imp.isMain && imp.specialties.includes(a.genre) ? '（流派契合，作品质量 +4、发行 +6%）' : ''}。`);
+}
+
+/* ------------------------------- 星探 / 签约 ------------------------------- */
+
+export function refreshScoutPoolAction(d: GameState): ActionResult {
+  const cost = Math.round(1500 * dollarScale(d.date.year));
+  if (d.label.cash < cost) return fail(`现金不足：刷新星探名单需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  d.scoutPool = [];
+  const rng = stateRng(d);
+  for (let i = 0; i < 5; i++) {
+    const c = generateScoutCandidateLocal(d, rng);
+    d.scoutPool.push(c);
+  }
+  return ok(`已派出星探重新物色了 5 位新人（花费 $${cost.toLocaleString()}）。`);
+}
+import { generateScoutCandidate } from './artists';
+function generateScoutCandidateLocal(d: GameState, rng: Rng) {
+  return generateScoutCandidate(d, rng, { labelFame: d.label.fame });
+}
+
+export function addCustomCandidate(d: GameState, input: { name: string; kind: 'solo' | 'band'; genre: any; look: AvatarLook; archetype: 'vocal' | 'idol' | 'writer' | 'allround'; age?: number; gender?: 'm' | 'f' }): ActionResult {
+  if (!input.name.trim()) return fail('请给新人起个名字');
+  if (d.scoutPool.length >= 8) return fail('星探名单已满，请先签约或刷新名单');
+  const rng = stateRng(d);
+  const cand = customArtistCandidate(d, rng, { ...input, name: input.name.trim() });
+  if (input.age != null && Number.isFinite(input.age)) cand.artist.age = clamp(Math.round(input.age), 16, 48);
+  d.scoutPool.unshift(cand);
+  return ok(`自创新人「${cand.artist.name}」已加入星探名单，快去和 TA 谈合约吧。`);
+}
+
+export function signArtistAction(d: GameState, candidateId: string, offer: ContractOffer): ActionResult {
+  const idx = d.scoutPool.findIndex((c) => c.id === candidateId);
+  if (idx < 0) return fail('候选人已离开名单');
+  const cand = d.scoutPool[idx];
+  const cap = officeDef(d.officeLevel).rosterCap;
+  if (d.artists.length >= cap) return fail(`旗下艺人已达上限（${cap} 组）。请升级办公室以扩充容量。`);
+  // 经纪人容量检查：老板直管 3 组，其余需分配给有坑位的经纪人
+  const bossManaged = d.artists.filter((a) => !a.agentId).length;
+  const freeAgent = d.staff.find((s) => s.role === 'manager' && s.enabled && (s.assignedArtistIds?.length ?? 0) < (s.capacity ?? 3));
+  if (bossManaged >= BOSS_AGENT_CAP && !freeAgent) return fail(`老板最多亲自直管 ${BOSS_AGENT_CAP} 组艺人，且没有空闲的经纪人。请先到「公司 → 团队」雇佣经纪人（每人最多带 3 组）。`);
+  const ev = evaluateOffer(cand, offer, d.label.fame);
+  if (!ev.ok) return fail(`对方拒绝了报价（接受度 ${ev.acceptance}%）。${ev.advice.join('；')}`);
+  if (d.label.cash < offer.advance) return fail(`现金不足：需要支付预付金 $${offer.advance.toLocaleString()}`);
+  d.label.cash -= offer.advance; d.label.totalCosts += offer.advance;
+  const artist = cand.artist;
+  artist.contract = {
+    type: offer.type, signedAbsWeek: d.date.absWeek, startYear: d.date.year, endAbsWeek: d.date.absWeek + Math.round(offer.years * 52),
+    advance: offer.advance, royalty: offer.type === 'management' ? 0 : offer.royalty,
+    publishingShare: offer.type === 'full360' || offer.type === 'recording' ? offer.publishingShare : 0,
+    bookingShare: offer.type === 'full360' || offer.type === 'management' ? offer.bookingShare : 0,
+    recouped: 0, totalPaid: 0, totalEarned: 0,
+  };
+  artist.joinedYear = d.date.year;
+  artist.imprintId = d.imprints[0].id;
+  artist.statusId = 'unknown';
+  artist.peakTier = 0;
+  if (bossManaged < BOSS_AGENT_CAP) artist.agentId = null;
+  else if (freeAgent) { artist.agentId = freeAgent.id; freeAgent.assignedArtistIds = [...(freeAgent.assignedArtistIds ?? []), artist.id]; }
+  d.artists.push(artist);
+  d.scoutPool.splice(idx, 1);
+  refreshArtistStatuses(d, { silent: true });
+  const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约' }[offer.type];
+  news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
+  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : '前往「制作」为 TA 开启第一个音乐企划吧。'}`);
+}
+
+export function computeBuyoutPrice(d: GameState, artist: Artist): number {
+  const scale = dollarScale(d.date.year);
+  const yearsLeft = Math.max(0.5, (artist.contract.endAbsWeek - d.date.absWeek) / 52);
+  const typeMult = artist.contract.type === 'full360' ? 1.5 : artist.contract.type === 'recording' ? 1.2 : artist.contract.type === 'management' ? 0.7 : 0.45;
+  const price = (artist.fame * artist.fame * 38 + (artist.diehardFans ?? 0) * 0.25 + artist.fans * 0.03) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
+  return Math.max(5000 * scale, Math.min(Math.round(price / 1000) * 1000, Math.round(800_000_000 * scale)));
+}
+
+export function buyoutArtistAction(d: GameState, artistId: string): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  if (!artist) return fail('找不到艺人');
+  const remain = artist.contract.endAbsWeek - d.date.absWeek;
+  if (remain < 26) return fail('合约剩余不足半年，等它自然到期即可。');
+  if (artist.happiness >= 66 && artist.loyalty >= 62) return fail('艺人目前很满意，没有赎买离队的打算。');
+  if (d.pendingEvents.some((e) => e.defId === 'buyout_request' && e.artistId === artistId)) return fail('赎买谈判已经摆在桌面上了，请到收件箱处理。');
+  const price = computeBuyoutPrice(d, artist);
+  const artistName = artist.name;
+  d.label.cash += price; d.label.totalRevenue += price;
+  // 触发赎买（复用事件效果中的离队逻辑）
+  import('./events').then(() => { /* noop for bundlers */ });
+  leaveArtistInternal(d, artistId);
+  news(d, `💰 ${artistName} 支付 $${price.toLocaleString()} 赎买合约离队`, 'drama', `双方达成买断协议：${artistName} 支付 $${price.toLocaleString()} 买断剩余合约，即日起离开 ${d.label.name}。${artist.contract.type === 'full360' || artist.contract.type === 'recording' ? '母带仍归公司所有——如果 TA 是创作型歌手，未来可能重录旧作。' : '母带归艺人所有。'}`, 'player', '💰');
+  return ok(`已收取 $${price.toLocaleString()} 赎买金，${artistName} 离队。`);
+}
+
+/** 与 events.applyEffects 中的 artistLeave 相同的离队流程（避免循环依赖而内联） */
+function leaveArtistInternal(d: GameState, artistId: string): void {
+  const idx = d.artists.findIndex((a) => a.id === artistId);
+  if (idx < 0) return;
+  const a = d.artists[idx];
+  a.leftAbsWeek = d.date.absWeek;
+  a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording';
+  a.promoCycle = null; a.tourId = null; a.booking = null;
+  for (const p of d.projects) if (p.artistId === a.id && p.status === 'recording') p.status = 'abandoned';
+  for (const st of d.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
+  for (const t of d.tours) if (t.artistId === a.id && (t.status === 'rehearsal' || t.status === 'active')) t.status = 'cancelled';
+  d.bookings.offers = d.bookings.offers.filter((o) => o.artistId !== a.id);
+  d.alumni.push(a);
+  d.artists.splice(idx, 1);
+}
+
+export function renewArtistAction(d: GameState, artistId: string, mode: 'accept' | 'haggle' = 'accept'): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  if (!artist) return fail('找不到艺人');
+  const terms = computeRenewalTerms(d, artist);
+  let pay = terms.advance;
+  let okHaggle = true;
+  if (mode === 'haggle') {
+    if (artist.loyalty >= 52) pay = Math.round(terms.advance * 0.78 / 500) * 500;
+    else okHaggle = false;
+  }
+  if (!okHaggle) {
+    artist.happiness = clamp(artist.happiness - 8, 0, 100); artist.loyalty = clamp(artist.loyalty - 8, 0, 100);
+    return fail('对方觉得压价缺乏诚意，续约谈判暂时搁置（快乐与忠诚下降）。');
+  }
+  if (d.label.cash < pay) return fail(`现金不足：需要预付金 $${pay.toLocaleString()}`);
+  d.label.cash -= pay; d.label.totalCosts += pay;
+  artist.contract.endAbsWeek = Math.max(artist.contract.endAbsWeek, d.date.absWeek) + terms.years * 52;
+  artist.contract.advance = pay; artist.contract.recouped = 0; artist.contract.royalty = terms.royalty;
+  artist.contract.publishingShare = terms.publishingShare; artist.contract.bookingShare = terms.bookingShare;
+  artist.contract.type = terms.type; artist.contract.startYear = d.date.year;
+  artist.loyalty = clamp(artist.loyalty + 8, 0, 100); artist.happiness = clamp(artist.happiness + 6, 0, 100);
+  // 清除该艺人的待处理续约事件
+  d.pendingEvents = d.pendingEvents.filter((e) => !(e.defId === 'contract_renewal' && e.artistId === artistId));
+  news(d, `📝 ${artist.name} 与公司续签 ${terms.years} 年`, 'good', `提前续约完成：预付金 $${pay.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%。`, 'player', '📝');
+  return ok(`续约成功！${artist.name} 将留队至 ${Math.floor(artist.contract.endAbsWeek / 52)} 年前后。`);
+}
+
+/* ------------------------------- 制作与发行 ------------------------------- */
+
+export function createProjectAction(d: GameState, params: CreateProjectParams): ActionResult & { projectId?: string } {
+  const rng = stateRng(d);
+  const artist = d.artists.find((a) => a.id === params.artistId);
+  if (!artist) return fail('找不到艺人');
+  const res = createProject(d, rng, params);
+  if (!res.ok || !res.project) return fail(res.error ?? '创建企划失败');
+  const p = res.project;
+  news(d, `🎵 ${artist.name} 启动新企划《${p.title}》`, 'info', `${p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑'}企划《${p.title}》开始录制：${GENRE_MAP[p.genre].name} · ${p.theme}主题，预计 ${p.weeksTotal} 周完成，每周成本约 $${p.weeklyCost.toLocaleString()}。`, 'player', '🎵');
+  return { ok: true, message: `《${p.title}》企划已启动！`, projectId: p.id };
+}
+
+export function abandonProjectAction(d: GameState, projectId: string): ActionResult {
+  const p = findProjectById(d, projectId);
+  if (!p || p.status !== 'recording') return fail('只能放弃正在录制的企划');
+  p.status = 'abandoned';
+  p.notes.push({ absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, text: '企划被老板叫停，所有前期投入打了水漂。' });
+  return ok('企划已放弃。');
+}
+
+export function masterProjectAction(d: GameState, projectId: string): ActionResult {
+  const p = findProjectById(d, projectId);
+  if (!p || p.status !== 'finished') return fail('只有已完成的作品可以精修母带');
+  if (p.mastered) return fail('这张作品已经精修过母带');
+  const scale = dollarScale(d.date.year);
+  const cost = Math.round(p.weeklyCost * 0.9 + 2000 * scale);
+  if (d.label.cash < cost) return fail(`现金不足：精修母带需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  p.mastered = true; p.totalCost += cost;
+  for (const t of p.tracks) { t.quality = clamp(t.quality + 4, 10, 99); }
+  p.cohesion = clamp((p.cohesion ?? 75) + 3, 30, 98);
+  p.notes.push({ absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, text: '母带送交顶级母带工程师精修：整体质感与动态明显提升（全部曲目质量 +4，整体性 +3）。' });
+  return ok(`母带精修完成（花费 $${cost.toLocaleString()}）：全部曲目质量 +4，整体性 +3。`);
+}
+
+export function addTrackToProjectAction(d: GameState, projectId: string, opts: AddTrackOpts): ActionResult & { trackId?: string; cost?: number } {
+  const rng = stateRng(d);
+  const res = addTrackToProject(d, rng, projectId, opts);
+  if (!res.ok || !res.track) return fail(res.error ?? '收歌失败');
+  const p = findProjectById(d, projectId);
+  const artist = p ? findArtistById(d, p.artistId) : undefined;
+  const gName = GENRE_MAP[opts.genre]?.name ?? opts.genre;
+  if (p) news(d, `🎼 ${artist?.name ?? ''} 为《${p.title}》加录新歌《${res.track.title}》`, 'info', `${gName}曲风，由 ${res.track.producerName ?? '制作人'} 操刀——${res.spark ? `${res.spark.label}：` : ''}质 ${res.track.quality} / 钩 ${res.track.hook}（花费 $${(res.cost ?? 0).toLocaleString()}）。专辑曲目现共 ${p.tracks.length} 首。`, 'player', '🎼');
+  return { ok: true, message: `《${res.track.title}》已加入企划！${res.spark ? `【${res.spark.label}】` : ''}质 ${res.track.quality} / 钩 ${res.track.hook}（花费 $${(res.cost ?? 0).toLocaleString()}）`, trackId: res.track.id, cost: res.cost };
+}
+
+export function collectTrackToProjectAction(d: GameState, projectId: string, releaseId: string): ActionResult & { trackId?: string } {
+  const res = collectTrackToProject(d, projectId, releaseId);
+  if (!res.ok || !res.track) return fail(res.error ?? '收录失败');
+  const p = findProjectById(d, projectId);
+  const artist = p ? findArtistById(d, p.artistId) : undefined;
+  if (p) news(d, `📼 ${artist?.name ?? ''} 把旧作《${res.track.title}》收进《${p.title}》`, 'info', `${GENRE_MAP[res.track.genre ?? p.genre]?.name ?? ''}曲风的已发独立单曲正式成为《${p.title}》曲目（曲目现共 ${p.tracks.length} 首）——慢慢攒下的歌终成一张专辑。`, 'player', '📼');
+  return { ok: true, message: `《${res.track.title}》已收进《${p?.title ?? '专辑'}》（重制排期费 $${(res.cost ?? 0).toLocaleString()}）`, trackId: res.track.id };
+}
+
+export function expandReleaseRegionsAction(d: GameState, releaseId: string, regionIds: string[]): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel) return fail('找不到发行品');
+  if (rel.soldCatalog) return fail('曲库已出售，无法追加发行');
+  const year = d.date.year;
+  const cur = rel.overseasRegions ?? REGIONS.map((r) => r.id);
+  const add = regionIds.filter((id) => REGIONS.some((r) => r.id === id) && !cur.includes(id));
+  if (add.length === 0) return fail('所选地区已经发行过了');
+  const total = add.reduce((t, id) => t + regionExpandCost(d, id, year), 0);
+  if (d.label.cash < total) return fail(`现金不足：追加发行到 ${add.length} 个地区需要 $${total.toLocaleString()}`);
+  d.label.cash -= total; d.label.totalCosts += total; rel.totalCost += total;
+  rel.overseasRegions = [...cur, ...add];
+  if (rel.launched) {
+    rel.regionReleaseAbsWeek = { ...(rel.regionReleaseAbsWeek ?? {}) };
+    for (const id of add) rel.regionReleaseAbsWeek[id] = d.date.absWeek;
+  }
+  const names = add.map((id) => regionName(id)).join('、');
+  news(d, `📦 《${rel.title}》追加发行到 ${names}`, 'info', `补发铺货花费 $${total.toLocaleString()}：${rel.launched ? '从下周结算起' : '正式发行后'}，《${rel.title}》将在${names}上架，产生当地销量、流媒体与当地榜单成绩（首周加成按当地发行周重新计算）。`, 'player', '📦');
+  return { ok: true, message: `已追加发行到：${names}（花费 $${total.toLocaleString()}）${rel.launched ? '，下周结算起生效' : ''}。` };
+}
+
+export function updateEraPlanAction(d: GameState, projectId: string, plan: Project['eraPlan']): void {
+  const p = findProjectById(d, projectId);
+  if (p) p.eraPlan = plan;
+}
+
+export function releaseSingleAction(d: GameState, projectId: string, trackId: string, cfg: ReleaseConfig): ActionResult & { releaseId?: string } {
+  const rng = stateRng(d);
+  const res = createSingleRelease(d, rng, projectId, trackId, cfg);
+  if (!res.ok || !res.release) return fail(res.error ?? '发行失败');
+  const rel = res.release;
+  const project = findProjectById(d, projectId)!;
+  const artist = d.artists.find((a) => a.id === project.artistId);
+  news(d, `📀 ${artist?.name ?? ''} 单曲《${rel.title}》整装待发`, 'info', `${project.type !== 'single' ? (project.releaseId ? '后续单曲' : '先行单曲') : '单曲'}《${rel.title}》的发行方案已确定：${rel.salesPlan === 'wide' ? '全面首发' : rel.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${rel.limited ? ' · 限量控货' : ''}${rel.webStore ? ' · 官网 D2C 上架' : ''}${rel.signedEdition ? ' · 签名版' : ''}${rel.limitedEdition ? ' · 限量编号版' : ''}。将在下次推进周时正式启动。`, 'player', '📀');
+  return { ok: true, message: `《${rel.title}》发行方案已确定！`, releaseId: rel.id };
+}
+
+export function releaseAlbumAction(d: GameState, projectId: string, cfg: ReleaseConfig): ActionResult & { releaseId?: string } {
+  const rng = stateRng(d);
+  const res = createAlbumRelease(d, rng, projectId, cfg);
+  if (!res.ok || !res.release) return fail(res.error ?? '发行失败');
+  const rel = res.release;
+  const project = findProjectById(d, projectId)!;
+  const artist = d.artists.find((a) => a.id === project.artistId);
+  news(d, `💿 ${artist?.name ?? ''} 专辑《${rel.title}》整装待发`, 'info', `《${rel.title}》发行方案已确定：${rel.certMult && rel.certMult > 1 ? `${rel.certMult}CD 多碟规格 · ` : ''}${rel.webStore ? '官网 D2C · ' : ''}${rel.signedEdition ? '签名版 · ' : ''}${rel.limitedEdition ? '限量编号版 · ' : ''}将在下次推进周正式发行并进入打单期。`, 'player', '💿');
+  return { ok: true, message: `《${rel.title}》专辑发行方案已确定！`, releaseId: rel.id };
+}
+
+export function releaseEditionAction(d: GameState, originalId: string, type: 'deluxe' | 'live' | 'anniversary', cfg: ReleaseConfig): ActionResult & { releaseId?: string } {
+  const rng = stateRng(d);
+  const res = createEditionRelease(d, rng, originalId, type, cfg);
+  if (!res.ok || !res.release) return fail(res.error ?? '特别版本创建失败');
+  news(d, `✨ 特别版本《${res.release.title}》即将推出`, 'info', `特别版本已制作完成并定档下周发行（${res.release.certMult && res.release.certMult > 1 ? `${res.release.certMult}CD 双碟认证 · ` : ''}共收录原始曲目 + ${res.release.bonusTracks?.length ?? 0} 首附加曲目），发行后将带动原版专辑回温。`, 'player', '✨');
+  return { ok: true, message: `《${res.release.title}》特别版本已就绪！`, releaseId: res.release.id };
+}
+
+export function releaseCompilationAction(d: GameState, params: { kind: 'greatest' | 'label'; artistId?: string; picks: { projectId: string; trackId: string }[]; title?: string; cover?: Release['cover']; cfg?: ReleaseConfig }): ActionResult & { releaseId?: string } {
+  const rng = stateRng(d);
+  const res = createCompilationRelease(d, rng, params);
+  if (!res.ok || !res.release) return fail(res.error ?? '合辑发行失败');
+  news(d, `📀 ${params.kind === 'greatest' ? '精选集' : '厂牌合集'}《${res.release.title}》即将发行`, 'info', `共收录 ${res.release.compilation?.trackTitles.length ?? 0} 首曲目${res.release.certMult && res.release.certMult > 1 ? ` · ${res.release.certMult}CD 多碟规格` : ''}，将在下次推进周上架并冲击专辑榜。`, 'player', '📀');
+  return { ok: true, message: `《${res.release.title}》已发行！`, releaseId: res.release.id };
+}
+
+/* ------------------------------- 发行后操盘 ------------------------------- */
+
+export function applySpecialAction(d: GameState, releaseId: string, spId: SpecialId): SpecialResult {
+  return applySpecial(d, releaseId, spId);
+}
+export function applyStuntAction(d: GameState, releaseId: string, id: string): StuntResult {
+  return applyStunt(d, releaseId, id);
+}
+export function putSingleOnSaleAction(d: GameState, releaseId: string, mode: 'full' | 'limited'): SpecialResult {
+  return putSingleOnSale(d, releaseId, mode);
+}
+export function suspendSingleSaleAction(d: GameState, releaseId: string): SpecialResult {
+  return suspendSingleSale(d, releaseId);
+}
+export function setSingleLimitedAction(d: GameState, releaseId: string, limited: boolean): SpecialResult {
+  return setSingleLimitedMode(d, releaseId, limited);
+}
+export function startClubAction(d: GameState, releaseId: string): SpecialResult {
+  return startClubCampaign(d, releaseId);
+}
+export function setCrossPromoAction(d: GameState, releaseId: string, targetKind: 'project' | 'release' | null, targetId?: string): SpecialResult {
+  return setCrossPromo(d, releaseId, targetKind, targetId);
+}
+export function setReleaseChannelAction(d: GameState, releaseId: string, ch: ChannelId, level: 0 | 1 | 2 | 3): ActionResult {
+  const res = setCampaignLevelManual(d, releaseId, ch, level);
+  return res.ok ? ok() : fail(res.error ?? '设置失败');
+}
+export function setReleaseAutoCampaignAction(d: GameState, releaseId: string, auto: boolean): void {
+  setCampaignAutoHelper(d, releaseId, auto);
+}
+export function updateReleaseOptionsAction(d: GameState, releaseId: string, patch: { webStore?: boolean; signedEdition?: boolean; limitedEdition?: boolean; distChannels?: string[]; prices?: Partial<Record<string, number>>; formats?: Release['formats'] }): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel) return fail('找不到发行品');
+  const wasLaunched = rel.launched;
+  if (patch.webStore != null) rel.webStore = patch.webStore;
+  if (patch.signedEdition != null) rel.signedEdition = patch.signedEdition;
+  if (patch.limitedEdition != null) rel.limitedEdition = patch.limitedEdition;
+  if (patch.distChannels) rel.distChannels = patch.distChannels;
+  if (rel.launched && (patch.webStore != null || patch.signedEdition != null || patch.limitedEdition != null || patch.formats)) {
+    return ok('已更新（部分设定将在后续周生效；发行后修改版本规格仅作展示，次周起重新计算相关加成）。');
+  }
+  if (patch.prices) rel.prices = patch.prices as Release['prices'];
+  if (patch.formats) rel.formats = patch.formats;
+  void wasLaunched;
+  return ok('已更新。');
+}
+
+/* ------------------------------- 巡演 / 周边 / 商务 / 曲库 / 电台 ------------------------------- */
+
+export function startTourAction(d: GameState, params: Parameters<typeof createTour>[2]): ActionResult & { tourId?: string } {
+  const rng = stateRng(d);
+  // UI 传来的 productionLevel 可能在 1–10；校验
+  const res = createTour(d, rng, params);
+  if (!res.ok || !res.tour) return fail(res.error ?? '巡演创建失败');
+  return { ok: true, message: `巡演「${res.tour.name}」已排定！`, tourId: res.tour.id };
+}
+
+export function cancelTourAction(d: GameState, tourId: string): ActionResult {
+  const t = d.tours.find((x) => x.id === tourId);
+  if (!t || (t.status !== 'rehearsal' && t.status !== 'active')) return fail('只能取消筹备中或进行中的巡演');
+  const artist = findArtistById(d, t.artistId);
+  const def = TOUR_TIERS[t.tier];
+  const scale = dollarScale(d.date.year);
+  const remaining = Math.max(0, t.totalDates - t.datesDone);
+  const started = t.datesDone > 0;
+  // 取消赔偿：未演场次的违约金 + 已售门票退票补偿 + 赞助商违约索赔
+  const penalty = started ? Math.round(remaining * (def.prodCostBase * 0.45 + t.ticketPrice * def.capacity * 0.055) * scale + 4000 * scale) : Math.round(t.rehearsalCostPaid ?? 0);
+  const sponsorClaim = t.sponsor ? Math.round(t.sponsor.upfront * 0.6) : 0;
+  const totalPenalty = penalty + sponsorClaim;
+  if (totalPenalty > 0) { d.label.cash -= totalPenalty; d.label.totalCosts += totalPenalty; t.totalCost += totalPenalty; t.companyProfit -= totalPenalty; }
+  t.status = 'cancelled';
+  if (artist) {
+    if (artist.tourId === t.id) artist.tourId = null;
+    artist.happiness = clamp(artist.happiness - (started ? 14 : 10), 0, 100);
+    artist.fandomRep = clamp((artist.fandomRep ?? 55) - (started ? 6 : 4), 0, 100);
+    artist.publicRep = clamp((artist.publicRep ?? 55) - (started ? 4 : 2), 0, 100);
+    artist.cooldowns['lastTourEndAbs'] = d.date.absWeek;
+  }
+  const spNote = sponsorClaim > 0 ? `赞助商违约索赔 $${sponsorClaim.toLocaleString()}；` : '';
+  news(d, `❌ 巡演「${t.name}」${started ? '中途' : ''}宣布取消`, 'bad', `${started ? `已完成的演出照常结算，剩余 ${remaining} 场全部取消：已购票歌迷将获得全额退款并追加补偿。` : '已购票的歌迷将获得全额退款。'}${totalPenalty > 0 ? `公司需支付违约金与退票补偿合计 $${totalPenalty.toLocaleString()}（${spNote}已从账户扣除）。` : ''}失望的粉丝在社交平台上表达了不满。`, 'player', '❌');
+  return ok(`巡演已取消${totalPenalty > 0 ? `，支付违约金/补偿 $${totalPenalty.toLocaleString()}` : ''}（粉圈与公众口碑受损）。`);
+}
+
+export function startMerchAction(d: GameState, params: { artistId: string; productId: string; price: number; stock: number; limited: boolean; name?: string }): ActionResult {
+  const res = createMerchLine(d, params);
+  if (!res.ok) return fail(res.error ?? '周边创建失败');
+  return ok(`周边《${res.line?.name}》已上架！`);
+}
+
+export function acceptBookingAction(d: GameState, offerId: string): ActionResult {
+  const res = acceptBooking(d, offerId, false);
+  return res.ok ? ok(res.message) : fail(res.error ?? '无法接下通告');
+}
+export function declineBookingAction(d: GameState, offerId: string): void {
+  declineBooking(d, offerId);
+}
+export function acceptSyncAction(d: GameState, offerId: string): ActionResult {
+  const res = applySyncOfferFn(d, offerId);
+  return res.ok ? ok(res.message) : fail(res.error ?? '签约失败');
+}
+export function declineSyncAction(d: GameState, offerId: string): void {
+  declineSyncOffer(d, offerId);
+}
+export function sellCatalogAction(d: GameState, artistId: string): ActionResult {
+  const res = sellCatalog(d, artistId);
+  return res.ok ? ok(res.message) : fail(res.error ?? '无法出售曲库');
+}
+export function buyRadioGroupAction(d: GameState, offerId: string): ActionResult {
+  const idx = d.radioMarket.offers.findIndex((o) => o.id === offerId);
+  if (idx < 0) return fail('该收购邀约已过期');
+  const offer = d.radioMarket.offers[idx];
+  if (d.radioMarket.owned.some((o) => o.tier === offer.tier)) return fail('该档位的电台集团你已拥有一个，反垄断审查不允许再收购同档资产。');
+  if (d.radioMarket.owned.length >= 3) return fail('最多持有 3 家电台集团。');
+  if (d.label.cash < offer.price) return fail(`现金不足：收购需要 $${offer.price.toLocaleString()}`);
+  d.label.cash -= offer.price; d.label.totalCosts += offer.price;
+  d.radioMarket.owned.push({ id: offer.id, name: offer.name, tier: offer.tier, tierName: offer.tierName, price: offer.price, acquiredAbsWeek: d.date.absWeek, weeklyAdIncome: offer.weeklyAdIncome, format: offer.format, formatDesc: offer.formatDesc, likes: offer.likes, dislikes: offer.dislikes });
+  d.radioMarket.offers.splice(idx, 1);
+  d.label.fame = clamp(d.label.fame + (offer.tier === 2 ? 4 : offer.tier === 1 ? 2.5 : 1.2), 0, 100);
+  news(d, `📡 ${d.label.name} 收购「${offer.name}」`, 'money', `公司以 $${offer.price.toLocaleString()} 完成对「${offer.name}」（${offer.tierName}）的收购。即日起旗下所有在宣作品的电台听众保底 +${(offer.tier + 1) * 6}%，并每周贡献约 $${offer.weeklyAdIncome.toLocaleString()} 广告净收入。`, 'player', '📡');
+  return ok(`已收购「${offer.name}」！`);
+}
+
+/* ------------------------------- 员工 / 办公室 / 子厂牌 ------------------------------- */
+
+export function refreshStaffCandidatesAction(d: GameState, focusRole?: RoleId): ActionResult {
+  const cost = Math.round(400 * dollarScale(d.date.year));
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  const rng = stateRng(d);
+  const list = generateStaffCandidates(d, rng, 4, focusRole ? [focusRole, ...(['manager', 'head', 'booking', 'promo', 'production', 'release', 'finance'].filter((r) => r !== focusRole) as RoleId[]).slice(0, 3)] : undefined);
+  d.staffCandidates = list;
+  return ok(`人才市场已刷新（花费 $${cost.toLocaleString()}）。`);
+}
+
+export function hireStaffAction(d: GameState, candidateId: string): ActionResult {
+  const idx = d.staffCandidates.findIndex((c) => c.id === candidateId);
+  if (idx < 0) return fail('候选人已不在名单中');
+  const cand = d.staffCandidates[idx];
+  const slots = officeDef(d.officeLevel).staffSlots;
+  if (d.staff.length >= slots) return fail(`办公室工位已满（${slots} 个）。请先到「公司 → 办公室」升级办公室。`);
+  if (d.label.cash < cand.fee) return fail(`现金不足：签约金需要 $${cand.fee.toLocaleString()}`);
+  d.label.cash -= cand.fee; d.label.totalCosts += cand.fee;
+  const member = staffToMember(cand, d.date.absWeek);
+  if (member.role === 'manager') { member.capacity = 3; member.assignedArtistIds = []; }
+  d.staff.push(member);
+  d.staffCandidates.splice(idx, 1);
+  news(d, `🧑‍💼 ${d.label.name} 迎来新同事：${member.name}`, 'staff', `${member.name} 以 ${'★'.repeat(member.skill)}${'☆'.repeat(5 - member.skill)} 的实力加入，出任${roleTitle(member.role)}。每周薪资 $${member.salary.toLocaleString()}。`, 'staff', '🧑‍💼');
+  return ok(`${member.name} 已入职！`);
+}
+
+function roleTitle(role: RoleId): string {
+  return { manager: '经纪人', head: '厂牌主理人', booking: '商务经纪总监', promo: '宣传与电台总监', production: '制作与企划总监', release: '发行与企划总监', finance: '财务总监（CFO）', ar: 'A&R / 选秀总监', supply: '渠道与供应链总监' }[role] ?? role;
+}
+
+export function fireStaffAction(d: GameState, staffId: string): ActionResult {
+  const idx = d.staff.findIndex((x) => x.id === staffId);
+  if (idx < 0) return fail('找不到该员工');
+  const st = d.staff[idx];
+  if (st.role === 'manager' && (st.assignedArtistIds?.length ?? 0) > 0) {
+    const bossCount = d.artists.filter((a) => !a.agentId).length;
+    const remainingAgents = d.staff.find((x) => x.id !== staffId && x.role === 'manager' && (x.assignedArtistIds?.length ?? 0) < (x.capacity ?? 3));
+    if (bossCount + st.assignedArtistIds!.length > BOSS_AGENT_CAP && !remainingAgents) {
+      return fail('解雇该经纪人会导致部分艺人无人接管（老板最多直管 3 组）。请先雇佣其他经纪人。');
+    }
+    for (const id of st.assignedArtistIds!) {
+      const a = d.artists.find((x) => x.id === id);
+      if (!a) continue;
+      const bossNow = d.artists.filter((x) => !x.agentId).length;
+      if (bossNow < BOSS_AGENT_CAP) a.agentId = null;
+      else if (remainingAgents) { a.agentId = remainingAgents.id; remainingAgents.assignedArtistIds = [...(remainingAgents.assignedArtistIds ?? []), a.id]; }
+    }
+  }
+  if (st.role === 'head') for (const imp of d.imprints) if (imp.headStaffId === st.id) imp.headStaffId = null;
+  const severance = st.salary * 2;
+  d.label.cash -= severance; d.label.totalCosts += severance;
+  d.staff.splice(idx, 1);
+  news(d, `👋 ${st.name} 离开 ${d.label.name}`, 'staff', `公司支付了 $${severance.toLocaleString()} 的遣散费，${st.name} 不再担任${roleTitle(st.role)}一职。`, 'staff', '👋');
+  return ok(`已解雇 ${st.name}（遣散费 $${severance.toLocaleString()}）。`);
+}
+
+export function toggleStaffEnabled(d: GameState, staffId: string, enabled: boolean): void {
+  const st = d.staff.find((x) => x.id === staffId);
+  if (st) st.enabled = enabled;
+}
+
+export function upgradeOfficeAction(d: GameState): ActionResult {
+  const next = OFFICES[d.officeLevel + 1];
+  if (!next) return fail('已经是最高等级的娱乐帝国了');
+  const cost = upgradeCostFor(d);
+  if (d.label.cash < cost) return fail(`现金不足：升级需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  d.officeLevel += 1;
+  news(d, `🏢 公司乔迁新址：${next.name}`, 'money', `斥资 $${cost.toLocaleString()} 升级办公室后，旗下可容纳 ${next.rosterCap} 组艺人、${next.staffSlots} 个员工工位，每周租金调整为约 $${Math.round(next.rentBase * dollarScale(d.date.year)).toLocaleString()}。${next.desc}`, 'player', '🏢');
+  return ok(`已升级为「${next.name}」！`);
+}
+
+export function createImprintAction(d: GameState, params: { name: string; color: string; archetypeId: string; headCandidateId: string; focus?: Imprint['focus'] }): ActionResult {
+  if (d.imprints.length >= 5) return fail('最多拥有 5 个厂牌（主厂牌 + 4 个子厂牌）');
+  if (d.officeLevel < 1) return fail('需要先把办公室升级到「小型办公室」才能创立子厂牌');
+  if (d.label.fame < 16) return fail('厂牌声望不足（需要 ≥ 16），业界还不太相信你能同时经营第二个厂牌');
+  if (!params.name.trim()) return fail('请给子厂牌起个名字');
+  const arch = IMPRINT_ARCHETYPES.find((x) => x.id === params.archetypeId) ?? IMPRINT_ARCHETYPES[0];
+  if (arch.specialties.length > 2 && !['mix_dance_pop'].includes(arch.id)) return fail('定位流派过多');
+  const idx = d.staffCandidates.findIndex((c) => c.id === params.headCandidateId && c.role === 'head');
+  if (idx < 0) return fail('创立子厂牌需要一位主理人：请先在人才市场招募/刷新出一位「厂牌主理人」候选人');
+  const cand = d.staffCandidates[idx];
+  const slots = officeDef(d.officeLevel).staffSlots;
+  if (d.staff.length >= slots) return fail(`员工工位已满（${slots} 个），主理人没有工位可坐。请先升级办公室或解雇其他员工。`);
+  const scale = dollarScale(d.date.year);
+  const launchCost = Math.round(((d.imprints.length === 1 ? 120000 : d.imprints.length === 2 ? 190000 : 280000) * scale) / 1000) * 1000;
+  const total = launchCost + cand.fee;
+  if (d.label.cash < total) return fail(`现金不足：子厂牌启动费 $${launchCost.toLocaleString()} + 主理人签约金 $${cand.fee.toLocaleString()} = $${total.toLocaleString()}`);
+  d.label.cash -= total; d.label.totalCosts += total;
+  const head = staffToMember(cand, d.date.absWeek);
+  const impId = `imp${d.seq++}`;
+  head.imprintId = impId;
+  d.staff.push(head);
+  d.staffCandidates.splice(idx, 1);
+  const imprint: Imprint = {
+    id: impId, name: params.name.trim(), color: params.color, archetype: arch.name, desc: arch.desc, specialties: arch.specialties,
+    isMain: false, createdYear: d.date.year, headStaffId: head.id, focus: params.focus ?? 'balanced',
+  };
+  d.imprints.push(imprint);
+  news(d, `🎨 ${d.label.name} 创立全新子厂牌「${imprint.name}」`, 'good', `新厂牌定位为「${arch.name}」（${arch.specialties.map((g) => GENRE_MAP[g].name).join(' × ')}），由 ${'★'.repeat(head.skill)}${'☆'.repeat(5 - head.skill)} 的 ${head.name} 担任主理人。${arch.desc} 把主攻对应流派的艺人分配到该厂牌即可获得作品质量与发行加成。`, 'player', '🎨');
+  return ok(`子厂牌「${imprint.name}」正式成立！主理人：${head.name}。`);
+}
+
+export function assignHeadToImprintAction(d: GameState, imprintId: string, staffId: string | null): ActionResult {
+  const imp = d.imprints.find((i) => i.id === imprintId);
+  if (!imp || imp.isMain) return fail('主厂牌由老板直接掌管');
+  if (staffId) {
+    const st = d.staff.find((x) => x.id === staffId && x.role === 'head');
+    if (!st) return fail('找不到该主理人');
+    for (const other of d.imprints) if (other.headStaffId === staffId) other.headStaffId = null;
+    for (const s2 of d.staff) if (s2.role === 'head' && s2.imprintId) s2.imprintId = undefined;
+    imp.headStaffId = staffId; st.imprintId = imprintId;
+    return ok(`${st.name} 现在负责「${imp.name}」。`);
+  }
+  imp.headStaffId = null;
+  return ok(`「${imp.name}」暂由老板兼管（无主理人加成）。`);
+}
+
+/* ------------------------------- 治疗与转型 ------------------------------- */
+
+export function startTreatmentAction(d: GameState, artistId: string, treatmentId: string): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  const def = TREATMENT_MAP[treatmentId];
+  if (!artist || !def) return fail('找不到艺人或治疗方案');
+  if (artist.rehab) return fail('艺人已经在接受治疗/休养/服刑中');
+  const hasTarget = (artist.conditions ?? []).some((c) => def.target.includes(c.id) && c.tone === 'bad');
+  if (!hasTarget && treatmentId !== 'vacation') return fail(`该疗程针对：${def.target.map((id) => CONDITION_MAP[id]?.name ?? id).join('、')}——艺人目前没有对应状态。`);
+  if (d.date.absWeek - (artist.cooldowns['lastRehabEnd'] ?? -999) < 0) return ok();
+  const scale = dollarScale(d.date.year);
+  const upfront = Math.round(def.upfrontCostBase * scale / 100) * 100;
+  if (d.label.cash < upfront) return fail(`现金不足：${def.name} 首期费用需要 $${upfront.toLocaleString()}`);
+  d.label.cash -= upfront; d.label.totalCosts += upfront;
+  if (artist.booking) artist.booking = null;
+  artist.rehab = { conditionId: def.target[0] ?? '', label: def.name, kind: def.kind, weeksLeft: def.weeks, totalWeeks: def.weeks, weeklyCost: Math.round(def.weeklyCostBase * scale), desc: def.desc };
+  artist.happiness = clamp(artist.happiness + 2, 0, 100);
+  news(d, `🏥 ${artist.name} 开始接受「${def.name}」`, 'info', `公司为 ${artist.name} 安排了${def.name}（${def.weeks} 周，首期费用 $${upfront.toLocaleString()}，每周另需约 $${artist.rehab.weeklyCost.toLocaleString()}）。治疗期间暂停所有通告与录音，${def.target.map((id) => CONDITION_MAP[id]?.name ?? id).join('、')}等状态将在疗程结束后显著改善。`, 'player', '🏥');
+  return ok(`${artist.name} 已开始${def.name}（${def.weeks} 周）。`);
+}
+
+export function startReinventionAction(d: GameState, artistId: string, archetypeId: string, personaId?: string): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  const arch = REINVENTION_ARCHETYPES.find((x) => x.id === archetypeId);
+  if (!artist || !arch) return fail('找不到艺人或转型方案');
+  if (artist.reinvention && artist.reinvention.phase === 'preparing') return fail('TA 已经在筹备转型企划了');
+  if (artist.rehab) return fail('艺人正在休养/治疗/服刑中，无法启动转型');
+  if (artist.tourId) return fail('艺人已有巡演排期，先完成或取消巡演再转型');
+  if (artist.genre === arch.targetGenre) return fail(`TA 现在就是${GENRE_MAP[arch.targetGenre].name}艺人，换一个方向吧`);
+  if (artist.age > 44) return fail('艺人年龄偏大，市场不太接受此时大幅转型（可继续深耕现有风格）。');
+  const scale = dollarScale(d.date.year);
+  const cost = Math.round((arch.costBase + artist.fame * 120) * scale / 500) * 500;
+  if (d.label.cash < cost) return fail(`现金不足：转型企划需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  artist.reinvention = {
+    archetype: arch.name, targetGenre: arch.targetGenre, phase: 'preparing', weeksLeft: arch.weeks, startedAbsWeek: d.date.absWeek,
+    costPaid: cost, fanRisk: 18, baselineReleaseCount: d.releases.filter((r) => r.artistId === artist.id && r.launched).length,
+    targetPersona: personaId && personaId !== artist.persona ? personaId : undefined,
+  };
+  news(d, `🦋 ${artist.name} 启动「${arch.name}」转型企划`, 'info', `公司为 ${artist.name} 聘请造型、编舞与制作团队，筹备转向${GENRE_MAP[arch.targetGenre].name}风格（${arch.weeks} 周，花费 $${cost.toLocaleString()}）。${arch.reference} 转型有风险：老粉可能流失，首张转型作品若打进 Top 20 即宣告成功。${artist.reinvention.targetPersona ? ` 外形人设将同步切换为「${personaName(artist.reinvention.targetPersona)}」。` : ''}`, 'player', '🦋');
+  return ok(`转型企划「${arch.name}」已启动，${arch.weeks} 周后完成形象切换。`);
+}
+
+/** 海外地区营销活动：按地区投放（小/中/大三档），临期提升该作品在当地销量并推高地区欢迎度 */
+export function applyRegionMarketingAction(d: GameState, releaseId: string, regionId: string, level: number): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  const rd = regionDef(regionId);
+  const artist = rel ? findArtistById(d, rel.artistId) : undefined;
+  if (!rel || !rd || !artist) return fail('找不到作品或地区');
+  if (level < 1 || level > 3) return fail('无效的投放档位');
+  const def = REGION_MARKETING_LEVELS[level - 1];
+  const opMk = d.regionOps?.[regionId];
+  const mkDisc = opMk?.mode === 'branch' ? BRANCH_DEF.marketingDiscount : opMk?.mode === 'partner' ? PARTNER_DEF.marketingDiscount : 0;
+  const cost = Math.round(regionMarketingCost(level, d.date.year) * (1 - mkDisc) / 100) * 100;
+  if (d.label.cash < cost) return fail(`现金不足：${rd.name}${def.name}需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  rel.regionMarketing = { ...(rel.regionMarketing ?? {}), [regionId]: { level, weeksLeft: def.weeks } };
+  const curPop = artist.regionPop?.[regionId] ?? 0;
+  const opPopBonus = opMk?.mode === 'branch' ? 3 : opMk?.mode === 'partner' ? 1.5 : 0;
+  bumpRegionPop(artist, regionId, def.popGain * (curPop < 30 ? 1.25 : 1) + opPopBonus);
+  if (regionId === 'japan' && artist.japanBaiqi != null) artist.japanBaiqi = clamp(artist.japanBaiqi + 1.2, 0, 100);
+  artist.buzz = clamp((artist.buzz ?? 25) + 1.5, 0, 100);
+  const taste = rd.tastes[rel.genre] ?? 0.62;
+  const fitNote = taste >= 1.1 ? '当地听众对这类风格格外买账，反响热烈！' : taste <= 0.75 ? '不过当地对这个流派口味一般，效果打了折扣。' : '当地反响不错。';
+  const year = d.date.year;
+  const channelFlavor = year < 1960 ? '当地电台点播、唱片行海报与报纸乐评' : year < 1990 ? '全国性电台节目、电视打歌与连锁唱片店陈列' : year < 2010 ? '电视综艺、音乐杂志专访与户外大屏' : '流媒体平台首页、社交媒体话题与地标大屏';
+  const msg = `${artist.name}《${rel.title}》在${rd.name}启动「${def.name}」（$${cost.toLocaleString()}）：${channelFlavor}全面铺开，${rd.name}欢迎度 +${def.popGain}（当前 ${Math.round(artist.regionPop?.[regionId] ?? 0)}），未来 ${def.weeks} 周当地销量预计提升 ${Math.round(def.boost * 100)}%。${fitNote}`;
+  news(d, `${rd.flag} ${artist.name} 进军${rd.name}：启动「${def.name}」`, 'money', msg, 'player', rd.flag);
+  return ok(`${rd.name}${def.name}已启动！未来 ${def.weeks} 周当地销量 +${Math.round(def.boost * 100)}%。`);
+}
+
+
+/** 当地合作企划：在地区欢迎度达到 30 后，与当地顶流歌手 / 厂牌 / 王牌节目合作，进一步打开市场 */
+export function regionCollabAction(d: GameState, artistId: string, regionId: string, releaseId?: string): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  const rd = regionDef(regionId);
+  if (!artist || !rd) return fail('找不到艺人或地区');
+  const pop = artist.regionPop?.[regionId] ?? 0;
+  if (pop < 30) return fail(`在${rd.name}的欢迎度不足（需要 ≥ 30，当前 ${Math.round(pop)}）。先靠发片、地区营销或巡演把当地知名度打开。`);
+  const key = `rc_${regionId}`;
+  const last = artist.cooldowns?.[key];
+  const opCollab = d.regionOps?.[regionId];
+  const collabCd = opCollab?.mode === 'branch' ? BRANCH_DEF.collabCooldown : opCollab?.mode === 'partner' ? PARTNER_DEF.collabCooldown : 26;
+  if (last != null && d.date.absWeek - last < collabCd) return fail(`刚与${rd.name}方面合作过，对方需要约 ${collabCd - (d.date.absWeek - last)} 周消化热度。`);
+  const collabDisc = opCollab?.mode === 'branch' ? BRANCH_DEF.collabDiscount : opCollab?.mode === 'partner' ? PARTNER_DEF.collabDiscount : 0;
+  const cost = Math.round(regionCollabCost(d.date.year) * (1 - collabDisc) / 100) * 100;
+  if (d.label.cash < cost) return fail(`现金不足：当地合作企划需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  artist.cooldowns = { ...(artist.cooldowns ?? {}), [key]: d.date.absWeek };
+  const taste = regionTaste(regionId, artist.genre, d.date.year);
+  const fitGain = taste >= 1.1 ? 4 : taste >= 0.85 ? 2 : -2;
+  const opGain = opCollab?.mode === 'branch' ? 4 : opCollab?.mode === 'partner' ? 2 : 0;
+  const gain = Math.max(4, 9 + fitGain) + opGain;
+  bumpRegionPop(artist, regionId, gain);
+  if (regionId === 'japan' && artist.japanBaiqi != null) artist.japanBaiqi = clamp(artist.japanBaiqi + 3, 0, 100);
+  artist.buzz = clamp((artist.buzz ?? 25) + 9, 0, 100);
+  artist.publicRep = clamp((artist.publicRep ?? 55) + (taste >= 0.8 ? 1 : -1), 0, 100);
+  artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.5, 0, 100);
+  artist.fatigue = clamp((artist.fatigue ?? 10) + 2, 0, 100);
+  const rel = releaseId ? findReleaseById(d, releaseId) : undefined;
+  let boosted = '';
+  if (rel && rel.artistId === artist.id) {
+    rel.regionMarketing = { ...(rel.regionMarketing ?? {}), [regionId]: { level: 3, weeksLeft: 8 } };
+    rel.heat = clamp(rel.heat + 5, 0, 100);
+    boosted = `《${rel.title}》在${rd.name}获得为期 8 周的大型推广资源，当地销量预计大涨。`;
+  }
+  const y = d.date.year;
+  const flavor = y < 1970 ? '与当地顶流歌手合作发行双语版单曲，并登上当地收视最高的音乐节目' : y < 1995 ? '与当地王牌厂牌联合发行特别版，并参加当地电视歌会' : y < 2015 ? '与当地当红歌手推出 Feat. 混音版，并做客当地王牌综艺与电台' : '与当地人气偶像推出联名单曲与 TikTok 挑战，并空降当地音乐节';
+  const tasteNote = taste >= 1.1 ? `${rd.name}听众对这类风格格外买账，合作大获成功！` : taste >= 0.85 ? '合作反响稳健，当地知名度稳步提升。' : `不过当地对这种流派不算热衷，合作效果差强人意。`;
+  const msg = `${artist.name} ${flavor}（花费 $${cost.toLocaleString()}）：${rd.name}欢迎度 +${gain}（当前 ${Math.round(artist.regionPop?.[regionId] ?? 0)}），话题度 +9。${tasteNote}${boosted}`;
+  news(d, `${rd.flag} ${artist.name} 与${rd.name}当地顶流展开合作`, 'good', msg, 'player', rd.flag);
+  return ok(`${rd.name}合作企划成功！欢迎度 +${gain}。${boosted}`);
+}
+
+const PARTNER_NAMES: Record<string, string[]> = {
+  uk: ['Thames Coast Music', 'Albion Sound Group', 'Midnight Brit Records'],
+  europe: ['Europa Klang GmbH', 'Continentale Musique', 'Nordic Wave Music'],
+  japan: ['樱音 Creation', 'Tokyo Beat Works', '关西 Sound Partners'],
+  korea: ['汉江 Entertainment', 'Seoul Sound Lab', 'K-Star Media'],
+  latam: ['Sol Latino Música', 'Disco Caliente Group', 'Andes Music'],
+  anz: ['Southern Cross Music', 'Kiwi Sound Collective', 'Pacific Records'],
+};
+
+/** 与当地公司合作：打开地区市场（销量 +40%、对方抽成 25%，营销/合作更省，需一次性签约费） */
+export function openRegionPartnerAction(d: GameState, regionId: string): ActionResult {
+  const rd = regionDef(regionId);
+  if (!rd) return fail('找不到该地区');
+  const cur = d.regionOps?.[regionId];
+  if (cur?.mode === 'partner') return fail(`已经与${cur.name}合作中`);
+  if (cur?.mode === 'branch') return fail('该地区已设有分公司，无需再找代理合作');
+  const cost = regionPartnerCost(d.date.year);
+  if (d.label.cash < cost) return fail(`现金不足：与${rd.name}当地公司合作需要签约费 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  const names = PARTNER_NAMES[regionId] ?? ['Local Sound Group'];
+  const partnerName = names[(d.seq + d.date.absWeek) % names.length];
+  d.regionOps = { ...(d.regionOps ?? {}), [regionId]: { regionId, mode: 'partner', name: partnerName, sinceAbsWeek: d.date.absWeek, openedYear: d.date.year, invested: cost } };
+  d.seq += 1;
+  news(d, `${rd.flag} ${d.label.name}与${rd.name}当地公司「${partnerName}」达成合作`, 'money', `签约费 $${cost.toLocaleString()}：对方开放当地发行、电台与门店渠道。${rd.name}市场销量 +40%（对方抽成当地收入 25%），当地营销费用 -20%、当地合作企划费用 -35%。`, 'player', rd.flag);
+  return ok(`${rd.name}当地合作已启动！合作方：${partnerName}（销量 +40%，营销费用 -20%）。`);
+}
+
+/** 开设当地分公司：需厂牌声望 ≥ 12 与启动资金，每周有固定开销；当地销量 +75%、收入全归公司，营销/合作/巡演全面加成 */
+export function openRegionBranchAction(d: GameState, regionId: string): ActionResult {
+  const rd = regionDef(regionId);
+  if (!rd) return fail('找不到该地区');
+  const cur = d.regionOps?.[regionId];
+  if (cur?.mode === 'branch') return fail('该地区已经设有分公司');
+  if (d.label.fame < BRANCH_DEF.minFame) return fail(`厂牌声望不足（需要 ≥ ${BRANCH_DEF.minFame}，当前 ${Math.round(d.label.fame)}）：先在海外打响名气再来开分公司。`);
+  const cost = regionBranchCost(d.date.year);
+  if (d.label.cash < cost) return fail(`现金不足：在${rd.name}开设分公司需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  const branchName = `${rd.name}分公司`;
+  d.regionOps = { ...(d.regionOps ?? {}), [regionId]: { regionId, mode: 'branch', name: branchName, sinceAbsWeek: d.date.absWeek, openedYear: d.date.year, invested: cost } };
+  news(d, `${rd.flag} ${d.label.name}在${rd.name}设立分公司「${branchName}」`, 'good', `投资 $${cost.toLocaleString()}：当地销量 +75%、收入 100% 归公司；当地营销费用 -35%、合作企划费用 -50%、巡演号召力提升；每周固定运营开销 $${regionBranchWeeklyCost(d.date.year).toLocaleString()}，并持续培养当地欢迎度。`, 'player', rd.flag);
+  return ok(`${rd.name}分公司正式成立！（每周开销 $${regionBranchWeeklyCost(d.date.year).toLocaleString()}）`);
+}
+
+/** 关闭当地合作 / 分公司 */
+export function closeRegionOpAction(d: GameState, regionId: string): ActionResult {
+  const cur = d.regionOps?.[regionId];
+  if (!cur) return fail('该地区没有合作或分公司');
+  delete d.regionOps![regionId];
+  news(d, `📦 ${d.label.name}结束${regionName(regionId)}的「${cur.name}」`, 'info', cur.mode === 'branch' ? '分公司关闭，当地团队解散，相关加成与每周开销同时终止。' : '与当地公司的合作到期不再续约。', 'player', '📦');
+  return ok(`已结束${regionName(regionId)}的${cur.mode === 'branch' ? '分公司' : '当地合作'}。`);
+}
+
+/* ------------------------------- 事件处理（带续约 payload 支持） ------------------------------- */
+
+export function resolveEventChoiceAction(d: GameState, eventId: string, choiceId: string): { ok: boolean; error?: string; outcomeText?: string } {
+  const ev = d.pendingEvents.find((e) => e.id === eventId);
+  const choice = ev?.choices.find((c) => c.id === choiceId);
+  const payload = choice ? (choice as unknown as { payload?: { renew?: ContractOffer } }).payload : undefined;
+  const res = resolveEventChoice(d, eventId, choiceId, false);
+  if (!res.ok) return res;
+  if (payload?.renew && ev?.artistId) {
+    const artist = d.artists.find((a) => a.id === ev.artistId);
+    if (artist) {
+      const t = payload.renew;
+      artist.contract.endAbsWeek = Math.max(artist.contract.endAbsWeek, d.date.absWeek) + t.years * 52;
+      artist.contract.advance = t.advance; artist.contract.recouped = 0; artist.contract.royalty = t.royalty;
+      artist.contract.publishingShare = t.publishingShare; artist.contract.bookingShare = t.bookingShare; artist.contract.type = t.type; artist.contract.startYear = d.date.year;
+      news(d, `📝 ${artist.name} 续约完成（${t.years} 年）`, 'good', `预付金 $${t.advance.toLocaleString()}，艺人版税 ${(t.royalty * 100).toFixed(1)}%。`, 'player', '📝');
+    }
+  }
+  const optNote = (choice as unknown as { payload?: { leaveAfterWeeks?: number } })?.payload?.leaveAfterWeeks;
+  void optNote;
+  return res;
+}
+
+export { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionName, topTastes, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, projectWeeklyCost, PARTNER_DEF, BRANCH_DEF, regionPartnerCost, regionBranchCost, regionBranchWeeklyCost, japanBaiqiOf, projectWeeks, defaultTrackCount, producerFee, canRunMerch, MERCH_MAP, canSellCatalog, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, eraForYear, APPROACHES, THEMES, STUDIO_TIERS, salaryFor, feeFor, staffSlotsUsed };
+
+
+/** 单曲返工（重混音/加 Feat./重拍 MV/全面返工）：看单曲表现不对直接回炉，成本增加，全部成绩并入原版 */
+export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix' | 'feat' | 'mv' | 'full' = 'full'): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel || rel.kind !== 'single') return fail('只有单曲可以返工');
+  if (!rel.launched) return fail('作品尚未发行，无法返工');
+  if (rel.soldCatalog) return fail('曲库已出售，无法返工');
+  const artist = d.artists.find((a) => a.id === rel.artistId);
+  if (!artist) return fail('找不到艺人');
+  if (mode === 'remix' && d.date.year < 1978) return fail('重混音 Remix 从 1978 年前后才开始流行（当前年份尚早）');
+  if (mode === 'feat' && d.date.year < 2000) return fail('找人 Feat. 是 2000 年代（00s）才流行起来的玩法（2000 年起可用）');
+  if (mode === 'mv' && d.date.year < 1981) return fail('重拍 MV 要等音乐录影带时代（1981 年起）');
+  const age = d.date.absWeek - rel.releaseAbsWeek;
+  if (age > 20) return fail('发行超过 20 周的单曲已进入长尾，返工意义不大（建议改发新作）');
+  if ((rel.versions?.length ?? 0) >= 3) return fail('这张单曲已经返工 3 次，再改也难救（建议止损或发新作）');
+  const scale = dollarScale(d.date.year);
+  const cfg = {
+    remix: { name: '重混音', base: 6000, q: 2, h: 3, heat: 6, radio: 0.04, buzz: 4, sales: 1.1, stream: 1.12, note: '重新混音与母带处理' },
+    feat: { name: '加 Feat. 重录', base: 11000, q: 3, h: 4, heat: 9, radio: 0.06, buzz: 9, sales: 1.16, stream: 1.15, note: '邀请合作歌手加入新版本' },
+    mv: { name: '重拍 MV', base: 15000, q: 1, h: 1, heat: 12, radio: 0.02, buzz: 7, sales: 1.1, stream: 1.25, note: '重新拍摄官方 MV 并投放视频平台' },
+    full: { name: '全面返工', base: 20000, q: 5, h: 5, heat: 10, radio: 0.07, buzz: 7, sales: 1.22, stream: 1.14, note: '换制作人重编曲、重录并重做宣传物料' },
+  }[mode];
+  const cost = Math.round(cfg.base * scale / 100) * 100;
+  if (d.label.cash < cost) return fail(`现金不足：${cfg.name}需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  rel.totalCost += cost;
+  const project = findProjectById(d, rel.projectId);
+  const track = project?.tracks.find((t) => t.id === rel.trackIds[0]);
+  if (track) {
+    track.quality = Math.round(clamp(track.quality + cfg.q, 10, 99));
+    track.hook = Math.round(clamp(track.hook + cfg.h, 10, 99));
+    track.note = `${track.note ?? ''}（${cfg.name}返工）`;
+  }
+  rel.heat = clamp(rel.heat + cfg.heat, 0, 100);
+  rel.radioMomentum = clamp(rel.radioMomentum + cfg.radio, 0, 1.25);
+  artist.buzz = clamp((artist.buzz ?? 25) + cfg.buzz, 0, 100);
+  artist.energy = clamp(artist.energy - 6, 0, 100);
+  artist.stress = clamp(artist.stress + 4, 0, 100);
+  if (artist.promoCycle && artist.promoCycle.anchorReleaseId === rel.id) artist.promoCycle.freshness = clamp(artist.promoCycle.freshness + 22, 0, 100);
+  else if (artist.promoCycle) artist.promoCycle.freshness = clamp(artist.promoCycle.freshness + 10, 0, 100);
+  const boosted = rel.salesBoost && (rel.salesBoost.weeksLeft ?? 0) > 0;
+  rel.salesBoost = { weeksLeft: 2, mult: Math.max(boosted ? rel.salesBoost?.mult ?? 1 : 1, cfg.sales), label: `${cfg.name}返工热度` };
+  rel.viralBoost = { weeksLeft: 2, streamMult: Math.max(rel.viralBoost ? rel.viralBoost.streamMult : 1, cfg.stream), heatBoost: Math.max(rel.viralBoost ? rel.viralBoost.heatBoost : 0, 2), label: cfg.name };
+  rel.versions = [...(rel.versions ?? []), { absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, type: mode, label: `${cfg.name}（并入原版）`, cost, note: `质量 +${cfg.q} · 抓耳 +${cfg.h} · ${cfg.note}` }];
+  news(d, `🛠️ ${artist.name}《${rel.title}》${cfg.name}上线（并入原版）`, 'info', `公司追加投入 $${cost.toLocaleString()} 对单曲进行${cfg.name}：${cfg.note}，曲目质量 +${cfg.q}、抓耳 +${cfg.h}，热度与电台 momentum 回升，未来两周销量与流媒体获得返工加成；所有成绩继续计入原版。`, 'player', '🛠️');
+  return ok(`《${rel.title}》已完成${cfg.name}（花费 $${cost.toLocaleString()}）：质量 +${cfg.q}、抓耳 +${cfg.h}，热度 +${cfg.heat}，未来两周获得返工加成！`);
+}
+
+/** 并购部：收购对手厂牌 / 独立厂牌 / 曲库版权公司 / 电台公司（继承曲库版权收入、自有/友好电台、艺人合约） */
+export function acquireTargetAction(d: GameState, targetId: string): ActionResult {
+  const res = acquireTarget(d, targetId);
+  return res.ok ? ok(res.message) : fail(res.error ?? '收购失败');
+}
+
+
+/** 自定义已发行作品的标题与封面（公司名/艺人名/作品名/封面均可自定义） */
+export function updateReleaseMetaAction(d: GameState, releaseId: string, patch: { title?: string; cover?: any }): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel) return fail('找不到作品');
+  if (patch.title && patch.title.trim()) {
+    const old = rel.title;
+    rel.title = patch.title.trim().slice(0, 30);
+    const project = findProjectById(d, rel.projectId);
+    const track = project?.tracks.find((t) => t.id === rel.trackIds[0]);
+    if (rel.kind === 'single' && track) track.title = rel.title;
+    if (rel.kind === 'album' && project && project.releaseId === rel.id && !rel.editionType && !rel.compilation) project.title = rel.title;
+    if (old !== rel.title) news(d, `✏️ 作品正式定名《${rel.title}》`, 'info', `原名《${old}》已由老板更名为《${rel.title}》。`, 'player', '✏️');
+  }
+  if (patch.cover) rel.cover = patch.cover;
+  return ok('作品信息已更新。');
+}
+
+
+/* ------------------------------- 巡演 2.0 操作 ------------------------------- */
+
+/** 巡演中动态调整票价（记录调价历史；涨价过猛伤粉圈口碑，降价促销拉话题） */
+export function tourAdjustPriceAction(d: GameState, tourId: string, newPrice: number): ActionResult {
+  const t = d.tours.find((x) => x.id === tourId);
+  if (!t || (t.status !== 'rehearsal' && t.status !== 'active')) return fail('只能对筹备中或进行中的巡演调价');
+  const price = Math.round(Math.max(1, Math.min(t.suggestedPrice * 3, newPrice)));
+  const old = t.ticketPrice;
+  if (price === old) return fail('票价没有变化');
+  const artist = findArtistById(d, t.artistId);
+  t.ticketPrice = price;
+  (t.ticketHistory ??= []).push({ absWeek: d.date.absWeek, price });
+  if (t.ticketHistory.length > 60) t.ticketHistory.shift();
+  if (artist) {
+    if (price > old * 1.15) {
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) - 0.8, 0, 100);
+      artist.buzz = clamp((artist.buzz ?? 25) + 1.2, 0, 100);
+      news(d, `💸 ${artist.name}「${t.name}」临时涨价引粉丝不满`, 'info', `票价由 $${old} 上调至 $${price}（建议价 $${t.suggestedPrice}）：粉圈口碑 -0.8，话题度 +1.2；接下来上座率会随票价走高而承压。`, 'player', '💸');
+    } else if (price < old * 0.85) {
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.5, 0, 100);
+      artist.buzz = clamp((artist.buzz ?? 25) + 2.5, 0, 100);
+    }
+  }
+  return ok(`票价已调整为 $${price}（原价 $${old}，建议价 $${t.suggestedPrice}）：本周起按新票价结算上座与票房。`);
+}
+
+/** 更改演出姿态（全开麦 / 半开麦 / 假唱 / 划水），下一场起生效 */
+export function tourSetVocalModeAction(d: GameState, tourId: string, mode: 'live' | 'half' | 'lipsync' | 'slack'): ActionResult {
+  const t = d.tours.find((x) => x.id === tourId);
+  if (!t || (t.status !== 'rehearsal' && t.status !== 'active')) return fail('只能调整筹备中或进行中的巡演');
+  if (!VOCAL_MODE_LIST.includes(mode)) return fail('未知的演出姿态');
+  const old = t.vocalMode ?? 'live';
+  if (old === mode) return fail('演出姿态没有变化');
+  t.vocalMode = mode;
+  const vm = VOCAL_MODES[mode];
+  const artist = findArtistById(d, t.artistId);
+  news(d, `${vm.icon} ${artist?.name ?? '艺人'}「${t.name}」改为${vm.name}`, mode === 'live' ? 'good' : 'info', `演出姿态由「${VOCAL_MODES[old].name}」调整为「${vm.name}」：${vm.desc}`, 'player', vm.icon);
+  return ok(`演出姿态已改为「${vm.name}」：${vm.desc}`);
+}
+
+/** 给尚未开演的巡演签赞助商（预付金立即到账；口碑不达标或翻车会被撤资索赔） */
+export function tourSignSponsorAction(d: GameState, tourId: string, sponsorId: string): ActionResult {
+  const t = d.tours.find((x) => x.id === tourId);
+  if (!t || (t.status !== 'rehearsal' && t.status !== 'active')) return fail('只能为筹备中或进行中的巡演签赞助');
+  if (t.sponsor) return fail('该巡演已有赞助商，需先等合约结束或撤资');
+  const sp = tourSponsorById(sponsorId, d.date.year);
+  if (!sp) return fail('找不到该赞助商');
+  const artist = findArtistById(d, t.artistId);
+  if (sponsorId === 'lux' && (artist?.fame ?? 0) < 60) return fail('奢侈品集团要求艺人知名度 ≥ 60');
+  if (sponsorId === 'auto' && (artist?.fame ?? 0) < 45) return fail('汽车/科技冠名要求艺人知名度 ≥ 45');
+  t.sponsor = sp;
+  d.label.cash += sp.upfront; d.label.totalRevenue += sp.upfront;
+  t.companyRevenue += sp.upfront; t.companyProfit += sp.upfront;
+  news(d, `🤝 ${artist?.name ?? '艺人'}「${t.name}」签下赞助商「${sp.name}」`, 'money', `赞助合约：预付 $${sp.upfront.toLocaleString()}，每场固定 $${sp.perShow.toLocaleString()} + 口碑 ≥${sp.minRating} 分奖励 $${sp.bonusPerShow.toLocaleString()}。若假唱被抓或实时口碑崩盘，赞助商可撤资并索赔。`, 'player', sp.icon);
+  return ok(`已签下「${sp.name}」：预付 $${sp.upfront.toLocaleString()} 已到账，每场赞助 $${sp.perShow.toLocaleString()}。`);
+}
+
+/** 选定巡演录制场次与影像制作档位（供后续衍生现场 DVD；质量看被录制那一场的真实现场记录） */
+export function tourRecordShowAction(d: GameState, tourId: string, dateIndex: number, dvdTier: number): ActionResult {
+  const t = d.tours.find((x) => x.id === tourId);
+  if (!t || t.status === 'cancelled') return fail('找不到可录制的巡演');
+  const idx = Math.max(0, Math.min(t.totalDates - 1, Math.round(dateIndex)));
+  t.recorded = true; t.recordedShowIndex = idx; t.dvdTier = clamp(Math.round(dvdTier), 1, 3);
+  const venue = t.venues?.[idx] ?? `第 ${idx + 1} 场`;
+  return ok(`已选定第 ${idx + 1} 场（${venue}）为录制场，影像制作档位 ${t.dvdTier} 档。巡演结束后可在巡演页衍生发行现场 DVD。`);
+}
+
+
+/* ------------------------------- 作品扩展操作（MV / Remaster / 纪念版 / 混音专辑 / 影像作品） ------------------------------- */
+
+export function releaseLyricVideoAction(d: GameState, releaseId: string, tier: number): ActionResult {
+  const res = releaseLyricVideo(d, stateRng(d), releaseId, tier);
+  return res.ok ? ok(res.message ?? '歌词版先导已上线') : fail(res.error ?? '发行失败');
+}
+
+export function releaseOfficialMvAction(d: GameState, releaseId: string, tier: number, style?: string): ActionResult {
+  const res = releaseOfficialMv(d, stateRng(d), releaseId, tier, style);
+  return res.ok ? ok(res.message ?? '正式 MV 已上线') : fail(res.error ?? '发行失败');
+}
+
+export function remasterReleaseAction(d: GameState, releaseId: string): ActionResult {
+  const res = remasterRelease(d, stateRng(d), releaseId);
+  return res.ok ? ok(res.message ?? 'Remaster 已完成') : fail(res.error ?? '制作失败');
+}
+
+export function anniversaryReleaseAction(d: GameState, releaseId: string, focus?: 'demos' | 'remixes' | 'live' | 'all'): ActionResult {
+  const res = anniversaryRelease(d, stateRng(d), releaseId, focus);
+  return res.ok ? ok(res.message ?? '纪念版已推出') : fail(res.error ?? '制作失败');
+}
+
+export function releaseRemixAlbumAction(d: GameState, originalId: string, title?: string): ActionResult & { releaseId?: string } {
+  const res = releaseRemixAlbum(d, stateRng(d), originalId, title);
+  return res.ok ? { ok: true, message: res.message, releaseId: res.releaseId } : fail(res.error ?? '制作失败');
+}
+
+export function releaseTourDvdAction(d: GameState, tourId: string, opts: { title?: string; tier?: number; extras?: string[] } = {}): ActionResult & { releaseId?: string } {
+  const res = releaseTourDvd(d, stateRng(d), tourId, opts);
+  return res.ok ? { ok: true, message: res.message, releaseId: res.releaseId } : fail(res.error ?? '制作失败');
+}
+
+export function releaseVideoWorkAction(d: GameState, artistId: string, vtype: 'mv_collection' | 'documentary' | 'live_film', opts: { title?: string; tier?: number; extras?: string[] } = {}): ActionResult & { releaseId?: string } {
+  const res = releaseVideoWork(d, stateRng(d), artistId, vtype, opts);
+  return res.ok ? { ok: true, message: res.message, releaseId: res.releaseId } : fail(res.error ?? '制作失败');
+}
+
+
+/* ------------------------------- 全品类折扣 / 制作分账操作 ------------------------------- */
+
+export function startDiscountAction(d: GameState, opts: StartDiscountOpts): ActionResult {
+  const res = startDiscount(d, opts);
+  return res.ok ? ok(res.message ?? '折扣已启动') : fail(res.error ?? '折扣启动失败');
+}
+
+export function setProjectCreditAction(d: GameState, projectId: string, patch: CreditPatch): ActionResult {
+  const res = setProjectCredit(d, projectId, patch);
+  return res.ok ? ok(res.message ?? '分账已更新') : fail(res.error ?? '分账更新失败');
+}
+
+
+/* ------------------------------- 公司深化 / 艺人与视觉 操作 ------------------------------- */
+
+export function upgradeManufacturingAction(d: GameState): ActionResult {
+  const res = upgradeManufacturing(d);
+  return res.ok ? ok(res.message ?? '制造外包已升级') : fail(res.error ?? '升级失败');
+}
+
+export function startIdolShowAction(d: GameState, budgetLevel: number): ActionResult {
+  const res = startIdolShow(d, stateRng(d), budgetLevel);
+  return res.ok ? ok(res.message ?? '选秀已启动') : fail(res.error ?? '选秀启动失败');
+}
+
+export function dueDiligenceAction(d: GameState, targetId: string): ActionResult {
+  const res = dueDiligence(d, targetId);
+  return res.ok ? ok(res.message ?? '尽调完成') : fail(res.error ?? '尽调失败');
+}
+
+export function divestAcquisitionAction(d: GameState, acqId: string): ActionResult {
+  const res = divestAcquisition(d, acqId);
+  return res.ok ? ok(res.message ?? '资产已出售') : fail(res.error ?? '处置失败');
+}
+
+export function changePersonaAction(d: GameState, artistId: string, personaId: string, newGenre?: any): ActionResult {
+  const res = changePersona(d, stateRng(d), artistId, personaId, newGenre);
+  return res.ok ? ok(res.message ?? '转型完成') : fail(res.error ?? '转型失败');
+}
+
+export function doAppearanceAction(d: GameState, artistId: string, typeId: string): ActionResult {
+  const res = doAppearance(d, stateRng(d), artistId, typeId);
+  return res.ok ? ok(res.message ?? '活动结束') : fail(res.error ?? '活动失败');
+}
+
+
+/* ------------------------------- 乐评生态操作：买软文 / 刷分 ------------------------------- */
+
+export function buySoftArticleAction(d: GameState, releaseId: string): ActionResult {
+  const res = buySoftArticle(d, stateRng(d), releaseId);
+  return res.ok ? ok(res.message ?? '软文已投放') : fail(res.error ?? '操作失败');
+}
+
+export function brushScoreAction(d: GameState, releaseId: string): ActionResult {
+  const res = brushScore(d, stateRng(d), releaseId);
+  return res.ok ? ok(res.message ?? '刷分完成') : fail(res.error ?? '操作失败');
+}
+
+
+/* ------------------------------- 冲榜工具箱操作 ------------------------------- */
+
+export function useChartToolAction(d: GameState, releaseId: string, toolId: ChartToolId): ActionResult {
+  const res = useChartTool(d, stateRng(d), releaseId, toolId);
+  return res.ok ? ok(res.message ?? '操作成功') : fail(res.error ?? '操作失败');
+}
+
+
+/* ------------------------------- 渠道与平台合约操作 ------------------------------- */
+
+export function signChannelDealAction(d: GameState, kind: ChannelKind, id: string): ActionResult {
+  const res = signChannelDeal(d, kind, id);
+  return res.ok ? ok(res.message ?? '渠道合约已生效') : fail(res.error ?? '签约失败');
+}
+
+
+/* ------------------------------- 实体制造与库存操作 ------------------------------- */
+
+export function pressingOrderAction(d: GameState, releaseId: string, qtyMode: 'half' | 'full' | 'custom', customQty?: number): ActionResult {
+  const res = pressingOrder(d, releaseId, qtyMode, customQty);
+  return res.ok ? ok(res.message ?? '追单已下达') : fail(res.error ?? '追单失败');
+}
+
+export function clearanceStockAction(d: GameState, releaseId: string): ActionResult {
+  const res = clearanceStock(d, releaseId);
+  return res.ok ? ok(res.message ?? '清仓已开启') : fail(res.error ?? '清仓失败');
+}
+
+
+/* ------------------------------- 选秀练习生养成操作 ------------------------------- */
+
+export function trainIdolGraduateAction(d: GameState, gradId: string, kind: 'vocal' | 'dance' | 'image' | 'variety'): ActionResult {
+  const res = trainIdolGraduate(d, stateRng(d), gradId, kind);
+  return res.ok ? ok(res.message ?? '训练完成') : fail(res.error ?? '训练失败');
+}
+
+export function sendGraduateToScoutAction(d: GameState, gradId: string): ActionResult {
+  const res = sendGraduateToScout(d, gradId);
+  return res.ok ? ok(res.message ?? '已送入星探名单') : fail(res.error ?? '操作失败');
+}
+
+
+/* ------------------------------- 日本企划（独立连发企划） ------------------------------- */
+export function createJapanPlanAction(d: GameState, input: JapanPlanInput): ActionResult {
+  const res = createJapanPlan(d, stateRng(d), input);
+  return res.ok ? ok(res.message ?? '日本连发企划已启动') : fail(res.error ?? '启动日本连发企划失败');
+}
+
+export function cancelJapanPlanAction(d: GameState, planId: string): ActionResult {
+  const res = cancelJapanPlan(d, planId);
+  return res.ok ? ok(res.message ?? '已取消日本连发企划') : fail(res.error ?? '取消失败');
+}
+
+
+/* ------------------------------- 限定组合 ------------------------------- */
+export function createUnitAction(d: GameState, input: { name?: string; memberIds: string[]; weeks?: number }): ActionResult {
+  const res = createUnit(d, input);
+  return res.ok ? ok(res.message ?? '限定组合已成立') : fail(res.error ?? '成立限定组合失败');
+}
+
+export function disbandUnitAction(d: GameState, unitId: string): ActionResult {
+  const res = disbandUnit(d, unitId);
+  return res.ok ? ok(res.message ?? '限定组合已解散') : fail(res.error ?? '解散失败');
+}
+
+export function recordUnitSingleAction(d: GameState, unitId: string, title?: string): ActionResult {
+  const res = recordUnitSingle(d, stateRng(d), unitId, title);
+  return res.ok ? ok(res.message ?? '限定单曲已录制完成') : fail(res.error ?? '录制限定单曲失败');
+}

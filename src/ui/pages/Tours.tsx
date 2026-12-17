@@ -1,0 +1,596 @@
+/* 巡演与周边页：现实场馆巡演筹办/预测/进行中/历史 + 周边产品上架与销量 */
+import React, { useMemo, useState } from 'react';
+import { useStore, reportResult } from '../../store';
+import type { Tour, TourParams, TourPurpose, TourTier, TourVocalMode } from '../../game/types';
+import { TOUR_TIERS, PRODUCTION_LEVELS, tourTierAvailable, canCompanyTour, suggestedTicketPrice, forecastTour, defaultTourParams, prodLevelDef, VOCAL_MODES, VOCAL_MODE_LIST, TOUR_PURPOSES, tourSponsorsForYear, tourPurposeDef } from '../../game/tours';
+import { getVenuePool } from '../../game/venues';
+import { REGIONS, regionPopOf } from '../../game/global';
+import { GENRE_MAP } from '../../game/genres';
+import { startTourAction, cancelTourAction, startMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction } from '../../game/actions';
+import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, merchUnitCost, merchShareFor } from '../../game/extras';
+import { dollarScale } from '../../game/eras';
+import { Avatar, Modal, Seg, Stars, Bar, fmtMoney, fmtNum, fmtFans, CoverArt } from '../components';
+import { TourDvdButton } from '../WorkExtras';
+
+type Tab = 'tours' | 'merch';
+
+export function ToursPage() {
+  const { state } = useStore();
+  const [tab, setTab] = useState<Tab>('tours');
+  const [showCreate, setShowCreate] = useState(false);
+  const [showMerch, setShowMerch] = useState(false);
+  const [createArtist, setCreateArtist] = useState<string | undefined>(undefined);
+  const [merchArtist, setMerchArtist] = useState<string | undefined>(undefined);
+  if (!state) return null;
+  const s = state;
+  const active = s.tours.filter((t) => t.status === 'active' || t.status === 'rehearsal');
+  const history = s.tours.filter((t) => t.status === 'completed' || t.status === 'cancelled').slice().reverse();
+  const totalAttendance = history.reduce((t, x) => t + x.totalAttendance, 0);
+  const totalProfit = history.reduce((t, x) => t + x.companyProfit, 0);
+
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h2>🎫 巡演与周边</h2>
+          <div className="sub">在现实场馆里开巡演（纽约 Madison Square Garden、伦敦 Wembley、东京巨蛋、首尔 KSPO Dome、墨西哥城 Estadio Azteca……），或上架周边产品把死忠变成现金流</div>
+        </div>
+        <div className="grow" />
+        <div className="seg">
+          <button className={tab === 'tours' ? 'on' : ''} onClick={() => setTab('tours')}>🎤 巡演</button>
+          <button className={tab === 'merch' ? 'on' : ''} onClick={() => setTab('merch')}>🧢 周边商品</button>
+        </div>
+        {tab === 'tours' ? <button className="btn primary" onClick={() => { setCreateArtist(s.artists.find((a) => canCompanyTour(a))?.id); setShowCreate(true); }}>＋ 筹办新巡演</button> : <button className="btn primary" onClick={() => { setMerchArtist(s.artists[0]?.id); setShowMerch(true); }}>＋ 上架周边产品</button>}
+      </div>
+
+      {tab === 'tours' && (
+        <>
+          <div className="grid g4" style={{ marginBottom: 14 }}>
+            <div className="kpi"><div className="k">进行中 / 已排定巡演</div><div className="v">{active.length} 轮</div><div className="s">排练或演出中</div></div>
+            <div className="kpi"><div className="k">历史总观众</div><div className="v">{fmtNum(totalAttendance)}</div><div className="s">人次</div></div>
+            <div className="kpi"><div className="k">公司巡演累计净利</div><div className="v">{fmtMoney(totalProfit)}</div><div className="s">按合约分成（全约/经纪约由公司经营）</div></div>
+            <div className="kpi"><div className="k">已收官巡演</div><div className="v">{history.filter((x) => x.status === 'completed').length} 轮</div><div className="s">历史平均评分 {history.length ? (history.reduce((t, x) => t + x.avgRating, 0) / history.length).toFixed(0) : '—'}</div></div>
+          </div>
+
+          {active.length === 0 && <div className="empty" style={{ marginBottom: 14 }}>目前没有正在进行的巡演。点击右上角「筹办新巡演」，先看看预测再决定场馆档次、舞美与票价吧！</div>}
+          {active.map((t) => <ActiveTourCard key={t.id} tour={t} />)}
+
+          <div className="card" style={{ marginTop: 14 }}>
+            <div className="card-title">📜 巡演历史</div>
+            {history.length === 0 && <div className="empty">还没有已完成的巡演。</div>}
+            {history.slice(0, 12).map((t) => (
+              <div key={t.id} className="list-row" style={{ alignItems: 'flex-start' }}>
+                <span style={{ fontSize: 18 }}>{t.status === 'completed' ? '🏟️' : '🚫'}</span>
+                <div className="grow">
+                  <div className="row wrap" style={{ gap: 6 }}><b>{t.name}</b><span className="chip">{TOUR_TIERS[t.tier].name}</span><span className="chip">{t.createdYear} 年</span><span className={`chip ${t.status === 'completed' ? 'green' : 'red'}`}>{t.status === 'completed' ? '圆满收官' : '已取消'}</span>{t.regions?.length > 0 && <span className="chip blue">{t.regions.map((r) => REGIONS.find((x) => x.id === r)?.name ?? r).join('、')}</span>}</div>
+                  <div className="tiny muted">共 {t.totalDates} 场（取消 {t.cancelledShows} 场）· 观众 {fmtNum(t.totalAttendance)} 人次 · 平均评分 {t.avgRating.toFixed(0)} · 总票房 {fmtMoney(t.totalGross)} · 公司净利 {fmtMoney(t.companyProfit)} · 舞美 {prodLevelDef(t.productionLevel).name}</div>
+                  {t.venues && t.venues.length > 0 && <div className="tiny muted">代表场馆：{Array.from(new Set(t.venues)).slice(0, 5).join('、')}{new Set(t.venues).size > 5 ? ' 等' : ''}</div>}
+                  <div className="row wrap" style={{ gap: 6, marginTop: 5, alignItems: 'center' }}>
+                    <span className="chip">实时口碑 {Math.round(t.liveRep ?? 0)}</span>
+                    <span className="chip">{tourPurposeDef(t.purpose).icon} {tourPurposeDef(t.purpose).name}</span>
+                    <TourDvdButton tour={t} />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="notice" style={{ marginTop: 12 }}>
+            💡 <b>巡演规则</b>：5 种规格（俱乐部/剧院/体育馆/体育场/驻场）；舞美 1–10 档各有成本、票价溢价、现场评分与吸引力；可自定场次、票价、制作规格、嘉宾（none / 同厂牌新人 / 大牌）、排练周数与延迟开局。每周结算上座、票房、周边、评分、粉丝转化与状态，体力过低或严重状态会临时取消场次。仅<b>全约(360)</b>与<b>经纪约</b>由公司经营巡演并按合约分成；唱片约/发行授权约的巡演由艺人自理，公司无经营权。可勾选海外地区：当地欢迎度与口味决定海外站加成，选中的地区会加入真实当地场馆（如日本武道馆、东京巨蛋、大阪京瓷巨蛋、首尔 KSPO Dome、伦敦 The O2、温布利球场等）；有当地合作/分公司更可进一步提升号召力。去日本巡演还会涨「卖气」。
+          </div>
+        </>
+      )}
+
+      {tab === 'merch' && <MerchView onOpenCreate={(aid) => { setMerchArtist(aid); setShowMerch(true); }} />}
+
+      {showCreate && <TourCreateModal initialArtistId={createArtist} onClose={() => setShowCreate(false)} />}
+      {showMerch && <MerchCreateModal initialArtistId={merchArtist} onClose={() => setShowMerch(false)} />}
+    </div>
+  );
+}
+
+/* ------------------------------- 进行中的巡演卡片 ------------------------------- */
+
+function ActiveTourCard({ tour }: { tour: Tour }) {
+  const { state, perform } = useStore();
+  const s = state!;
+  const artist = s.artists.find((a) => a.id === tour.artistId);
+  const def = TOUR_TIERS[tour.tier];
+  const nextVenues = tour.venues?.slice(tour.datesDone, Math.min(tour.totalDates, tour.datesDone + def.showsPerWeek)) ?? [];
+  const [open, setOpen] = useState(false);
+  if (!artist) return null;
+  const pctDone = tour.totalDates > 0 ? (tour.datesDone / tour.totalDates) * 100 : 0;
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <div className="row top wrap" style={{ gap: 12 }}>
+        <Avatar look={artist.look} size={56} />
+        <div className="grow">
+          <div className="row wrap" style={{ gap: 6 }}>
+            <span className="artist-name" style={{ fontSize: 18 }}>{tour.name}</span>
+            <span className="chip red">{def.icon} {def.name}</span>
+            <span className={`chip ${tour.status === 'rehearsal' ? 'gold' : 'green'}`}>{tour.status === 'rehearsal' ? (s.date.absWeek < tour.startAbsWeek ? `已预约 · ${tour.startAbsWeek - s.date.absWeek} 周后开始排练` : `排练中 · 剩 ${tour.rehearsalLeft} 周`) : '演出进行中'}</span>
+            <span className="chip">{tour.regions?.length ? `美国 + ${tour.regions.map((r) => REGIONS.find((x) => x.id === r)?.name ?? r).join('、')}` : '美国本土'}</span>
+            <span className="chip">舞美 {tour.productionLevel}/10 · {prodLevelDef(tour.productionLevel).name}</span>
+            <span className="chip">{tourPurposeDef(tour.purpose).icon} {tourPurposeDef(tour.purpose).name}</span>
+            <span className={`chip ${tour.liveRep != null && tour.liveRep < 60 ? 'red' : tour.liveRep != null && tour.liveRep >= 75 ? 'green' : ''}`}>🎙️ 实时口碑 {tour.liveRep != null ? Math.round(tour.liveRep) : '—'}</span>
+            <span className="chip">{VOCAL_MODES[tour.vocalMode ?? 'live'].icon} {VOCAL_MODES[tour.vocalMode ?? 'live'].name}</span>
+            {tour.sponsor && <span className="chip gold">{tour.sponsor.icon} 赞助：{tour.sponsor.name}</span>}
+            {tour.supportName && <span className="chip">暖场：{tour.supportName}</span>}
+          </div>
+          <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>
+            <span className="chip">🎫 票价 {fmtMoney(tour.ticketPrice, false)}（建议 {fmtMoney(tour.suggestedPrice, false)}）</span>
+            <span className="chip">📅 {tour.datesDone} / {tour.totalDates} 场 · 第 {tour.weeksDone} / {tour.totalWeeks} 周</span>
+            <span className="chip">👥 观众 {fmtNum(tour.totalAttendance)}</span>
+            <span className="chip">⭐ 现场评分 {tour.avgRating > 0 ? tour.avgRating.toFixed(0) : '—'}</span>
+            <span className="chip">票房 {fmtMoney(tour.totalGross)}</span>
+            <span className={`chip ${tour.companyProfit >= 0 ? 'green' : 'red'}`}>公司净利 {fmtMoney(tour.companyProfit)}</span>
+            {tour.cancelledShows > 0 && <span className="chip red">取消 {tour.cancelledShows} 场</span>}
+          </div>
+          <div style={{ marginTop: 8 }}><Bar value={pctDone} color="#b5442c" /><div className="tiny muted" style={{ marginTop: 2 }}>已完成 {tour.datesDone}/{tour.totalDates} 场（{pctDone.toFixed(0)}%）</div></div>
+          {tour.status !== 'rehearsal' || s.date.absWeek >= tour.startAbsWeek ? (
+            <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+              <span className="small muted">接下来场馆：</span>
+              {nextVenues.length > 0 ? nextVenues.map((v, i) => <span key={i} className="chip gold">🏟️ {v}</span>) : <span className="chip">即将收官</span>}
+            </div>
+          ) : (
+            <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+              <span className="small muted">已排定场馆（{tour.venues?.length ?? 0} 场）：</span>
+              {(tour.venues ?? []).slice(0, 6).map((v, i) => <span key={i} className="chip gold">🏟️ {v}</span>)}{(tour.venues?.length ?? 0) > 6 && <span className="chip">…等 {tour.venues!.length} 场</span>}
+            </div>
+          )}
+          <TourLiveControls tour={tour} />
+          <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+            <button className="btn tiny" onClick={() => setOpen((v) => !v)}>📜 {open ? '收起' : '查看'}每周 / 逐场记录（{tour.weeklyLog.length} 周 · {tour.showLogs?.length ?? 0} 场）</button>
+            {tour.status !== 'completed' && <button className="btn tiny ghost" onClick={() => { if (confirm(`确定取消「${tour.name}」剩余演出吗？已售门票将退票并影响口碑。`)) reportResult(perform((d) => cancelTourAction(d, tour.id))); }}>取消剩余巡演</button>}
+          </div>
+        </div>
+      </div>
+      {open && (
+        <div style={{ marginTop: 10, maxHeight: 260, overflowY: 'auto' }}>
+          <table className="plain">
+            <thead><tr><th>周</th><th>场馆</th><th className="right">场次</th><th className="right">观众</th><th className="right">上座率</th><th className="right">评分</th><th className="right">总票房</th><th className="right">公司净利</th></tr></thead>
+            <tbody>
+              {tour.weeklyLog.slice().reverse().map((w, i) => (
+                <tr key={i}>
+                  <td>{w.year}·W{w.week}</td>
+                  <td className="small">{w.venues && w.venues.length ? w.venues.join(' / ') : (w.year && w.dates ? '—' : '—')}</td>
+                  <td className="right mono">{w.dates}{w.cancelled ? `（取消${w.cancelled}）` : ''}</td>
+                  <td className="right mono">{fmtNum(w.attendance)}</td>
+                  <td className="right mono">{(w.capacityFill * 100).toFixed(0)}%</td>
+                  <td className="right mono">{w.avgRating}</td>
+                  <td className="right mono">{fmtMoney(w.gross)}</td>
+                  <td className="right mono" style={{ color: w.companyProfit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(w.companyProfit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="section-label" style={{ marginTop: 10 }}>🎤 逐场记录（被录制场次的现场情况将决定衍生 DVD 的质量）</div>
+          {(tour.showLogs ?? []).length === 0 ? <div className="empty">尚未开演，暂无逐场记录。</div> : (
+            <table className="plain">
+              <thead><tr><th>场次</th><th>场馆</th><th className="right">上座率</th><th className="right">观众</th><th className="right">现场评分</th><th>姿态</th><th>事件 / 备注</th></tr></thead>
+              <tbody>
+                {(tour.showLogs ?? []).slice().reverse().map((g) => (
+                  <tr key={g.dateIndex} style={tour.recorded && tour.recordedShowIndex === g.dateIndex ? { background: 'rgba(181,68,44,.08)' } : undefined}>
+                    <td className="mono">#{g.dateIndex + 1}{tour.recorded && tour.recordedShowIndex === g.dateIndex ? ' 🎥' : ''}</td>
+                    <td className="small">{g.venue ?? '—'}</td>
+                    <td className="right mono">{(g.capacityFill * 100).toFixed(0)}%</td>
+                    <td className="right mono">{fmtNum(g.attendance)}</td>
+                    <td className="right mono b">{g.rating}</td>
+                    <td className="small">{VOCAL_MODES[g.vocalMode].icon} {VOCAL_MODES[g.vocalMode].name}</td>
+                    <td className="small">{g.incident ? <span style={{ color: 'var(--bad)' }}>⚠️ </span> : null}{g.note ?? (g.incident ? '翻车事件' : '—')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------- 巡演 2.0 实时操盘（姿态 / 动态调价 / 赞助 / 录制场） ------------------------------- */
+
+function TourLiveControls({ tour }: { tour: Tour }) {
+  const { state, perform, toast } = useStore();
+  const s = state!;
+  const artist = s.artists.find((a) => a.id === tour.artistId);
+  const [priceInput, setPriceInput] = useState<number>(tour.ticketPrice);
+  const [showIdx, setShowIdx] = useState<number>(tour.recordedShowIndex ?? Math.min(tour.totalDates - 1, tour.datesDone));
+  const [dvdTier, setDvdTier] = useState<number>(tour.dvdTier ?? 2);
+  const [sponsorId, setSponsorId] = useState<string>('');
+  const sponsors = tourSponsorsForYear(s.date.year);
+  const live = tour.status === 'active' || tour.status === 'rehearsal';
+  if (!live) return null;
+  const vm = VOCAL_MODES[tour.vocalMode ?? 'live'];
+  const act = (fn: (d: any) => any) => { reportResult(perform((d) => fn(d) as any)); };
+  return (
+    <div className="card flat" style={{ padding: '9px 11px', background: 'var(--card-2)', marginTop: 8 }}>
+      <div className="tiny muted" style={{ marginBottom: 6 }}>🎛️ 巡演实时操盘（改动从下一场 / 下周结算起生效）</div>
+      <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+        <span className="small b">演出姿态</span>
+        {VOCAL_MODE_LIST.map((m) => (
+          <button key={m} className={`opt-btn ${(tour.vocalMode ?? 'live') === m ? 'sel' : ''}`} title={VOCAL_MODES[m].desc} onClick={() => { if ((tour.vocalMode ?? 'live') !== m) act((d) => tourSetVocalModeAction(d, tour.id, m)); }}>
+            {VOCAL_MODES[m].icon} {VOCAL_MODES[m].name}
+          </button>
+        ))}
+        <span className="tiny muted">{vm.desc}</span>
+      </div>
+      <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+        <span className="small b">动态票价</span>
+        <div className="stepper"><button onClick={() => setPriceInput(Math.max(1, Math.round(priceInput * 0.92)))}>−</button><span>{fmtMoney(priceInput, false)}</span><button onClick={() => setPriceInput(Math.round(priceInput * 1.08))}>＋</button></div>
+        <button className="btn tiny primary" disabled={priceInput === tour.ticketPrice} onClick={() => { const np = priceInput; act((d) => tourAdjustPriceAction(d, tour.id, np)); }}>确认调价</button>
+        <span className="tiny muted">建议价 {fmtMoney(tour.suggestedPrice, false)} · 已调价 {(tour.ticketHistory?.length ?? 1) - 1} 次（涨价 &gt;15% 伤粉圈口碑，降价 &gt;15% 拉话题与上座）</span>
+      </div>
+      <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+        <span className="small b">赞助商</span>
+        {tour.sponsor ? (
+          <span className="small">{tour.sponsor.icon} <b>{tour.sponsor.name}</b>：每场 {fmtMoney(tour.sponsor.perShow)} + 口碑≥{tour.sponsor.minRating} 奖励 {fmtMoney(tour.sponsor.bonusPerShow)}（实时口碑低于 {tour.sponsor.minRating - 12} 或假唱被抓将撤资/索赔）</span>
+        ) : (
+          <>
+            <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={sponsorId} onChange={(e) => setSponsorId(e.target.value)}>
+              <option value="">选择赞助商…</option>
+              {sponsors.map((sp) => <option key={sp.id} value={sp.id} disabled={!!artist && ((sp.id === 'lux' && artist.fame < 60) || (sp.id === 'auto' && artist.fame < 45))}>{sp.icon} {sp.name} · 预付 {fmtMoney(sp.upfront)} · 每场 {fmtMoney(sp.perShow)} · 口碑≥{sp.minRating}</option>)}
+            </select>
+            <button className="btn tiny primary" disabled={!sponsorId} onClick={() => { const id = sponsorId; act((d) => tourSignSponsorAction(d, tour.id, id)); }}>签约</button>
+            <span className="tiny muted">{sponsors.find((x) => x.id === sponsorId)?.desc ?? '赞助商预付金立即到账，每场按口碑达标发奖励'}</span>
+          </>
+        )}
+      </div>
+      <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+        <span className="small b">录制场次</span>
+        <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={showIdx} onChange={(e) => setShowIdx(Number(e.target.value))}>
+          {Array.from({ length: tour.totalDates }, (_, i) => (
+            <option key={i} value={i}>第 {i + 1} 场 · {tour.venues?.[i] ?? `城市 ${i + 1}`}{i < tour.datesDone ? '（已演）' : ''}</option>
+          ))}
+        </select>
+        <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={dvdTier} onChange={(e) => setDvdTier(Number(e.target.value))}>
+          <option value={1}>影像档位 1 · 基础多机位</option>
+          <option value={2}>影像档位 2 · 专业院线级</option>
+          <option value={3}>影像档位 3 · 电影级大制作</option>
+        </select>
+        <button className="btn tiny" onClick={() => { act((d) => tourRecordShowAction(d, tour.id, showIdx, dvdTier)); }}>{tour.recorded ? '更改录制场' : '🎥 选定录制场'}</button>
+        <span className="tiny muted">{tour.recorded ? `已选：第 ${(tour.recordedShowIndex ?? 0) + 1} 场 · ${tour.venues?.[tour.recordedShowIndex ?? 0] ?? ''} · 档位 ${tour.dvdTier ?? 2}${(tour.showLogs ?? []).some((g) => g.dateIndex === tour.recordedShowIndex) ? '（该场已演出，可在巡演收官后衍生现场 DVD）' : '（尚未演出，录制会保留该场现场记录）'}` : '选定一场作为现场影像录制场：DVD 质量取决于那一晚的真实表现（评分/观众气氛/姿态/是否翻车）+ 影像档位 + 附加内容'}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------- 筹办巡演向导 ------------------------------- */
+
+function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: string; onClose: () => void }) {
+  const s = useStore((st) => st.state)!;
+  const { perform, toast } = useStore();
+  const eligible = s.artists.filter((a) => canCompanyTour(a));
+  const [artistId, setArtistId] = useState<string>(initialArtistId && eligible.some((a) => a.id === initialArtistId) ? initialArtistId : (eligible[0]?.id ?? s.artists[0]?.id ?? ''));
+  const artist = s.artists.find((a) => a.id === artistId);
+  const [tier, setTier] = useState<TourTier>('club');
+  const [totalDates, setTotalDates] = useState(10);
+  const [ticketPrice, setTicketPrice] = useState(30);
+  const [productionLevel, setProductionLevel] = useState(4);
+  const [supportAct, setSupportAct] = useState<'none' | 'label' | 'star'>('none');
+  const [rehearsalWeeks, setRehearsalWeeks] = useState(1);
+  const [startDelayWeeks, setStartDelayWeeks] = useState(0);
+  const [regions, setRegions] = useState<string[]>([]);
+  const [name, setName] = useState('');
+  const [purpose, setPurpose] = useState<TourPurpose>('era');
+  const [vocalMode, setVocalMode] = useState<TourVocalMode>('live');
+  const [sponsorId, setSponsorId] = useState<string>('');
+
+  const def = TOUR_TIERS[tier];
+  const scale = dollarScale(s.date.year);
+  const avail = artist ? tourTierAvailable(tier, s.date.year, artist) : { ok: false, reason: '请选择艺人' };
+  const params: TourParams | null = useMemo(() => {
+    if (!artist) return null;
+    return { artistId: artist.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, name: name || undefined, purpose, vocalMode, sponsor: sponsorId ? ({ id: sponsorId } as any) : null };
+  }, [artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, name, purpose, vocalMode, sponsorId]);
+  const fc = useMemo(() => artist && params ? forecastTour(s, artist, params) : null, [s, artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions.join(','), name, purpose, vocalMode, sponsorId]);
+  if (!artist) return <Modal title="筹办新巡演" onClose={onClose}><div className="empty">还没有可筹办巡演的艺人。请先签约艺人（唱片约/发行授权约艺人巡演由艺人自理，公司无经营权）。</div></Modal>;
+
+  const pickTier = (t: TourTier) => {
+    setTier(t);
+    const p = defaultTourParams(s, artist, t);
+    setTotalDates(p.totalDates);
+    setTicketPrice(suggestedTicketPrice(t, s.date.year, artist, productionLevel));
+    const oldSpw = TOUR_TIERS[t].showsPerWeek; void oldSpw;
+  };
+  const pickProd = (lv: number) => { setProductionLevel(lv); setTicketPrice(suggestedTicketPrice(tier, s.date.year, artist, lv)); };
+  const toggleRegion = (id: string) => setRegions((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  const submit = () => {
+    if (!params) return;
+    if (ticketPrice < 1) { toast('票价至少为 1 美元', 'bad'); return; }
+    if (supportAct === 'label' && s.artists.filter((a) => a.id !== artist.id && a.contract.type !== 'management').length === 0) { toast('厂牌里没有其他可以暖场的艺人', 'bad'); return; }
+    const res = perform((d) => startTourAction(d, params) as any);
+    if (reportResult(res)) onClose();
+  };
+  const usPreview = getVenuePool('us', tier);
+  const more = regions.length > 0;
+  return (
+    <Modal title="🎫 筹办新巡演" sub="现实场馆、舞美 10 档、海外站与预测：先算清楚再开票" icon="🎫" size="wide" onClose={onClose}
+      footer={<><div className="grow small muted">{fc?.ok ? `预测：平均上座 ${(fc.fillAvg * 100).toFixed(0)}% · 观众 ${fmtNum(fc.attendance)} · 总票房 ${fmtMoney(fc.gross)} · 公司收入 ${fmtMoney(fc.companyRevenue)} · 成本 ${fmtMoney(fc.costs)} · 公司净利 ${fmtMoney(fc.companyProfit)}` : (fc?.error ?? avail.reason ?? '')}</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary big" disabled={!fc?.ok} onClick={submit}>🎤 正式启动巡演</button></>}>
+      <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr', gap: 16 }}>
+        <div className="col">
+          <div className="field">
+            <label>选择艺人（仅全约(360) / 经纪约由公司经营巡演，并享有合约分成）</label>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {s.artists.map((a) => {
+                const ok = canCompanyTour(a);
+                return <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''} ${ok ? '' : 'disabled'}`} style={{ padding: '5px 9px' }} disabled={!ok} title={ok ? '' : '该艺人签的是唱片约/发行授权约，巡演由艺人自理'} onClick={() => { setArtistId(a.id); setName(''); }}>
+                  <div className="row" style={{ gap: 6 }}><Avatar look={a.look} size={26} /><div><div className="pick-title" style={{ fontSize: 12 }}>{a.name}</div><div className="tiny muted">知名度 {Math.round(a.fame)} · 舞台 {Math.round(a.stats.stage)}{a.tourId ? ' · 已在巡演' : ''}</div></div></div>
+                </button>;
+              })}
+            </div>
+            {!canCompanyTour(artist) && <div className="notice warn small">该艺人签的是唱片约/发行授权约，巡演由艺人自理，公司没有巡演经营权与分成。</div>}
+            {eligible.length === 0 && <div className="tiny muted">目前没有可经营的艺人：唱片约/发行授权约的巡演由艺人自己办。签全约(360)或经纪约后可由公司筹办。</div>}
+          </div>
+
+          <div>
+            <div className="section-label">巡演规格</div>
+            <div className="grid g5" style={{ gap: 6 }}>
+              {(Object.keys(TOUR_TIERS) as TourTier[]).map((t) => {
+                const d = TOUR_TIERS[t]; const av = tourTierAvailable(t, s.date.year, artist);
+                return (
+                  <button key={t} className={`pick-card ${tier === t ? 'sel' : ''} ${av.ok ? '' : 'disabled'}`} style={{ padding: '7px 8px' }} title={av.reason ?? d.desc} disabled={!av.ok && tier !== t} onClick={() => pickTier(t)}>
+                    <div className="pick-title" style={{ fontSize: 12 }}>{d.icon} {d.name}</div>
+                    <div className="pick-desc" style={{ fontSize: 10.5 }}>{d.capacity.toLocaleString()} 人场 · {d.minDates}–{d.maxDates} 场<br />名气≥{d.minFame}{d.from > 1950 ? ` · ${d.from} 年起` : ''}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 4 }}>{def.desc}</div>
+          </div>
+          <div className="grid g3" style={{ gap: 10 }}>
+            <div className="field"><label>总场次（{def.minDates}–{def.maxDates}，每周 {def.showsPerWeek} 场）</label>
+              <div className="stepper"><button onClick={() => setTotalDates(Math.max(def.minDates, totalDates - 1))}>−</button><span>{totalDates} 场</span><button onClick={() => setTotalDates(Math.min(def.maxDates, totalDates + 1))}>＋</button></div>
+              <div className="tiny muted">预计 {Math.ceil(totalDates / def.showsPerWeek)} 周演出{tourTierAvailable(tier, s.date.year, artist).reason ? ` · ${tourTierAvailable(tier, s.date.year, artist).reason}` : ''}</div>
+            </div>
+            <div className="field"><label>自定票价（建议价 {fmtMoney(fc?.suggestedPrice ?? ticketPrice, false)}）</label>
+              <div className="stepper"><button onClick={() => setTicketPrice(Math.max(1, Math.round(ticketPrice * 0.92)))}>−</button><span>{fmtMoney(ticketPrice, false)}</span><button onClick={() => setTicketPrice(Math.round(ticketPrice * 1.08))}>＋</button></div>
+              <div className="tiny muted">票价高于建议价 45% 会掉粉圈口碑；远低于建议价更容易售罄、死忠转化更好但赚得少。</div>
+            </div>
+            <div className="field"><label>排练周数（0–3 周）</label>
+              <div className="stepper"><button onClick={() => setRehearsalWeeks(Math.max(0, rehearsalWeeks - 1))}>−</button><span>{rehearsalWeeks} 周</span><button onClick={() => setRehearsalWeeks(Math.min(3, rehearsalWeeks + 1))}>＋</button></div>
+              <div className="tiny muted">排练每周花制作费 18%，提升现场评分与上座；0 周则立即开跑。</div>
+            </div>
+          </div>
+          <div className="grid g3" style={{ gap: 10 }}>
+            <div className="field"><label>延迟开局（预约）</label>
+              <div className="stepper"><button onClick={() => setStartDelayWeeks(Math.max(0, startDelayWeeks - 1))}>−</button><span>{startDelayWeeks} 周后</span><button onClick={() => setStartDelayWeeks(Math.min(26, startDelayWeeks + 1))}>＋</button></div>
+            </div>
+            <div className="field"><label>嘉宾</label>
+              <Seg options={[{ value: 'none', label: '无' }, { value: 'label', label: '同厂牌新人' }, { value: 'star', label: '大牌（更贵）' }]} value={supportAct} onChange={(v) => setSupportAct(v as any)} />
+            </div>
+            <div className="field"><label>巡演名称（可选）</label>
+              <input className="input" value={name} maxLength={30} placeholder={`${artist.name} ${s.date.year} ${tier === 'residency' ? '驻场秀' : '巡演'}`} onChange={(e) => setName(e.target.value)} />
+            </div>
+          </div>
+
+          <div>
+            <div className="section-label">舞美制作规格（1–10 档）</div>
+            <div className="row wrap" style={{ gap: 5 }}>
+              {PRODUCTION_LEVELS.map((p) => (
+                <button key={p.level} className={`opt-btn ${productionLevel === p.level ? 'sel' : ''}`} style={{ padding: '3px 8px', fontSize: 11.5 }} title={p.desc} onClick={() => pickProd(p.level)}>{p.level} {p.name}</button>
+              ))}
+            </div>
+            <div className="notice small" style={{ marginTop: 6 }}>
+              <b>{prodLevelDef(productionLevel).level} 档 · {prodLevelDef(productionLevel).name}</b>：{prodLevelDef(productionLevel).desc} 成本 ×{prodLevelDef(productionLevel).costMult} · 票价溢价 ×{prodLevelDef(productionLevel).priceMult} · 评分 {prodLevelDef(productionLevel).ratingBonus >= 0 ? '+' : ''}{prodLevelDef(productionLevel).ratingBonus} · 吸引力 ×{prodLevelDef(productionLevel).demandMult} · 话题 +{prodLevelDef(productionLevel).buzzBonus}
+            </div>
+          </div>
+
+          <div>
+            <div className="section-label">巡演性质：Era 巡演 / 独立巡演 / 隐退 Farewell 巡演</div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {TOUR_PURPOSES.map((pp) => {
+                const lockReason = pp.id === 'farewell' && !(artist.age >= 42 || artist.fame >= 55) ? '隐退巡演需要年满 42 岁或知名度 ≥ 55' : '';
+                return <button key={pp.id} className={`opt-btn ${purpose === pp.id ? 'sel' : ''}`} disabled={!!lockReason} title={lockReason || pp.desc} onClick={() => setPurpose(pp.id)}>{pp.icon} {pp.name}</button>;
+              })}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 5 }}>{TOUR_PURPOSES.find((x) => x.id === purpose)?.desc}</div>
+          </div>
+
+          <div>
+            <div className="section-label">演出姿态：全开麦真唱 / 半开麦 / 假唱 / 划水（省体力，但大概率损口碑、小概率翻车上新闻）</div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {VOCAL_MODE_LIST.map((m) => (
+                <button key={m} className={`opt-btn ${vocalMode === m ? 'sel' : ''}`} title={VOCAL_MODES[m].desc} onClick={() => setVocalMode(m)}>{VOCAL_MODES[m].icon} {VOCAL_MODES[m].name} <span style={{ opacity: .7, fontSize: 10 }}>体力×{VOCAL_MODES[m].energyMult} · 评分{VOCAL_MODES[m].ratingMod >= 0 ? '+' : ''}{VOCAL_MODES[m].ratingMod}</span></button>
+              ))}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 5 }}>{VOCAL_MODES[vocalMode].desc}（开演后也可以随时在巡演卡片上更改）</div>
+          </div>
+
+          <div>
+            <div className="section-label">巡演赞助商（预付金立即到账；每场固定赞助 + 口碑达标奖励；假唱被抓或口碑崩盘会被撤资索赔）</div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <button className={`opt-btn ${sponsorId === '' ? 'sel' : ''}`} onClick={() => setSponsorId('')}>不接赞助</button>
+              {tourSponsorsForYear(s.date.year).map((sp) => {
+                const lock = (sp.id === 'lux' && artist.fame < 60) || (sp.id === 'auto' && artist.fame < 45);
+                return <button key={sp.id} className={`opt-btn ${sponsorId === sp.id ? 'sel' : ''}`} disabled={lock} title={lock ? `需要知名度 ≥ ${sp.id === 'lux' ? 60 : 45}` : sp.desc} onClick={() => setSponsorId(sp.id)}>{sp.icon} {sp.name} <span style={{ opacity: .7, fontSize: 10 }}>预付 {fmtMoney(sp.upfront)} · 每场 {fmtMoney(sp.perShow)}</span></button>;
+              })}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 5 }}>{sponsorId ? tourSponsorsForYear(s.date.year).find((x) => x.id === sponsorId)?.desc : '不接赞助则无预付金与每场赞助收入。'}</div>
+          </div>
+
+          <div>
+            <div className="section-label">海外站：选择巡演地区（可选多个；加入当地真实场馆，按当地欢迎度与口味加成票房，成本 +22%/地区）</div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {REGIONS.map((r) => {
+                const pop = regionPopOf(artist, r.id);
+                const on = regions.includes(r.id);
+                return (
+                  <button key={r.id} className={`opt-btn ${on ? 'sel' : ''}`} onClick={() => toggleRegion(r.id)} title={r.note}>
+                    {r.flag} {r.name} <span style={{ opacity: .7, fontSize: 10 }}>欢迎度 {Math.round(pop)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>已排定地区场馆示例：{regions.length === 0 ? usPreview.slice(0, 4).join('、') : [...regions.flatMap((rid) => getVenuePool(rid, tier).slice(0, 2)), ...usPreview.slice(0, 2)].join('、')}……共 {(!more ? usPreview.length : usPreview.length + regions.reduce((t, rid) => t + getVenuePool(rid, tier).length, 0))} 个候选场馆，将根据各站热度自动挑选 {totalDates} 场。</div>
+          </div>
+        </div>
+
+        <div className="col">
+          <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 15 }}>🔮 巡演预测</div>
+            {!fc?.ok ? <div className="empty">{fc?.error ?? avail.reason ?? '请先选择艺人'}</div> : (
+              <>
+                <div className="grid g2" style={{ gap: 8 }}>
+                  <div className="kpi"><div className="k">平均上座率</div><div className="v" style={{ color: fc.fillAvg < 0.45 ? 'var(--bad)' : fc.fillAvg > 0.9 ? 'var(--good)' : undefined }}>{(fc.fillAvg * 100).toFixed(0)}%</div><div className="s">场馆容量 {fmtNum(fc.capacity)} 人次</div></div>
+                  <div className="kpi"><div className="k">预计观众</div><div className="v">{fmtNum(fc.attendance)}</div><div className="s">{fc.dates} 场 · 约 {fc.weeksTotal} 周</div></div>
+                  <div className="kpi"><div className="k">总票房（含周边）</div><div className="v">{fmtMoney(fc.gross)}</div><div className="s">公司分成 {(fc.bookingShare * 100).toFixed(0)}% → {fmtMoney(fc.companyRevenue)}</div></div>
+                  <div className="kpi"><div className="k">公司净利（分成 − 成本）</div><div className="v" style={{ color: fc.companyProfit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(fc.companyProfit)}</div><div className="s">公司承担成本 {fmtMoney(fc.costs)}（约 30% 制作 + 排练 + 海外站差旅）</div></div>
+                  <div className="kpi"><div className="k">预计现场评分</div><div className="v">{fc.avgRating} <Stars n={fc.avgRating / 20} size={11} /></div><div className="s">影响口碑、粉丝转化与后续上座</div></div>
+                  <div className="kpi"><div className="k">死忠转化预估</div><div className="v">+{fc.diehardGainPct.toFixed(0)}%</div><div className="s">俱乐部/剧院转化最高</div></div>
+                </div>
+                {fc.warnings.length > 0 && <div className="col" style={{ gap: 4, marginTop: 8 }}>{fc.warnings.map((w, i) => <div key={i} className="notice warn small" style={{ padding: '5px 8px' }}>{w}</div>)}</div>}
+              </>
+            )}
+          </div>
+          <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 14 }}>🏟️ 巡演会造访的现实场馆（部分）</div>
+            <div className="row wrap" style={{ gap: 5 }}>
+              {[...new Set([...(regions.length ? regions.flatMap((rid) => getVenuePool(rid, tier).slice(0, 3)) : []), ...usPreview.slice(0, 5)])].map((v) => <span key={v} className="chip gold">🏟️ {v}</span>)}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>场馆按规格与地区现实收录：从俱乐部（The Troubadour / The 100 Club / Shibuya WWW / Rolling Hall / Circo Voador）到体育场（MetLife Stadium / Wembley Stadium / 东京巨蛋 / 首尔世界杯体育场 / Estadio Azteca / MCG），以及拉斯维加斯、东京、首尔等地的驻场秀场馆。</div>
+          </div>
+          <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 14 }}>🎯 当前艺人巡演条件</div>
+            <div className="kv">
+              <span className="k">合约类型</span><span className="v">{artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'management' ? '经纪约' : '唱片约/发行授权约（不可经营）'}</span>
+              <span className="k">公司分成</span><span className="v">{((artist.contract.bookingShare ?? 0) * 100).toFixed(0)}%</span>
+              <span className="k">知名度 / 粉丝</span><span className="v">{Math.round(artist.fame)} · {fmtFans(artist.fans)}（死忠 {fmtFans(artist.diehardFans)}）</span>
+              <span className="k">体力 / 压力</span><span className="v">{Math.round(artist.energy)} / {Math.round(artist.stress)}</span>
+              <span className="k">舞台 / 团队默契</span><span className="v">{Math.round(artist.stats.stage)} / {Math.round(artist.chemistry ?? 82)}</span>
+              <span className="k">当前状态</span><span className="v small">{(artist.conditions ?? []).length ? artist.conditions!.map((c) => `${c.icon}${c.name}`).join(' ') : '良好'}{artist.tourId ? ' · 已在巡演' : ''}{artist.rehab ? ' · 治疗中' : ''}</span>
+            </div>
+            {artist.energy < 45 && <div className="tiny" style={{ color: 'var(--danger-text)', marginTop: 6 }}>⚠️ 体力偏低：巡演途中可能临时取消场次，建议先休整或降低场次密度。</div>}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------- 周边 ------------------------------- */
+
+function MerchView({ onOpenCreate }: { onOpenCreate: (artistId?: string) => void }) {
+  const { state, perform } = useStore();
+  const s = state!;
+  const lines = [...s.merch].reverse();
+  const totalRev = s.merch.reduce((t, m) => t + m.totalRevenue, 0);
+  const totalSold = s.merch.reduce((t, m) => t + m.totalUnits, 0);
+  return (
+    <div>
+      <div className="grid g4" style={{ marginBottom: 14 }}>
+        <div className="kpi"><div className="k">周边产品线</div><div className="v">{s.merch.length} 条</div><div className="s">含已售罄/结束</div></div>
+        <div className="kpi"><div className="k">累计售出</div><div className="v">{fmtNum(totalSold)} 件</div><div className="s">签名海报 / T 恤 / 小卡 / 彩胶礼盒…</div></div>
+        <div className="kpi"><div className="k">累计销售流水</div><div className="v">{fmtMoney(totalRev)}</div><div className="s">公司按合约分成入账</div></div>
+        <div className="kpi"><div className="k">公司分成比例</div><div className="v">全约 {Math.round((s.artists[0] ? merchShareFor({ ...s.artists[0], contract: { ...s.artists[0].contract, type: 'full360' } }) : 0.3) * 100)}%</div><div className="s">经纪约 15% · 其余合约无周边经营权</div></div>
+      </div>
+      {lines.length === 0 && <div className="empty" style={{ marginBottom: 14 }}>还没有上架周边。点击右上角「上架周边产品」：自定价格与备货库存（预付成本、库存有风险），按死忠、巡演、节日、口碑与定价弹性每周结算销量。</div>}
+      <div className="grid g3">
+        {lines.map((m) => {
+          const a = s.artists.find((x) => x.id === m.artistId);
+          const done = m.weeksLeft <= 0 || m.stock <= 0;
+          const soldPct = m.sold + m.stock > 0 ? (m.sold / (m.sold + m.stock)) * 100 : 0;
+          return (
+            <div key={m.id} className="card">
+              <div className="row between">
+                <div className="row" style={{ gap: 8 }}><span style={{ fontSize: 26 }}>{m.icon}</span><div><div className="artist-name" style={{ fontSize: 15 }}>{m.name}</div><div className="tiny muted">{a?.name ?? ''} · {m.limited ? '限量版' : '常规款'} · 单价 {fmtMoney(m.price, false)}（成本 {fmtMoney(m.unitCost, false)}）</div></div></div>
+                <span className={`chip ${done ? '' : 'green'}`}>{done ? (m.stock <= 0 ? '已售罄' : '已结束') : `销售中 · 剩 ${m.weeksLeft} 周`}</span>
+              </div>
+              <div style={{ marginTop: 8 }}><div className="row between tiny muted"><span>已售 {fmtNum(m.sold)} / {fmtNum(m.sold + m.stock)} 件</span><span>{soldPct.toFixed(0)}%</span></div><Bar value={soldPct} color="#c08a2e" /></div>
+              <div className="row wrap" style={{ gap: 5, marginTop: 8 }}>
+                <span className="chip gold">流水 {fmtMoney(m.totalRevenue)}</span>
+                <span className="chip">在库 {fmtNum(m.stock)} 件</span>
+                {m.limited && <span className="chip purple">限量版加粉圈口碑</span>}
+              </div>
+              {m.history.length > 0 && (
+                <table className="plain" style={{ marginTop: 8 }}>
+                  <thead><tr><th>周</th><th className="right">销量</th><th className="right">流水</th></tr></thead>
+                  <tbody>{m.history.slice(-4).reverse().map((h, i) => <tr key={i}><td>{h.year}·W{h.week}</td><td className="right mono">{fmtNum(h.units)}</td><td className="right mono">{fmtMoney(h.revenue)}</td></tr>)}</tbody>
+                </table>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="notice" style={{ marginTop: 14 }}>
+        💡 <b>周边玩法</b>：7 种产品（签名海报 / 巡演 T 恤 / 随机小卡套装 / 棒球帽 / 卫衣 / 签名彩胶礼盒 / 同名香水联名正向 1950–1985+ 年代陆续解锁）。销量取决于死忠粉数量、巡演是否进行中（T 恤/海报大涨）、节日送礼季、口碑、定价弹性与限量稀缺性；公司预付备货成本，卖不完会积压。全约(360)按商务分成、经纪约按 15% 分成，其余合约艺人自理公司无周边经营权。
+      </div>
+    </div>
+  );
+}
+
+function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: string; onClose: () => void }) {
+  const s = useStore((st) => st.state)!;
+  const { perform, toast } = useStore();
+  const year = s.date.year;
+  const eligible = s.artists.filter((a) => a.contract.type === 'full360' || a.contract.type === 'management');
+  const [artistId, setArtistId] = useState<string>(initialArtistId && eligible.some((a) => a.id === initialArtistId) ? initialArtistId : (eligible[0]?.id ?? s.artists[0]?.id ?? ''));
+  const artist = s.artists.find((a) => a.id === artistId);
+  const [productId, setProductId] = useState<string>('poster');
+  const product = MERCH_MAP[productId] ?? MERCH_PRODUCTS[0];
+  const sugPrice = artist ? suggestedMerchPrice(s, artist, product) : product.price2020 * dollarScale(year);
+  const unitCost = merchUnitCost(s, product);
+  const [price, setPrice] = useState<number>(Math.round(sugPrice));
+  const [stock, setStock] = useState<number>(800);
+  const [limited, setLimited] = useState(false);
+  const [name, setName] = useState('');
+  if (!artist) return <Modal title="上架周边产品" onClose={onClose}><div className="empty">还没有签约艺人。</div></Modal>;
+  const share = merchShareFor(artist);
+  const can = canRunMerch(artist, year, product);
+  const upfront = unitCost * stock;
+  const revenueAtSellout = price * stock;
+  const pickProduct = (id: string) => { setProductId(id); const p = MERCH_MAP[id]; if (p) { setPrice(Math.round(suggestedMerchPrice(s, artist, p))); } };
+  const submit = () => {
+    if (!can.ok) { toast(can.reason ?? '当前不可上架', 'bad'); return; }
+    if (price < 1 || stock < 1) { toast('请填写有效的价格与库存', 'bad'); return; }
+    const res = perform((d) => startMerchAction(d, { artistId: artist.id, productId: product.id, price, stock, limited, name: name.trim() || undefined }) as any);
+    if (reportResult(res)) onClose();
+  };
+  return (
+    <Modal title="🧢 上架周边产品" sub="自定价格与备货库存：预付备货成本，卖不完有库存风险" icon="🧢" size="wide" onClose={onClose}
+      footer={<><div className="grow small muted">预付备货成本 <b>{fmtMoney(upfront)}</b> · 售罄流水 {fmtMoney(revenueAtSellout)} · 公司分成 {(share * 100).toFixed(0)}%（约 {fmtMoney(revenueAtSellout * share)}，未扣平台/生产成本）</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={!can.ok || s.label.cash < upfront || !(artist.contract.type === 'full360' || artist.contract.type === 'management')} onClick={submit}>上架销售（预付 {fmtMoney(upfront)}）</button></>}>
+      <div className="col">
+        <div>
+          <div className="section-label" style={{ marginTop: 0 }}>选择艺人（全约(360) 与 经纪约由公司经营周边；其余合约无周边经营权）</div>
+          <div className="row wrap" style={{ gap: 6 }}>
+            {s.artists.map((a) => {
+              const ok = a.contract.type === 'full360' || a.contract.type === 'management';
+              return <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''} ${ok ? '' : 'disabled'}`} style={{ padding: '5px 9px' }} disabled={!ok} onClick={() => { setArtistId(a.id); setName(''); }}>
+                <div className="row" style={{ gap: 6 }}><Avatar look={a.look} size={24} /><div><div className="pick-title" style={{ fontSize: 12 }}>{a.name}</div><div className="tiny muted">死忠 {fmtFans(a.diehardFans)} · 分成 {(merchShareFor(a) * 100).toFixed(0)}%{a.tourId ? ' · 巡演中' : ''}</div></div></div>
+              </button>;
+            })}
+          </div>
+        </div>
+        <div>
+          <div className="section-label">选择产品（{year} 年）</div>
+          <div className="grid g4" style={{ gap: 7 }}>
+            {MERCH_PRODUCTS.map((p) => {
+              const c = canRunMerch(artist, year, p);
+              return (
+                <button key={p.id} className={`pick-card ${productId === p.id ? 'sel' : ''} ${c.ok ? '' : 'disabled'}`} style={{ padding: '8px 9px' }} disabled={!c.ok} title={c.reason ?? p.desc} onClick={() => pickProduct(p.id)}>
+                  <div className="pick-title" style={{ fontSize: 12.5 }}>{p.icon} {p.name}</div>
+                  <div className="pick-desc" style={{ fontSize: 11 }}>建议售价 {fmtMoney(p.price2020 * dollarScale(year), false)} · 成本 {fmtMoney(merchUnitCost(s, p), false)}<br />{p.from > 1950 ? `${p.from} 年起` : '经典款'} · 名气≥{p.minFame}{c.ok ? '' : ` · ${c.reason}`}</div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="tiny muted" style={{ marginTop: 4 }}>{product.desc}</div>
+        </div>
+        <div className="grid g3" style={{ gap: 10 }}>
+          <div className="field"><label>产品名称（可选）</label><input className="input" value={name} maxLength={22} placeholder={`${artist.name} ${product.name}`} onChange={(e) => setName(e.target.value)} /></div>
+          <div className="field"><label>售价（建议 {fmtMoney(sugPrice, false)}，成本 {fmtMoney(unitCost, false)}）</label>
+            <div className="stepper"><button onClick={() => setPrice(Math.max(1, Math.round(price * 0.9)))}>−</button><span>{fmtMoney(price, false)}</span><button onClick={() => setPrice(Math.round(price * 1.1))}>＋</button></div>
+          </div>
+          <div className="field"><label>备货库存（预付 {fmtMoney(upfront)}）</label>
+            <div className="stepper"><button onClick={() => setStock(Math.max(50, stock - 100))}>−</button><span>{fmtNum(stock)} 件</span><button onClick={() => setStock(Math.min(50000, stock + 100))}>＋</button></div>
+          </div>
+        </div>
+        <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} /> 限量发售（稀缺性提高购买欲与价格容忍，并按产品加粉圈口碑：+{product.limitedBonusRep}）</label>
+        <div className="notice">
+          ⚠️ {artist.contract.type === 'management' ? `经纪约：公司按 15% 抽成。` : artist.contract.type === 'full360' ? `全约(360)：公司按商务分成 ${(share * 100).toFixed(0)}% 拿销售款。` : `该艺人合约（唱片约/发行授权约）没有周边经营权，无法上架。`}
+          {!can.ok ? ` ${can.reason}` : ''} 定价过高会拉低需求弹性；备货过多会积压库存，过少则可能错过巡演与节日旺季。
+        </div>
+      </div>
+    </Modal>
+  );
+}

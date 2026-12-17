@@ -1,0 +1,699 @@
+/* 艺人：特质、成员数值合成、生成、星探候选、签约条件评估、续约 */
+import { Artist, ArtistMember, ArtistStats, AvatarLook, ContractType, GameState, GenreId, MemberStats, ScoutCandidate } from './types';
+import { Rng, clamp, round, stateRng } from './rng';
+import { GENRE_MAP, GENRES, availableGenres } from './genres';
+import { dollarScale } from './eras';
+import { randomLook } from './avatar';
+import { genArtistName, genBandName, genPersonName } from './names';
+import { initRegionPop } from './global';
+
+export interface TraitDef {
+  id: string;
+  name: string;
+  icon: string;
+  desc: string;
+  tone: 'good' | 'mixed' | 'bad';
+}
+
+export const TRAITS: TraitDef[] = [
+  { id: 'genius', name: '创作天才', icon: '✒️', desc: '创作 +12，灵感累积速度 +30%，写出的歌质量更高。', tone: 'good' },
+  { id: 'liveking', name: '现场之王', icon: '🎙️', desc: '舞台 +12，电视打歌与现场舞台效果 +25%。', tone: 'good' },
+  { id: 'perfectionist', name: '完美主义', icon: '🎯', desc: '作品质量 +5，但每个企划多花 1 周，压力上升略快。', tone: 'mixed' },
+  { id: 'workaholic', name: '工作狂', icon: '⚡', desc: '录音效率 +10%，但休整时体力恢复较慢。', tone: 'mixed' },
+  { id: 'party', name: '派对动物', icon: '🪩', desc: '舞台魅力加成、粉丝增长快，但压力容易累积、丑闻与酗酒风险上升。', tone: 'mixed' },
+  { id: 'glassheart', name: '玻璃心', icon: '💔', desc: '对负面评价与压力更敏感，容易陷入焦虑与抑郁，需要细心照料。', tone: 'bad' },
+  { id: 'idol', name: '偶像魅力', icon: '✨', desc: '魅力 +10，死忠粉增长更快。', tone: 'good' },
+  { id: 'business', name: '商业头脑', icon: '💼', desc: '签约时预付金要求 -15%，你支付的经纪通告报酬 -10%。', tone: 'good' },
+  { id: 'drama', name: '戏精', icon: '🎭', desc: '话题不断：热度加成、事件更多，但绯闻与电台封杀风险更高。', tone: 'mixed' },
+  { id: 'nightowl', name: '夜猫子', icon: '🌙', desc: '写歌时灵感累积 +25%，白天通告容易疲惫。', tone: 'good' },
+  { id: 'loyal', name: '重情重义', icon: '🤝', desc: '忠诚增长更快，几乎不会被对手挖走，续约条件更宽松。', tone: 'good' },
+  { id: 'pride', name: '骄傲', icon: '👑', desc: '成绩不佳时快乐下降更快，续约时要价更高。', tone: 'mixed' },
+  { id: 'slowburn', name: '慢热型', icon: '🕯️', desc: '发行首周销量略低，但热度衰减更慢、榜单后劲更足。', tone: 'good' },
+  { id: 'hype', name: '话题制造机', icon: '📣', desc: '热度自然衰减更慢，宣传期更长。', tone: 'good' },
+  { id: 'addict', name: '成瘾体质', icon: '⚠️', desc: '压力过高时容易陷入药物成瘾，需要及时休整或康复治疗。', tone: 'bad' },
+  { id: 'bandsoul', name: '乐队灵魂', icon: '🎸', desc: '乐队作品质量 +5，成员更团结，内讧概率降低。', tone: 'good' },
+  { id: 'stubborn', name: '固执', icon: '🪨', desc: '续约与谈判更难，创作型歌手会坚决守住词曲版权。', tone: 'mixed' },
+  { id: 'prodigy', name: '早熟天才', icon: '🌟', desc: '成长速度 +40%，年轻艺人实力提升飞快。', tone: 'good' },
+];
+
+export const TRAIT_MAP: Record<string, TraitDef> = Object.fromEntries(TRAITS.map((t) => [t.id, t]));
+
+export function genderLabel(g?: 'm' | 'f'): string {
+  return g === 'm' ? '男' : g === 'f' ? '女' : '';
+}
+
+/** 青少年偶像：年轻、魅力型单人歌手（阳光少年/清纯邻家/性感魅惑人设或高魅力低创作），流行/K-Pop/J-Pop 等偶像流派；电台 DJ 不爱放他们的歌（电台听众 ×0.72），单曲更依赖粉丝盘。 */
+export function isTeenIdol(a: Pick<Artist, 'age' | 'persona' | 'kind' | 'stats' | 'genre' | 'traits' | 'fame'>): boolean {
+  if (a.kind === 'band') return false;
+  if (a.age > 25) return false;
+  if (!['pop', 'kpop', 'jpop', 'rnb', 'citypop', 'synthpop', 'disco', 'reggaeton'].includes(a.genre)) return false;
+  const personaIdol = a.persona === 'sunny' || a.persona === 'clean' || a.persona === 'sexy';
+  const charmHeavy = a.stats.charm >= 72 && a.stats.writing < 62;
+  return personaIdol || charmHeavy;
+}
+
+export function hasTrait(a: Pick<Artist, 'traits'>, id: string): boolean {
+  return a.traits.includes(id);
+}
+
+const RELATED_GENRES: Record<GenreId, GenreId[]> = {
+  pop: ['rnb', 'synthpop', 'disco', 'edm'],
+  rock: ['folk', 'punk', 'grunge', 'metal', 'country'],
+  soul: ['rnb', 'funk', 'jazz', 'disco'],
+  country: ['folk', 'rock', 'pop'],
+  folk: ['country', 'rock', 'jazz'],
+  jazz: ['soul', 'rnb', 'funk'],
+  disco: ['funk', 'soul', 'pop', 'synthpop'],
+  funk: ['soul', 'disco', 'rnb', 'hiphop'],
+  punk: ['rock', 'grunge', 'metal'],
+  metal: ['rock', 'punk', 'grunge'],
+  hiphop: ['rnb', 'funk', 'edm'],
+  rnb: ['soul', 'pop', 'hiphop'],
+  edm: ['pop', 'synthpop', 'disco'],
+  synthpop: ['pop', 'edm', 'disco'],
+  grunge: ['rock', 'punk', 'metal'],
+  reggae: ['soul', 'funk', 'latin'],
+  latin: ['pop', 'reggae', 'disco'],
+  blues: ['rock', 'soul', 'jazz', 'country', 'rockabilly', 'americana'],
+  gospel: ['soul', 'rnb', 'jazz', 'pop', 'blues'],
+  classical: ['jazz', 'folk', 'synthpop', 'jpop'],
+  swing: ['jazz', 'blues', 'soul', 'pop', 'country'],
+  rockabilly: ['rock', 'country', 'blues', 'pop', 'folk'],
+  altrock: ['rock', 'grunge', 'indie', 'punk', 'emo'],
+  indie: ['altrock', 'pop', 'folk', 'synthpop', 'emo'],
+  emo: ['altrock', 'punk', 'indie', 'pop', 'grunge'],
+  bluegrass: ['country', 'folk', 'americana', 'gospel', 'blues'],
+  americana: ['country', 'folk', 'indie', 'blues', 'bluegrass'],
+  smoothjazz: ['jazz', 'soul', 'rnb', 'pop', 'citypop'],
+  house: ['edm', 'disco', 'funk', 'pop', 'synthpop'],
+  kpop: ['pop', 'rnb', 'hiphop', 'edm', 'jpop'],
+  jpop: ['pop', 'synthpop', 'citypop', 'rock', 'kpop'],
+  reggaeton: ['latin', 'reggae', 'hiphop', 'pop', 'edm'],
+  citypop: ['synthpop', 'jpop', 'funk', 'jazz', 'pop'],
+  trap: ['hiphop', 'rnb', 'edm', 'pop', 'reggaeton'],
+};
+
+const GENRE_STAT_BIAS: Record<GenreId, Partial<ArtistStats>> = {
+  pop: { charm: 10, stage: 5, writing: -4 },
+  rock: { stage: 8, writing: 4, charm: -2 },
+  soul: { vocal: 10, charm: 4 },
+  country: { writing: 7, vocal: 3 },
+  folk: { writing: 9, vocal: 2, stage: -3 },
+  jazz: { vocal: 8, writing: 5, charm: -2 },
+  disco: { stage: 8, charm: 6, writing: -3 },
+  funk: { stage: 8, writing: 2 },
+  punk: { stage: 9, writing: 2, charm: -3 },
+  metal: { stage: 9, writing: 2, charm: -5 },
+  hiphop: { writing: 11, charm: 6, vocal: -9 },
+  rnb: { vocal: 9, charm: 5 },
+  edm: { stage: 6, charm: 4, writing: -2 },
+  synthpop: { charm: 6, stage: 4 },
+  grunge: { writing: 5, stage: 4, charm: -4 },
+  reggae: { stage: 6, writing: 3 },
+  latin: { stage: 8, charm: 7, writing: -3 },
+  blues: { writing: 6, vocal: 4, stage: 2, charm: -2 },
+  gospel: { vocal: 10, charm: 5, stage: 4, writing: 2 },
+  classical: { vocal: 4, writing: 4, stage: -4, charm: -2 },
+  swing: { stage: 6, charm: 4, writing: 0, vocal: 0 },
+  rockabilly: { stage: 8, charm: 4, writing: 0, vocal: -2 },
+  altrock: { writing: 6, stage: 6, vocal: 0, charm: -2 },
+  indie: { writing: 8, vocal: 2, stage: 2, charm: 0 },
+  emo: { writing: 7, vocal: 4, stage: 4, charm: 0 },
+  bluegrass: { writing: 5, vocal: 3, stage: 2, charm: -2 },
+  americana: { writing: 9, vocal: 3, stage: 2, charm: 0 },
+  smoothjazz: { vocal: 5, charm: 3, stage: 1, writing: 2 },
+  house: { stage: 8, charm: 4, writing: -2, vocal: 0 },
+  kpop: { charm: 10, stage: 9, vocal: 5, writing: -5 },
+  jpop: { charm: 8, vocal: 6, stage: 6, writing: 0 },
+  reggaeton: { stage: 8, charm: 8, writing: -3, vocal: 2 },
+  citypop: { writing: 5, charm: 5, vocal: 4, stage: 2 },
+  trap: { writing: 9, charm: 5, stage: 5, vocal: -6 },
+};
+
+const MEMBER_ROLE_BIAS: Record<string, Partial<MemberStats>> = {
+  '主唱': { vocal: 12, charm: 6, stage: 4, writing: 0, instrument: -8 },
+  '吉他手': { instrument: 14, stage: 6, writing: 3, vocal: -8, charm: 0 },
+  '贝斯手': { instrument: 11, stage: 3, writing: 2, vocal: -10, charm: -2 },
+  '鼓手': { instrument: 11, stage: 6, writing: -2, vocal: -12, charm: 0 },
+  '键盘手': { instrument: 12, writing: 6, stage: 0, vocal: -8, charm: 0 },
+  '歌手': { vocal: 10, charm: 6, stage: 4, writing: 0, instrument: 0 },
+};
+
+export type ScoutTier = 'rookie' | 'rising' | 'underground' | 'veteran' | 'tvstar';
+
+export function tierLabel(tier: ScoutTier, year: number): string {
+  switch (tier) {
+    case 'rookie': return '素人新人';
+    case 'rising': return '潜力新星';
+    case 'underground': return '地下实力派';
+    case 'veteran': return '昔日明星';
+    case 'tvstar': return year >= 2002 ? '选秀红人' : '舞台红人';
+  }
+}
+
+const CITIES = ['孟菲斯', '底特律', '纳什维尔', '新奥尔良', '洛杉矶', '纽约布鲁克林', '西雅图', '奥斯汀', '芝加哥', '费城', '亚特兰大', '迈阿密', '旧金山', '休斯敦', '波士顿', '波特兰', '伦敦', '利物浦', '曼彻斯特', '金斯敦', '圣安东尼奥', '凤凰城', '克利夫兰', '匹兹堡'];
+const ORIGIN_TRAITS = ['在教会唱诗班练出了一副好嗓子', '从小泡在父亲的唱片堆里', '高中时组过三支乐队都解散了', '在街头卖唱被星探撞见', '给别人的 Demo 当和声写了三年歌', '是当地酒吧的驻唱台柱', '在音乐节后台打杂攒经验', '自学了四种乐器和编曲', '靠翻唱视频在网上攒下第一批粉丝', '从偶像选秀节目里拿到过不错的名次', '在录音棚当了两年的助理工程师', '写了几十首没人要的歌，直到今天'];
+
+export function statAvg(a: Pick<Artist, 'stats'>): number {
+  return (a.stats.vocal + a.stats.writing + a.stats.stage + a.stats.charm) / 4;
+}
+
+export function knownNames(s: GameState): Set<string> {
+  const names = new Set<string>();
+  for (const a of s.artists) names.add(a.name);
+  for (const a of s.alumni) names.add(a.name);
+  for (const c of s.scoutPool) names.add(c.artist.name);
+  for (const a of s.rivals.artists) names.add(a.name);
+  for (const r of s.rivals.activeSingles) names.add(r.title);
+  for (const r of s.rivals.activeAlbums) names.add(r.title);
+  return names;
+}
+
+function makeArtistStats(rng: Rng, latent: number, genre: GenreId, biasScale = 1): ArtistStats {
+  const bias = GENRE_STAT_BIAS[genre] ?? {};
+  const out: ArtistStats = { vocal: 0, writing: 0, stage: 0, charm: 0 };
+  const arr: [keyof ArtistStats, number][] = [
+    ['vocal', (bias.vocal ?? 0) * biasScale],
+    ['writing', (bias.writing ?? 0) * biasScale],
+    ['stage', (bias.stage ?? 0) * biasScale],
+    ['charm', (bias.charm ?? 0) * biasScale],
+  ];
+  for (const [k, b] of arr) out[k] = clamp(Math.round(latent + b + rng.range(-9, 9)), 8, 99);
+  return out;
+}
+
+function makeMemberStats(rng: Rng, latent: number, genre: GenreId, role: string): MemberStats {
+  const bias = GENRE_STAT_BIAS[genre] ?? {};
+  const rb = MEMBER_ROLE_BIAS[role] ?? {};
+  return {
+    vocal: clamp(Math.round(latent + (bias.vocal ?? 0) * 0.35 + (rb.vocal ?? 0) + rng.range(-9, 9)), 6, 99),
+    writing: clamp(Math.round(latent + (bias.writing ?? 0) * 0.35 + (rb.writing ?? 0) + rng.range(-9, 9)), 6, 99),
+    instrument: clamp(Math.round(latent + 4 + (rb.instrument ?? 0) + rng.range(-9, 9)), 6, 99),
+    stage: clamp(Math.round(latent + (bias.stage ?? 0) * 0.35 + (rb.stage ?? 0) + rng.range(-9, 9)), 6, 99),
+    charm: clamp(Math.round(latent + (bias.charm ?? 0) * 0.35 + (rb.charm ?? 0) + rng.range(-9, 9)), 6, 99),
+  };
+}
+
+/** 组合整体数值 = 成员数值按角色权重合成 */
+export function blendMemberStats(members: Pick<ArtistMember, 'stats'>[]): ArtistStats {
+  if (!members.length) return { vocal: 30, writing: 30, stage: 30, charm: 30 };
+  const ms = members.map((m) => m.stats);
+  const avg = (k: keyof MemberStats) => ms.reduce((t, m) => t + m[k], 0) / ms.length;
+  const max = (k: keyof MemberStats) => Math.max(...ms.map((m) => m[k]));
+  const top2 = (k: keyof MemberStats) => ms.map((m) => m[k]).sort((a, b) => b - a).slice(0, 2).reduce((t, v) => t + v, 0) / Math.min(2, ms.length);
+  if (ms.length === 1) {
+    const m = ms[0];
+    return { vocal: m.vocal, writing: m.writing, stage: clamp(Math.round(m.stage * 0.82 + m.instrument * 0.2), 5, 99), charm: m.charm };
+  }
+  const avgInstr = avg('instrument');
+  return {
+    vocal: clamp(Math.round(max('vocal') * 0.62 + avg('vocal') * 0.38), 5, 99),
+    writing: clamp(Math.round(top2('writing') * 0.6 + avg('writing') * 0.4 + (avgInstr - 50) * 0.04), 5, 99),
+    stage: clamp(Math.round(max('stage') * 0.42 + avg('stage') * 0.58 + (avgInstr - 50) * 0.1), 5, 99),
+    charm: clamp(Math.round(max('charm') * 0.55 + avg('charm') * 0.45), 5, 99),
+  };
+}
+
+export function recomputeBandStats(artist: Artist): void {
+  if (!artist.members.length) return;
+  if (artist.members.length === 1) {
+    artist.kind = 'solo';
+    artist.members[0].role = '歌手';
+  }
+  artist.stats = blendMemberStats(artist.members);
+  applyTraits(artist);
+  artist.look = artist.members[0].look;
+}
+
+function applyTraits(artist: Artist): void {
+  if (hasTrait(artist, 'genius')) artist.stats.writing = clamp(artist.stats.writing + 12, 1, 99);
+  if (hasTrait(artist, 'liveking')) artist.stats.stage = clamp(artist.stats.stage + 12, 1, 99);
+  if (hasTrait(artist, 'idol')) artist.stats.charm = clamp(artist.stats.charm + 10, 1, 99);
+}
+
+function emptyHistory() {
+  return {
+    weeks: 0, singlesReleased: 0, albumsReleased: 0, no1Singles: 0, top10Singles: 0,
+    bestSinglePeak: null as number | null, bestAlbumPeak: null as number | null, awards: 0,
+    totalRevenue: 0, totalUnits: 0,
+  };
+}
+
+export interface GenerateArtistOpts {
+  tier?: ScoutTier;
+  langPref?: 'en' | 'zh';
+  genre?: GenreId;
+  labelFame?: number;
+}
+
+/** 生成艺人的个人偏好与底线（影响企划完成时的心情、做自己 vs 商业化的取舍） */
+export function makeArtistPrefs(rng: Rng, genre: GenreId, traits: string[], kind: 'solo' | 'band', stats: { writing: number; charm: number }): { themes: string[]; explicitOK: boolean; artistic: number; mediaShy: number } {
+  const themePool = ['爱情', '失恋', '青春', '反叛', '派对', '公路', '都市', '自我探索', '时代呼声', '夏日', '怀旧', '梦境', '信仰与救赎', '奇幻', '告别'];
+  const themes: string[] = [];
+  while (themes.length < 2) {
+    const t = rng.pick(themePool);
+    if (!themes.includes(t)) themes.push(t);
+  }
+  const hardcore = ['hiphop', 'punk', 'metal', 'rock', 'grunge', 'rnb'].includes(genre);
+  let explicitOK = hardcore ? rng.chance(0.72) : rng.chance(0.24);
+  if (traits.includes('party') || traits.includes('drama')) explicitOK = true;
+  if (traits.includes('stubborn') || traits.includes('genius')) explicitOK = rng.chance(0.7) ? explicitOK : true;
+  let artistic = 34 + (stats.writing - 50) * 0.55 + rng.range(-12, 16);
+  if (traits.includes('genius')) artistic += 16;
+  if (traits.includes('stubborn')) artistic += 12;
+  if (traits.includes('pride')) artistic += 6;
+  if (traits.includes('loyal')) artistic -= 4;
+  if (kind === 'band') artistic += 6;
+  let mediaShy = rng.range(22, 62);
+  if (traits.includes('glassheart')) mediaShy += 16;
+  if (traits.includes('drama')) mediaShy -= 18;
+  if (traits.includes('party')) mediaShy -= 14;
+  if (genre === 'folk' || genre === 'jazz' || genre === 'metal' || genre === 'grunge') mediaShy += 8;
+  if (genre === 'pop' || genre === 'disco') mediaShy -= 8;
+  return { themes, explicitOK, artistic: Math.round(clamp(artistic, 12, 94)), mediaShy: Math.round(clamp(mediaShy, 8, 92)) };
+}
+
+export function generateScoutCandidate(s: GameState, rng: Rng, opts: GenerateArtistOpts = {}): ScoutCandidate {
+  const year = s.date.year;
+  const used = knownNames(s);
+  const lang: 'en' | 'zh' = opts.langPref ?? (rng.chance(0.82) ? 'en' : 'zh');
+  const tier: ScoutTier = opts.tier ?? rng.weighted([
+    { value: 'rookie' as ScoutTier, weight: 36 },
+    { value: 'rising' as ScoutTier, weight: 27 + (opts.labelFame ?? 10) * 0.15 },
+    { value: 'underground' as ScoutTier, weight: 16 },
+    { value: 'veteran' as ScoutTier, weight: 9 },
+    { value: 'tvstar' as ScoutTier, weight: 10 },
+  ]);
+  const kind: 'solo' | 'band' = rng.chance(tier === 'underground' ? 0.55 : 0.36) ? 'band' : 'solo';
+  const genrePool = availableGenres(year);
+  const genre: GenreId = opts.genre ?? rng.weighted((genrePool.length ? genrePool : GENRES).map((g) => ({ value: g.id, weight: 1.4 })));
+  const related = RELATED_GENRES[genre];
+  const secondary = related.length && rng.chance(0.75) ? rng.pick(related) : undefined;
+
+  const latentRange: Record<ScoutTier, [number, number]> = {
+    rookie: [26, 60], rising: [42, 76], underground: [52, 81], veteran: [46, 80], tvstar: [34, 65],
+  };
+  const [lo, hi] = latentRange[tier];
+  const latent = rng.range(lo, hi);
+
+  // 姓名
+  let name = '';
+  for (let i = 0; i < 30; i++) {
+    const n = kind === 'band' ? genBandName(rng, lang) : genArtistName(rng, lang);
+    if (!used.has(n)) { name = n; break; }
+  }
+  if (!name) name = `${genPersonName(rng, lang)} ${rng.int(2, 9)}`;
+  used.add(name);
+
+  const ageRange: Record<ScoutTier, [number, number]> = {
+    rookie: [18, 26], rising: [19, 27], underground: [24, 36], veteran: [34, 50], tvstar: [19, 28],
+  };
+  const [alo, ahi] = ageRange[tier];
+  const age = rng.int(alo, ahi);
+
+  // 成员与数值
+  const memberCount = kind === 'band' ? rng.int(3, 5) : 1;
+  const roles = ['主唱', '吉他手', '贝斯手', '鼓手', '键盘手'];
+  const members: ArtistMember[] = [];
+  const leadGender: 'm' | 'f' = rng.chance(0.5) ? 'm' : 'f';
+  const soloStats = makeArtistStats(rng, latent, genre, 1);
+  for (let i = 0; i < memberCount; i++) {
+    const role = kind === 'solo' ? '歌手' : roles[Math.min(i, 4)];
+    const look = randomLook(rng);
+    const mg = i === 0 ? leadGender : (rng.chance(0.6) ? 'm' : 'f');
+    const mName = lang === 'zh' ? genPersonName(rng, 'zh', mg) : genPersonName(rng, 'en', mg);
+    const mStats: MemberStats = kind === 'solo'
+      ? { vocal: soloStats.vocal, writing: soloStats.writing, instrument: clamp(Math.round((soloStats.writing + soloStats.vocal) / 2 + rng.range(-8, 8)), 6, 99), stage: soloStats.stage, charm: soloStats.charm }
+      : makeMemberStats(rng, latent + rng.range(-5, 6), genre, role);
+    members.push({
+      id: `m${s.seq++}`, name: mName, role, look, stats: mStats,
+      loyalty: rng.int(42, 78), happiness: rng.int(56, 82), stress: rng.int(12, 30),
+    });
+  }
+  const look: AvatarLook = members[0].look;
+
+  let growth = tier === 'rookie' || tier === 'rising' || tier === 'tvstar'
+    ? clamp(rng.range(55, 92) - Math.max(0, (age - 24) * 4), 15, 95)
+    : tier === 'underground' ? rng.range(22, 55) : rng.range(5, 25);
+
+  const fameRange: Record<ScoutTier, [number, number]> = {
+    rookie: [2, 8], rising: [6, 16], underground: [8, 22], veteran: [26, 52], tvstar: [14, 30],
+  };
+  const [flo, fhi] = fameRange[tier];
+  const fame = round(rng.range(flo, fhi), 1);
+  const fanMult = rng.range(0.6, 1.4) * (tier === 'tvstar' ? 1.45 : 1) * (tier === 'veteran' ? 1.1 : 1);
+  const fans = Math.round((500 + Math.pow(fame, 2.2) * 45) * fanMult);
+  // 死忠粉比例：选秀红人路人盘大、地下/昔日明星死忠比例高
+  const diehardRatio = clamp(
+    { rookie: 0.17, rising: 0.2, underground: 0.31, veteran: 0.37, tvstar: 0.16 }[tier] * rng.range(0.85, 1.2),
+    0.08, 0.5,
+  );
+  const diehardFans = Math.round(fans * diehardRatio);
+
+  // 特质
+  const traits: string[] = [];
+  const traitCount = rng.chance(0.24) ? 2 : rng.chance(0.6) ? 1 : 0;
+  const pool = TRAITS.filter((t) => !(tier === 'rookie' && (t.id === 'pride' || t.id === 'glassheart' || t.id === 'addict')));
+  let guard = 0;
+  while (traits.length < traitCount && guard++ < 20) {
+    const t = rng.pick(pool).id;
+    if (!traits.includes(t)) traits.push(t);
+  }
+
+  // 期望条件（全约 360 基准）
+  const scale = dollarScale(year);
+  const baseAdv = { rookie: 6000, rising: 17000, underground: 21000, veteran: 36000, tvstar: 26000 }[tier];
+  const avg = (soloStats.vocal + soloStats.writing + soloStats.stage + soloStats.charm) / 4;
+  void avg;
+  const rawAvg = members.length === 1 ? (soloStats.vocal + soloStats.writing + soloStats.stage + soloStats.charm) / 4 : blendRawAvg(members);
+  let advance = baseAdv * (0.7 + rawAvg / 70) * (1 + fame / 90) * rng.range(0.82, 1.22) * scale;
+  if (traits.includes('business')) advance *= 0.85;
+  if (traits.includes('loyal')) advance *= 0.93;
+  advance = Math.max(1500 * scale, Math.round(advance / 500) * 500);
+  const baseRoy = { rookie: 0.12, rising: 0.14, underground: 0.15, veteran: 0.175, tvstar: 0.15 }[tier];
+  let royalty = clamp(baseRoy + rng.range(-0.025, 0.03) + (fame > 30 ? 0.01 : 0) + (traits.includes('stubborn') ? 0.015 : 0) - (traits.includes('loyal') ? 0.02 : 0), 0.07, 0.26);
+  royalty = Math.round(royalty * 200) / 200;
+  const years = { rookie: rng.int(4, 6), rising: rng.int(4, 5), underground: rng.int(3, 5), veteran: rng.int(2, 4), tvstar: rng.int(4, 5) }[tier];
+  const expectShares = {
+    publishingShare: Math.round(clamp({ rookie: 0.4, rising: 0.36, underground: 0.3, veteran: 0.25, tvstar: 0.42 }[tier] + rng.range(-0.06, 0.08), 0.15, 0.5) * 100) / 100,
+    bookingShare: Math.round(clamp({ rookie: 0.28, rising: 0.26, underground: 0.2, veteran: 0.24, tvstar: 0.3 }[tier] + rng.range(-0.05, 0.06), 0.12, 0.4) * 100) / 100,
+  };
+
+  const affinity: Partial<Record<GenreId, number>> = { [genre]: rng.int(86, 100) };
+  if (secondary) affinity[secondary] = rng.int(58, 84);
+  for (const g of rng.shuffle(related.filter((x) => x !== secondary)).slice(0, 2)) affinity[g] = rng.int(30, 58);
+
+  const bioCity = rng.pick(CITIES);
+  const origin = rng.pick(ORIGIN_TRAITS);
+  const kindZh = kind === 'band' ? `${memberCount} 人乐队` : '独唱歌手';
+  const bio = `${kind === 'band' ? `来自${bioCity}的${kindZh}` : `来自${bioCity}的${age}岁${kindZh}`}，主打${GENRE_MAP[genre].name}${secondary ? `，也玩${GENRE_MAP[secondary].name}` : ''}。${origin}。`;
+
+  const sorted = (Object.entries(soloStats) as [keyof ArtistStats, number][]).sort((a, b) => b[1] - a[1]);
+  const statNames: Record<keyof ArtistStats, string> = { vocal: '唱功', writing: '创作', stage: '舞台', charm: '魅力' };
+  const notePool = [
+    `球探评语：${statNames[sorted[0][0]]}是最大杀器，${statNames[sorted[3][0]]}还需要时间打磨。`,
+    `球探评语：${GENRE_MAP[genre].name}底子很正，${statNames[sorted[1][0]]}在同龄人里数一数二。`,
+    `球探评语：上限很高——只要别被这个圈子吃掉。`,
+    `球探评语：现在签下来，三年后可能就是你厂牌的招牌。`,
+  ];
+  let note = rng.pick(notePool);
+  if (tier === 'veteran') note = `球探评语：曾经红过，死忠粉底子还在；能不能翻红，看你怎么做。`;
+  if (tier === 'tvstar') note = `球探评语：电视曝光带来了一批现成粉丝（路人居多），但实力还需要作品证明。`;
+  if (traits.includes('drama')) note += ' 听说这人话题很多。';
+  if (traits.includes('genius')) note += ' 私下写了不少没发表的歌。';
+
+  const artist: Artist = {
+    id: `ar${s.seq++}`, name, kind, age, gender: leadGender, members, look, genre, secondaryGenre: secondary, affinity,
+    stats: kind === 'solo' ? soloStats : blendMemberStats(members),
+    growth, fame, fans, diehardFans, energy: 88, stress: 14, happiness: 72, creativity: rng.int(25, 65), loyalty: rng.int(45, 65),
+    traits, chemistry: kind === 'band' ? clamp(rng.int(60, 84) + (traits.includes('bandsoul') ? 8 : 0), 40, 96) : 92,
+    contract: { type: 'full360', signedAbsWeek: 0, startYear: year, endAbsWeek: 0, advance: 0, royalty: 0, publishingShare: 0, bookingShare: 0, recouped: 0, totalPaid: 0, totalEarned: 0 },
+    assignment: 'rest', policy: 'manual', autoProduce: false, status: 'active', joinedYear: year, bio, cooldowns: {}, history: emptyHistory(),
+    conditions: [], rehab: null, agentId: null, imprintId: s.imprints?.[0]?.id,
+    publicRep: Math.round(clamp(48 + rng.range(-8, 10) + (tier === 'veteran' ? 6 : 0) - (traits.includes('drama') ? 8 : 0), 25, 78)),
+    fandomRep: Math.round(clamp(52 + rng.range(-8, 12) + (traits.includes('loyal') ? 8 : 0) + (tier === 'underground' ? 5 : 0), 28, 82)),
+    buzz: Math.round(clamp(rng.range(4, 16) + (tier === 'tvstar' ? 16 : 0) + (tier === 'veteran' ? 8 : 0) + (traits.includes('drama') ? 6 : 0), 2, 50)),
+    fatigue: Math.round(rng.range(3, 12)), statusId: 'unknown', peakTier: 0, manufactured: 0,
+    prefs: makeArtistPrefs(rng, genre, traits, kind, kind === 'solo' ? soloStats : blendMemberStats(members)),
+    regionPop: initRegionPop(rng, fame, genre),
+    japanBaiqi: Math.round(clamp(12 + fame * 0.25 + rng.range(-5, 8), 5, 45)),
+  };
+  applyTraits(artist);
+
+  return {
+    id: `sc${s.seq++}`, artist, tier: tierLabel(tier, year), tierDesc: tierNote(tier),
+    demands: { advance, royalty, years }, expectShares, scoutNote: note,
+    expiresAbsWeek: s.date.absWeek + rng.int(4, 6), addedAbsWeek: s.date.absWeek,
+  };
+}
+
+function blendRawAvg(members: ArtistMember[]): number {
+  const b = blendMemberStats(members);
+  return (b.vocal + b.writing + b.stage + b.charm) / 4;
+}
+
+function tierNote(tier: ScoutTier): string {
+  switch (tier) {
+    case 'rookie': return '毫无名气，但潜力与要价都低';
+    case 'rising': return '小有名气的新星，成长空间大';
+    case 'underground': return '有口皆碑的实力派，即战力强、死忠粉比例高';
+    case 'veteran': return '过气明星，自带一批忠实的死忠粉';
+    case 'tvstar': return '电视曝光捧红的新面孔，路人粉多、来得快去得也快';
+  }
+}
+
+export function customArtistCandidate(
+  s: GameState, rng: Rng,
+  input: { name: string; kind: 'solo' | 'band'; genre: GenreId; look: AvatarLook; archetype: 'vocal' | 'idol' | 'writer' | 'allround'; memberNames?: string[]; gender?: 'm' | 'f' },
+): ScoutCandidate {
+  const year = s.date.year;
+  const latent = rng.range(45, 62);
+  const bias: Record<string, Partial<ArtistStats>> = {
+    vocal: { vocal: 14, stage: 4 }, idol: { charm: 14, stage: 5, writing: -5 },
+    writer: { writing: 14, vocal: -2 }, allround: { vocal: 4, writing: 4, stage: 4, charm: 4 },
+  };
+  const members: ArtistMember[] = [];
+  const count = input.kind === 'band' ? 4 : 1;
+  const roles = ['主唱', '吉他手', '贝斯手', '鼓手'];
+  const leadGender: 'm' | 'f' = input.gender ?? (rng.chance(0.5) ? 'm' : 'f');
+  for (let i = 0; i < count; i++) {
+    const role = input.kind === 'solo' ? '歌手' : roles[Math.min(i, 3)];
+    const st = makeMemberStats(rng, latent, input.genre, role);
+    const b = bias[input.archetype];
+    if (i === 0 || input.kind === 'solo') {
+      st.vocal = clamp(st.vocal + (b.vocal ?? 0), 8, 92);
+      st.writing = clamp(st.writing + (b.writing ?? 0), 8, 92);
+      st.stage = clamp(st.stage + (b.stage ?? 0), 8, 92);
+      st.charm = clamp(st.charm + (b.charm ?? 0), 8, 92);
+    }
+    members.push({
+      id: `m${s.seq++}`,
+      name: i === 0 ? (input.memberNames?.[0] || input.name) : (input.memberNames?.[i] || genPersonName(rng, /[\u4e00-\u9fff]/.test(input.name) ? 'zh' : 'en', i === 1 && input.kind === 'band' ? (leadGender === 'm' ? 'f' : 'm') : (rng.chance(0.6) ? 'm' : 'f'))),
+      role, look: i === 0 ? input.look : randomLook(rng), stats: st, loyalty: rng.int(55, 75), happiness: rng.int(65, 82), stress: rng.int(10, 22),
+    });
+  }
+  const related = RELATED_GENRES[input.genre];
+  const secondary = rng.pick(related);
+  const affinity: Partial<Record<GenreId, number>> = { [input.genre]: rng.int(88, 98), [secondary]: rng.int(58, 78) };
+  const scale = dollarScale(year);
+  const advance = Math.round((7500 * scale) / 500) * 500;
+  const fans = rng.int(1800, 4200);
+  const artist: Artist = {
+    id: `ar${s.seq++}`, name: input.name, kind: input.kind, age: 21, gender: leadGender, members, look: input.look, genre: input.genre, secondaryGenre: secondary,
+    affinity, stats: blendMemberStats(members), growth: rng.range(70, 92), fame: 5, fans, diehardFans: Math.round(fans * 0.2),
+    energy: 90, stress: 10, happiness: 78, creativity: rng.int(40, 70), loyalty: 62,
+    traits: rng.chance(0.5) ? [rng.pick(TRAITS.filter((t) => t.tone === 'good')).id] : [],
+    chemistry: input.kind === 'band' ? rng.int(68, 86) : 92,
+    contract: { type: 'full360', signedAbsWeek: 0, startYear: year, endAbsWeek: 0, advance: 0, royalty: 0, publishingShare: 0, bookingShare: 0, recouped: 0, totalPaid: 0, totalEarned: 0 },
+    assignment: 'rest', policy: 'manual', autoProduce: false, status: 'active', joinedYear: year,
+    bio: `由老板亲自发掘并定制造型的新人${input.kind === 'band' ? '乐队' : '歌手'}，主打${GENRE_MAP[input.genre].name}。未来能走多远，全看厂牌的打造。`,
+    cooldowns: {}, history: emptyHistory(), conditions: [], rehab: null, agentId: null, imprintId: s.imprints?.[0]?.id,
+    publicRep: rng.int(50, 64), fandomRep: rng.int(55, 70), buzz: rng.int(6, 14), fatigue: rng.int(3, 8), statusId: 'unknown', peakTier: 0, manufactured: 0,
+    prefs: makeArtistPrefs(rng, input.genre, [], input.kind, blendMemberStats(members)),
+    regionPop: initRegionPop(rng, 5, input.genre),
+    japanBaiqi: Math.round(rng.range(12, 28)),
+  };
+  applyTraits(artist);
+  return {
+    id: `sc${s.seq++}`, artist, tier: '自创新人', tierDesc: '老板钦点的新面孔，潜力可期',
+    demands: { advance, royalty: 0.13, years: 4 }, expectShares: { publishingShare: 0.32, bookingShare: 0.26 },
+    scoutNote: '造型和名字都由你亲自决定——现在，用作品证明眼光吧。',
+    expiresAbsWeek: s.date.absWeek + 8, addedAbsWeek: s.date.absWeek,
+  };
+}
+
+export interface ContractOffer {
+  type: ContractType;
+  advance: number;
+  royalty: number;
+  publishingShare: number;
+  bookingShare: number;
+  years: number;
+}
+
+export function demandForType(cand: ScoutCandidate, type: ContractType): ContractOffer {
+  const d = cand.demands;
+  const ex = cand.expectShares;
+  switch (type) {
+    case 'full360':
+      return { type, advance: roundMoney(d.advance), royalty: d.royalty, publishingShare: ex.publishingShare, bookingShare: ex.bookingShare, years: d.years };
+    case 'recording':
+      return { type, advance: roundMoney(d.advance * 1.28), royalty: Math.round((d.royalty + 0.025) * 200) / 200, publishingShare: 0, bookingShare: 0, years: d.years };
+    case 'management':
+      return { type, advance: roundMoney(d.advance * 0.34), royalty: 0, publishingShare: 0, bookingShare: Math.round(clamp(ex.bookingShare * 0.88, 0.10, 0.25) * 200) / 200, years: d.years };
+    case 'distribution':
+      return { type, advance: roundMoney(d.advance * 0.2), royalty: Math.round(clamp(0.72 - (d.royalty - 0.12) * 0.9, 0.55, 0.72) * 100) / 100, publishingShare: 0, bookingShare: 0, years: Math.min(3, d.years) };
+  }
+}
+
+function roundMoney(v: number): number {
+  return Math.max(500, Math.round(v / 500) * 500);
+}
+
+/** 评估合约报价的接受度（0–100，≥70 即接受）；预付越慷慨，对方越能容忍苛刻条款 */
+export function evaluateOffer(cand: ScoutCandidate, offer: ContractOffer, labelFame: number): { acceptance: number; ok: boolean; advice: string[] } {
+  const base = demandForType(cand, offer.type);
+  const style = cand.tier === '自创新人' || cand.tier === '素人新人' ? 'rookie' : cand.tier === '潜力新星' || cand.tier === '舞台红人' || cand.tier === '选秀红人' ? 'rising' : 'pro';
+  const isCreator = cand.artist.stats.writing >= 58 || cand.artist.traits.includes('genius') || cand.artist.traits.includes('stubborn');
+  const advDemand = offer.type === 'distribution' && isCreator ? base.advance * 0.6 : base.advance;
+  const advRatio = offer.advance / Math.max(1, advDemand);
+  const advScore = clamp(advRatio / 1.15, 0, 1);
+  // 预付金高于预期时，对方愿意在版税/分成/年限上让步；低于预期则更苛刻
+  const tolerance = clamp((advRatio - 1) * 0.5, -0.12, 0.5);
+  const prestige = clamp(labelFame / 100, 0, 1) * 5.5;
+  let total = 0;
+  const advice: string[] = [];
+
+  const yearsScoreOf = (weight: number) => {
+    const over = Math.max(0, offer.years - base.years);
+    const free = Math.max(0, tolerance) * 5; // 慷慨预付可换来的年限让步
+    const excess = Math.max(0, over - free);
+    const score = over <= 0 ? 1 : clamp(1 - excess * 0.3 - over * 0.06, 0, 1);
+    return score * weight;
+  };
+
+  if (offer.type === 'full360' || offer.type === 'recording') {
+    const hasShares = offer.type === 'full360';
+    const royNeed = Math.max(0.01, base.royalty * clamp(1 - tolerance * 0.5, 0.62, 1.12));
+    const royRatio = offer.royalty / royNeed;
+    const royScore = clamp(royRatio, 0, 1.1);
+    total += advScore * 32 + royScore * 22;
+    if (royRatio < 0.94) advice.push('艺人录音版税偏低，对方希望更高分成');
+    if (hasShares) {
+      const creatorPenalty = isCreator ? 0.16 : 0;
+      const expPub = Math.max(0, base.publishingShare - tolerance * 0.6 - creatorPenalty);
+      const pubScore = expPub <= 0.001
+        ? (isCreator && offer.publishingShare > 0.08 ? clamp(1 - offer.publishingShare / 0.3, 0, 1) : 1)
+        : clamp(1 - (offer.publishingShare - expPub) / 0.6, 0, 1.15);
+      const expBook = Math.max(0, base.bookingShare - tolerance * 0.6);
+      const bookScore = clamp(1 - (offer.bookingShare - expBook) / 0.6, 0, 1.15);
+      total += clamp(pubScore, 0, 1.1) * 11 + clamp(bookScore, 0, 1.1) * 11;
+      if (offer.publishingShare > expPub + 0.06) advice.push(isCreator ? '创作型歌手极度看重词曲版权，公司分成要价太高' : '公司拿走的词曲版权分成太高');
+      if (offer.bookingShare > expBook + 0.06) advice.push('公司拿走的商务/经纪分成太高');
+      if (isCreator && advRatio < 1.1) total *= 0.97;
+    } else {
+      const pubScore = isCreator ? clamp(1 - offer.publishingShare / 0.12, 0, 1) : clamp(1 - offer.publishingShare / 0.45, 0, 1);
+      total += pubScore * (isCreator ? 12 : 6) + 0.9 * (isCreator ? 9 : 12);
+      if (offer.publishingShare > 0.08) advice.push(isCreator ? '创作型歌手要求词曲版权 100% 归自己（像早期的泰勒）' : '唱片约通常拿不到词曲版权，硬要会降低意愿');
+      if (isCreator && offer.publishingShare <= 0.08) total += 3;
+    }
+    total += yearsScoreOf(18) + prestige;
+    if (offer.years > base.years + 1) advice.push('合约年限太长');
+  } else if (offer.type === 'management') {
+    const bookExp = Math.max(0.05, base.bookingShare - tolerance * 0.4);
+    const bookScore = clamp(1 - (offer.bookingShare - bookExp) / 0.28, 0, 1.15);
+    total += advScore * 20 + clamp(bookScore, 0, 1.08) * 48;
+    total += yearsScoreOf(24) + prestige;
+    if (offer.bookingShare > bookExp + 0.04) advice.push('经纪佣金抽成太高，对方希望更低');
+    if (offer.advance < base.advance * 0.9) advice.push('预付金略低于对方预期');
+  } else {
+    const royExp = clamp(base.royalty - tolerance * 0.15, 0.5, 0.75);
+    const royScore = clamp(1 - (royExp - offer.royalty) / 0.2, 0, 1.2);
+    total += advScore * 26 + clamp(royScore, 0, 1.1) * 44;
+    total += yearsScoreOf(18) + prestige;
+    if (isCreator) total += 8;
+    if (offer.royalty < royExp - 0.04) advice.push('艺人分成偏低——发行授权约通常要给艺人 55% 以上');
+    if (offer.advance < advDemand * 0.9) advice.push('预付金略低于对方预期');
+  }
+  // 新人更难缠，老江湖更务实
+  if (style === 'rookie') total -= 2; else if (style === 'pro') total += 2;
+  const acceptance = clamp(Math.round(total), 0, 100);
+  if (acceptance < 70 && advice.length === 0) advice.push('再拿出一点诚意（提高预付金最有效）');
+  return { acceptance, ok: acceptance >= 70, advice };
+}
+
+export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer {
+  const scale = dollarScale(s.date.year);
+  const avg = statAvg(artist);
+  const c = artist.contract;
+  let base = (2500 + Math.pow(artist.fame, 1.55) * 90 + Math.pow(avg, 1.4) * 22 + artist.diehardFans * 0.08 + artist.fans * 0.025) * scale;
+  if (c.type === 'management') base *= 0.34;
+  if (c.type === 'distribution') base *= 0.25;
+  let adv = base * (1 - clamp(artist.loyalty, 0, 100) / 260);
+  if (hasTrait(artist, 'loyal')) adv *= 0.85;
+  if (hasTrait(artist, 'pride')) adv *= 1.18;
+  if (hasTrait(artist, 'business')) adv *= 0.88;
+  if (artist.happiness < 40) adv *= 1.2;
+  const advance = Math.max(500 * scale, Math.round(adv / 500) * 500);
+  const type = c.type;
+  if (type === 'management') {
+    const bookingShare = Math.round(clamp(c.bookingShare + (artist.happiness < 45 ? 0.04 : 0.01) - (artist.loyalty > 75 ? 0.02 : 0), 0.08, 0.35) * 200) / 200;
+    return { type, advance, royalty: 0, publishingShare: 0, bookingShare, years: artist.age > 33 ? 3 : 4 };
+  }
+  if (type === 'distribution') {
+    const royalty = Math.round(clamp(c.royalty - (artist.happiness < 45 ? 0.03 : 0.01) + (artist.loyalty > 75 ? 0.02 : 0), 0.5, 0.78) * 100) / 100;
+    return { type, advance, royalty, publishingShare: 0, bookingShare: 0, years: 3 };
+  }
+  let royalty = c.royalty + (artist.happiness < 45 ? 0.025 : 0.008) - (artist.loyalty > 75 ? 0.012 : 0);
+  if (hasTrait(artist, 'stubborn')) royalty += 0.012;
+  if (hasTrait(artist, 'loyal')) royalty -= 0.008;
+  royalty = Math.round(clamp(royalty, 0.08, 0.32) * 200) / 200;
+  const publishingShare = type === 'full360' ? Math.round(clamp(c.publishingShare + (artist.happiness < 45 ? 0.05 : 0) - (artist.loyalty > 75 ? 0.05 : 0), 0, 0.55) * 100) / 100 : 0;
+  const bookingShare = type === 'full360' ? Math.round(clamp(c.bookingShare + (artist.happiness < 45 ? 0.04 : 0) - (artist.loyalty > 75 ? 0.04 : 0), 0, 0.45) * 100) / 100 : 0;
+  return { type, advance, royalty, publishingShare, bookingShare, years: artist.age > 33 ? 3 : 4 };
+}
+
+/**
+ * 粉丝变动（口碑驱动）：
+ * - 路人粉（总盘 - 死忠）：受“公众口碑”影响 —— 口碑高则新增粉丝更多、低则路人加速流失；新粉先进入路人盘。
+ * - 死忠粉：增减与“路人→死忠”的转化由“粉圈口碑”驱动 —— 粉圈口碑高时转化快且抗丑闻，低于 34 时开始脱粉回踩（死忠降级为路人）。
+ * 参数：fansTotalMult 总盘基础乘数（来自作品/宣传等）；diehardExtraPct 死忠直接增幅；convertRate 额外转化率（来自巡演/宠粉等）。
+ */
+export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct = 0, convertRate = 0): void {
+  const pub = artist.publicRep ?? 55;
+  const fanRep = artist.fandomRep ?? 55;
+  const FAN_CAP = 60000000;
+  const oldTotal = clamp(Number.isFinite(artist.fans) ? artist.fans : 100, 100, FAN_CAP);
+  const oldDie = clamp(artist.diehardFans ?? oldTotal * 0.2, 0, oldTotal);
+  // 体量饱和：粉丝越接近上限（6000 万），正向增长越趋近于 0；负向波动不受限制
+  const damp = clamp(1 - oldTotal / FAN_CAP, 0.0005, 1);
+  fansTotalMult = 1 + (clamp(fansTotalMult, 0.4, 1.4) - 1) * (fansTotalMult >= 1 ? damp : 1);
+  diehardExtraPct = clamp(diehardExtraPct, -0.3, 0.3) * (diehardExtraPct >= 0 ? damp : 1);
+  let casual = Math.max(0, oldTotal - oldDie);
+  // 1) 公众口碑对路人盘的基础增减（每周最多约 ±1.1% 的额外漂移）
+  const pubDrift = 1 + ((pub - 50) / 100) * 0.011 * (fansTotalMult >= 1 ? 1 : 0);
+  const casualBefore = casual * fansTotalMult * pubDrift;
+  // 新增路人（由作品/曝光吸引）按公众口碑决定有多少愿意留下来成为路人粉
+  const added = Math.max(0, (oldTotal + 500) * (fansTotalMult - 1) + Math.max(0, fansTotalMult - 1) * 200);
+  casual = casualBefore + added * clamp(0.55 + pub / 200, 0.35, 1.05);
+  // 2) 死忠自然增减：受粉圈口碑影响
+  let die = oldDie * (1 + diehardExtraPct) * (1 + ((fanRep - 50) / 100) * 0.01 * (diehardExtraPct >= 0 ? 1 : 0.5));
+  // 3) 路人 → 死忠转化：转化率由粉圈口碑驱动
+  const convBase = (0.0008 + (fanRep / 100) * 0.0062 + convertRate) * clamp(fanRep / 55, 0.2, 1.6);
+  if (casual > 0 && convBase > 0) {
+    const conv = casual * clamp(convBase * 0.55, 0, 0.08);
+    casual -= conv; die += conv;
+  }
+  // 死忠也会随时间流失热情（缓慢回到路人盘）
+  { const cool = die * 0.0006; die -= cool; casual += cool; }
+  // 4) 粉圈口碑过低：死忠脱粉回踩（降级为路人）
+  if (fanRep < 34) {
+    const leave = oldDie * ((34 - fanRep) / 100) * 0.004;
+    die = Math.max(0, die - leave);
+    casual += leave;
+  }
+  // 5) 丑闻/总盘大幅下降：死忠按粉圈口碑决定损失多少（口碑越高越护主）
+  if (fansTotalMult < 0.985) {
+    const loyaltyShield = clamp(fanRep / 100, 0.1, 0.9);
+    const loss = (1 - fansTotalMult) * (1.45 - loyaltyShield * 0.95);
+    die *= clamp(1 - loss, 0, 1);
+    casual *= clamp(1 + (fansTotalMult - 1) * 1.25, 0.4, 1);
+  }
+  const totalNew = clamp(Number.isFinite(casual + die) ? casual + die : oldTotal, 100, FAN_CAP);
+  artist.fans = Math.max(100, Math.round(totalNew));
+  artist.diehardFans = Math.round(clamp(Number.isFinite(die) ? die : oldDie, 40, artist.fans));
+}
+
+export function fanSplitText(a: Pick<Artist, 'fans' | 'diehardFans'>): string {
+  const die = Math.min(a.fans, Math.round(a.diehardFans ?? a.fans * 0.2));
+  const casual = Math.max(0, a.fans - die);
+  return `死忠 ${fmtCompact(die)} · 路人 ${fmtCompact(casual)}`;
+}
+
+function fmtCompact(n: number): string {
+  if (n >= 100000000) return `${(n / 100000000).toFixed(2)}亿`;
+  if (n >= 10000) return `${(n / 10000).toFixed(n >= 1000000 ? 0 : 1)}万`;
+  return String(Math.round(n));
+}
+
+export { stateRng };

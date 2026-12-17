@@ -1,0 +1,566 @@
+/* 作品独立页：单曲模板（流派/发行日期/收听/MV点击/周销量总销量/电台/走势/成本收入盈利/奖项/年榜十年榜总榜/认证）与专辑模板（销量与榜单/乐评/成本收入盈利/认证） */
+import React, { useState } from 'react';
+import { useStore } from '../../store';
+import { workHonors, releaseKindLabel } from '../../game/era';
+import { GENRE_MAP } from '../../game/genres';
+import { REGIONS, isReleasedOverseas, overseasRegionsOf } from '../../game/global';
+import { sparkIcon, trackGenreOf } from '../../game/trackmeta';
+import { albumScorecard, singleScorecard } from '../../game/workscore';
+import { updateReleaseMetaAction } from '../../game/actions';
+import { randomCover } from '../../game/avatar';
+import { makeRng } from '../../game/rng';
+import { eraForYear } from '../../game/eras';
+import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtStreams } from '../components';
+import { TrendChart } from '../TrendChart';
+import { WorkExtrasPanel } from '../WorkExtras';
+
+function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
+  return <div className="kpi"><div className="k">{k}</div><div className={`v ${tone ?? ''}`}>{v}</div>{s && <div className="s">{s}</div>}</div>;
+}
+
+export function WorkPage() {
+  const { state, activeReleaseId, setPage, openModal, openArtistEra, perform, toast } = useStore();
+  const [coverEdit, setCoverEdit] = useState(false);
+  const [trendN, setTrendN] = useState(26);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [tab, setTab] = useState<'overview' | 'charts' | 'media' | 'finance' | 'ops'>('overview');
+  if (!state) return null;
+  const s = state;
+  const rel = s.releases.find((r) => r.id === activeReleaseId);
+  if (!rel) {
+    return (
+      <div>
+        <div className="page-head"><div><h2>📄 作品独立页</h2><div className="sub">请选择一张作品</div></div></div>
+        <div className="empty">找不到该作品。<button className="btn primary" style={{ marginLeft: 10 }} onClick={() => setPage('releases')}>前往发行与打单</button></div>
+      </div>
+    );
+  }
+  const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
+  const isSingle = rel.kind === 'single';
+  const honors = workHonors(s, rel);
+  const era = eraForYear(rel.releaseYear);
+  const m = rel.metrics;
+  const pos = isSingle ? rel.lastSinglePos : rel.lastAlbumPos;
+  const peak = isSingle ? rel.peakSingle : rel.peakAlbum;
+  const hist = rel.history.slice();
+  const sparkPos = rel.chartRun.map((p) => p.pos);
+  const sparkUnits = hist.map((h) => h.units);
+  const sparkRev = hist.map((h) => h.revenue);
+  const weekly = hist.slice(-12).reverse();
+  const children = s.releases.filter((r) => r.originalReleaseId === rel.id);
+  const parent = rel.originalReleaseId ? s.releases.find((r) => r.id === rel.originalReleaseId) : undefined;
+  const cert = honors.cert;
+  const profit = rel.totalRevenue - rel.totalCost;
+  const label = releaseKindLabel(rel);
+  const fmt = fmtNum;
+  const albumCard = !isSingle ? albumScorecard(s, rel) : null;
+  const singleCard = isSingle ? singleScorecard(s, rel) : null;
+
+  return (
+    <div>
+      <div className="page-head">
+        <button className="btn small ghost" onClick={() => setPage('releases')}>← 发行与打单</button>
+        {artist && <button className="btn small" onClick={() => openArtistEra(artist.id)}>🎤 {artist.name} 的 Era 工作台</button>}
+        <div className="grow" />
+        <button className="btn primary" onClick={() => openModal({ type: 'releaseDetail', releaseId: rel.id })}>🎛️ 操盘台（发售 / 投放 / 特别企划 / 营销 / 调价）</button>
+        <button className="btn small" onClick={() => { const t = window.prompt('输入新的作品名（自定义标题）', rel.title); if (t && t.trim() && t.trim() !== rel.title) { const r = perform((d) => updateReleaseMetaAction(d, rel.id, { title: t.trim() })); if (r && r.ok !== false) toast('作品已改名！', 'good'); else toast((r && r.error) || '改名失败', 'bad'); } }}>✏️ 改名</button>
+        <button className="btn small" onClick={() => { setCoverEdit((v) => !v); setTab('ops'); }}>🎨 换封面（自定义）</button>
+        <button className="btn small ghost" title="随机换一套封面" onClick={() => { const c = randomCover(makeRng((Date.now() % 99991) + Math.floor(Math.random() * 997))); const r = perform((d) => updateReleaseMetaAction(d, rel.id, { cover: c })); if (r && r.ok !== false) toast('已随机更换封面', 'good'); }}>🎲</button>
+      </div>
+
+      <Tabs value={tab} onChange={(v) => setTab(v as any)} tabs={[
+        { id: 'overview', label: '📋 作品概览' },
+        { id: 'charts', label: '📈 走势与数据' },
+        { id: 'media', label: isSingle ? '📣 收听与媒体' : '📝 乐评与荣誉' },
+        { id: 'finance', label: '💰 财务与荣誉' },
+        { id: 'ops', label: '🛠️ 发行与操作' },
+      ]} />
+
+      {tab === 'overview' && (<>
+      {/* 头部 */}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="row top wrap" style={{ gap: 14 }}>
+          <CoverArt cover={rel.cover} title={rel.title} artist={artist?.name} size={112} />
+          <div className="grow" style={{ minWidth: 280 }}>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span className="artist-name" style={{ fontSize: 24 }}>{rel.title}</span>
+              <span className={`chip ${isSingle ? 'red' : 'blue'}`}>{label}</span>
+              {rel.explicitLevel && rel.explicitLevel !== 'clean' && <span className="chip dark">{rel.explicitLevel === 'explicit' ? '脏标 Explicit' : '双版本 Clean+Explicit'}</span>}
+              {rel.isHoliday && <span className="chip red">🎄 节日作品</span>}
+              {rel.soldCatalog && <span className="chip dark">曲库已出售</span>}
+              {rel.recurrent && <span className="chip">Recurrent · 长尾在榜</span>}
+            </div>
+            <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+              {artist && <span className="row" style={{ gap: 5, cursor: 'pointer' }} onClick={() => openArtistEra(artist.id)}><Avatar look={artist.look} size={22} /><b className="small">{artist.name}</b><StatusBadge artist={artist} small /></span>}
+              <span className="chip">流派：{GENRE_MAP[rel.genre]?.name ?? rel.genre}</span>
+              <span className="chip">发行日期：{rel.releaseYear} 年（已发行 {rel.weeksSinceRelease + 1} 周）</span>
+              <span className="chip">厂牌：{s.imprints.find((i) => i.id === artist?.imprintId)?.name ?? s.label.name}</span>
+              <span className="chip gold">🏅 {cert.label}</span>
+            </div>
+            {rel.review && <div className="small muted" style={{ marginTop: 6 }}>“{rel.review.quote}” — {rel.review.outlet} · 媒体 {rel.review.mediaScore} 分 / 用户 {rel.review.userScore.toFixed(1)}</div>}
+            {parent && <div className="tiny muted" style={{ marginTop: 4 }}>本作是《{parent.title}》的特别版本（版本记录并入原版页）：<span className="link" onClick={() => useStore.getState().openWork(parent.id)}>前往原版 →</span></div>}
+          </div>
+          <div className="col" style={{ minWidth: 200, gap: 6 }}>
+            <div className="notice small" style={{ padding: '8px 10px' }}>
+              <b>🏅 认证：{cert.label}</b>
+              <div className="tiny muted">认证单位 {fmtNum(cert.units)}（销量 + 官方流媒体/折算{cert.units > 0 ? '' : ''}）</div>
+              <div style={{ margin: '4px 0' }}><Bar value={cert.progress * 100} color="#c08a2e" /></div>
+              <div className="tiny muted">{cert.gap > 0 ? `距「${cert.nextLabel}」还差 ${fmtNum(cert.gap)} 单位` : '已达最高认证档'}</div>
+            </div>
+            <div className="tiny muted">当前年份规则：{era.name} · {isSingle ? era.singleChartName : era.albumChartName}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI 行 */}
+      <div className="grid g4" style={{ marginBottom: 14 }}>
+        <Kpi k={isSingle ? era.singleChartName : era.albumChartName} v={pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'} s={`最高 #${peak ?? '—'} · 在榜 ${rel.weeksOnChart} 周 · 冠军 ${rel.weeksAtNo1} 周`} />
+        <Kpi k="累计总销量（美国口径）" v={fmtNum(rel.totalUnits)} s={`本周 ${fmtNum(m.units)}${(m.clubUnits ?? 0) > 0 ? `（含俱乐部 ${fmtNum(m.clubUnits ?? 0)}，不计榜）` : ''} · 首周 ${fmtNum(hist[0]?.units ?? 0)}${(rel.totalClubUnits ?? 0) > 0 ? ` · 俱乐部累计 ${fmtNum(rel.totalClubUnits ?? 0)} 张（仅认证/累计）` : ''}`} />
+        <Kpi k="累计收入 / 成本 / 盈利" v={fmtMoney(rel.totalRevenue)} s={`成本 ${fmtMoney(rel.totalCost)} · 盈利 ${fmtMoney(profit)}`} tone={profit >= 0 ? 'good' : 'bad'} />
+        {isSingle ? (
+          <Kpi k="收听 / MV点击" v={fmtStreams(rel.totalStreams)} s={`MV 累计点击 ${fmtNum(rel.totalVideoStreams ?? 0)} 次 · 本周视频 ${fmtNum(m.streamsVideo ?? 0)} 次`} />
+        ) : (
+          <Kpi k="乐评" v={rel.review ? `${rel.review.mediaScore} 分` : '—'} s={rel.review ? `用户 ${rel.review.userScore.toFixed(1)} / 10 · ${rel.review.mediaLabel}` : '暂无评分'} />
+        )}
+      </div>
+
+      {/* 评价卡：专辑四维 / 单曲洗脑与对口 */}
+      {singleCard && (
+        <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid var(--accent)' }}>
+          <div className="card-title">🎯 单曲评价卡 <span className="more">洗脑 × 对胃口 × 宣发 = 商业；媒体分只影响脸面与奖项</span></div>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 8 }}>
+            <span className="chip red">{singleCard.tag}</span>
+            <span className="small" style={{ color: 'var(--ink-2)' }}>{singleCard.verdict}</span>
+          </div>
+          <div className="grid g4" style={{ gap: 10 }}>
+            <div>
+              <div className="row between tiny"><span className="muted">洗脑 / 抓耳指数</span><span className="mono b">{singleCard.hook}</span></div>
+              <Bar value={singleCard.hook} color="#b5442c" />
+              <div className="tiny muted" style={{ marginTop: 3 }}>制作质量 {singleCard.quality} · 副歌钩子与重复记忆点决定传播力</div>
+            </div>
+            <div>
+              <div className="row between tiny"><span className="muted">各市场对口度（{rel.releaseYear} 年风向）</span><span className="mono b">{singleCard.bestMarket.flag} {singleCard.bestMarket.score}</span></div>
+              <div className="row wrap" style={{ gap: 4 }}>{singleCard.fits.slice(0, 7).map((f) => <span key={f.market} className={`chip ${f.score >= 70 ? 'red' : f.score >= 55 ? 'gold' : ''}`} title={`${f.name} 风向 ${f.score}`}>{f.flag} {f.score}</span>)}</div>
+              <div className="tiny muted" style={{ marginTop: 3 }}>最对胃口：{singleCard.bestMarket.flag} {singleCard.bestMarket.name}（{singleCard.bestMarket.score}）</div>
+            </div>
+            <div>
+              <div className="row between tiny"><span className="muted">商业成绩分（洗脑×对口×宣发）</span><span className="mono b">{singleCard.commercial}</span></div>
+              <Bar value={singleCard.commercial} color="#2e7d5b" />
+              <div className="tiny muted" style={{ marginTop: 3 }}>销量/流媒/榜单/在榜周数综合，不由媒体分决定</div>
+            </div>
+            <div>
+              <div className="row between tiny"><span className="muted">媒体 vs 用户评分</span><span className="mono b">{singleCard.mediaScore} / {singleCard.userScore.toFixed(1)}</span></div>
+              <div className="row" style={{ gap: 6 }}><div className="grow"><Bar value={singleCard.mediaScore} color="#7b6c5c" thin /></div><div className="grow"><Bar value={singleCard.userScore * 10} color="#c08a2e" thin /></div></div>
+              <div className="tiny muted" style={{ marginTop: 3 }}>媒体低不影响洗脑热单大卖；用户分看听感与粉丝满意度</div>
+            </div>
+          </div>
+        </div>
+      )}
+      {albumCard && (
+        <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid #2f6f68' }}>
+          <div className="card-title">🏅 专辑评价卡 <span className="more">质量 / 口碑 / 商业 / 时代影响 四维分开评，热单不等于好专辑</span></div>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 8 }}>
+            {albumCard.labels.map((l) => <span key={l} className="chip red">{l}</span>)}
+            <span className="small" style={{ color: 'var(--ink-2)' }}>{albumCard.verdict}</span>
+          </div>
+          <div className="grid g4" style={{ gap: 10, marginBottom: 10 }}>
+            <div><div className="row between tiny"><span className="muted">① 艺术质量（含深曲 / 整体性 / filler 惩罚）</span><span className="mono b">{albumCard.quality}</span></div><Bar value={albumCard.quality} color="#b5442c" /><div className="tiny muted" style={{ marginTop: 3 }}>曲目均质 {albumCard.avgTrackQuality} · 深曲 {albumCard.deepAvg} · 整体性 {albumCard.cohesion} · 注水率 {Math.round(albumCard.fillerRatio * 100)}%</div></div>
+            <div><div className="row between tiny"><span className="muted">② 口碑（媒体 + 用户 + 奖项/年榜）</span><span className="mono b">{albumCard.reception}</span></div><Bar value={albumCard.reception} color="#c08a2e" /><div className="tiny muted" style={{ marginTop: 3 }}>媒体 {albumCard.mediaScore} · 用户 {albumCard.userScore.toFixed(1)} · 奖项 {albumCard.awards} · 年榜在列 {albumCard.yearRanks}</div></div>
+            <div><div className="row between tiny"><span className="muted">③ 商业成就（首周 + 长尾 + 在榜 + 认证）</span><span className="mono b">{albumCard.commercial}</span></div><Bar value={albumCard.commercial} color="#2e7d5b" /><div className="tiny muted" style={{ marginTop: 3 }}>首周 {fmt(albumCard.firstWeek)}（占总量 {Math.round(albumCard.openingRatio * 100)}%）· 总销量 {fmt(albumCard.totalUnits)} · 在榜 {albumCard.weeksOnChart} 周 · 最高 #{albumCard.peak ?? '—'}</div></div>
+            <div><div className="row between tiny"><span className="muted">④ 时代影响（随年份/长尾/纪念累积）</span><span className="mono b">{albumCard.impact}</span></div><Bar value={albumCard.impact} color="#5a3485" /><div className="tiny muted" style={{ marginTop: 3 }}>{albumCard.legsText} · 长尾倍数 ×{albumCard.legsRatio.toFixed(1)}（总销量/首周）</div></div>
+          </div>
+          <div className="notice small">首周销量 = 热度/死忠/营销；总销量 = 首周 + 长尾（质量/口碑/深曲/流媒体磨榜）；媒体乐评与销量可背离。当前判定：{albumCard.legsText}；「好专辑」主要看艺术质量、口碑与时间检验，商业是另一种成功。</div>
+        </div>
+      )}
+        {(() => {
+          const proj = s.projects.find((p) => p.id === rel.projectId);
+          const tracks = proj?.tracks ?? [];
+          const last8 = hist.slice(-8);
+          const maxU = Math.max(1, ...last8.map((h) => h.units));
+          const compactN = (v: number) => v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : `${Math.round(v)}`;
+          const regRows = REGIONS.map((rd) => {
+            const r = (m.regions ?? []).find((x) => x.id === rd.id);
+            const released = isReleasedOverseas(rel, rd.id);
+            return {
+              id: rd.id, name: rd.name, flag: rd.flag, released,
+              units: r?.units ?? 0, revenue: r?.revenue ?? 0,
+              cumUnits: rel.regionCumUnits?.[rd.id] ?? 0,
+              cumRev: rel.regionCumRevenue?.[rd.id] ?? 0,
+              rpos: rel.regionChartPos?.[`${rd.id}:${isSingle ? 'single' : 'album'}`] ?? null,
+            };
+          });
+          return (
+            <>
+              {(tracks.length > 0 || last8.length > 0) && (
+                <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr', gap: 14, marginBottom: 14 }}>
+                  {tracks.length > 0 && (
+                    <div className="card">
+                      <div className="card-title">🎵 曲目列表 <span className="more">{tracks.length} 首 · {new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre)).size} 种曲风 · 总时长约 {Math.round(tracks.reduce((t, x) => t + x.durationSec, 0) / 60)} 分钟</span></div>
+                      <div className="tracklist-grid">
+                        {tracks.map((t) => {
+                          const stars = Math.max(1, Math.min(5, Math.round(t.quality / 20)));
+                          const tg = trackGenreOf(proj, t);
+                          return (
+                            <div key={t.id} className="tracklist-row">
+                              <span className="tracklist-no">{t.trackNo}</span>
+                              <div className="grow" style={{ minWidth: 0 }}>
+                                <div className="row wrap" style={{ gap: 5 }}><b className="small">{t.title}</b>{t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}{t.singleReleaseId && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>已打单</span>}{tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}{t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}</div>
+                                <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
+                              </div>
+                              <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
+                              <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {last8.length > 0 && (
+                    <div className="card">
+                      <div className="card-title">📊 最近 {last8.length} 周销量 <span className="more">合计 {fmtNum(last8.reduce((t, h) => t + h.units, 0))}</span></div>
+                      <div className="sales-bars" style={{ height: 160 }}>
+                        {last8.map((h, i) => (
+                          <div key={i} className="sales-bar-col" title={`${h.year}·W${h.week}：销量 ${fmtNum(h.units)}${(h.clubUnits ?? 0) > 0 ? `（含唱片俱乐部 ${fmtNum(h.clubUnits ?? 0)} 张）` : ''} · 名次 ${h.singlePos ? '#' + h.singlePos : h.albumPos ? '#' + h.albumPos : 'OUT'}`}>
+                            <span className="sales-bar-val">{compactN(h.units)}</span>
+                            <div className="sales-bar-track"><div className="sales-bar-fill" style={{ height: `${Math.max(4, (h.units / maxU) * 100)}%` }} /></div>
+                            <span className="sales-bar-label">W{h.week}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="tiny muted" style={{ marginTop: 6 }}>柱高 = 当周销量；悬停可看具体周次、销量与名次。完整每周点数与财务见「走势与数据」。</div>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="card" style={{ marginBottom: 14 }}>
+                <div className="card-title">🌍 全球区域表现 <span className="more">发行地区：🇺🇸 美国本土{overseasRegionsOf(rel).length ? ` + ${overseasRegionsOf(rel).map((id) => REGIONS.find((r) => r.id === id)?.name ?? id).join('、')}` : '（仅美国）'} · 美国榜/RIAA 口径 + 各市场当地榜、销量与收入</span></div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="plain">
+                    <thead><tr><th>地区</th><th className="right">本周销量</th><th className="right">累计销量</th><th className="right">累计收入</th><th className="right">当地榜位</th></tr></thead>
+                    <tbody>
+                      <tr>
+                        <td><b>🇺🇸 美国</b> <span className="tiny muted">· 美国榜 / RIAA 认证口径</span></td>
+                        <td className="right mono">{fmtNum(m.units)}</td>
+                        <td className="right mono b">{fmtNum(rel.totalUnits)}</td>
+                        <td className="right mono">{fmtMoney(m.revenue)} <span className="tiny muted">本周</span></td>
+                        <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">最高 #{peak ?? '—'}</span></td>
+                      </tr>
+                      {regRows.map((r) => (
+                        <tr key={r.id} style={r.released ? undefined : { opacity: 0.55 }}>
+                          <td>{r.flag} {r.name} <span className="tiny muted">· {r.released ? '海外已发行' : '未在该地区发行'}</span></td>
+                          {r.released ? (
+                            <>
+                              <td className="right mono">{fmtNum(r.units)}</td>
+                              <td className="right mono b">{fmtNum(r.cumUnits)}</td>
+                              <td className="right mono">{fmtMoney(r.cumRev)}</td>
+                              <td className="right mono">{r.rpos ? `#${r.rpos}` : '—'}</td>
+                            </>
+                          ) : (
+                            <td colSpan={4} className="center tiny muted">未发行 · 可在「发行档案 → 海外营销」付费追加发行</td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="tiny muted" style={{ marginTop: 6 }}>未发行的海外地区不产生销量、流媒体与当地榜单成绩；海外销量不计入美国榜与 RIAA 认证，只计收入与当地榜单。专辑里的不同曲风曲目可分别打单：各市场会按当地最吃香的曲风计算需求与榜单风向。</div>
+              </div>
+            </>
+          );
+        })()}
+      </>)}
+
+      {tab === 'charts' && (
+        <div className="card">
+          <div className="card-title">📈 榜单走势与销量（详细） <span className="tiny muted" style={{ fontWeight: 400 }}>· 点击曲线弹出「每周点数与情况」</span>
+            <span className="more row" style={{ gap: 4 }}>
+              {([[12, '近 12 周'], [26, '近 26 周'], [52, '近 52 周'], [0, '全部']] as const).map(([n, label]) => (
+                <button key={n} className={`btn tiny ${trendN === n ? 'dark' : 'ghost'}`} onClick={() => setTrendN(n)}>{label}</button>
+              ))}
+            </span>
+          </div>
+          {(() => {
+            const rows = trendN === 0 ? hist : hist.slice(-trendN);
+            const labels = rows.map((h) => `${h.year}·W${h.week}`);
+            const posVals = rows.map((h) => (isSingle ? (h.singlePos ?? null) : (h.albumPos ?? null)));
+            const hasPos = posVals.some((v) => v != null);
+            const unitsVals = rows.map((h) => Math.round(h.units));
+            const streamVals = rows.map((h) => Math.round(h.streamsTotal ?? 0));
+            const hasStream = streamVals.some((v) => v > 0);
+            const revVals = rows.map((h) => Math.round(h.revenue));
+            const profitVals = rows.map((h) => Math.round(h.profit));
+            const heatVals = rows.map((h) => Math.round(h.heat ?? 0));
+            if (rows.length <= 1) return <div className="empty">数据不足：推进周并配合宣传投放后这里会出现名次、销量、收入与利润的详细走势图。</div>;
+            return (
+              <>
+                <div className="section-label" style={{ marginTop: 2 }}>🏆 榜单名次走势（越靠上名次越高 · 叠加作品热度）</div>
+                <TrendChart
+                  labels={labels} height={152} invertY yMinZero={false} weeksOnChart={rel.weeksOnChart} onOpen={() => setWeeklyOpen(true)}
+                  series={hasPos ? [
+                    { name: isSingle ? 'Hot 100 名次' : '专辑榜名次', color: '#b5442c', values: posVals, rank: true, fmt: (v) => `#${Math.round(v)}` },
+                    { name: '作品热度', color: '#c08a2e', values: heatVals, dashed: true, fmt: (v) => `${Math.round(v)}/100` },
+                  ] : [{ name: '作品热度', color: '#c08a2e', values: heatVals, area: true, fmt: (v) => `${Math.round(v)}/100` }]}
+                  valueFmt={hasPos ? (v) => `#${Math.round(v)}` : (v) => `${Math.round(v)}`} rightFmt={(v) => `${Math.round(v)}`}
+                  emptyText="尚未上榜：推进周并配合宣传投放后这里会出现名次曲线（也可查看作品热度走势）。"
+                />
+                <div className="section-label">📀 周销量与流媒体</div>
+                <TrendChart
+                  labels={labels} height={138} onOpen={() => setWeeklyOpen(true)}
+                  series={hasStream ? [
+                    { name: isSingle ? '周销量（实体+数字）' : '周销量（纯销量）', color: '#2f6f68', values: unitsVals, area: true },
+                    { name: '周流媒体播放', color: '#5a3485', values: streamVals, axis: 'right' },
+                  ] : [{ name: '周销量', color: '#2f6f68', values: unitsVals, area: true }]}
+                  valueFmt={(v) => fmtNum(v)} rightFmt={(v) => fmtNum(v)}
+                />
+                <div className="section-label">💰 周收入与利润{isSingle ? '（右轴：电台听众 M）' : ''}</div>
+                <TrendChart
+                  labels={labels} height={138} onOpen={() => setWeeklyOpen(true)}
+                  series={isSingle ? [
+                    { name: '周收入', color: '#c08a2e', values: revVals, area: true, fmt: (v) => fmtMoney(v) },
+                    { name: '周利润', color: '#2e7b5c', values: profitVals, fmt: (v) => fmtMoney(v) },
+                    { name: '电台听众 (M)', color: '#3b6fb0', values: rows.map((h) => Math.round((h.airplay ?? 0) * 10) / 10), axis: 'right', dashed: true, fmt: (v) => `${v.toFixed(1)}M` },
+                  ] : [
+                    { name: '周收入', color: '#c08a2e', values: revVals, area: true, fmt: (v) => fmtMoney(v) },
+                    { name: '周利润', color: '#2e7b5c', values: profitVals, fmt: (v) => fmtMoney(v) },
+                  ]}
+                  valueFmt={(v) => fmtMoney(v)} rightFmt={(v) => `${v.toFixed(1)}M`}
+                />
+              </>
+            );
+          })()}
+          <div className="grid g4" style={{ marginTop: 12, gap: 8 }}>
+            <Kpi k="累计总销量" v={fmtNum(rel.totalUnits)} s="实销 + 数字等销量单位" />
+            <Kpi k="本周销量" v={fmtNum(m.units)} s={`实体 ${fmtNum(m.physicalUnits)} · 数字 ${fmtNum(m.digitalUnits)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)}` : ''}`} />
+            {isSingle ? <Kpi k="本周等效单位" v={fmtNum(m.equivalentUnits ?? (m.units + m.streamsWeighted))} s="销量 + 流媒体折算" /> : <Kpi k="本周消费量（榜单口径）" v={fmtNum(m.chartUnits ?? m.equivalentUnits ?? m.units)} s={`TEA ${fmtNum(m.tea ?? 0)} · SEA ${fmtNum(m.sea ?? 0)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)} 张不计入榜单` : ''}`} />}
+            <Kpi k="认证进度" v={`${Math.round(cert.progress * 100)}%`} s={`当前 ${cert.label} · 认证单位 ${fmtNum(cert.units)}`} />
+          </div>
+          <div className="row wrap" style={{ gap: 8, marginTop: 12, alignItems: 'center' }}>
+            <button className="btn primary" disabled={hist.length === 0} onClick={() => setWeeklyOpen(true)}>📅 点开查看每周点数与情况（共 {hist.length} 周）→</button>
+            <span className="tiny muted">点击上方任意走势图曲线 / 数据点，或在走势图右侧序列上点一下，会弹出另一个菜单：每周点数、名次、销量、流媒体、电台、收入与利润明细。</span>
+          </div>
+        </div>
+
+      )}
+      {tab === 'media' && (isSingle ? (
+          <div className="grid g3" style={{ gap: 14, alignItems: 'start' }}>
+            <div className="card">
+              <div className="card-title">🎧 收听情况（流媒体）</div>
+              <div className="grid g2" style={{ gap: 8 }}>
+                <Kpi k="累计总播放" v={fmtStreams(rel.totalStreams)} s="官方音频 + 视频等全平台累计" />
+                <Kpi k="本周播放" v={fmtStreams(m.streamsTotal)} s={`付费 ${fmtStreams(m.streamsPaid)} · 广告 ${fmtStreams(m.streamsAd)}`} />
+                <Kpi k="被动 / 视频本周" v={`${fmtStreams(m.streamsProgrammed)} / ${fmtStreams(m.streamsVideo)}`} s="程序化电台播放 / 视频平台播放" />
+                <Kpi k="等效流媒体单位" v={fmtNum(m.streamsWeighted)} s="按当前年代规则折算" />
+              </div>
+              {m.platforms && m.platforms.length > 0 && (
+                <table className="plain" style={{ marginTop: 10 }}>
+                  <thead><tr><th>平台（本周）</th><th className="right">播放量</th><th className="right">收入</th></tr></thead>
+                  <tbody>{m.platforms.map((p) => <tr key={p.id}><td>{p.name}</td><td className="right mono">{fmtNum(p.streams)}</td><td className="right mono">{fmtMoney(p.revenue)}</td></tr>)}</tbody>
+                </table>
+              )}
+            </div>
+            <div className="card">
+              <div className="card-title">🎬 MV 点击量 <span className="more">官方 MV / 视频流媒体</span></div>
+              <div className="grid g3" style={{ gap: 8 }}>
+                <Kpi k="MV 累计点击" v={fmtNum(rel.totalVideoStreams ?? 0)} s="官方 MV 累计观看" />
+                <Kpi k="本周 MV 点击" v={fmtNum(m.streamsVideo ?? 0)} s="本周视频流播放" />
+                <Kpi k="视频折算收入" v={fmtMoney((m.platforms ?? []).filter((p) => ['youtube', 'vevo', 'tiktok'].includes(p.id)).reduce((t, p) => t + p.revenue, 0))} s="YouTube/Vevo/TikTok 周收入" />
+              </div>
+              <div className="notice small" style={{ marginTop: 8 }}>MV 分档位（无 MV / 低预算 DIY / 标准 / 高预算 / 顶级大片）与「歌词版先导 → 正式 MV 压后（期待值兑现/反噬）→ 现场接棒」路线见本页下方「作品扩展」面板；此处展示 MV 累计点击量、周视频播放与视频平台收入。</div>
+            </div>
+            <div className="card">
+              <div className="card-title">📻 电台表现</div>
+              <div className="grid g3" style={{ gap: 8 }}>
+                <Kpi k="累计电台听众" v={`${(rel.totalAirplay ?? 0).toFixed(0)} M`} s="人次（百万）" />
+                <Kpi k="本周听众" v={`${m.airplay.toFixed(1)} M`} s={`约合电台点数 ${fmtNum((m.breakdown ?? []).find((b) => b.key === 'airplay')?.points ?? 0)}`} />
+                <Kpi k="电台 momentum" v={`${(rel.radioMomentum * 100).toFixed(0)}%`} s={artist?.radioBanWeeks ? `📵 封杀剩余 ${artist.radioBanWeeks} 周` : '需数周累积，停投回落'} />
+              </div>
+              <div style={{ marginTop: 8 }}><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /></div>
+            </div>
+          </div>
+        ) : (
+          <div className="grid g2" style={{ gap: 14, alignItems: 'start' }}>
+            <div className="card">
+              <div className="card-title">📝 乐评</div>
+              {rel.review ? (
+                <>
+                  <div className="row" style={{ gap: 12, alignItems: 'flex-end' }}>
+                    <div><div className="tiny muted">媒体评分</div><span style={{ fontFamily: 'var(--font-d)', fontSize: 34, fontWeight: 800 }}>{rel.review.mediaScore}</span><span className="small muted"> / 100</span> <span className="chip green">{rel.review.mediaLabel}</span></div>
+                    <div><div className="tiny muted">用户评分</div><span style={{ fontFamily: 'var(--font-d)', fontSize: 24, fontWeight: 800 }}>{rel.review.userScore.toFixed(1)}</span><span className="small muted"> / 10</span> <span className="chip gold">{rel.review.userLabel}</span></div>
+                  </div>
+                  <div className="row" style={{ gap: 8, marginTop: 10 }}><div className="grow"><Bar value={rel.review.mediaScore} color="#b5442c" /></div><span className="tiny muted">媒体</span></div>
+                  <div className="row" style={{ gap: 8, marginTop: 4 }}><div className="grow"><Bar value={rel.review.userScore * 10} color="#c08a2e" /></div><span className="tiny muted">用户</span></div>
+                  <div className="notice small" style={{ marginTop: 10 }}>“{rel.review.quote}”<div className="tiny muted" style={{ marginTop: 4 }}>—— {rel.review.outlet}</div></div>
+                  <div className="tiny muted" style={{ marginTop: 6 }}>乐评影响公众口碑、格莱美学院分、品牌与巡演；精选集媒体评分偏低，重制/纪念版会单独新增版本重评。</div>
+                </>
+              ) : <div className="empty">该专辑尚未生成评分。</div>}
+            </div>
+            <div className="card">
+              <div className="card-title">🏅 专辑荣誉</div>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {honors.yearRanks.length === 0 && honors.decadeRanks.length === 0 && <span className="tiny muted">尚未进入已归档年榜 / 十年榜（年末总结后自动归档）。</span>}
+                {honors.yearRanks.map((y, i) => <span key={i} className="chip gold">{y.year} 年{eraForYear(y.year).albumChartName}年榜 #{y.pos}</span>)}
+                {honors.decadeRanks.map((d, i) => <span key={i} className="chip purple">{d.decade}s 十年榜 #{d.pos}</span>)}
+              </div>
+            </div>
+          </div>
+        ))}
+
+      {tab === 'finance' && (
+      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
+        <div className="card">
+          <div className="card-title">💰 成本 / 收入 / 盈利</div>
+          <div className="grid g4" style={{ gap: 8 }}>
+            <Kpi k="累计收入" v={fmtMoney(rel.totalRevenue)} s={`本周 ${fmtMoney(m.revenue)}`} />
+            <Kpi k="累计成本" v={fmtMoney(rel.totalCost)} s={`本周 ${fmtMoney(rel.metrics.manufacturingCost + rel.metrics.promoCost + rel.metrics.royaltyCost)} 运营`} />
+            <Kpi k="累计盈利" v={fmtMoney(profit)} tone={profit >= 0 ? 'good' : 'bad'} s={rel.totalRevenue > 0 ? `利润率 ${((profit / rel.totalRevenue) * 100).toFixed(0)}%` : '—'} />
+            <Kpi k="累计版税支出" v={fmtMoney(rel.totalRoyalties)} s={artist ? `艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%` : ''} />
+          </div>
+          <div className="kv" style={{ marginTop: 10 }}>
+            <span className="k">本周收入拆解</span><span className="v small">销量 {fmtMoney(m.revenue - ((m.platforms ?? []).reduce((t, p) => t + p.revenue, 0)))} · 流媒体/平台 {fmtMoney((m.platforms ?? []).reduce((t, p) => t + p.revenue, 0))}</span>
+            <span className="k">海外部分（计收入，不计美国榜）</span><span className="v small">周销量 {fmtNum(m.overseasUnits ?? 0)} · 周收入 {fmtMoney(m.overseasRevenue ?? 0)}</span>
+            <span className="k">本周利润</span><span className="v" style={{ color: m.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(m.profit)}</span>
+            <span className="k">回本进度</span><span className="v">{rel.totalCost > 0 ? `${Math.min(100, Math.round((rel.totalRevenue / rel.totalCost) * 100))}%` : '—'}</span>
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-title">{isSingle ? '🏆 奖项、年榜 / 十年榜 / 历史总榜' : '📊 年榜 / 十年榜记录'}</div>
+          {isSingle && (
+            <>
+              <div className="section-label" style={{ marginTop: 0 }}>奖项与荣誉</div>
+              <div className="row wrap" style={{ gap: 5 }}>
+                {honors.awards.length === 0 && <span className="tiny muted">暂未获奖或暂无年榜冠军；格莱美/VMA/AMA 每年年末颁发后自动归档到这里。</span>}
+                {honors.awards.map((a, i) => <span key={i} className="chip gold" title={a.detail}>🏆 {a.year} {a.body} · {a.category}</span>)}
+                {rel.weeksAtNo1 > 0 && <span className="chip red">👑 {era.singleChartName} 冠军 ×{rel.weeksAtNo1} 周</span>}
+              </div>
+            </>
+          )}
+          <div className="section-label">年榜</div>
+          <div className="row wrap" style={{ gap: 5 }}>
+            {honors.yearRanks.length === 0 && <span className="tiny muted">尚未进入已归档年榜（年末总结后自动归档）。</span>}
+            {honors.yearRanks.map((y, i) => <span key={i} className="chip gold">{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}（{fmtNum(y.points ?? 0)} 点）</span>)}
+          </div>
+          <div className="section-label">十年榜</div>
+          <div className="row wrap" style={{ gap: 5 }}>
+            {honors.decadeRanks.length === 0 && <span className="tiny muted">尚未进入已归档十年榜（每十年末归档）。</span>}
+            {honors.decadeRanks.map((d, i) => <span key={i} className="chip purple">{d.decade}s 十年榜 #{d.pos} / {d.entries}</span>)}
+          </div>
+          {isSingle && (
+            <>
+              <div className="section-label">历史总榜（1958 年起 · 跨年代加权累计）</div>
+              {honors.allTime ? <span className="chip gold">🏛️ 历史总榜 第 {honors.allTime.rank} 名 / 共 {honors.allTime.total} 首（{fmtNum(honors.allTime.entry.totalPoints)} 分 · 1958 前单曲不计入）</span> : <span className="tiny muted">尚未进入历史总榜（1958 年前单曲不计入历史总榜）。</span>}
+            </>
+          )}
+          {!isSingle && <div className="tiny muted" style={{ marginTop: 8 }}>专辑榜按你的口径只展示销量与榜单、乐评、成本收入盈利与认证；奖项/收听/MV/电台不在专辑页单列。</div>}
+        </div>
+      </div>
+      )}
+
+      {tab === 'ops' && (<>
+      {coverEdit && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-title">🎨 自定义封面 <span className="more">16 配色 × 12 图案 × 4 字体 × 4 形状 + 上传图片 · 实时生效</span></div>
+          <CoverDesigner cover={rel.cover} onChange={(c) => { perform((d) => updateReleaseMetaAction(d, rel.id, { cover: c })); }} title={rel.title} artist={artist?.name} genre={rel.genre} year={rel.releaseYear} />
+          <div className="row" style={{ marginTop: 8 }}><button className="btn small" onClick={() => setCoverEdit(false)}>收起封面编辑器</button></div>
+        </div>
+      )}
+
+      <WorkExtrasPanel rel={rel} onEditCover={() => { setCoverEdit(true); }} />
+
+      {/* 版本谱系 */}
+      <div className="card">
+        <div className="card-title">🧬 版本谱系 <span className="more">重制版（Remaster）与纪念版（弃曲+混音）并入原版，不单独开榜单项</span></div>
+        <div className="list-row">
+          <span className="chip gold">原版</span>
+          <div className="grow small"><b>{rel.title}</b> · {rel.releaseYear} 年发行 · {GENRE_MAP[rel.genre]?.name} · 成绩主条目{rel.versions && rel.versions.length > 0 ? `（含 ${rel.versions.length} 次返工并入）` : ''}</div>
+        </div>
+        {(rel.versions ?? []).map((v, i) => (
+          <div key={i} className="list-row">
+            <span className={`chip ${v.type === 'remaster' ? 'blue' : v.type === 'anniversary' ? 'gold' : 'red'}`}>{v.type === 'remaster' ? 'Remaster 重制版' : v.type === 'anniversary' ? '纪念版' : '返工'} · {v.label}</span>
+            <div className="grow small">{v.year} 年第 {v.week} 周 · {v.note} · 追加成本 {fmtMoney(v.cost)}<div className="tiny muted">销量/榜单/认证/成本收入全部累计到原版，不另开作品页。</div></div>
+          </div>
+        ))}
+        {children.map((c) => (
+          <div key={c.id} className="list-row">
+            <span className="chip blue">{c.editionType === 'deluxe' ? '豪华版' : c.editionType === 'live' ? '现场版' : c.editionType === 'anniversary' ? '周年纪念版' : '版本'}</span>
+            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 累计销量 {fmtNum(c.totalUnits)}<div className="tiny muted">当前作为独立版本条目存在；后续 Remaster / 纪念版（弃曲+混音）将改为并入原版的版本记录。</div></div>
+            <button className="btn tiny" onClick={() => useStore.getState().openWork(c.id)}>打开 →</button>
+          </div>
+        ))}
+        <div className="tiny muted" style={{ marginTop: 6 }}>说明：返工（重混音/加 Feat./重拍 MV/全面返工）已并入原版记录；重制版 Remaster 与纪念版（弃曲+混音）的设计同样并入原版版本谱系，将在后续更新接入制作/周年节点。</div>
+      </div>
+      </>)}
+      {weeklyOpen && <WeeklyDetailModal rel={rel} artistName={artist?.name ?? ''} onClose={() => setWeeklyOpen(false)} />}
+    </div>
+  );
+}
+
+
+/* ============================ 每周点数与情况（点击走势图弹出的独立菜单） ============================ */
+function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName: string; onClose: () => void }) {
+  const isSingle = rel.kind === 'single';
+  const hist: any[] = rel.history ?? [];
+  // 数字省略仅限专辑：专辑超过 100 周只显示前 20 周 + 后 20 周；单曲完整显示
+  const truncate = !isSingle && hist.length > 100;
+  const items: ({ kind: 'row'; h: any } | { kind: 'gap'; omitted: number })[] = !truncate
+    ? hist.slice().reverse().map((h) => ({ kind: 'row' as const, h }))
+    : [
+        ...hist.slice(-20).reverse().map((h) => ({ kind: 'row' as const, h })),
+        { kind: 'gap' as const, omitted: hist.length - 40 },
+        ...hist.slice(0, 20).reverse().map((h) => ({ kind: 'row' as const, h })),
+      ];
+  const sumRevenue = hist.reduce((t, h) => t + (h.revenue ?? 0), 0);
+  const sumProfit = hist.reduce((t, h) => t + (h.profit ?? 0), 0);
+  const sumUnits = hist.reduce((t, h) => t + (h.units ?? 0), 0);
+  const sumPoints = hist.reduce((t, h) => t + (h.points ?? 0), 0);
+  const sumClub = hist.reduce((t, h) => t + (h.clubUnits ?? 0), 0);
+  const hasClub = !isSingle && (sumClub > 0 || (rel.totalClubUnits ?? 0) > 0);
+  const bestPos = hist.reduce<number | null>((best, h) => { const pos = isSingle ? (h.singlePos ?? null) : (h.albumPos ?? null); if (pos == null) return best; return best == null ? pos : Math.min(best, pos); }, null);
+  const onChart = hist.filter((h) => (isSingle ? h.singlePos : h.albumPos) != null).length;
+  const m = rel.metrics ?? {};
+  return (
+    <Modal title={`📅 每周点数与情况 · 《${rel.title}》`} sub={`${artistName} · ${isSingle ? '单曲' : '专辑'} · 共 ${hist.length} 周记录${truncate ? '（专辑超 100 周：显示前 20 周与后 20 周）' : ''}`} icon="📅" size="wide" onClose={onClose}
+      footer={<><div className="grow small muted">累计：销量 {fmtNum(sumUnits)} · 点数 {fmtNum(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
+        <span className="chip">共 {hist.length} 周记录</span>
+        <span className="chip green">在榜 {onChart} 周</span>
+        <span className="chip">出榜(OUT) {hist.length - onChart} 周</span>
+        <span className="chip gold">最高 #{isSingle ? (rel.peakSingle ?? '—') : (rel.peakAlbum ?? '—')}</span>
+        <span className="chip">当前名次：{isSingle ? (rel.lastSinglePos ? `#${rel.lastSinglePos}` : rel.recurrent ? 'Recurrent' : '未上榜') : (rel.lastAlbumPos ? `#${rel.lastAlbumPos}` : rel.recurrent ? 'Recurrent' : '未上榜')}</span>
+        <span className="chip">本周点数 {fmtNum(m.points ?? 0)}</span>
+        {hasClub && <span className="chip gold">📬 俱乐部走量累计 {fmtNum(Math.max(sumClub, rel.totalClubUnits ?? 0))} 张（仅计入累计销量与 RIAA 认证，不计入 Billboard 200）</span>}
+      </div>
+      {hist.length === 0 ? <div className="empty">还没有每周记录：推进一周后这里会记录每周的点数、名次、销量与财务情况。</div> : (
+        <div style={{ maxHeight: '54vh', overflowY: 'auto' }}>
+          <table className="chart-table">
+            <thead>
+              <tr>
+                <th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">销量</th>
+                {hasClub && <th className="right">其中俱乐部</th>}
+                {isSingle && <><th className="right">流媒体</th><th className="right">电台(M)</th></>}
+                <th className="right">收入</th><th className="right">利润</th><th className="right">利润率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((it, i) => it.kind === 'gap' ? (
+                <tr key={`gap-${i}`}><td colSpan={isSingle ? 9 : hasClub ? 8 : 7} className="center tiny muted">… 中间省略 {it.omitted} 周（专辑超过 100 周仅显示前 20 周与后 20 周）…</td></tr>
+              ) : (
+                <tr key={`${it.h.absWeek}-${i}`} className={((isSingle ? it.h.singlePos : it.h.albumPos) === 1) ? 'top1' : ''}>
+                  <td>{it.h.year}·W{it.h.week}</td>
+                  <td className="right mono b">{isSingle ? (it.h.singlePos ? `#${it.h.singlePos}` : 'OUT') : (it.h.albumPos ? `#${it.h.albumPos}` : 'OUT')}</td>
+                  <td className="right mono">{fmtNum(it.h.points ?? 0)}</td>
+                  <td className="right mono">{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtNum(it.h.clubUnits)}）</span> : null}</td>
+                  {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtNum(it.h.clubUnits!) : '—'}</td>}
+                  {isSingle && <><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{(it.h.airplay ?? 0).toFixed(1)}</td></>}
+                  <td className="right mono">{fmtMoney(it.h.revenue)}</td>
+                  <td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td>
+                  <td className="right mono small">{it.h.revenue > 0 ? `${((it.h.profit / it.h.revenue) * 100).toFixed(0)}%` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；「OUT」= 当周不在榜单。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
+    </Modal>
+  );
+}

@@ -1,0 +1,84 @@
+/* 榜单补满：Hot 100 必有 100 首歌、Billboard 200 必有 200 张专辑。
+ * 当真实候选（玩家 + 对手厂牌在榜作品）不足时，用稳定的虚构歌手/歌曲/专辑池补齐低位（第 N 名到最后一名），
+ * 分数低于真实上榜作品末尾并逐位递减；虚构条目同样进入周榜归档、年榜实时累计与历史总榜，但不参与真实厂牌/艺人结算。
+ */
+import type { ChartRow, CoverArt, GameState, GenreId } from './types';
+import { makeRng } from './rng';
+import { genBandName, genPersonName, genSongTitle } from './names';
+import { refsFor } from './eras';
+import { genreAvailable } from './genres';
+
+interface FillerItem { id: string; title: string; artist: string; labelName: string; genre: GenreId; cover: CoverArt }
+
+const FILLER_LABELS = ['Cobalt Records', 'Halcyon Music', 'Aurora Sound', 'Bluebird Records', 'Northstar Entertainment', 'Empire Sound', 'Sunset Records', 'Atlas Music', 'Riverside Tapes', 'Mercury Lane', 'Liberty Groove', 'Copperline Music'];
+const FILLER_GENRES: GenreId[] = ['pop', 'rock', 'rnb', 'hiphop', 'country', 'folk', 'soul', 'funk', 'disco', 'punk', 'metal', 'edm', 'synthpop', 'grunge', 'reggae', 'latin', 'jazz', 'blues', 'gospel', 'classical', 'swing', 'rockabilly', 'altrock', 'indie', 'emo', 'bluegrass', 'americana', 'smoothjazz', 'house', 'kpop', 'jpop', 'reggaeton', 'citypop', 'trap'];
+
+function buildPool(seed: number, kind: 'single' | 'album', count: number): FillerItem[] {
+  const rng = makeRng(seed);
+  const used = new Set<string>();
+  const out: FillerItem[] = [];
+  for (let i = 0; i < count; i++) {
+    const zh = rng.chance(0.28);
+    const lang = zh ? 'zh' : 'en';
+    const genre = rng.pick(FILLER_GENRES);
+    const artist = rng.chance(0.45) ? genBandName(rng, lang) : genPersonName(rng, lang, 'any');
+    let title = genSongTitle(rng, { used, lang, genre });
+    if (kind === 'album') title = `${title}${rng.pick(['', '', ' (Deluxe)', ' — The Album', ' LP'])}`;
+    const cover: CoverArt = { palette: rng.int(0, 15), pattern: rng.int(0, 11), font: rng.int(0, 3), shape: rng.int(0, 3) };
+    out.push({ id: `fl_${kind === 'single' ? 's' : 'a'}_${i}`, title, artist, labelName: rng.pick(FILLER_LABELS), genre, cover });
+  }
+  return out;
+}
+
+let poolSingles: FillerItem[] | null = null;
+let poolAlbums: FillerItem[] | null = null;
+
+function hash01(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+/** 把榜单补满到 totalRows 行（单曲 100 / 专辑 200），返回新数组 */
+export function fillChartRows(s: GameState, realRows: ChartRow[], kind: 'single' | 'album', totalRows: number, prevRows: ChartRow[]): ChartRow[] {
+  if (realRows.length >= totalRows) return realRows;
+  const pool = kind === 'single' ? (poolSingles ??= buildPool(91001, 'single', 360)) : (poolAlbums ??= buildPool(92002, 'album', 460));
+  const prev = new Map<string, ChartRow>();
+  for (const r of prevRows ?? []) prev.set(r.id, r);
+  const used = new Set(realRows.map((r) => r.id));
+  const need = totalRows - realRows.length;
+  const absWeek = s.date.absWeek;
+  // 每周平移 7 位（池子远大于榜位）：大部分虚构条目连续在榜，少量每周进出，形成自然的低位换血
+  const offset = (((absWeek * 7 + (kind === 'album' ? 61 : 0)) % pool.length) + pool.length) % pool.length;
+  const lastRealPts = realRows.length ? realRows[realRows.length - 1].points : Math.max(400, refsFor(s.date.year).sales * 0.22 * (kind === 'album' ? 1.5 : 1));
+  let prevPts = Math.max(2, lastRealPts * 0.86);
+  const out = realRows.slice();
+  let pos = out.length + 1;
+  let scanned = 0;
+  for (let k = 0; k < need; k++) {
+    let item: FillerItem | undefined;
+    while (scanned < pool.length) {
+      const cand = pool[(offset + scanned) % pool.length];
+      scanned++;
+      if (!used.has(cand.id) && genreAvailable(cand.genre, s.date.year)) { item = cand; break; }
+    }
+    if (!item) break; // 池子耗尽（正常不会发生）
+    used.add(item.id);
+    const h = hash01(`${item.id}:${absWeek}`);
+    let pts = prevPts * (0.952 - h * 0.04);
+    pts = Math.min(pts, prevPts * 0.985);
+    pts = Math.max(pts, 1 + (totalRows - pos) * 0.05);
+    prevPts = pts;
+    const p = prev.get(item.id);
+    const lastPos = p ? p.pos : null;
+    const peak = p ? Math.min(p.peak, pos) : pos;
+    const weeks = p ? p.weeks + 1 : 1;
+    out.push({
+      pos, id: item.id, title: item.title, artist: item.artist, labelId: 'FILLER', labelName: item.labelName, genre: item.genre,
+      isPlayer: false, points: Math.round(pts * 10) / 10, lastPos, peak, weeks, cover: item.cover,
+    });
+    pos++;
+  }
+  return out;
+}

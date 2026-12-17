@@ -1,0 +1,695 @@
+/* 戏剧性事件系统：艺人丑闻/酒驾/入狱/赎买/重录旧作/包装露馅、世界事件、选择结算与自动化处理 */
+import {
+  Artist, EventEffect, GameState, NewsTone, PendingChoice, PendingEvent, Release, StaffMember, WorldModifier,
+} from './types';
+import { Rng, clamp, round } from './rng';
+import { dollarScale, genreFitLabel } from './eras';
+import { CONDITION_DEFS, CONDITION_MAP, TREATMENTS, TREATMENT_MAP, addCondition, hasCondition, removeCondition, conditionMods } from './conditions';
+import { addFans, hasTrait, TRAITS, TRAIT_MAP } from './artists';
+import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost } from './releases';
+import { roleEnabled } from './roles';
+import { GENRE_MAP } from './genres';
+import { scandalHitRegions } from './global';
+
+/* ------------------------------- 效果执行 ------------------------------- */
+
+export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?: string): void {
+  const year = s.date.year;
+  for (const eff of effects) {
+    switch (eff.kind) {
+      case 'cash':
+        s.label.cash += eff.amount;
+        if (eff.amount > 0) s.label.totalRevenue += eff.amount; else s.label.totalCosts += -eff.amount;
+        break;
+      case 'artistStat': {
+        const a = findArtistById(s, eff.artistId);
+        if (!a) break;
+        if (eff.stat === 'fans') { a.fans = Math.max(100, Math.round(eff.pct ? a.fans * (1 + eff.delta / 100) : a.fans + eff.delta)); a.diehardFans = Math.min(a.fans, Math.round(a.diehardFans ?? a.fans * 0.2)); }
+        else if (eff.stat === 'fame') a.fame = clamp(a.fame + eff.delta, 0, 100);
+        else if (eff.stat === 'stress') a.stress = clamp(a.stress + eff.delta, 0, 100);
+        else if (eff.stat === 'happiness') a.happiness = clamp(a.happiness + eff.delta, 0, 100);
+        else if (eff.stat === 'energy') a.energy = clamp(a.energy + eff.delta, 0, 100);
+        else if (eff.stat === 'creativity') a.creativity = clamp(a.creativity + eff.delta, 0, 100);
+        else if (eff.stat === 'loyalty') a.loyalty = clamp(a.loyalty + eff.delta, 0, 100);
+        break;
+      }
+      case 'fansPct': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) addFans(a, 1 + eff.pct / 100, eff.pct > 0 ? eff.pct / 300 : eff.pct / 200);
+        break;
+      }
+      case 'fame': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) a.fame = clamp(a.fame + eff.delta, 0, 100);
+        break;
+      }
+      case 'artistTraitAdd': {
+        const a = findArtistById(s, eff.artistId);
+        if (a && !a.traits.includes(eff.traitId)) a.traits.push(eff.traitId);
+        break;
+      }
+      case 'releaseHeat': {
+        const r = findReleaseById(s, eff.releaseId);
+        if (r) r.heat = clamp(r.heat + eff.delta, 0, 100);
+        else {
+          // 可能是项目预热
+          const p = findProjectById(s, eff.releaseId);
+          if (p) p.preHype = clamp(p.preHype + eff.delta, 0, 32);
+        }
+        break;
+      }
+      case 'releaseViral': {
+        const r = findReleaseById(s, eff.releaseId);
+        if (r) applyStreamBoost(r, { weeks: eff.weeks, mult: eff.mult, label: eff.label });
+        break;
+      }
+      case 'releaseMomentum': {
+        const r = findReleaseById(s, eff.releaseId);
+        if (r) {
+          if (eff.radio) r.radioMomentum = clamp(r.radioMomentum + eff.radio, 0, 1.25);
+          if (eff.heat) r.heat = clamp(r.heat + eff.heat, 0, 100);
+        }
+        break;
+      }
+      case 'worldMod': {
+        s.worldMods = s.worldMods.filter((m) => m.id !== eff.mod.id);
+        s.worldMods.push({ ...eff.mod });
+        break;
+      }
+      case 'radioBan': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) {
+          const publicRep = a.publicRep ?? 55;
+          const scaled = Math.max(1, Math.round(eff.weeks * (1.25 - publicRep / 160)));
+          a.radioBanWeeks = Math.max(a.radioBanWeeks ?? 0, scaled);
+          a.radioBanReason = eff.reason;
+          a.buzz = clamp((a.buzz ?? 25) + 8, 0, 100);
+          a.publicRep = clamp(publicRep - 5, 0, 100);
+          scandalHitRegions(a, 1.5);
+          news(s, `📵 电台封杀 ${a.name}（${scaled} 周）`, 'bad', `受“${eff.reason}”影响，多家电台集团宣布暂停播放 ${a.name} 的所有歌曲，为期约 ${scaled} 周。`, 'player', '🚫');
+        }
+        break;
+      }
+      case 'artistAge': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) a.happiness = clamp(a.happiness + eff.delta, 0, 100);
+        break;
+      }
+      case 'conditionAdd': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) addCondition(a, eff.conditionId, s.date.absWeek);
+        break;
+      }
+      case 'conditionRemove': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) { removeCondition(a, eff.conditionId); if (a.rehab && a.rehab.conditionId === eff.conditionId && a.rehab.kind !== 'jail') a.rehab = null; }
+        break;
+      }
+      case 'reputation': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) {
+          if (eff.publicRep != null) {
+            a.publicRep = clamp((a.publicRep ?? 55) + eff.publicRep, 0, 100);
+            if (eff.publicRep < 0) scandalHitRegions(a, clamp(Math.abs(eff.publicRep) / 5, 0.3, 1.3));
+          }
+          if (eff.fandomRep != null) a.fandomRep = clamp((a.fandomRep ?? 55) + eff.fandomRep, 0, 100);
+          if (eff.buzz != null) a.buzz = clamp((a.buzz ?? 25) + eff.buzz, 0, 100);
+        }
+        break;
+      }
+      case 'manufactured': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) a.manufactured = clamp((a.manufactured ?? 0) + eff.delta, 0, 100);
+        break;
+      }
+      case 'startRehab': {
+        const a = findArtistById(s, eff.artistId);
+        const def = TREATMENT_MAP[eff.treatmentId];
+        if (a && def) {
+          a.rehab = { conditionId: def.target[0] ?? '', label: def.name, kind: def.kind, weeksLeft: def.weeks, totalWeeks: def.weeks, weeklyCost: Math.round(def.weeklyCostBase * dollarScale(year)), desc: def.desc };
+        }
+        if (a && eff.treatmentId === 'rehab') { /* note: 剧中事件的康复走 startRehab 通用逻辑 */ }
+        break;
+      }
+      case 'mediaPenalty': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) a.mediaPenaltyWeeks = Math.max(a.mediaPenaltyWeeks ?? 0, eff.weeks);
+        break;
+      }
+      case 'artistLeave': {
+        const idx = s.artists.findIndex((a) => a.id === eff.artistId);
+        if (idx >= 0) {
+          const a = s.artists[idx];
+          a.leftAbsWeek = s.date.absWeek;
+          a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording';
+          a.status = 'active';
+          a.policy = 'manual';
+          a.promoCycle = null;
+          a.tourId = null;
+          a.booking = null;
+          // 结束其进行中的计时项目（保留已完成的）
+          for (const p of s.projects) if (p.artistId === a.id && p.status === 'recording') p.status = 'abandoned';
+          for (const st of s.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
+          // 取消未开始/进行中的巡演
+          for (const t of s.tours) if (t.artistId === a.id && (t.status === 'rehearsal' || t.status === 'active')) t.status = 'cancelled';
+          s.alumni.push(a);
+          s.artists.splice(idx, 1);
+          s.bookings.offers = s.bookings.offers.filter((o) => o.artistId !== a.id);
+          news(s, `👋 ${a.name} 离开 ${s.label.name}`, 'drama', `${a.name} 与公司的合约正式终止，即日起不再属于旗下艺人。其过往作品母带仍归${(a.contract.type === 'full360' || a.contract.type === 'recording') ? '公司所有' : '艺人所有'}。`, 'player', '🚪');
+        }
+        break;
+      }
+      case 'rerecord': {
+        const a = findArtistById(s, eff.artistId);
+        if (a) {
+          a.rerecordedAbsWeek = s.date.absWeek;
+          if (eff.labelCash) s.label.cash += eff.labelCash;
+        }
+        break;
+      }
+      case 'projectHype': {
+        const p = findProjectById(s, eff.projectId);
+        if (p) p.preHype = clamp(p.preHype + eff.delta, 0, 32);
+        break;
+      }
+      case 'news':
+        news(s, eff.text, eff.tone ?? 'info', sourceLabel, 'player');
+        break;
+    }
+  }
+}
+
+/* ------------------------------- 事件构建辅助 ------------------------------- */
+
+let pendingCounter = 0;
+
+function mk(s: GameState, defId: string, category: PendingEvent['category'], title: string, text: string, choices: PendingChoice[], extra: Partial<PendingEvent> = {}): PendingEvent {
+  pendingCounter += 1;
+  return {
+    id: `ev${s.seq++}_${pendingCounter}`, defId, category, title, text, absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, choices, ...extra,
+  };
+}
+
+function cashLabel(v: number): string {
+  if (v === 0) return '无费用';
+  return `${v > 0 ? '收入' : '花费'} $${Math.abs(Math.round(v)).toLocaleString()}`;
+}
+
+function eligibleArtists(s: GameState): Artist[] {
+  return s.artists.filter((a) => !a.rehab || a.rehab.kind === 'jail' ? false : true);
+}
+
+function pickReleaseForArtist(s: GameState, artistId: string, recentWeeks = 16): Release | undefined {
+  const list = s.releases.filter((r) => r.artistId === artistId && r.launched && s.date.absWeek - r.releaseAbsWeek <= recentWeeks && r.heat >= 12);
+  if (!list.length) return undefined;
+  list.sort((a, b) => (b.kind === 'single' ? 1 : 0) - (a.kind === 'single' ? 1 : 0) || b.heat - a.heat);
+  return list[0];
+}
+
+/* ------------------------------- 事件模板 ------------------------------- */
+
+interface BuiltEvent extends PendingEvent {}
+
+function buildBandFight(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const member = rng.pick(artist.members.slice(1));
+  const scale = dollarScale(s.date.year);
+  return mk(s, 'band_fight', 'artist', `${artist.name} 排练室爆发内讧`, `据工作人员透露，${artist.name} 的${member.role} ${member.name} 与主唱在创作方向上爆发激烈争吵，排练一度中断，团队气氛降到冰点。`, [
+    { id: 'a', label: '老板做东，请全队吃饭调解', hint: `${cashLabel(-1200 * scale)} · 化解矛盾，默契与成员快乐回升`, recommended: true, outcomeText: '一顿饭聊开了心结，乐队重新回到排练室，默契比之前更好。', effects: [{ kind: 'cash', amount: -Math.round(1200 * scale) }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 4 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: -5 }] },
+    { id: 'b', label: '力挺主唱，压下不同声音', hint: '团队默契下降 · 主唱快乐 +4', outcomeText: '主唱得到了支持，但其他成员心里憋着一口气，排练气氛变得微妙。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 3 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 3 }, { kind: 'reputation', artistId: artist.id, fandomRep: -1 }] },
+    { id: 'c', label: '冷处理，让他们自己解决', hint: '默契下滑 · 压力 +4', outcomeText: '没人出面的结果就是冷战继续，接下来的配合明显生硬。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 4 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -3 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+function buildTabloidScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const headlines = [`${artist.name} 深夜派对失态被拍`, `${artist.name} 被曝与神秘人酒店过夜`, `${artist.name} 在采访中口无遮拦惹怒粉丝`, `${artist.name} 被前工作人员爆料耍大牌`];
+  const hp = rng.pick(headlines);
+  const prCost = Math.round((3500 + artist.fame * 120) * scale);
+  return mk(s, 'tabloid_scandal', 'label', `绯闻缠身：${hp}`, `八卦媒体 ${hp}，话题迅速冲上热搜。品牌方与电台都在观望你的处理方式，${artist.name} 的公众口碑与粉圈口碑正面临考验。`, [
+    { id: 'a', label: '立刻公开道歉 + 危机公关', hint: `${cashLabel(-prCost)} · 公众口碑 -2、粉圈口碑 -1，不遭封杀`, outcomeText: '及时的道歉与专业的公关把火苗压了下去，舆论很快转移了注意力。', effects: [{ kind: 'cash', amount: -prCost }, { kind: 'reputation', artistId: artist.id, publicRep: -2, fandomRep: -1, buzz: 4 }] },
+    { id: 'b', label: '冷处理，不回应不解释', hint: '电台封杀 6 周、公众口碑 -6、粉圈口碑 -3，话题度 +10', outcomeText: '沉默被解读为默认，几家电台以“形象不符”为由暂时下架了歌曲。', effects: [{ kind: 'radioBan', artistId: artist.id, weeks: 6, reason: '绯闻缠身却拒绝回应' }, { kind: 'reputation', artistId: artist.id, publicRep: -6, fandomRep: -3, buzz: 10 }] },
+    ...((hasTrait(artist, 'drama') || hasTrait(artist, 'party')) ? [
+      { id: 'c', label: '借势炒作：把黑红也算流量', hint: '电台封杀 8 周、公众口碑 -8，但话题度 +18、死忠话题度拉满', outcomeText: '这波“黑红”确实带来了铺天盖地的讨论，但主流电台选择与你保持距离。', effects: [{ kind: 'radioBan' as const, artistId: artist.id, weeks: 8, reason: '负面缠身' }, { kind: 'reputation' as const, artistId: artist.id, publicRep: -8, fandomRep: 1, buzz: 18 }] as EventEffect[] },
+      { id: 'd', label: '发声明怼回去，硬刚媒体', hint: '话题度 +12、粉圈口碑 +2，但公众口碑 -4、可能被电台抵制', outcomeText: '粉丝为你的硬气叫好，但路人缘和电台关系都受了点伤。', effects: [{ kind: 'reputation' as const, artistId: artist.id, publicRep: -4, fandomRep: 2, buzz: 12 }, { kind: 'radioBan' as const, artistId: artist.id, weeks: 3, reason: '与媒体公开冲突' }] as EventEffect[] },
+    ] : []),
+  ], { artistId: artist.id });
+}
+
+function buildDui(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const fine = Math.round(2500 * scale);
+  const lawyer = Math.round(11000 * scale);
+  const pr = Math.round(6500 * scale);
+  return mk(s, 'dui_arrest', 'label', `🚨 ${artist.name} 酒驾被捕`, `${artist.name} 凌晨驾车被警方拦查，酒精测试严重超标，当场被带回警局。消息一出立刻登上各大媒体头条，电台与品牌方纷纷观望。`, [
+    { id: 'a', label: '认罪认罚，公开道歉', hint: `${cashLabel(-fine - pr)} · 电台封杀 5 周、入狱 1 周，公众口碑 -5`, outcomeText: '认错态度诚恳，舆论没有继续发酵，但电台还是暂时下架了歌曲。', effects: [{ kind: 'cash', amount: -fine - pr }, { kind: 'radioBan', artistId: artist.id, weeks: 5, reason: '酒驾被捕' }, { kind: 'reputation', artistId: artist.id, publicRep: -5, fandomRep: -2, buzz: 8 }], payload: { jail: 1 } as never },
+    { id: 'b', label: '花重金请顶级律师周旋', hint: `${cashLabel(-lawyer)} · 电台封杀 2 周，不入狱，公众口碑 -3`, outcomeText: '顶级律师把刑期压到了社区服务，但“花钱脱罪”的议论还是让部分电台选择了谨慎。', effects: [{ kind: 'cash', amount: -lawyer }, { kind: 'radioBan', artistId: artist.id, weeks: 2, reason: '酒驾被捕' }, { kind: 'reputation', artistId: artist.id, publicRep: -3, buzz: 6 }] },
+    { id: 'c', label: '沉默应对，交给时间', hint: '电台封杀 8 周、入狱 2 周、公众口碑 -9、粉圈口碑 -4', outcomeText: '没有任何解释，节目和代言纷纷暂停合作，粉丝也感到失望。', effects: [{ kind: 'cash', amount: -fine }, { kind: 'radioBan', artistId: artist.id, weeks: 8, reason: '酒驾被捕且拒绝回应' }, { kind: 'reputation', artistId: artist.id, publicRep: -9, fandomRep: -4, buzz: 12 }] },
+  ], { artistId: artist.id });
+}
+
+// 为“入狱”提供轻量封装：通过 startRehab 的变体在 applyEffects 前预处理
+function normalizeEventForApply(s: GameState, ev: PendingEvent, choice: PendingChoice): void {
+  // 简化：某些选项用特殊 payload 以 JSON 方式标记
+  void s; void ev; void choice;
+}
+
+function buildJail(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const lawyer = Math.round((26000 + artist.fame * 180) * scale);
+  const settle = Math.round((15000 + artist.fame * 90) * scale);
+  const reasons = ['酒吧斗殴致人受伤', '涉毒被警方查获', '涉嫌偷逃税款', '与狗仔冲突被控伤人'];
+  const reason = rng.pick(reasons);
+  return mk(s, 'jail_event', 'label', `⚖️ ${artist.name} 因${reason}面临牢狱之灾`, `警方通报：${artist.name} 因${reason}被正式起诉。检方建议判处监禁，律师团队表示可以争取减刑或庭外和解。`, [
+    { id: 'a', label: '天价律师团争取轻判', hint: `${cashLabel(-lawyer)} · 入狱 2 周、电台封杀 4 周、公众口碑 -4`, outcomeText: '律师团把刑期压到最短，但看守所的两周已经让巡演和通告全部停摆。', effects: [{ kind: 'cash', amount: -lawyer }, { kind: 'radioBan', artistId: artist.id, weeks: 4, reason }, { kind: 'reputation', artistId: artist.id, publicRep: -4, fandomRep: -1, buzz: 8 }], payload: { jail: 2 } as never },
+    { id: 'b', label: '庭外和解，赔偿了事', hint: `${cashLabel(-settle)} · 不入狱、电台封杀 4 周、公众口碑 -5`, outcomeText: '赔了一大笔钱换来和解，但“用钱摆平”的标签还是跟着你。', effects: [{ kind: 'cash', amount: -settle }, { kind: 'radioBan', artistId: artist.id, weeks: 4, reason }, { kind: 'reputation', artistId: artist.id, publicRep: -5, buzz: 6 }] },
+    { id: 'c', label: '认罪伏法，入狱服刑', hint: '入狱 8 周、电台封杀 14 周、公众口碑 -10、粉圈口碑 -6', outcomeText: '艺人被当庭收押，铁窗生涯开始，粉丝在法院外举牌声援，但主流舆论并不宽容。', effects: [{ kind: 'radioBan', artistId: artist.id, weeks: 14, reason }, { kind: 'reputation', artistId: artist.id, publicRep: -10, fandomRep: -6, buzz: 14 }], payload: { jail: 8 } as never },
+  ], { artistId: artist.id });
+}
+
+function buildBuyout(s: GameState, rng: Rng, artist: Artist, price: number): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const raise = Math.round((artist.contract.advance * 0.35 + 4000 * scale));
+  return mk(s, 'buyout_request', 'label', `💰 ${artist.name} 提出赎买合约`, `${artist.name} 的团队带着一笔钱找上门来：对方希望买断剩余合约，自立门户。按合约类型与剩余年限估算，赎买金约为 $${Math.round(price).toLocaleString()}。若拒绝，艺人可能心灰意冷；若接受，公司将失去一位艺人，且其若为创作型歌手可能重录旧作。`, [
+    { id: 'a', label: `接受赎买，收下 $${Math.round(price).toLocaleString()}`, hint: `入账 ${cashLabel(price)} · 艺人离队成为前旗下艺人`, outcomeText: `双方体面分手，$${Math.round(price).toLocaleString()} 赎买金到账。${artist.name} 正式离开公司。`, effects: [{ kind: 'cash', amount: Math.round(price) }, { kind: 'artistLeave', artistId: artist.id }] },
+    { id: 'b', label: '拒绝赎买，合约必须履行', hint: '快乐 -10、忠诚 -12、粉圈口碑 -2', outcomeText: '你拒绝了对方。艺人表面服从，心里却已经凉了半截。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -10 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -12 }, { kind: 'reputation', artistId: artist.id, fandomRep: -2 }] },
+    { id: 'c', label: `提高待遇挽留（发放 $${raise.toLocaleString()} 特别奖金并承诺更多自主权）`, hint: `${cashLabel(-raise)} · 快乐 +14、忠诚 +10、粉圈口碑 +3`, recommended: true, outcomeText: '诚意留住了人：奖金与承诺让艺人团队重新坐回了谈判桌这边。', effects: [{ kind: 'cash', amount: -raise }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 14 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: 10 }, { kind: 'reputation', artistId: artist.id, fandomRep: 3, publicRep: 1 }] },
+  ], { artistId: artist.id });
+}
+
+function buildRerecord(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const legal = Math.round(8000 * scale);
+  const hasHits = s.releases.some((r) => r.artistId === artist.id && r.kind === 'album' && r.peakAlbum != null && r.peakAlbum <= 10);
+  return mk(s, 'rerecord_album', 'opportunity', `🎙️ ${artist.name.replace(/^The /, '')} 宣布重录旧专辑！`, `离开公司后，${artist.name} 宣布将重新录制在公司时期发行的旧专辑（“${artist.name}'s Version”式操作），用全新母带夺回版权话语权。你手里的原版录音仍是公司资产，但粉丝已经开始讨论“支持正版还是支持原唱本人”。${hasHits ? '其中包括几张冠军专辑，影响不容小觑。' : ''}`, [
+    { id: 'a', label: '发律师函强硬维权', hint: `${cashLabel(-legal)} · 原版旧作销量/流媒体大幅下滑（约 -55%），但保住版权立场`, outcomeText: '律师函没能阻止重录，双方关系彻底破裂；原版旧作的数据明显被新版本分流。', effects: [{ kind: 'cash', amount: -legal }, { kind: 'rerecord', artistId: artist.id, damage: 0.55 }, { kind: 'news', text: `${artist.name} 的重录专辑引发热议，原版旧作播放量被明显分流。`, tone: 'drama' as NewsTone }] },
+    { id: 'b', label: '谈判：抽取重录版分成并授权', hint: '原版旧作下滑约 -35%，但获得一笔授权和解金', outcomeText: '双方达成和解：你承认重录的合法性，换取新版本的部分分成与署名授权。', effects: [{ kind: 'rerecord', artistId: artist.id, damage: 0.35, labelCash: Math.round(6000 * scale) }, { kind: 'news', text: `公司与 ${artist.name} 就重录专辑达成授权和解。`, tone: 'info' as NewsTone }] },
+    { id: 'c', label: '体面祝福，公开支持艺人', hint: '原版旧作仅下滑约 -15%，公司声望 +1、话题度 +6', recommended: true, outcomeText: '大气表态赢得业界与歌迷好评，原版旧作虽然被分流，但公司口碑加分不少。', effects: [{ kind: 'rerecord', artistId: artist.id, damage: 0.15 }, { kind: 'news', text: `${s.label.name} 公开祝福 ${artist.name} 重录旧作，业界称赞“体面”。`, tone: 'good' as NewsTone }] },
+  ], { artistId: artist.id });
+}
+
+function buildExpose(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  return mk(s, 'manufactured_expose', 'label', `📰 人设崩塌？${artist.name} 被爆“全靠枪手团队”`, `一家媒体刊发长文，直指 ${artist.name} 的高口碑作品其实由枪手与制作团队代笔，艺人本人的创作/演唱能力根本撑不起“才子/才女”人设。文中列出了录音棚内部人员的爆料与 demo 对比，话题瞬间引爆。`, [
+    { id: 'a', label: '承认不足，感谢幕后团队并道歉', hint: '包装依赖度 -30 · 媒体冷遇 16 周、电台封杀 3 周、公众口碑 -4、粉圈口碑 -2', outcomeText: '坦诚的态度让风波没有继续扩大，但“才子/才女”滤镜碎了一地，乐评人短期内不会嘴下留情。', effects: [{ kind: 'manufactured', artistId: artist.id, delta: -30 }, { kind: 'mediaPenalty', artistId: artist.id, weeks: 16 }, { kind: 'radioBan', artistId: artist.id, weeks: 3, reason: '人设造假争议' }, { kind: 'reputation', artistId: artist.id, publicRep: -4, fandomRep: -2, buzz: 8 }] },
+    { id: 'b', label: '坚决否认，发律师函反击媒体', hint: `${cashLabel(-12000 * scale)} · 包装依赖度 -10，话题度 +14、粉圈口碑 +3，但风险仍在`, outcomeText: '死忠粉选择相信你，话题度拉满——可如果之后再有实锤，后果会更严重。', effects: [{ kind: 'cash', amount: -Math.round(12000 * scale) }, { kind: 'manufactured', artistId: artist.id, delta: -10 }, { kind: 'reputation', artistId: artist.id, fandomRep: 3, publicRep: -3, buzz: 14 }] },
+    { id: 'c', label: '甩锅前制作人，切割止损', hint: '包装依赖度 -20 · 媒体冷遇 12 周、公众口碑 -6、粉圈口碑 -4、电台封杀 2 周', outcomeText: '制作人背了锅，但圈内人都看在眼里，艺人的路人缘与粉丝信任都受了伤。', effects: [{ kind: 'manufactured', artistId: artist.id, delta: -20 }, { kind: 'mediaPenalty', artistId: artist.id, weeks: 12 }, { kind: 'radioBan', artistId: artist.id, weeks: 2, reason: '人设造假争议' }, { kind: 'reputation', artistId: artist.id, publicRep: -6, fandomRep: -4, buzz: 10 }] },
+  ], { artistId: artist.id });
+}
+
+function buildAddiction(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const rehabCost = Math.round(18000 * scale);
+  return mk(s, 'addiction_crisis', 'artist', `💊 ${artist.name} 状态告急：疑似药物依赖`, `经纪人发现 ${artist.name} 近期状态极不稳定，多次在录音棚精神恍惚。知情人士称其已对药物产生依赖。继续拖下去，声带、演出与性命都可能搭进去。`, [
+    { id: 'a', label: '立即停工，送入专业康复中心', hint: `${cashLabel(-rehabCost)} · 停工康复 6 周，康复后获得「重获新生」`, recommended: true, outcomeText: '虽然眼下损失了档期，但这是把他从悬崖边拉回来的正确决定。', effects: [{ kind: 'cash', amount: -rehabCost }, { kind: 'startRehab', artistId: artist.id, treatmentId: 'rehab' }, { kind: 'reputation', artistId: artist.id, publicRep: 2, fandomRep: 3 }] },
+    { id: 'b', label: '悄悄安排休假静养，先瞒着外界', hint: `${cashLabel(-5000 * scale)} · 停工 3 周 · 压力 -15，但成瘾未根治、风险仍在`, outcomeText: '短暂休整让状态好了一些，可根子上的问题还没解决。', effects: [{ kind: 'cash', amount: -Math.round(5000 * scale) }, { kind: 'startRehab', artistId: artist.id, treatmentId: 'vacation' }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: -10 }] },
+    { id: 'c', label: '先瞒着，把巡演/通告跑完再说', hint: '公众口碑 -4、粉圈口碑 -3、压力 +10 · 省下治疗费但风险极高', outcomeText: '你选择了赌一把，艺人带着摇摇欲坠的状态继续工作，身边的人都捏着一把汗。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -4, fandomRep: -3, buzz: 4 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 10 }, { kind: 'artistStat', artistId: artist.id, stat: 'energy', delta: -8 }] },
+  ], { artistId: artist.id });
+}
+
+function buildPoach(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const rival = s.rivals.labels.length ? rng.pick(s.rivals.labels) : null;
+  const rivalName = rival?.short ?? '对手厂牌';
+  const bonus = Math.round((artist.contract.advance * 0.25 + 3500 * scale + artist.fame * 90 * scale));
+  return mk(s, 'poach_offer', 'label', `${rivalName} 暗中接触 ${artist.name}`, `${rivalName} 的星探多次约见 ${artist.name} 的团队，开出高价挖角。艺人目前对公司的待遇颇有微词，忠诚度正在松动。`, [
+    { id: 'a', label: `加薪留人：发放 $${bonus.toLocaleString()} 留任奖金`, hint: `${cashLabel(-bonus)} · 快乐 +10、忠诚 +12，对方暂缓挖角`, recommended: true, outcomeText: '真金白银的诚意起了作用，艺人团队当场表态继续合作。', effects: [{ kind: 'cash', amount: -bonus }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 10 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: 12 }] },
+    { id: 'b', label: '打感情牌：一起回顾创业历程', hint: hasTrait(artist, 'loyal') ? '重情重义的 TA 会被打动：忠诚 +8、快乐 +5' : '普通艺人不太吃这套：忠诚 -6、快乐 -3', outcomeText: hasTrait(artist, 'loyal') ? '说到一路走来的点滴，艺人红了眼眶，决定留下。' : '场面一度尴尬，艺人只是礼貌点头，心里的天平更偏向对手了。', effects: hasTrait(artist, 'loyal') ? [{ kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: 8 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 5 }] : [{ kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -6 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -3 }] },
+    { id: 'c', label: '放话：想走就按合约赔违约金', hint: '忠诚 -10、快乐 -6、粉圈口碑 -2，但保住了合约', outcomeText: '艺人暂时被合约按住，心却已经飞了。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -10 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -6 }, { kind: 'reputation', artistId: artist.id, fandomRep: -2 }] },
+  ], { artistId: artist.id });
+}
+
+function buildVocalCrisis(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  return mk(s, 'vocal_crisis', 'artist', `🩺 ${artist.name} 声带亮红灯`, `医生警告：${artist.name} 的声带已经出现明显病变，继续高强度演唱可能造成不可逆损伤，必须尽快处理。`, [
+    { id: 'a', label: '立刻手术，严格禁声 5 周', hint: `${cashLabel(-(14000 * scale))} · 停工 5 周，根治声带受损`, recommended: true, outcomeText: '手术很成功。虽然要暂别舞台一个多月，但嗓子保住了。', effects: [{ kind: 'cash', amount: -Math.round(14000 * scale) }, { kind: 'startRehab', artistId: artist.id, treatmentId: 'surgery' }] },
+    { id: 'b', label: '保守治疗，边休养边接轻量工作', hint: `${cashLabel(-4500 * scale)} · 压力 -8、快乐 +4，但声带隐患仍在`, outcomeText: '嗓子的刺痛暂时缓解了，可病根还埋在那里。', effects: [{ kind: 'cash', amount: -Math.round(4500 * scale) }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: -8 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 4 }] },
+    { id: 'c', label: '带病坚持，演出不能停', hint: '公众口碑 -3、粉圈口碑 -4、压力 +10、快乐 -6', outcomeText: '几场演出唱得声嘶力竭，歌迷心疼又失望，口碑开始松动。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -3, fandomRep: -4 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 10 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -6 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+function buildRealityOffer(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const fee = Math.round((3000 + artist.fame * 85) * clamp(0.5 + (s.date.year - 1990) / 60, 0.4, 1.6) * scale);
+  const shy = artist.prefs?.mediaShy ?? 40;
+  return mk(s, 'reality_offer', 'opportunity', `📺 综艺节目向 ${artist.name} 发出邀约`, `一档热门真人秀/脱口秀开出 $${Math.round(fee).toLocaleString()} 的出场费，邀请 ${artist.name} 担任嘉宾。曝光机会难得，但也会挤占创作与休息时间。`, [
+    { id: 'a', label: '接下通告，趁热刷脸', hint: `${cashLabel(fee)} · 话题度 +8、公众口碑 +1 · ${shy > 55 ? '但艺人反感曝光：快乐 -8、粉圈口碑 -2' : '快乐 +2'}`, outcomeText: shy > 55 ? '节目效果不错，但艺人全程兴致不高，回来抱怨了很久。' : '节目播出后反响不错，路人缘更好了。', effects: [{ kind: 'cash', amount: fee }, { kind: 'reputation', artistId: artist.id, buzz: 8, publicRep: 1, fandomRep: shy > 55 ? -2 : 0 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: shy > 55 ? -8 : 2 }, { kind: 'artistStat', artistId: artist.id, stat: 'energy', delta: -5 }, ...(shy > 55 && (artist.prefs?.artistic ?? 50) > 65 ? [{ kind: 'artistStat' as const, artistId: artist.id, stat: 'happiness' as const, delta: -4 }] : [])] },
+    { id: 'b', label: '婉拒，让 TA 专注音乐', hint: `艺人自主权 +：快乐 +${shy > 55 ? 8 : 2}、粉圈口碑 +1`, recommended: shy > 55, outcomeText: '推掉综艺的消息传出后，粉丝纷纷夸公司“懂艺人、不消费艺人”。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: shy > 55 ? 8 : 2 }, { kind: 'reputation', artistId: artist.id, fandomRep: 1 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'b' });
+}
+
+function buildCharity(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const cost = Math.round(2200 * scale);
+  return mk(s, 'charity_gig', 'opportunity', `❤️ 公益义演邀请 ${artist.name} 压轴`, `一场为灾区/儿童公益筹款的义演邀请 ${artist.name} 无偿压轴，所得善款全部捐出。参加要贴钱贴时间，但这是修复公众形象的好机会。`, [
+    { id: 'a', label: '参加义演，传递正能量', hint: `${cashLabel(-cost)} · 公众口碑 +5、粉圈口碑 +3、话题度 +6、快乐 +5`, recommended: true, outcomeText: '义演现场温情满满，媒体纷纷点赞，路人好感度明显提升。', effects: [{ kind: 'cash', amount: -cost }, { kind: 'reputation', artistId: artist.id, publicRep: 5, fandomRep: 3, buzz: 6 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 5 }, { kind: 'artistStat', artistId: artist.id, stat: 'energy', delta: -4 }] },
+    { id: 'b', label: '只捐款不出席', hint: `${cashLabel(-cost * 0.8)} · 公众口碑 +1`, outcomeText: '捐款到账，但少了曝光与口碑加成。', effects: [{ kind: 'cash', amount: -Math.round(cost * 0.8) }, { kind: 'reputation', artistId: artist.id, publicRep: 1 }] },
+    { id: 'c', label: '婉拒', hint: '无变化（若公众口碑偏低，可能被批“冷漠”：-2）', outcomeText: '主办方表示理解；不过要是平时口碑就一般，难免被人说几句。', effects: (artist.publicRep ?? 55) < 45 ? [{ kind: 'reputation', artistId: artist.id, publicRep: -2 }] : [] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+function buildInspiration(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  return mk(s, 'inspiration_burst', 'artist', `💡 ${artist.name} 灵感迸发`, `${artist.name} 最近整个人像被打开了开关，demo 一首接一首地写出来，团队都说“这张要成了”。`, [
+    { id: 'a', label: '趁热打铁，马上进棚！', hint: '灵感 +15、快乐 +5、压力 +3 · 尽快开新企划', recommended: true, outcomeText: '憋着一股劲的创作欲让整个团队都兴奋起来。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'creativity', delta: 15 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 5 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 3 }, { kind: 'conditionAdd', artistId: artist.id, conditionId: 'inspired' }] },
+    { id: 'b', label: '先把灵感存起来，安排一次短途旅行', hint: `${cashLabel(-(1500 * dollarScale(s.date.year)))} · 灵感 +10、快乐 +8、压力 -6`, outcomeText: '换个环境反而想通了很多事，回来时状态轻松又充实。', effects: [{ kind: 'cash', amount: -Math.round(1500 * dollarScale(s.date.year)) }, { kind: 'artistStat', artistId: artist.id, stat: 'creativity', delta: 10 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 8 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: -6 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+function buildFanLetter(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  return mk(s, 'fan_moment', 'artist', `💌 一位歌迷写给 ${artist.name} 的信`, `一位与病魔抗争多年的歌迷写信说，${artist.name} 的歌陪她熬过了最难的时光。团队问你要不要回应一下。`, [
+    { id: 'a', label: '安排视频连线并送签名周边', hint: `${cashLabel(-(800 * dollarScale(s.date.year)))} · 粉圈口碑 +4、死忠粉增长、快乐 +5`, recommended: true, outcomeText: '歌迷哭着说这是她最幸福的一天，这件事传开后粉丝群一片暖心。', effects: [{ kind: 'cash', amount: -Math.round(800 * dollarScale(s.date.year)) }, { kind: 'reputation', artistId: artist.id, fandomRep: 4, publicRep: 1, buzz: 3 }, { kind: 'fansPct', artistId: artist.id, pct: 0.4 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 5 }] },
+    { id: 'b', label: '让助理回一封标准感谢信', hint: '粉圈口碑 +1', outcomeText: '礼貌但略显官方，粉丝还是把回信裱了起来。', effects: [{ kind: 'reputation', artistId: artist.id, fandomRep: 1 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+function buildCopyright(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  return mk(s, 'copyright_lawsuit', 'label', `⚖️ ${artist.name} 被诉抄袭`, `一位独立音乐人起诉 ${artist.name} 的一首热单旋律抄袭其旧作，并晒出“对比视频”冲上热搜。对方索赔 $${Math.round(18000 * scale).toLocaleString()}。`, [
+    { id: 'a', label: '庭外和解，赔钱了事', hint: `${cashLabel(-18000 * scale)} · 公众口碑 -2、压力 -3`, outcomeText: '赔钱了事，风波很快过去，但“抄袭”的标签会跟着一阵子。', effects: [{ kind: 'cash', amount: -Math.round(18000 * scale) }, { kind: 'reputation', artistId: artist.id, publicRep: -2 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: -3 }] },
+    { id: 'b', label: '请专业律师应诉，证明清白', hint: `${cashLabel(-8000 * scale)} · 压力 +4 · 胜诉后公众口碑 +3、粉圈口碑 +2`, recommended: true, outcomeText: '法院最终认定不构成实质相似，艺人洗清了嫌疑。', effects: [{ kind: 'cash', amount: -Math.round(8000 * scale) }, { kind: 'reputation', artistId: artist.id, publicRep: 3, fandomRep: 2 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 4 }] },
+    { id: 'c', label: '不理会，专心做音乐', hint: '公众口碑 -4、话题度 +6、压力 +5', outcomeText: '沉默让对方的视频越传越广，路人开始先入为主。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -4, buzz: 6 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 5 }] },
+  ], { artistId: artist.id });
+}
+
+function buildMeltdown(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  return mk(s, 'emotional_meltdown', 'artist', `🌧️ ${artist.name} 情绪崩溃，全面停工`, `连续高强度的行程压垮了 ${artist.name}。TA 在后台失声痛哭，表示自己“真的撑不下去了”，所有通告被迫暂停。`, [
+    { id: 'a', label: '安排心理咨询疗程（停工 4 周）', hint: `${cashLabel(-(4500 * scale))} · 心理咨询 4 周，走出崩溃`, recommended: true, outcomeText: '专业的心理医生介入了。虽然需要时间，但这是让 TA 重新站起来的开始。', effects: [{ kind: 'cash', amount: -Math.round(4500 * scale) }, { kind: 'startRehab', artistId: artist.id, treatmentId: 'therapy' }] },
+    { id: 'b', label: '放长假疗养（停工 3 周）', hint: `${cashLabel(-(5000 * scale))} · 长假疗养 3 周，恢复体力与灵感`, outcomeText: '离开聚光灯的三周让 TA 慢慢缓了过来。', effects: [{ kind: 'cash', amount: -Math.round(5000 * scale) }, { kind: 'startRehab', artistId: artist.id, treatmentId: 'vacation' }] },
+    { id: 'c', label: '给两天假，然后继续硬撑', hint: '压力 -5，但快乐 -6、公众口碑 -2', outcomeText: '两天假杯水车薪，艺人带着疲惫重新出现在镜头前，状态肉眼可见地差。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: -5 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -6 }, { kind: 'reputation', artistId: artist.id, publicRep: -2 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+function buildHolidayShow(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const rel = pickReleaseForArtist(s, artist.id, 24);
+  return mk(s, 'holiday_tv', 'opportunity', `🎄 节日特别节目邀请 ${artist.name}`, `全国直播的跨年/圣诞特别节目邀请 ${artist.name} 登台献唱，这是全年收视最高的电视舞台之一。`, [
+    { id: 'a', label: '登台献唱', hint: `${cashLabel(1200 * scale)} · 话题度 +6、公众口碑 +2${rel ? '、在宣作品热度 +6' : ''}`, recommended: true, outcomeText: '节日舞台上的表演温暖了全国观众，收视率创下当晚新高。', effects: [{ kind: 'cash', amount: Math.round(1200 * scale) }, { kind: 'reputation', artistId: artist.id, publicRep: 2, buzz: 6 }, { kind: 'artistStat', artistId: artist.id, stat: 'energy', delta: -4 }, ...(rel ? [{ kind: 'releaseHeat' as const, releaseId: rel.id, delta: 6 }] : [])] },
+    { id: 'b', label: '陪家人过节，婉拒', hint: '快乐 +4', outcomeText: '艺人难得陪家人吃了顿安稳的年夜饭。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 4 }] },
+  ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
+}
+
+
+function buildSocialScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const prCost = Math.round((2000 + artist.fame * 45) * scale);
+  const posts = ['深夜连发数条火药味十足的动态又秒删，被网友截图疯传', '在评论区与黑粉对线飙脏话，随后注销账号', '转发了一条未经核实的争议谣言，一小时后才删除', '发了条阴阳怪气内涵同行的动态，被解读为公开撕破脸'];
+  const what = rng.pick(posts);
+  return mk(s, 'social_scandal', 'label', `📱 ${artist.name} 社交媒体发言翻车`, `${artist.name} ${what}。截图在半小时内冲上热搜，品牌方与粉丝都在等一个回应。`, [
+    { id: 'a', label: '立刻删帖并诚恳道歉', hint: `${cashLabel(-prCost * 0.6)} · 公众口碑 -1、话题度 +6`, outcomeText: '道歉来得够快，舆论没有继续发酵，但截图已经全网都是了。', effects: [{ kind: 'cash', amount: -Math.round(prCost * 0.6) }, { kind: 'reputation', artistId: artist.id, publicRep: -1, buzz: 6 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 2 }] },
+    { id: 'b', label: '硬刚网友：“真实的我就是这样”', hint: '公众口碑 -4、粉圈口碑 +3（死忠叫好）、话题度 +14', outcomeText: '死忠粉为你的真性情欢呼，路人却觉得“耍大牌、没素质”，双方在评论区杀成一片。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -4, fandomRep: 3, buzz: 14 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 4 }] },
+    { id: 'c', label: '装死冷处理，等下一个热搜', hint: '公众口碑 -3、粉圈口碑 -1、话题度 +10、压力 +3', outcomeText: '沉默被当成默认，截图在各路营销号手里传了好几天。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -3, fandomRep: -1, buzz: 10 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 3 }] },
+    { id: 'd', label: '甩锅“账号被盗”，让团队背锅', hint: `${cashLabel(-prCost)} · 公众口碑 -2、粉圈口碑 -2、话题度 +9`, outcomeText: '没人相信账号被盗，粉丝失望的是你把大家当傻子。', effects: [{ kind: 'cash', amount: -prCost }, { kind: 'reputation', artistId: artist.id, publicRep: -2, fandomRep: -2, buzz: 9 }] },
+  ], { artistId: artist.id });
+}
+
+function buildTaxAudit(s: GameState, rng: Rng): BuiltEvent {
+  const scale = dollarScale(s.date.year);
+  const base = Math.max(4000, Math.round(Math.abs(s.label.cash) * 0.035 * scale + 3000 * scale));
+  return mk(s, 'tax_audit', 'label', '🧾 税务局上门稽查', `税务部门对公司的账目展开例行稽查，指出去年有几笔制作与宣传费用票据不合规，要求补缴并处罚款 $${base.toLocaleString()}。`, [
+    { id: 'a', label: '补缴税款与罚款', hint: `${cashLabel(-base)} · 无后续影响`, outcomeText: '破财消灾，账目理清后税务部门没有再追究。', effects: [{ kind: 'cash', amount: -base }] },
+    { id: 'b', label: `请会计师事务所申诉（${cashLabel(-Math.round(base * 0.45))}）`, hint: '有一半概率把罚款砍到三成，但也有可能维持原判', outcomeText: rng.chance(0.5) ? '会计师成功据理力争，罚款被大幅削减！' : '申诉失败，不仅照罚，还多花了一笔服务费。', effects: rng.chance(0.5) ? [{ kind: 'cash', amount: -Math.round(base * 0.45) - Math.round(base * 0.3) }] : [{ kind: 'cash', amount: -base - Math.round(base * 0.45) }] },
+    { id: 'c', label: '拖着不交，能拖一天是一天', hint: '现金 +0，但可能影响公司声誉：公众口碑通道不适用；公司声望 -2', outcomeText: '税务部门放话要加重处罚，业内也开始议论这家公司的财务不规范。', effects: [{ kind: 'cash', amount: 0 }, { kind: 'worldMod', mod: { id: 'tax_heat', name: '税务纠纷', desc: '与税务局的拉锯战让合作方变得谨慎（宣传成本 +5%）', emoji: '🧾', weeksLeft: 10, totalWeeks: 10, effects: { promoCostMult: 1.05 } } }] },
+  ]);
+}
+
+/* ------------------------------- 世界事件 ------------------------------- */
+
+interface WorldEventDef {
+  id: string; name: string; desc: string; emoji: string; weeks: number; from: number; to?: number;
+  effects: WorldModifier['effects'];
+}
+
+const WORLD_EVENTS: WorldEventDef[] = [
+  { id: 'recession', name: '经济衰退', desc: '经济下行，消费者收紧钱包，唱片整体销量下滑 6%。', emoji: '📉', weeks: 14, from: 1950, effects: { salesMult: 0.94 } },
+  { id: 'boom', name: '经济繁荣', desc: '经济形势一片大好，娱乐消费升温，唱片销量整体上涨 5%。', emoji: '📈', weeks: 12, from: 1950, effects: { salesMult: 1.05 } },
+  { id: 'festival_boom', name: '音乐节热潮', desc: '全美各地音乐节扎堆开票，巡演与现场活动热度 +12%。', emoji: '🎪', weeks: 10, from: 1968, effects: { tourMult: 1.12 } },
+  { id: 'vinyl_shortage', name: '黑胶工厂产能紧张', desc: '订单爆满、原材料涨价，实体唱片制造成本 +15%。', emoji: '🏭', weeks: 10, from: 2010, effects: { tariffMult: 1.15 } },
+  { id: 'stream_payout_up', name: '流媒体分成上调', desc: '平台与唱片公司重新谈判，流媒体播放分成 +15%。', emoji: '💰', weeks: 18, from: 2013, effects: { streamPayoutMult: 1.15 } },
+  { id: 'tiktok_wave', name: '短视频神曲潮', desc: 'TikTok 热潮席卷全美，短视频营销效果 +25%。', emoji: '🌊', weeks: 10, from: 2019, effects: { tiktokMult: 1.25 } },
+  { id: 'radio_shakeup', name: '电台行业震荡', desc: '电台集团裁员重组，电台推广效果 -12%。', emoji: '📡', weeks: 10, from: 1990, effects: { radioMult: 0.88 } },
+  { id: 'social_boom', name: '社交网络热潮', desc: '全民刷社交平台，社交媒体营销效果 +20%。', emoji: '📱', weeks: 10, from: 2009, effects: { socialMult: 1.2 } },
+  { id: 'pandemic', name: '疫情停摆', desc: '全球疫情爆发：线下演出与巡演近乎停摆（-75%），流媒体收听上涨 12%，实体制造与物流受阻。', emoji: '🦠', weeks: 26, from: 2020, to: 2021, effects: { tourMult: 0.25, streamsMult: 1.12, tariffMult: 1.1 } },
+  { id: 'piracy_wave', name: '盗版浪潮', desc: 'P2P 下载软件肆虐，实体与数字销量受到冲击（数字 -12%、实体 -6%）。', emoji: '💾', weeks: 20, from: 1999, to: 2008, effects: { digitalMult: 0.88, physicalMult: 0.94 } },
+  { id: 'award_season', name: '颁奖季热潮', desc: '各大奖项提名公布，乐坛关注度整体上升。', emoji: '🏆', weeks: 6, from: 1959, effects: { tvMult: 1.1 } },
+];
+
+function applyWorldEvent(s: GameState, def: WorldEventDef): void {
+  const mod: WorldModifier = {
+    id: def.id, name: def.name, desc: def.desc, emoji: def.emoji, weeksLeft: def.weeks, totalWeeks: def.weeks, effects: def.effects,
+  };
+  s.worldMods = s.worldMods.filter((m) => m.id !== def.id);
+  s.worldMods.push(mod);
+  news(s, `${def.emoji} 行业动态：${def.name}`, 'world', `${def.desc}（预计持续 ${def.weeks} 周）`, 'world', def.emoji);
+}
+
+
+/* ------------------------------- 年代史实事件（固定年份触发，带世界修正） ------------------------------- */
+
+interface HistoryEventDef {
+  id: string; year: number; week: number; title: string; text: string; mod?: WorldModifier;
+}
+
+const HISTORY_EVENTS: HistoryEventDef[] = [
+  {
+    id: 'disco_demolition', year: 1979, week: 30, title: '🔥 迪斯科抵制夜：体育场焚烧唱片',
+    text: '芝加哥的一场“迪斯科终结之夜”活动演变成骚乱，数万张迪斯科唱片被当众销毁，电台纷纷减少迪斯科播放——反迪斯科浪潮将持续约 20 周。',
+    mod: { id: 'disco_backlash', name: '迪斯科抵制潮', desc: '反迪斯科浪潮席卷电台与唱片店：迪斯科流派销量与热度 -25%。', emoji: '🔥', weeksLeft: 20, totalWeeks: 20, effects: { genreMult: { disco: 0.75 } } },
+  },
+  {
+    id: 'mtv_launch', year: 1981, week: 31, title: '📺 MTV 正式开播：音乐录影带时代来临',
+    text: '“Video Killed the Radio Star” 开启了 24 小时音乐电视时代——MV 成为超级宣传武器（音乐录影带相关投放效果 +15%，持续两年）。',
+    mod: { id: 'mtv_era', name: 'MTV 时代', desc: '音乐录影带轮播让 MV 投放效果 +15%。', emoji: '📺', weeksLeft: 104, totalWeeks: 104, effects: { mvMult: 1.15 } },
+  },
+  {
+    id: 'live_aid', year: 1985, week: 28, title: '🌍 Live Aid 世纪义演：全球摇滚为饥荒募捐',
+    text: '横跨大西洋的慈善义演震撼世界，参与艺人公众口碑与形象大涨，电视与公益演出成为焦点（电视广告与舞台投放关注度 +10%，持续 12 周）。',
+    mod: { id: 'live_aid_glow', name: 'Live Aid 公益热潮', desc: '慈善与电视舞台更受关注：电视投放效果 +10%。', emoji: '🌍', weeksLeft: 12, totalWeeks: 12, effects: { tvMult: 1.1 } },
+  },
+  {
+    id: 'napster', year: 1999, week: 22, title: '💾 Napster 上线：P2P 盗版浪潮来袭',
+    text: '免费的文件共享软件席卷大学校园，实体与数字销量受到冲击（数字 -12%、实体 -6%，持续 20 周），但音乐的传播速度前所未有。',
+    mod: { id: 'piracy_wave', name: '盗版浪潮', desc: 'P2P 下载软件肆虐，实体与数字销量受到冲击（数字 -12%、实体 -6%）。', emoji: '💾', weeksLeft: 20, totalWeeks: 20, effects: { digitalMult: 0.88, physicalMult: 0.94 } },
+  },
+  {
+    id: 'itunes_store', year: 2003, week: 17, title: '🎵 iTunes Music Store 上线：99 美分单曲时代开启',
+    text: '苹果推出单曲按首付费下载，合法数字音乐市场正式起航（数字渠道销量 +8%，持续 26 周）。',
+    mod: { id: 'itunes_boom', name: 'iTunes 数字热潮', desc: '99 美分单曲引爆数字下载：数字销量 +8%。', emoji: '🎵', weeksLeft: 26, totalWeeks: 26, effects: { digitalMult: 1.08 } },
+  },
+  {
+    id: 'youtube_launch', year: 2005, week: 8, title: '▶️ YouTube 上线：每个人都能成为视频明星',
+    text: '网络视频平台悄然上线。没人能预料到，它将在几年后彻底改写音乐传播、MV 与造星方式——2013 年起流媒体与 YouTube 视频播放将正式计入 Hot 100。',
+  },
+  {
+    id: 'spotify_us', year: 2011, week: 29, title: '🟢 Spotify 正式登陆美国：流媒体时代加速',
+    text: '按需流媒体平台进入美国市场，音乐消费正从“拥有”转向“收听”（流媒体播放 +8%，持续 26 周；2013 年起流媒体将正式计入 Hot 100）。',
+    mod: { id: 'streaming_accel', name: '流媒体加速普及', desc: '流媒体平台加速被大众接受：流媒体播放 +8%。', emoji: '🟢', weeksLeft: 26, totalWeeks: 26, effects: { streamsMult: 1.08 } },
+  },
+  {
+    id: 'tiktok_merge', year: 2018, week: 31, title: '🎵 TikTok 席卷全美：短视频造星时代',
+    text: '短视频应用 TikTok 在合并 Musical.ly 后爆发式增长，15 秒的副歌片段开始决定什么歌能红（TikTok 营销效果 +15%）。',
+    mod: { id: 'tiktok_era', name: 'TikTok 热潮', desc: '短视频营销效果 +15%。', emoji: '🎵', weeksLeft: 78, totalWeeks: 78, effects: { tiktokMult: 1.15 } },
+  },
+];
+
+function triggerHistoryEvents(s: GameState): void {
+  const { year, week } = s.date;
+  for (const ev of HISTORY_EVENTS) {
+    if (ev.year !== year || ev.week !== week) continue;
+    if (s.historyEvents.includes(ev.id)) continue;
+    s.historyEvents.push(ev.id);
+    if (ev.mod) {
+      const mod: WorldModifier = { ...ev.mod };
+      s.worldMods = s.worldMods.filter((m) => m.id !== mod.id);
+      s.worldMods.push(mod);
+    }
+    news(s, ev.title, 'era', `${ev.text}${ev.mod ? `（持续 ${ev.mod.weeksLeft} 周）` : ''}`, 'world', ev.mod?.emoji ?? '📰');
+  }
+}
+
+/* ------------------------------- 每周事件触发 ------------------------------- */
+
+export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
+  const year = s.date.year;
+  const scale = dollarScale(year);
+  const absWeek = s.date.absWeek;
+
+  // 0) 年代史实事件（固定年份触发）
+  triggerHistoryEvents(s);
+
+  // 1) 世界事件：约每 10–16 周一次；2020 年第 10 周固定触发疫情
+  if (year === 2020 && s.date.week === 10 && !s.worldMods.some((m) => m.id === 'pandemic')) {
+    const def = WORLD_EVENTS.find((w) => w.id === 'pandemic')!;
+    applyWorldEvent(s, def);
+  } else if (rng.chance(0.085) && s.worldMods.length < 3) {
+    const pool = WORLD_EVENTS.filter((w) => year >= w.from && year <= (w.to ?? 9999) && !s.worldMods.some((m) => m.id === w.id));
+    if (pool.length) applyWorldEvent(s, rng.pick(pool));
+  }
+
+  // 2) 打包露馅检查（每周独立判定，若已触发过 pending 则跳过）
+  for (const artist of s.artists) {
+    const mfg = artist.manufactured ?? 0;
+    if (mfg >= 45 && !s.pendingEvents.some((e) => e.defId === 'manufactured_expose' && e.artistId === artist.id)) {
+      const rate = clamp((mfg - 35) / 100 * 0.11 * (artist.mediaPenaltyWeeks && artist.mediaPenaltyWeeks > 0 ? 0.4 : 1), 0.01, 0.22);
+      if (rng.chance(rate)) {
+        s.pendingEvents.push(buildExpose(s, rng, artist));
+      }
+    }
+  }
+
+  // 3) 艺人事件池
+  const candidates: (() => BuiltEvent | null)[] = [];
+  const active = eligibleArtists(s);
+  if (!active.length) { capPending(s); return; }
+  const push = (weight: number, fn: () => BuiltEvent | null) => {
+    if (weight > 0) candidates.push(() => (rng.chance(Math.min(1, weight)) ? fn() : null));
+  };
+
+  const pickArtist = (filter: (a: Artist) => boolean): Artist | null => {
+    const list = active.filter(filter);
+    return list.length ? rng.pick(list) : null;
+  };
+
+  // 优先保证“高危状态 → 对应事件”
+  let event: BuiltEvent | null = null;
+  const pendingDefIds = new Set(s.pendingEvents.map((e) => `${e.defId}:${e.artistId}`));
+  const can = (a: Artist, defId: string) => !pendingDefIds.has(`${defId}:${a.id}`) && !(a.cooldowns[defId] && absWeek - a.cooldowns[defId] < 20);
+
+  // A. 新出现的成瘾（addiction 条件存在 && 无 pending addiction_crisis && cooldown）
+  if (!event) {
+    const a = active.find((x) => hasCondition(x, 'addiction') && can(x, 'addiction_crisis') && !x.rehab && rng.chance(0.55));
+    if (a) { a.cooldowns['addiction_crisis'] = absWeek; event = buildAddiction(s, rng, a); }
+  }
+  if (!event) {
+    const a = active.find((x) => hasCondition(x, 'vocal_damage') && can(x, 'vocal_crisis') && !x.rehab && rng.chance(0.5));
+    if (a) { a.cooldowns['vocal_crisis'] = absWeek; event = buildVocalCrisis(s, rng, a); }
+  }
+  // B. 赎买请求：名气不错但过得不开心 / 长期未续约 / 粉圈口碑低 / 有转型阵痛
+  if (!event && rng.chance(0.22)) {
+    const a = pickArtist((x) => x.fame >= 48 && x.contract.endAbsWeek - absWeek > 40 && !x.rehab && (x.happiness < 54 || x.loyalty < 46 || x.reinvention?.phase === 'backlash' || hasCondition(x, 'depression')) && can(x, 'buyout_request'));
+    if (a) {
+      a.cooldowns['buyout_request'] = absWeek;
+      const yearsLeft = Math.max(0.5, (a.contract.endAbsWeek - absWeek) / 52);
+      const typeMult = a.contract.type === 'full360' ? 1.5 : a.contract.type === 'recording' ? 1.2 : a.contract.type === 'management' ? 0.7 : 0.45;
+      const price = (a.fame * a.fame * 38 + a.diehardFans * 0.25 + a.fans * 0.03) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
+      event = buildBuyout(s, rng, a, Math.max(5000 * scale, price));
+    }
+  }
+  // C. 酒驾 / 入狱（酒精、派对动物、成瘾、高压、高名气）
+  if (!event && rng.chance(0.16)) {
+    const a = pickArtist((x) => !x.rehab && can(x, 'dui_arrest') && ((hasCondition(x, 'alcohol') && rng.chance(0.38)) || (hasTrait(x, 'party') && x.fame > 40 && x.buzz > 45 && rng.chance(0.18)) || (x.stress > 70 && x.fame > 35 && rng.chance(0.06))));
+    if (a) { a.cooldowns['dui_arrest'] = absWeek; event = buildDui(s, rng, a); }
+  }
+  if (!event && rng.chance(0.06)) {
+    const a = pickArtist((x) => !x.rehab && can(x, 'jail_event') && (hasCondition(x, 'addiction') || hasCondition(x, 'alcohol') || (hasTrait(x, 'drama') && x.fame > 55 && x.buzz > 55)) && (x.stress > 55 || x.fame > 65));
+    if (a) { a.cooldowns['jail_event'] = absWeek; event = buildJail(s, rng, a); }
+  }
+  // D. 其余常规事件：随机抽取一名艺人触发一个合适事件
+  if (!event && rng.chance(0.62)) {
+    const a = pickArtist((x) => !x.rehab);
+    if (a) {
+      const opts: (() => BuiltEvent | null)[] = [];
+      if (a.kind === 'band' && a.members.length > 1 && can(a, 'band_fight') && ((a.chemistry ?? 80) < 78 || rng.chance(0.35))) opts.push(() => { a.cooldowns['band_fight'] = absWeek; return buildBandFight(s, rng, a); });
+      if (can(a, 'tabloid_scandal') && (a.fame > 22 || hasTrait(a, 'drama'))) opts.push(() => { a.cooldowns['tabloid_scandal'] = absWeek; return buildTabloidScandal(s, rng, a); });
+      if (can(a, 'poach_offer') && a.fame > 38 && (a.loyalty < 68 || a.happiness < 62) && !hasTrait(a, 'loyal')) opts.push(() => { a.cooldowns['poach_offer'] = absWeek; return buildPoach(s, rng, a); });
+      if (can(a, 'reality_offer') && year >= 1992 && a.fame > 25) opts.push(() => { a.cooldowns['reality_offer'] = absWeek; return buildRealityOffer(s, rng, a); });
+      if (can(a, 'charity_gig')) opts.push(() => { a.cooldowns['charity_gig'] = absWeek; return buildCharity(s, rng, a); });
+      if (can(a, 'inspiration_burst') && (a.creativity > 55 || hasCondition(a, 'inspired'))) opts.push(() => { a.cooldowns['inspiration_burst'] = absWeek; return buildInspiration(s, rng, a); });
+      if (can(a, 'fan_moment') && (a.fans > 20000 || rng.chance(0.4))) opts.push(() => { a.cooldowns['fan_moment'] = absWeek; return buildFanLetter(s, rng, a); });
+      if (can(a, 'copyright_lawsuit') && a.fame > 28 && rng.chance(0.35)) opts.push(() => { a.cooldowns['copyright_lawsuit'] = absWeek; return buildCopyright(s, rng, a); });
+      if (can(a, 'emotional_meltdown') && (a.stress > 82 || (a.stress > 70 && hasTrait(a, 'glassheart')))) opts.push(() => { a.cooldowns['emotional_meltdown'] = absWeek; return buildMeltdown(s, rng, a); });
+      if (can(a, 'holiday_tv') && (s.date.week >= 43 && s.date.week <= 50)) opts.push(() => { a.cooldowns['holiday_tv'] = absWeek; return buildHolidayShow(s, rng, a); });
+      if (can(a, 'social_scandal') && year >= 2009 && a.fame > 16 && (a.buzz ?? 0) > 28) opts.push(() => { a.cooldowns['social_scandal'] = absWeek; return buildSocialScandal(s, rng, a); });
+      if (opts.length) {
+        // 依据权重抽：高优先事件优先多次放入
+        const weighted: (() => BuiltEvent | null)[] = [];
+        for (const fn of opts) { weighted.push(fn); if (fn === opts[0]) weighted.push(fn); }
+        const fn = rng.pick(weighted);
+        event = fn();
+      }
+    }
+  }
+  // E. 公司级事件
+  if (!event && rng.chance(0.1) && !s.pendingEvents.some((e) => e.defId === 'tax_audit')) {
+    event = buildTaxAudit(s, rng);
+  }
+  if (event) s.pendingEvents.push(event);
+
+  // 4) 前艺人重录旧作
+  for (const al of s.alumni) {
+    if (!al.mastersWithCompany || al.rerecordedAbsWeek) continue;
+    if ((al.fame >= 48) && (al.stats.writing >= 58 || al.traits.includes('genius')) && al.leftAbsWeek != null && absWeek - al.leftAbsWeek >= 26 && absWeek - al.leftAbsWeek <= 180) {
+      if (rng.chance(0.05) && !s.pendingEvents.some((e) => e.defId === 'rerecord_album' && e.artistId === al.id)) {
+        s.pendingEvents.push(buildRerecord(s, rng, al));
+      }
+    }
+  }
+
+  capPending(s);
+}
+
+function capPending(s: GameState): void {
+  if (s.pendingEvents.length > 6) s.pendingEvents = s.pendingEvents.slice(-6);
+}
+
+/** 结算一个待决事件的选择（玩家或自动），返回结果文本 */
+export function resolveEventChoice(s: GameState, eventId: string, choiceId: string, auto = false, autoByName?: string): { ok: boolean; error?: string; outcomeText?: string } {
+  const idx = s.pendingEvents.findIndex((e) => e.id === eventId);
+  if (idx < 0) return { ok: false, error: '事件不存在或已处理' };
+  const ev = s.pendingEvents[idx];
+  const choice = ev.choices.find((c) => c.id === choiceId);
+  if (!choice) return { ok: false, error: '无效选项' };
+  s.pendingEvents.splice(idx, 1);
+  applyEffects(s, choice.effects, choice.outcomeText);
+  // 入狱等特殊 payload
+  const payload = (choice as unknown as { payload?: { jail?: number } }).payload;
+  if (payload?.jail) {
+    const artist = ev.artistId ? findArtistById(s, ev.artistId) : undefined;
+    if (artist) {
+      artist.rehab = { conditionId: '', label: '入狱服刑', kind: 'jail', weeksLeft: payload.jail, totalWeeks: payload.jail, weeklyCost: 0, desc: '因刑事案件入狱服刑，期间无法参与任何演艺活动。' };
+      artist.policy = 'recover';
+      artist.stress = clamp(artist.stress + 15, 0, 100);
+      artist.happiness = clamp(artist.happiness - 15, 0, 100);
+      addFans(artist, 0.94, 0, 0);
+    }
+  }
+  s.resolvedEvents.unshift({
+    id: ev.id, defId: ev.defId, title: ev.title, outcomeTitle: ev.title, choiceLabel: choice.label, outcomeText: choice.outcomeText,
+    resolvedAbsWeek: s.date.absWeek, resolvedYear: s.date.year, resolvedWeek: s.date.week, auto, autoBy: autoByName, category: ev.category, artistId: ev.artistId,
+  });
+  if (s.resolvedEvents.length > 80) s.resolvedEvents.length = 80;
+  news(s, `${auto ? '【自动处理】' : ''}${ev.title}`, 'drama', `${choice.label} —— ${choice.outcomeText}`, 'player', '📨');
+  return { ok: true, outcomeText: choice.outcomeText };
+}
+
+/** 每周自动处理：属于已授权部门的“安全类”事件由主管代劳；其余留给老板拍板 */
+export function autoResolveEvents(s: GameState): void {
+  const keep: PendingEvent[] = [];
+  for (const ev of s.pendingEvents) {
+    if (ev.autoRole && ev.autoChoiceId) {
+      const st = s.staff.find((x) => x.role === ev.autoRole && x.enabled);
+      const flagOk = roleEnabled(s, ev.autoRole);
+      // 需要花钱的选项：确保现金充足再自动执行（否则留给老板）
+      const choice = ev.choices.find((c) => c.id === ev.autoChoiceId);
+      const cashCost = choice ? choice.effects.reduce((t, e) => t + (e.kind === 'cash' && e.amount < 0 ? -e.amount : 0), 0) : 0;
+      const allowSpend = flagOk && s.label.cash > cashCost * 3 + 5000 * dollarScale(s.date.year);
+      const addr = (s.automation as unknown as Record<string, boolean>)[`${ev.autoRole}AutoResolve` as never];
+      void addr;
+      if (st && flagOk) {
+        if (ev.autoRole === 'manager' && s.automation.managerEnabled) {
+          if (cashCost <= 0 || allowSpend) {
+            resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name);
+            continue;
+          }
+        } else if (ev.autoRole === 'booking' && s.automation.bookingEnabled) {
+          resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name);
+          continue;
+        }
+      }
+    }
+    keep.push(ev);
+  }
+  s.pendingEvents = keep;
+}
+
+export { CONDITION_DEFS as CONDITIONS, CONDITION_MAP, TREATMENTS, TRAIT_MAP, GENRE_MAP, conditionMods, genreFitLabel, round, pickReleaseForArtist };
+export type { StaffMember, Release };

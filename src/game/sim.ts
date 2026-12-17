@@ -1,0 +1,1508 @@
+/* 主循环：新游戏、每周推进（回归企划执行、自动化、艺人周、项目、发行、巡演、周边、商务、榜单、财务、事件、年终盛典） */
+import {
+  Artist, ArtistAssignment, BookingOffer, Difficulty, EraSinglePlan, FinanceReport, GameState, GenreId, PendingEvent, Project, RadioOffer,
+  Release, StaffCandidate, Tour,
+} from './types';
+import { Rng, clamp, makeRng, round, stateRng } from './rng';
+import {
+  dollarScale, eraForYear, nextEra, refsFor, specialAvailable, SPECIAL_MAP, ERAS, formulaFor, albumModeFor, allTimeCoefficient,
+} from './eras';
+import { GENRES, GENRE_MAP, genreFit } from './genres';
+import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
+import {
+  addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, generateScoutCandidate, recomputeBandStats, statAvg,
+} from './artists';
+import {
+  addCondition, conditionMods, driftMembers, effectiveStats, hasCondition, removeCondition, TREATMENT_MAP, weeklyConditions,
+} from './conditions';
+import {
+  computeUpfrontCost, createProject, defaultTrackCount, estimateQuality, finalizeProject, imprintMatch, imprintNameOf, makeProducers, pickLeadTrack,
+  producerFee, projectWeeks, unsingledTracks, type CreateProjectParams,
+} from './projects';
+import {
+  applyAwardEffects, buildDecadeArchive, buildYearArchive, checkReinventionOnRelease, computeWeeklyCharts,
+} from './charts';
+import {
+  applySalesBoost, applyStreamBoost, buildAlbumBreakdown, campaignEffects, collectWorld, computeAlbumChart, createAlbumRelease, createCompilationRelease,
+  createEditionRelease, createSingleRelease, defaultFormats, defaultPromoStaffSkill, emptyMetrics, financeDiscount, findArtistById, findProjectById,
+  findReleaseById, isTouringNow, launchRelease, news, processReleaseWeek, startOrUpdateCycle, updateCycles, suggestCampaign, competingPressure,
+  type ReleaseConfig, type WeekCtx, type WorldAgg,
+  physicalCostMult, suggestedUnitPrice, unitCostFor, priceElasticityFactor, certLevelFromUnits, certLabelFromLevel, releaseAvgHook, PUB_RATE,
+} from './releases';
+import { computeRivalPoints, initRivals, refreshRivals, rivalArtistName, rivalLabelOf } from './rivals';
+import { applyEffects, autoResolveEvents, resolveEventChoice, triggerWeeklyEvents } from './events';
+import { archiveRegionYear, processRegionCharts, processRegionOps } from './regioncharts';
+import { archiveCriticsYear } from './revieweco';
+import { archiveUSYear } from './chartarchive';
+import { processDiscounts } from './discounts';
+import { executeJapanPlans } from './japanplan';
+import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from './radioformats';
+import { processRenpatsu } from './renpatsu';
+import { processChartTools } from './charttools';
+import { processPressing } from './pressing';
+import { compactStateWeekly } from './perf';
+import { recordFinanceWeekly } from './finreport';
+import { applyPersonaToArtist, personaName } from './artistplus';
+import { processIdolShow, processManufacturing } from './companyplus';
+import { effectiveAcquiredIncome, processAcquisitions } from './acquisition';
+import { regionBranchWeeklyCost, suggestOverseasRegions } from './global';
+import { projectGenres, trackGenreOf } from './trackmeta';
+import { applySpecial, putSingleOnSale, SPECIAL_KINDS, suspendSingleSale } from './specials';
+import { gaffeProne, refreshArtistStatuses } from './status';
+import { AGENT_STYLES, BOSS_AGENT_CAP, agentOf, feeFor, generateStaffCandidates, officeDef, rentFor, salaryFor, staffToMember, starsText, upgradeCostFor } from './staff';
+import { roleEnabled, roleStaff } from './roles';
+import { createTour, defaultTourParams, forecastTour, isArtistTouring, processTours, suggestedTicketPrice, TOUR_TIERS, tourTierAvailable, canCompanyTour } from './tours';
+import { processArtistTraining } from './training';
+import { applySyncOffer, catalogValue, createMerchLine, generateSyncOffers, MERCH_MAP, merchShareFor, processMerch, sellCatalog } from './extras';
+import { randomCover, randomLook } from './avatar';
+import { genAlbumTitle, genBandName, genCreatorName, genPersonName, genRadioStation, genSongTitle, genStaffName } from './names';
+
+/* ------------------------------- 财务报告工具 ------------------------------- */
+
+/* 可选性能剖析（仅当 globalThis.__ENCORE_PROF__ 为对象时累计各阶段耗时，正常游玩零开销） */
+function profStart(): number { return typeof (globalThis as any).__ENCORE_PROF__ === 'object' && (globalThis as any).__ENCORE_PROF__ !== null ? performance.now() : 0; }
+function profMark(name: string, t0: number): void { if (t0) { const pr = (globalThis as any).__ENCORE_PROF__; pr[name] = (pr[name] ?? 0) + (performance.now() - t0); } }
+
+export function emptyFinanceReport(year: number, week: number, absWeek: number, cashStart: number): FinanceReport {
+  return {
+    absWeek, year, week, revenueTotal: 0, salesRevenue: 0, streamingRevenue: 0, bookingRevenue: 0, radioAdRevenue: 0, sponsorRevenue: 0, costTotal: 0,
+    manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, otherCosts: 0, net: 0,
+    cashStart, cashEnd: cashStart, byRelease: [], notes: [],
+    divisions: { management: { revenue: 0, costs: 0, profit: 0 }, label: { revenue: 0, costs: 0, profit: 0 }, corporate: { revenue: 0, costs: 0, profit: 0 } },
+  };
+}
+
+export function dateLabel(year: number, week: number): string {
+  return `${year} 年 · 第 ${week} 周`;
+}
+
+/* ------------------------------- 新游戏 ------------------------------- */
+
+export interface NewGameOptions {
+  companyName: string;
+  color: string;
+  logo: number;
+  startYear: number;
+  difficulty: Difficulty;
+  seed?: number;
+}
+
+export const COMPANY_COLORS = ['#b3322b', '#2d466e', '#1f7a75', '#6d3f99', '#c0392b', '#d39a2c', '#b8326a', '#2f8f5b'];
+
+export function newGame(opts: NewGameOptions): GameState {
+  const seed = (opts.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0 || 1;
+  const year = clamp(Math.round(opts.startYear), 1950, 2020);
+  const diff = DIFFICULTY_DEFS[opts.difficulty] ?? DIFFICULTY_DEFS.normal;
+  const scale0 = dollarScale(year);
+  const initialCash = Math.round((150000 * scale0 * diff.cashMult) / 1000) * 1000;
+  const era = eraForYear(year);
+  const rng = makeRng(seed ^ 0x9e3779b9);
+
+  const s: GameState = {
+    version: 3, saveId: `sv${Date.now().toString(36)}`, createdAt: Date.now(), seed, rngState: seed, difficulty: opts.difficulty, sandbox: opts.difficulty === 'sandbox',
+    startYear: year,
+    label: {
+      name: opts.companyName.trim() || '星光唱片', color: opts.color, logo: opts.logo, fame: 8, cash: initialCash, totalRevenue: 0, totalCosts: 0,
+      totalUnits: 0, totalNo1: 0, peakCash: initialCash,
+    },
+    date: { year, week: 1, absWeek: 0 }, seq: 1000,
+    imprints: [{ id: 'imp_main', name: opts.companyName.trim() || '星光唱片', color: opts.color, archetype: '综合厂牌', desc: '公司的主厂牌，覆盖所有流派，没有流派限制。', specialties: [], isMain: true, createdYear: year, headStaffId: null }],
+    artists: [], alumni: [], projects: [], releases: [], producers: [], producersRefreshAbsWeek: 104,
+    staffCandidates: [], staff: [], officeLevel: 0,
+    bookings: { offers: [], autoAcceptedThisWeek: 0 },
+    radioMarket: { offers: [], owned: [], nextOfferAbsWeek: 0 },
+    tours: [], merch: [], syncOffers: [], historyEvents: [],
+    scoutPool: [], scoutRefreshAbsWeek: 0,
+    rivals: { labels: [], artists: [], activeSingles: [], activeAlbums: [], season: 0 },
+    reviews: [], news: [], pendingEvents: [], resolvedEvents: [], worldMods: [],
+    automation: {
+      masterAutopilot: false, managerEnabled: true, bookingEnabled: true, promoEnabled: true, productionEnabled: true, releaseEnabled: true, financeEnabled: true,
+      weeklyPromoBudget: Math.round(20000 * scale0), autoProduceBudget: Math.round(60000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
+      bookingMinWeeklyFee: Math.round(2400 * scale0), autoTour: false, eraAutoMode: true,
+    },
+    charts: { lastSingles: [], lastAlbums: [], lastWeekAbs: -1, weeklyArchive: [], years: {}, decades: {} },
+    accumulators: { year, decade: Math.floor(year / 10) * 10, singles: {}, albums: {}, decadeSingles: {}, decadeAlbums: {} },
+    allTimeSingles: {}, records: {
+      no1Singles: [], no1Albums: [], bestSinglePeak: null, bestAlbumPeak: null, awards: [], totalNo1WeeksSingles: 0, totalNo1WeeksAlbums: 0,
+      top10Singles: 0, top10Albums: 0, chartedSingles: 0, chartedAlbums: 0,
+    },
+    finance: { lastWeek: null, history: [] }, summaries: [], lastSeenEraId: era.id, lastSeenSummaryYear: null, eraTransitionPending: null,
+    onboarding: { dismissed: false, step: 0 }, settings: { hints: true, autosave: true }, gameOver: null, initialCash,
+  };
+  const prng = stateRng(s);
+  s.producers = makeProducers(s, prng);
+  s.staffCandidates = generateStaffCandidates(s, prng, 4);
+  for (let i = 0; i < 5; i++) s.scoutPool.push(generateScoutCandidate(s, prng, { labelFame: s.label.fame }));
+  initRivals(s, prng);
+  generateRadioOffers(s, prng, true);
+  news(s, `🎉 ${s.label.name} 正式成立！`, 'era', `${year} 年的美国唱片业正处在「${era.name}」——${era.tagline}。你带着 $${initialCash.toLocaleString()} 启动资金和一间小车库，准备在这条充满金钱、绯闻与金曲的赛道上闯出名堂。`, 'world', '🎙️');
+  news(s, `📋 本周榜单规则：${formulaSummary(year)}；${albumModeFor(year) === 'pure' ? '专辑榜按纯销量排名' : '专辑榜按消费量（实销+TEA+SEA）排名'}`, 'info', `${era.desc}`, 'world', '📊');
+  return s;
+}
+
+function formulaSummary(year: number): string {
+  return formulaFor(year).rows.map((r) => (r.key === 'sales' ? '销量 1:1' : `${r.short} ${Number.isInteger(r.divisor) ? r.divisor : r.divisor.toFixed(1)}:1`)).join(' · ');
+}
+
+/* ------------------------------- 广播电台收购邀约 ------------------------------- */
+
+function generateRadioOffers(s: GameState, rng: Rng, force = false): void {
+  if (!force && s.date.absWeek < s.radioMarket.nextOfferAbsWeek) return;
+  const year = s.date.year;
+  const scale = dollarScale(year);
+  const tierDefs: { tier: 0 | 1 | 2; tierName: string; priceBase: number; desc: string }[] = [
+    { tier: 0, tierName: '地方音乐电台', priceBase: 320000, desc: '单城音乐电台：自有电台网络的起点，为旗下所有在宣作品提供电台听众保底与主动加播意愿。' },
+    { tier: 1, tierName: '区域电台集团', priceBase: 1250000, desc: '覆盖多个州的中型电台集团，保底与加播加成更可观。' },
+    { tier: 2, tierName: '全国广播集团', priceBase: 5500000, desc: '全国性广播巨头的控股权：昂贵得令人咋舌，但从此你的歌在电台里拥有天然主场。' },
+  ];
+  const offers: RadioOffer[] = [];
+  const yearProfiles = availableRadioProfiles(year);
+  const pickProfiles = yearProfiles.length >= 3 ? yearProfiles : RADIO_FORMAT_PROFILES;
+  for (const t of tierDefs) {
+    const region = rng.pick(['东海岸', '西海岸', '中西部', '南部', '大平原', '新英格兰', '五大湖', '阳光地带']);
+    const call = `${rng.pick(['K', 'W'])}${rng.pick(['Q', 'Z', 'R', 'X', 'M', 'F'])}${rng.pick(['C', 'N', 'T', 'S', 'L', 'B'])}`;
+    const price = Math.round((t.priceBase * scale * rng.range(0.88, 1.14)) / 50000) * 50000;
+    let format = '', formatDesc = '', likes: string[] = [], dislikes: string[] = [];
+    if (t.tier === 0) {
+      const p = rng.pick(pickProfiles);
+      format = p.name; likes = p.likes; dislikes = p.dislikes;
+      formatDesc = `单城单频：${p.desc}（受众：${p.audience}）`;
+    } else if (t.tier === 1) {
+      const picks = rng.shuffle([...pickProfiles]).slice(0, 2);
+      const tm = mergeRadioTaste(picks);
+      format = `${picks[0].short} + ${picks[1].short} 区域集团`;
+      likes = tm.likes; dislikes = tm.dislikes;
+      formatDesc = `区域多频集团：由「${picks[0].name}」与「${picks[1].name}」等电台整合而成，覆盖多个州与主要都会区（受众：${picks[0].audience}、${picks[1].audience}）。`;
+    } else {
+      const picks = rng.shuffle([...pickProfiles]).slice(0, 3);
+      const tm = mergeRadioTaste(picks);
+      format = `${picks[0].short} / ${picks[1].short} / ${picks[2].short} 全国广播网`;
+      likes = tm.likes; dislikes = tm.dislikes;
+      formatDesc = `全国联播网：整合「${picks[0].name}」「${picks[1].name}」「${picks[2].name}」等频段，覆盖全美绝大多数电台市场。`;
+    }
+    offers.push({
+      id: `ro${s.seq++}`, name: `${call} ${region}广播集团`, tier: t.tier, tierName: t.tierName, price,
+      weeklyAdIncome: Math.round(price * 0.0026), dial: `${rng.int(88, 108)}.${rng.int(1, 9)} FM`, format, formatDesc, likes, dislikes,
+      desc: `${t.desc}（每周广告净收入约 $${Math.round(price * 0.0026).toLocaleString()}；所有在宣作品电台听众 +${(t.tier + 1) * 6}%，电台 momentum 目标提升）`,
+    });
+  }
+  s.radioMarket.offers = offers;
+  s.radioMarket.nextOfferAbsWeek = s.date.absWeek + 26;
+}
+
+/* ------------------------------- 回归企划执行器 ------------------------------- */
+
+function pickAutoTourTier(artist: Artist, year: number): keyof typeof TOUR_TIERS {
+  const order: (keyof typeof TOUR_TIERS)[] = ['stadium', 'arena', 'theater', 'club'];
+  for (const tier of order) {
+    if (tourTierAvailable(tier, year, artist).ok) {
+      // 确保就算需求不高，也不要选远超粉丝盘的大场：要求预估上座率 > 0.55 才自动选该档
+      const fc = forecastTourSafe(artist, tier, year);
+      if (tier === 'club' || fc.fill >= 0.55) return tier;
+    }
+  }
+  return 'club';
+}
+
+function forecastTourSafe(artist: Artist, tier: keyof typeof TOUR_TIERS, year: number): { fill: number } {
+  const def = TOUR_TIERS[tier];
+  const tickets = suggestedTicketPrice(tier, year, artist, 2);
+  const fameIdx = clamp(artist.fame / 100, 0, 1);
+  const diehardIdx = clamp(Math.pow(Math.max(0, artist.diehardFans ?? 0) / 350000, 0.28), 0.04, 1.25);
+  const base = (0.3 * fameIdx + 0.27 * diehardIdx + 0.13) * 0.9;
+  void tickets;
+  return { fill: clamp(base * def.tierFit, 0.03, 1.05) };
+}
+
+/** 在每周推进时执行回归企划排期：专辑发行日、单曲打单时间表、重点宣传节点、巡演启动 */
+/** 修复旧存档：已完成且已经有发行记录（专辑 releaseId / 单曲 singleReleaseId）的企划统一标记为 released，避免一直卡在「待发行」 */
+export function healStuckProjects(s: GameState): void {
+  for (const p of s.projects) {
+    if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
+  }
+}
+
+export function executeEraPlans(s: GameState, rng: Rng): void {
+  const { absWeek, year } = s.date;
+  if (s.automation.eraAutoMode === false) {
+    // 玩家关闭执行器时仍然只提示？
+  }
+  for (const project of s.projects) {
+    if (project.status === 'abandoned') continue;
+    const plan = project.eraPlan;
+    if (!plan) continue;
+    const artist = findArtistById(s, project.artistId);
+    const artistActive = artist && s.artists.includes(artist);
+    // 1) 专辑发行日
+    if (plan.albumTargetAbsWeek != null && !plan.albumDone && project.type !== 'single' && absWeek >= plan.albumTargetAbsWeek) {
+      if (!project.releaseId) {
+        if (project.status === 'finished' && artistActive && !artist!.rehab) {
+          const res = createAlbumRelease(s, rng, project.id, { campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist!, projectGenres(project), s.date.year) });
+          if (res.ok) {
+            plan.albumDone = true;
+            news(s, `📅 按回归企划：《${project.title}》专辑正式发行`, 'good', `回归企划执行器按期推出《${project.title}》专辑，打单期与宣传节点将围绕它展开。`, 'player', '💿');
+          } else {
+            plan.albumDone = true;
+            news(s, `⚠️ 回归企划：《${project.title}》未能按期发行`, 'bad', res.error ?? '发行失败', 'player', '⚠️');
+          }
+        } else {
+          plan.albumTargetAbsWeek = absWeek + 1; // 项目未完成/艺人休养中：自动顺延一周
+        }
+      } else plan.albumDone = true;
+    }
+    // 2) 单曲打单时间表
+    for (const sp of plan.singles ?? []) {
+      if (sp.done || sp.cancelled || absWeek < sp.targetAbsWeek) continue;
+      if ((project.status !== 'finished' && project.status !== 'released') || !artistActive || artist!.rehab) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = (project.status !== 'finished' && project.status !== 'released') ? '企划尚未完成，自动顺延' : '艺人休养中，自动顺延'; continue; }
+      const track = project.tracks.find((t) => t.id === sp.trackId);
+      if (!track) { sp.cancelled = true; sp.resultNote = '曲目不存在'; continue; }
+      if (track.singleReleaseId) { sp.cancelled = true; sp.resultNote = '该曲目已经发行过单曲'; continue; }
+      const albumOut = !!project.releaseId;
+      const role = project.type === 'single' ? 'standalone' : albumOut ? 'promo' : 'pre';
+      if (role === 'pre' && project.preSinglesReleased >= 3) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = '先行曲已满 3 首，等待专辑发行'; continue; }
+      const res = createSingleRelease(s, rng, project.id, sp.trackId, { salesPlan: sp.salesPlan, limited: sp.limited, campaignAuto: true, overseasRegions: sp.overseasRegions ?? suggestOverseasRegions(s, artist!, [trackGenreOf(project, track)], s.date.year) });
+      if (res.ok) {
+        sp.done = true;
+        sp.resultNote = `已作为${role === 'pre' ? '先行单曲' : role === 'promo' ? '后续单曲' : '单曲'}发行`;
+        news(s, `📅 按回归企划：${role === 'pre' ? '先行单曲' : role === 'promo' ? '后续单曲' : '单曲'}《${track.title}》发行`, 'good', `回归企划执行器按期推出《${track.title}》，发行节奏：${sp.salesPlan === 'wide' ? '全面首发' : sp.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${sp.limited && sp.salesPlan !== 'withheld' ? ' · 限量控货' : ''}。`, 'player', '🎵');
+      } else {
+        sp.resultNote = res.error; sp.targetAbsWeek = absWeek + 1;
+      }
+    }
+    // 3) 重点宣传节点
+    for (const spc of plan.specials ?? []) {
+      if (spc.done || spc.failed || absWeek < spc.targetAbsWeek) continue;
+      const allowed = SPECIAL_KINDS[spc.specialId];
+      let targetRel: Release | undefined;
+      if (spc.target && spc.target !== 'auto') targetRel = findReleaseById(s, spc.target);
+      if (!targetRel) {
+        const singles = s.releases.filter((r) => r.kind === 'single' && r.projectId === project.id && r.launched && absWeek - r.releaseAbsWeek <= 16).sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek || b.heat - a.heat);
+        targetRel = singles.find((r) => allowed.includes('single'));
+        if (!targetRel && allowed.includes('album') && project.releaseId) targetRel = findReleaseById(s, project.releaseId);
+      }
+      if (!targetRel) { spc.targetAbsWeek = absWeek + 1; spc.resultNote = '等待对应的单曲/专辑上线，自动顺延'; continue; }
+      const res = applySpecial(s, targetRel.id, spc.specialId, { auto: true });
+      if (res.ok) { spc.done = true; spc.resultNote = res.message; }
+      else if ((res.error ?? '').includes('冷却') || (res.error ?? '').includes('现金') || (res.error ?? '').includes('不足')) { spc.targetAbsWeek = absWeek + 1; spc.resultNote = res.error; }
+      else { spc.failed = true; spc.resultNote = res.error; }
+    }
+    // 4) 巡演计划（到周自动筹办）
+    if (plan.tourPlan && !plan.tourPlan.done && absWeek >= plan.tourPlan.targetAbsWeek) {
+      if (!artistActive) { plan.tourPlan.done = true; plan.tourPlan.note = '艺人已离队'; }
+      else if (artist!.tourId) { plan.tourPlan.done = true; plan.tourPlan.note = '该艺人已有巡演在身，跳过'; }
+      else if (artist!.rehab) { plan.tourPlan.targetAbsWeek = absWeek + 2; plan.tourPlan.note = '艺人休养中，巡演自动顺延'; }
+      else {
+        const tier = pickAutoTourTier(artist!, year);
+        const params = defaultTourParams(s, artist!, tier);
+        params.rehearsalWeeks = 1; params.supportAct = 'none';
+        const res = createTour(s, rng, params);
+        plan.tourPlan.done = true;
+        plan.tourPlan.note = res.ok ? `已按计划启动「${res.tour?.name}」（${TOUR_TIERS[tier].name}）` : (res.error ?? '无法启动');
+      }
+    }
+  }
+  void year;
+}
+
+/* ------------------------------- 商务通告（经纪业务） ------------------------------- */
+
+const BRANDS = ['可口可乐式汽水', '全国运动鞋品牌', '国民快餐连锁', '新款智能手机', '能量饮料', '时尚牛仔品牌', '豪华汽车', '碳酸饮料新口味', '流媒体平台', '运动腕表', '香水品牌', '大型零售商', '支付 App', '能量棒', '耳机品牌'];
+const SHOWS = ['深夜脱口秀', '周末综艺', '真人秀', '音乐竞技节目', '跨年晚会', '美食旅行综艺', '脱口秀大会', '直播带货专场', '访谈节目', '户外挑战真人秀'];
+const VENUE_EVENTS = ['州立音乐节', '夏季嘉年华', '跨年演唱会', '慈善晚会', '品牌商演', '体育馆拼盘演唱会', '大学城巡演之夜'];
+const CROSSOVER = ['热门电影客串', '电视剧原声带', '动画电影配音', '时尚周走秀', '纪录片旁白', '品牌联名设计', '电影主题曲'];
+
+function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): BookingOffer {
+  const year = s.date.year;
+  const scale = dollarScale(year);
+  const types: BookingOffer['type'][] = ['商演', '商演', '代言', '综艺', '跨界'];
+  if (year >= 1955) types.push('电台节目');
+  if (year >= 1992) types.push('合唱', '合唱');
+  if (year >= 2020) types.push('直播', '直播');
+  else if (year >= 2017) types.push('直播');
+  if (year < 1960) { types.length = 0; types.push('商演', '商演', '商演', '综艺', '电台节目', '电台节目'); }
+  else if (year < 1990) { types.length = 0; types.push('商演', '商演', '代言', '综艺', '跨界', '代言', '电台节目', '合唱'); }
+  const type = rng.pick(types);
+  const dieIdx = clamp(Math.pow(Math.max(0, artist.diehardFans ?? 0) / 300000, 0.25), 0.25, 1.5);
+  const fameIdx = clamp(artist.fame / 100, 0.03, 1);
+  const typeMult: Record<BookingOffer['type'], number> = { 商演: 1.0, 代言: 1.45, 综艺: 1.15, 跨界: 1.1, 直播: 1.55, 巡演: 1.0, 电台节目: 0.72, 合唱: 0.95 };
+  const eraMult: Record<BookingOffer['type'], number> = {
+    商演: year < 1970 ? 0.85 : 1.0, 代言: year < 1975 ? 0.8 : year >= 1980 ? 1.15 : 1.0, 综艺: year < 1965 ? 0.7 : 1.0, 跨界: 1.0, 直播: 1.0, 巡演: 1.0, 电台节目: year < 1965 ? 0.85 : 1.0, 合唱: 1.06,
+  };
+  // 艺人形象影响通告质量（公众口碑好更容易拿到大品牌）
+  const repF = 0.7 + clamp((artist.publicRep ?? 55) / 100, 0.2, 1.0) * 0.5;
+  const fee = Math.round(((1400 + Math.pow(artist.fame, 1.35) * 190 + (artist.diehardFans ?? 0) * 0.055) * dieIdx * (0.5 + fameIdx) * typeMult[type] * eraMult[type] * repF * rng.range(0.8, 1.3) * scale) / 100) * 100;
+  const durationWeeks: Record<BookingOffer['type'], [number, number]> = { 商演: [1, 2], 代言: [4, 8], 综艺: [2, 4], 跨界: [2, 4], 直播: [1, 3], 巡演: [2, 3], 电台节目: [1, 2], 合唱: [2, 4] };
+  const [dlo, dhi] = durationWeeks[type];
+  const duration = rng.int(dlo, dhi);
+  const energyPerWeek: Record<BookingOffer['type'], number> = { 商演: 5, 代言: 2.5, 综艺: 4, 跨界: 3.5, 直播: 4, 巡演: 6, 电台节目: 2.5, 合唱: 3.5 };
+  const stressPerWeek: Record<BookingOffer['type'], number> = { 商演: 2.2, 代言: 1.0, 综艺: 2.0, 跨界: 1.8, 直播: 2.4, 巡演: 2.6, 电台节目: 1.4, 合唱: 1.2 };
+  const famePerWeek: Record<BookingOffer['type'], number> = { 商演: 0.16, 代言: 0.12, 综艺: 0.28, 跨界: 0.22, 直播: 0.2, 巡演: 0.22, 电台节目: 0.2, 合唱: 0.26 };
+  const fansPct: Record<BookingOffer['type'], number> = { 商演: 0.006, 代言: 0.003, 综艺: 0.011, 跨界: 0.006, 直播: 0.012, 巡演: 0.008, 电台节目: 0.005, 合唱: 0.009 };
+  let title = '', desc = '', icon = '💼', riskNote: string | undefined;
+  const brand = rng.pick(BRANDS);
+  const show = rng.pick(SHOWS);
+  const venue = rng.pick(VENUE_EVENTS);
+  const cross = rng.pick(CROSSOVER);
+  if (type === '商演') {
+    title = `${venue} · 压轴商演（${duration} 场）`;
+    desc = `${artist.name} 受邀在「${venue}」压轴登台，主办方开出每周 $${fee.toLocaleString()} 的打包价（共 ${duration} 周）。现场能直接带动死忠粉增长与实体/现场摊位销量。`;
+    icon = '🎪';
+  } else if (type === '代言') {
+    title = `${brand} 品牌代言（${duration} 周）`;
+    desc = `${brand} 看中 ${artist.name} 的公众形象，希望签下为期 ${duration} 周的代言合约，每周支付 $${fee.toLocaleString()}。代言提升知名度与路人好感，但对抗拒曝光的艺人来说是折磨。`;
+    icon = '🤝';
+  } else if (type === '综艺') {
+    title = `《${show}》常驻嘉宾（${duration} 周）`;
+    desc = `${show}邀请 ${artist.name} 担任常驻嘉宾，每周报酬 $${fee.toLocaleString()}，共 ${duration} 周。综艺是涨粉与提升话题度的快车道，也很消耗创作时间与精力。`;
+    icon = '📺';
+  } else if (type === '跨界') {
+    title = `${cross} 合作（${duration} 周）`;
+    desc = `一个跨界项目找上门来：${artist.name} 将参与「${cross}」，每周报酬 $${fee.toLocaleString()}，共 ${duration} 周。能拓宽受众与话题，但需要占用档期。`;
+    icon = '🎬';
+  } else if (type === '电台节目') {
+    title = `${show.replace('综艺', '电台')} · 电台直播访谈（${duration} 周）`;
+    desc = `全国性电台的招牌节目邀请 ${artist.name} 做客直播访谈并现场演唱，每周车马费 $${fee.toLocaleString()}，共 ${duration} 周。直播没有剪辑，说话不过脑子的艺人很容易在这里出事——但表现好也能大大提升公众口碑与电台关系。`;
+    icon = '🎙️';
+    riskNote = '直播访谈没有剪辑，口无遮拦型艺人容易翻车';
+  } else if (type === '合唱') {
+    title = `跨刀 Feat. 合唱企划（${duration} 周）`;
+    desc = `另一位当红歌手的制作团队邀请 ${artist.name} 跨刀合作一首合唱/Feat 单曲，每周版税保底约 $${fee.toLocaleString()}，共 ${duration} 周。合作期间会持续为 ${artist.name} 的在宣作品带来热度与话题，也能互相导流粉丝；是保持曝光、不断气的好办法。`;
+    icon = '🤝';
+  } else {
+    title = `直播带货专场（${duration} 场）`;
+    desc = `头部直播间邀请 ${artist.name} 做客带货专场，每周分成约 $${fee.toLocaleString()}，共 ${duration} 周。2020 年代最赚钱的通告之一，但过度曝光与“掉价”争议可能让部分死忠不满。`;
+    icon = '📱';
+    riskNote = '艺术倾向高或粉丝较真的艺人可能掉粉圈口碑';
+  }
+  const expiresAbsWeek = s.date.absWeek + rng.int(2, 3);
+  return {
+    id: `bk${s.seq++}`, artistId: artist.id, type, icon, title, desc, weeklyFee: fee, durationWeeks: duration, energyPerWeek: energyPerWeek[type],
+    stressPerWeek: stressPerWeek[type], famePerWeek: famePerWeek[type], fansPctPerWeek: fansPct[type], expiresAbsWeek, createdAbsWeek: s.date.absWeek, riskNote,
+  };
+}
+
+function generateBookingOffers(s: GameState, rng: Rng): void {
+  s.bookings.offers = s.bookings.offers.filter((o) => o.expiresAbsWeek > s.date.absWeek);
+  const eligible = s.artists.filter((a) => (a.contract.type === 'full360' || a.contract.type === 'management') && !a.booking && !a.rehab && !isTouringNow(s, a) && !a.tourId && a.contract.endAbsWeek > s.date.absWeek);
+  if (!eligible.length) return;
+  let want = 0;
+  if (s.bookings.offers.length < 5 && rng.chance(0.85)) want = rng.chance(0.45) ? 2 : 1;
+  want = Math.min(want, 5 - s.bookings.offers.length);
+  for (let i = 0; i < want; i++) {
+    const artist = rng.pick(eligible);
+    if (s.bookings.offers.some((o) => o.artistId === artist.id)) continue;
+    const offer = buildBookingOffer(s, rng, artist);
+    s.bookings.offers.push(offer);
+  }
+}
+
+/** 自动接洽商务通告（商务经纪）：接报酬达标且不会压垮艺人的邀约 */
+function autoAcceptBookings(s: GameState): void {
+  if (!roleEnabled(s, 'booking')) return;
+  const bookingStaff = roleStaff(s, 'booking');
+  const offers = [...s.bookings.offers];
+  for (const offer of offers) {
+    const artist = s.artists.find((a) => a.id === offer.artistId);
+    if (!artist || artist.booking || artist.rehab || isTouringNow(s, artist) || artist.tourId) continue;
+    const share = artist.contract.bookingShare ?? 0;
+    const minGross = s.automation.bookingMinWeeklyFee;
+    // 技能越高，越会考虑艺人状态与偏好
+    const skill = bookingStaff?.skill ?? 1;
+    const riskOk = artist.energy >= (skill >= 4 ? 52 : 46) && artist.stress <= (skill >= 4 ? 52 : 58) && artist.policy !== 'recover';
+    const dislikeHeavy = (artist.prefs?.mediaShy ?? 40) > 62 && ['综艺', '直播', '代言'].includes(offer.type);
+    const artisticHeavy = (artist.prefs?.artistic ?? 50) > 68 && ['直播', '综艺'].includes(offer.type);
+    const allowDislike = skill >= 4 ? !(dislikeHeavy || artisticHeavy) : !dislikeHeavy;
+    const gaffeTrap = gaffeProne(artist) > 45 && ['综艺', '直播', '电台节目'].includes(offer.type);
+    const allowGaffe = skill >= 4 ? !gaffeTrap : skill >= 3 ? offer.type !== '直播' && gaffeProne(artist) <= 60 : true;
+    if (offer.weeklyFee >= minGross && riskOk && allowDislike && allowGaffe && share > 0) {
+      acceptBooking(s, offer.id, true, bookingStaff?.name);
+    }
+  }
+}
+
+export function acceptBooking(s: GameState, offerId: string, auto = false, byName?: string): { ok: boolean; error?: string; message?: string } {
+  const idx = s.bookings.offers.findIndex((o) => o.id === offerId);
+  if (idx < 0) return { ok: false, error: '该通告邀约已失效' };
+  const offer = s.bookings.offers[idx];
+  const artist = s.artists.find((a) => a.id === offer.artistId);
+  if (!artist) return { ok: false, error: '找不到艺人' };
+  if (artist.booking) return { ok: false, error: '该艺人已有进行中的通告' };
+  if (artist.rehab || isTouringNow(s, artist) || artist.tourId) return { ok: false, error: '艺人正在休养或巡演中，无法接下通告' };
+  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') return { ok: false, error: '该合约没有经纪/商务权' };
+  s.bookings.offers.splice(idx, 1);
+  artist.booking = {
+    offerId: offer.id, type: offer.type, icon: offer.icon, title: offer.title, weeksLeft: offer.durationWeeks, totalWeeks: offer.durationWeeks,
+    weeklyFee: offer.weeklyFee, energyPerWeek: offer.energyPerWeek, stressPerWeek: offer.stressPerWeek, famePerWeek: offer.famePerWeek, fansPctPerWeek: offer.fansPctPerWeek,
+  };
+  const share = artist.contract.bookingShare ?? 0;
+  const msg = `${auto ? '【自动接单】' : ''}${artist.name} 接下「${offer.title}」：每周 $${offer.weeklyFee.toLocaleString()} × ${offer.durationWeeks} 周，公司分成 ${(share * 100).toFixed(0)}%（每周约 $${Math.round(offer.weeklyFee * share).toLocaleString()}）。`;
+  news(s, `💼 ${artist.name} 接下商务通告`, 'money', msg, 'player', offer.icon);
+  void byName;
+  return { ok: true, message: msg };
+}
+
+export function declineBooking(s: GameState, offerId: string): void {
+  s.bookings.offers = s.bookings.offers.filter((o) => o.id !== offerId);
+}
+
+/* ------------------------------- 自动化（唱片事业部 / 总部） ------------------------------- */
+
+function autoDropRadioFirst(s: GameState, rng: Rng): void {
+  if (!roleEnabled(s, 'release')) return;
+  const skill = roleStaff(s, 'release')?.skill ?? 2;
+  for (const rel of s.releases) {
+    if (rel.kind !== 'single' || !rel.launched || rel.salesPlan !== 'radio_first' || rel.onSale || rel.suspended || rel.soldCatalog) continue;
+    if (rel.weeksSinceRelease < 2) continue;
+    const ready = rel.weeksSinceRelease >= 5 || (rel.weeksSinceRelease >= 2 && rel.radioMomentum >= 0.52);
+    if (!ready) continue;
+    const project = findProjectById(s, rel.projectId);
+    const artist = findArtistById(s, rel.artistId);
+    if (!artist) continue;
+    // 若为专辑先行曲且旗下粉丝盘大、技能高：选择限量控货，把购买力赶去专辑（布兰妮式）
+    let mode: 'full' | 'limited' = 'full';
+    if (project && project.type !== 'single' && !project.releaseId && skill >= 4 && (artist.diehardFans ?? 0) > 260000 && rel.weeksSinceRelease <= 4) mode = 'limited';
+    const res = putSingleOnSale(s, rel.id, mode, { silent: true });
+    if (res.ok) news(s, `📻 发行主管果断出手：《${rel.title}》电台预热到位，正式上架${mode === 'limited' ? '（限量控货）' : ''}`, 'good', res.message ?? '', 'staff', '🎚️');
+  }
+}
+
+function autoPromoPass(s: GameState, ctx: WeekCtx): void {
+  if (!roleEnabled(s, 'promo')) return;
+  const year = ctx.year;
+  let budget = Math.max(0, s.automation.weeklyPromoBudget);
+  const skill = roleStaff(s, 'promo')?.skill ?? 2;
+  const candidates = s.releases.filter((r) => !r.soldCatalog && (r.launched ? ((ctx.absWeek - r.releaseAbsWeek <= 34 || r.heat > 10) && ctx.absWeek - r.releaseAbsWeek <= 75) : r.releaseAbsWeek <= ctx.absWeek));
+  const prio = (r: Release): number => {
+    const pos = r.kind === 'single' ? r.lastSinglePos : r.lastAlbumPos;
+    let score = pos != null ? 100 - pos : 0;
+    score += r.heat * 0.4;
+    score += Math.max(0, 20 - (ctx.absWeek - r.releaseAbsWeek)) * 1.5;
+    if (r.isHoliday && (ctx.week >= 44 || ctx.week <= 1)) score += 80;
+    return score;
+  };
+  candidates.sort((a, b) => prio(b) - prio(a));
+  for (const rel of candidates) {
+    if (!rel.campaign.auto) continue;
+    const artist = findArtistById(s, rel.artistId);
+    // 若处于严重状态或体力过低，建议方案里已考虑 tv 等；这里再保守缩减投放
+    const planBudget = Math.min(budget, s.automation.weeklyPromoBudget);
+    const plan = suggestCampaign(s, rel, planBudget);
+    // 技能≥4 的宣传主管会为主打单曲预留更多预算，并停掉连续亏损的投放
+    rel.campaign.levels = plan.levels;
+    budget = Math.max(0, budget - plan.cost);
+    void artist; void skill; void year;
+  }
+}
+
+function autoProducePass(s: GameState, rng: Rng): void {
+  if (!roleEnabled(s, 'production')) return;
+  const prodStaff = roleStaff(s, 'production');
+  const skill = prodStaff?.skill ?? 2;
+  const scale = dollarScale(s.date.year);
+  for (const artist of s.artists) {
+    if (!artist.autoProduce || artist.policy === 'manual' || artist.policy === 'recover') continue;
+    if (artist.contract.type === 'management' || artist.rehab || artist.tourId) continue;
+    if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording')) continue;
+    // 有已完成但未发行的作品：等待发行，不急着开新项目
+    if (s.projects.some((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId))) continue;
+    // 发片节奏：同一艺人两次发行之间留出打单间隔（冲榜型 8 周，均衡型 12 周），避免机器刷歌般周周发片
+    const gapWeeks = artist.policy === 'hit' ? 8 : 12;
+    let lastLaunchAge = 9999;
+    for (const r of s.releases) {
+      if (r.artistId !== artist.id || !r.launched) continue;
+      lastLaunchAge = Math.min(lastLaunchAge, s.date.absWeek - r.releaseAbsWeek);
+    }
+    if (lastLaunchAge < gapWeeks) continue;
+    // 有正在打单的作品且艺人状态一般时，优先休整而不是无缝进棚
+    if (artist.energy < 42 || artist.stress > 70) continue;
+    // 有已签的休养/治疗计划时不开新项目
+    if (artist.conditions?.some((c) => ['burnout', 'depression', 'addiction', 'vocal_depression', 'vocal_damage'].includes(c.id))) continue;
+    const type = s.automation.defaultProducePlan;
+    const genre = artist.genre;
+    const theme = pickThemeForArtist(artist, genre, rng, s.date.week);
+    // 规划经理人（制作主管/托管）必须按每张企划预算精打细算：游戏里所有支出都是公司的钱，没有个人预算这一说，但既然交给经理人规划，就只给这笔预算、在预算内挑性价比最高的制作人/录音棚组合；超预算就不开新企划。
+    const managerBudget = Math.max(0, s.automation.autoProduceBudget ?? 60000 * scale);
+    const approach = 'standard';
+    const weeks = projectWeeks(type, approach, artist);
+    const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
+    const cashFloor = (salaries + rentFor(s)) * 6 + 8000 * scale;
+    type PlanCand = { producer: typeof s.producers[number]; studioTier: number; weekly: number; upfront: number; total: number; score: number };
+    const cands: PlanCand[] = [];
+    for (const p of s.producers) {
+      const match = p.genres.includes(genre) ? 1.35 : (artist.secondaryGenre && p.genres.includes(artist.secondaryGenre)) ? 1.1 : 0.55;
+      for (const studioTier of [0, 1]) {
+        if (studioTier === 1 && (skill < 3 || s.label.cash < 320000 * scale)) continue;
+        const weekly = Math.round(4400 * STUDIO_TIERS[studioTier].costMult * (type === 'single' ? 0.32 : type === 'ep' ? 0.6 : 1) * (0.86 + p.skill * 0.055) * scale / 50) * 50;
+        const upfront = computeUpfrontCost(s, p, type, false);
+        const total = upfront + weekly * weeks;
+        if (total > managerBudget) continue; // 超出经理人的企划预算：不选
+        const runway = cashFloor + upfront + weekly * weeks * 2;
+        if (s.label.cash < runway) continue;
+        // 在预算内兼顾流派契合、制作人星级、录音棚加成与性价比（花掉预算比例越高略扣分，鼓励精打细算）
+        const score = p.skill * match * 10 + (studioTier === 1 ? 1.6 : 0) - (total / Math.max(1, managerBudget)) * 2.4;
+        cands.push({ producer: p, studioTier, weekly, upfront, total, score });
+      }
+    }
+    cands.sort((a, b) => b.score - a.score);
+    const pick = cands[0];
+    if (!pick) continue; // 预算内没有可行方案 / 现金安全垫不足：经理人选择按兵不动
+    const res = createProject(s, rng, {
+      artistId: artist.id, type, genre, theme: theme.name, producerId: pick.producer.id, studioTier: pick.studioTier, ghostWriter: false, approach,
+      trackCount: type === 'single' ? 1 : defaultTrackCount(type, rng), autoRelease: true,
+    });
+    if (res.ok && res.project) {
+      const p = res.project;
+      news(s, `🎚️ ${prodStaff?.name ?? '规划经理人'} 为 ${artist.name} 启动新企划《${p.title}》`, 'info', `${prodStaff?.name ?? '制作主管'} 精打细算：在每张企划预算 $${managerBudget.toLocaleString()} 内，为 ${artist.name} 挑选了制作人 ${pick.producer.name}（${pick.producer.title}，${starsText(pick.producer.skill)}）、${STUDIO_TIERS[pick.studioTier].name}与「${theme.name}」主题，本张预计总成本约 $${pick.total.toLocaleString()}（占预算 ${Math.round((pick.total / Math.max(1, managerBudget)) * 100)}%），${p.weeksTotal} 周后完成并自动发行。`, 'staff', '🎚️');
+    }
+  }
+}
+
+function pickThemeForArtist(artist: Artist, genre: GenreId, rng: Rng, week: number): typeof THEMES[number] {
+  const prefThemes = artist.prefs?.themes ?? [];
+  const weightOf = (t: typeof THEMES[number]) => {
+    let w = 1;
+    if (prefThemes.includes(t.name)) w *= 2.6;
+    if (t.synergy.includes(genre)) w *= 1.8;
+    if (t.holiday) w = week >= 28 && week <= 40 ? 3.2 : 0.02;
+    return w;
+  };
+  return rng.weighted(THEMES.map((t) => ({ value: t, weight: weightOf(t) })));
+}
+
+function autoPickSinglePlan(s: GameState, artist: Artist, hook: number): { salesPlan: 'wide' | 'radio_first' | 'withheld'; limited: boolean } {
+  const year = s.date.year;
+  const skill = roleStaff(s, 'release')?.skill ?? 2;
+  if (year >= 1999 && year <= 2012 && skill >= 4 && hook >= 64) return { salesPlan: 'radio_first', limited: false };
+  return { salesPlan: 'wide', limited: false };
+}
+
+function autoReleasePass(s: GameState, rng: Rng): void {
+  if (!roleEnabled(s, 'release')) return;
+  const skill = roleStaff(s, 'release')?.skill ?? 2;
+  const absWeek = s.date.absWeek;
+  for (const project of s.projects) {
+    if (project.status !== 'finished' || !project.autoRelease) continue;
+    const artist = s.artists.find((a) => a.id === project.artistId);
+    if (!artist || artist.rehab || artist.contract.type === 'management') continue;
+    if (project.type === 'single') {
+      const track = project.tracks[0];
+      if (!track || track.singleReleaseId) continue;
+      const plan = autoPickSinglePlan(s, artist, track.hook);
+      const res = createSingleRelease(s, rng, project.id, track.id, { ...plan, campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist, [trackGenreOf(project, track)], s.date.year) });
+      if (res.ok) news(s, `📅 发行主管为 ${artist.name} 安排单曲《${track.title}》发行`, 'info', `主打歌由发行主管从已完成企划中选出（hook ${track.hook} / 质量 ${track.quality}），采用${plan.salesPlan === 'radio_first' ? '电台预热→择机上架' : '全面首发'}。`, 'staff', '📅');
+      continue;
+    }
+    // 专辑 / EP 的长线打单流程
+    const desiredPre = project.type === 'ep' ? 1 : (project.trackCount >= 10 && skill >= 4 ? 2 : 1);
+    const waitWeeks = skill >= 4 ? 2 : 3;
+    const stage = project.autoStage ?? (project.preSinglesReleased > 0 ? 'presingle' : 'presingle');
+    if (project.autoStage === 'done') continue;
+    // 第一阶段：先打先行曲
+    if (!project.releaseId && project.preSinglesReleased < desiredPre) {
+      const lastAge = project.autoMarkerAbsWeek != null ? absWeek - project.autoMarkerAbsWeek : 99;
+      const cycleBusy = artist.promoCycle && artist.promoCycle.kind === 'single' && artist.promoCycle.projectId !== project.id && artist.promoCycle.weeksIn < 4;
+      if (lastAge < 3 || cycleBusy) continue;
+      const uns = unsingledTracks(s, project).filter((t) => t.hook >= 0);
+      if (!uns.length) continue;
+      // 先导单曲：技能高时选抓耳度最高的；否则综合
+      uns.sort((a, b) => (b.hook * (skill >= 4 ? 0.8 : 0.55) + b.quality * (skill >= 4 ? 0.2 : 0.45)) - (a.hook * (skill >= 4 ? 0.8 : 0.55) + a.quality * (skill >= 4 ? 0.2 : 0.45)));
+      const track = uns[0];
+      const plan = autoPickSinglePlan(s, artist, track.hook);
+      const res = createSingleRelease(s, rng, project.id, track.id, { ...plan, campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist, [trackGenreOf(project, track)], s.date.year) });
+      if (res.ok) {
+        project.autoStage = project.preSinglesReleased >= desiredPre ? 'waiting_album' : 'presingle';
+        project.autoMarkerAbsWeek = absWeek;
+        news(s, `📅 发行主管打出专辑先行曲《${track.title}》`, 'info', `《${project.title}》先行曲《${track.title}》正式发行（${plan.salesPlan === 'radio_first' ? '电台预热→择机上架' : '全面首发'}），为专辑预热蓄水。`, 'staff', '📅');
+      }
+      continue;
+    }
+    // 第二阶段：择机发专辑
+    if (!project.releaseId) {
+      const lastAge = project.autoMarkerAbsWeek != null ? absWeek - project.autoMarkerAbsWeek : 99;
+      if (project.autoStage !== 'waiting_album' && project.preSinglesReleased >= desiredPre) { project.autoStage = 'waiting_album'; project.autoMarkerAbsWeek = absWeek; continue; }
+      if (lastAge < waitWeeks) continue;
+      const res = createAlbumRelease(s, rng, project.id, { campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist, projectGenres(project), s.date.year) });
+      if (res.ok) {
+        project.autoStage = 'album_out'; project.autoMarkerAbsWeek = absWeek;
+        news(s, `📅 发行主管正式推出专辑《${project.title}》`, 'good', `${artist.name} 的《${project.title}》在先行曲预热后正式发行，专辑打单期开始。`, 'staff', '💿');
+      }
+      continue;
+    }
+    // 第三阶段：后续单曲（延展专辑打单期）
+    const album = findReleaseById(s, project.releaseId);
+    if (!album || !album.launched) continue;
+    const cyc = artist.promoCycle;
+    if (!cyc || cyc.kind !== 'album' || cyc.projectId !== project.id) { project.autoStage = 'done'; continue; } // 专辑打单期已结束
+    if (!s.automation.autoFollowUps) { project.autoStage = 'done'; continue; }
+    const followUps = s.releases.filter((r) => r.kind === 'single' && r.projectId === project.id && r.singleRole === 'promo');
+    const maxFollow = project.trackCount >= 10 ? 4 : 3;
+    if (followUps.length >= maxFollow) { project.autoStage = 'done'; continue; }
+    const lastFollow = followUps.sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek)[0];
+    // 上一首后续单曲表现不佳则停止继续打单（保留余量）
+    if (lastFollow && lastFollow.peakSingle == null && absWeek - lastFollow.releaseAbsWeek >= 5) { project.autoStage = 'done'; continue; }
+    if (lastFollow && lastFollow.peakSingle != null && lastFollow.peakSingle > 48 && absWeek - lastFollow.releaseAbsWeek >= 6) { project.autoStage = 'done'; continue; }
+    const lastAge = lastFollow ? absWeek - lastFollow.releaseAbsWeek : absWeek - (project.autoMarkerAbsWeek ?? absWeek);
+    const gap = lastFollow ? (skill >= 4 ? 5 : 6) : 4;
+    if (lastAge < gap) continue;
+    if (cyc.freshness < 26) { project.autoStage = 'done'; continue; }
+    const uns = unsingledTracks(s, project);
+    if (!uns.length) { project.autoStage = 'done'; continue; }
+    uns.sort((a, b) => (b.hook * 0.58 + b.quality * 0.42) - (a.hook * 0.58 + a.quality * 0.42));
+    const track = uns[0];
+    const plan = autoPickSinglePlan(s, artist, track.hook);
+    const res = createSingleRelease(s, rng, project.id, track.id, { ...plan, campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist, [trackGenreOf(project, track)], s.date.year) });
+    if (res.ok) {
+      project.autoMarkerAbsWeek = absWeek;
+      news(s, `📅 专辑《${project.title}》继续打单：后续单曲《${track.title}》发行`, 'info', `发行主管从专辑中挑出《${track.title}》作为第 ${followUps.length + 1} 支打单曲（专辑打单期第 ${cyc.weeksIn} 周，新鲜度 ${Math.round(cyc.freshness)}）。`, 'staff', '📅');
+    }
+  }
+}
+
+/* ------------------------------- 合约到期 / 续约 ------------------------------- */
+
+function autoRenewOrPrompt(s: GameState, rng: Rng): void {
+  const absWeek = s.date.absWeek;
+  const scale = dollarScale(s.date.year);
+  for (const artist of [...s.artists]) {
+    const remain = artist.contract.endAbsWeek - absWeek;
+    if (remain > 10) continue;
+    // 到期离队
+    if (remain <= 0) {
+      applyEffects(s, [{ kind: 'artistLeave', artistId: artist.id }, { kind: 'news', text: `${artist.name} 合约到期，正式离开 ${s.label.name}。`, tone: 'drama' }]);
+      continue;
+    }
+    const pendingRenew = s.pendingEvents.some((e) => e.defId === 'contract_renewal' && e.artistId === artist.id);
+    if (pendingRenew) continue;
+    if (artist.cooldowns['renewPromptAbs'] && absWeek - artist.cooldowns['renewPromptAbs'] < 30) continue;
+    const terms = computeRenewalTerms(s, artist);
+    const managerOn = roleEnabled(s, 'manager');
+    const agent = agentOf(s, artist);
+    const staff = agent ?? roleStaff(s, 'manager') ?? roleStaff(s, 'head');
+    // 自动续约：经纪 enabled + autoRenew + 艺人愿意留 + 现金充足
+    if (s.automation.autoRenew && managerOn && artist.happiness >= 34 && artist.loyalty >= 32 && s.label.cash > terms.advance * 1.6 + 6 * scale * Math.max(1, s.staff.reduce((t, x) => t + x.salary, 0))) {
+      s.label.cash -= terms.advance; s.label.totalCosts += terms.advance;
+      artist.contract.advance += terms.advance; artist.contract.royalty = terms.royalty; artist.contract.publishingShare = terms.publishingShare; artist.contract.bookingShare = terms.bookingShare;
+      artist.contract.endAbsWeek = absWeek + terms.years * 52; artist.contract.recouped = 0; artist.contract.startYear = s.date.year; artist.contract.type = terms.type;
+      artist.contract.totalPaid += 0; artist.contract.totalEarned += 0;
+      artist.loyalty = clamp(artist.loyalty + 8, 0, 100); artist.happiness = clamp(artist.happiness + 6, 0, 100);
+      news(s, `📝 【自动续约】${artist.name} 与公司续签 ${terms.years} 年`, 'good', `${staff?.name ?? '经纪人'} 按自动续约授权与 ${artist.name} 完成续约：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.type === 'full360' ? `，词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%，商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : ''}。`, 'staff', '📝');
+      continue;
+    }
+    // 否则生成续约谈判事件（留给老板 / 或未授权自动续约时）
+    artist.cooldowns['renewPromptAbs'] = absWeek;
+    const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约' }[terms.type];
+    const reduceAdv = Math.round(terms.advance * 0.78 / 500) * 500;
+    const ev: PendingEvent = {
+      id: `ev${s.seq++}_r`, defId: 'contract_renewal', category: 'label',
+      title: `📝 ${artist.name} 的合约即将到期`,
+      text: `${artist.name} 的${typeName}将在约 ${remain} 周后到期（艺人快乐 ${Math.round(artist.happiness)} / 忠诚 ${Math.round(artist.loyalty)}）。对方提出的续约条件：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%，年限 ${terms.years} 年${terms.type === 'full360' ? `，公司词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%、商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : terms.type === 'distribution' ? `（艺人保留母带，拿 ${(terms.royalty * 100).toFixed(0)}% 唱片收入分成）` : ''}。若到期前未续约，艺人将离队；创作型歌手离队后若母带归公司，可能重录旧作。`,
+      absWeek, year: s.date.year, week: s.date.week, artistId: artist.id,
+      choices: [
+        {
+          id: 'a', label: `接受续约条件（预付 $${terms.advance.toLocaleString()}，${terms.years} 年）`, hint: `支付 ${terms.advance.toLocaleString()} · 忠诚 +8、快乐 +6`, recommended: true,
+          outcomeText: `双方愉快地续签了 ${terms.years} 年合约，${artist.name} 吃下了定心丸。`,
+          effects: [{ kind: 'cash', amount: -terms.advance }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: 8 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 6 }],
+          payload: { renew: terms } as never,
+        },
+        {
+          id: 'b', label: `尝试压价（预付降到 $${reduceAdv.toLocaleString()}）`, hint: artist.loyalty >= 52 ? '对方大概率买账：省下一笔，但忠诚 -3' : '对方并不好糊弄：可能谈崩，快乐 -10、忠诚 -10',
+          outcomeText: artist.loyalty >= 52 ? '经过一番拉锯，对方接受了略低的预付金，续约完成。' : '对方觉得公司缺乏诚意，谈判破裂，续约蒙上阴影。',
+          effects: artist.loyalty >= 52
+            ? [{ kind: 'cash', amount: -reduceAdv }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -3 }]
+            : [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -10 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -10 }],
+          payload: artist.loyalty >= 52 ? { renew: { ...terms, advance: reduceAdv } } : undefined as never,
+        },
+        { id: 'c', label: '不再续约，到期后好聚好散', hint: '艺人将在约 10 周内离队（或更早：立即解约）', outcomeText: `公司决定不再续约，${artist.name} 将在合约到期后离开。`, effects: [] },
+      ],
+    };
+    s.pendingEvents.push(ev);
+  }
+}
+
+
+/** 艺人想法演化：根据现实参数（年龄、流派、人设、特质、知名度、时代、心情）缓慢变化；
+ * “想开了”（大胆尺度/性感写真意愿）是一次性单向决定——不想脱的艺人可能某天想开了就愿意脱，但一旦想开不会反复横跳；主题偏好也会逐渐淘汰旧主题、不再加回。 */
+function evolveArtistIdeas(s: GameState, artist: Artist, rng: Rng, year: number): void {
+  const prefs = artist.prefs;
+  if (!prefs) return;
+  const abs = s.date.absWeek;
+  const persona = artist.persona ?? 'clean';
+  // 1) 大胆尺度意愿（一次性单向：null/未想开 → 想开）
+  const openScore = 26
+    + clamp((artist.fame - 20) * 0.35, -10, 22)
+    + (artist.age >= 20 && artist.age <= 34 ? 14 : artist.age < 20 ? -22 : artist.age <= 42 ? 0 : -10)
+    + (persona === 'sexy' ? 28 : persona === 'luxury' ? 10 : persona === 'rebel' ? 8 : persona === 'clean' ? -16 : 0)
+    + (['pop', 'disco', 'funk', 'rnb', 'latin', 'hiphop', 'edm', 'synthpop'].includes(artist.genre) ? 12 : ['country', 'folk', 'jazz'].includes(artist.genre) ? -8 : 0)
+    + (artist.traits.includes('party') ? 14 : 0) + (artist.traits.includes('drama') ? 8 : 0)
+    + (artist.traits.includes('glassheart') ? -10 : 0) + (artist.traits.includes('pride') ? -8 : 0)
+    + (year >= 1995 ? 8 : 0) + clamp((artist.happiness - 55) * 0.15, -6, 8) + (artist.fans > 500000 ? 6 : 0)
+    - clamp((prefs.mediaShy - 45) * 0.1, -4, 6);
+  if (prefs.openChosen == null) {
+    prefs.openChosen = openScore >= 74;
+    if (prefs.openChosen) prefs.openWeek = abs;
+  }
+  if (!prefs.openChosen && openScore >= 60 && rng.chance(0.045)) {
+    prefs.openChosen = true; prefs.openWeek = abs; prefs.explicitOK = true; prefs.ideasWeek = abs;
+    prefs.ideasNote = '想开了：不再抗拒大胆尺度（性感写真 / 舞台造型 / 大尺度表达）';
+    artist.buzz = clamp((artist.buzz ?? 20) + 4, 0, 100);
+    artist.happiness = clamp(artist.happiness + 2, 0, 100);
+    news(s, `🔥 ${artist.name} 想开了：不再抗拒大胆尺度`, 'drama', `随着阅历、名气与自信增长，${artist.name} 对性感写真、大胆舞台造型与更大尺度的表达不再抗拒（“愿意脱了”），今后也更愿意接下大胆时尚资源；这种想法一旦想开不会反复，也不会再缩回去。`, 'player', '🔥');
+  }
+  // 2) 其他想法：每 12 周内不重复变化，26 周才考虑换偏好主题，一次只改一点
+  if (prefs.ideasWeek != null && abs - prefs.ideasWeek < 12) return;
+  const ageGroup = artist.age <= 24 ? 'young' : artist.age <= 34 ? 'youngadult' : artist.age <= 45 ? 'adult' : 'senior';
+  const AGE_THEME_BONUS: Record<string, string[]> = {
+    young: ['青春', '暗恋', '初恋', '校园', '派对', '梦想', '反叛', '热血', '二次元', '游戏', '自由', '友情', '毕业', '成长'],
+    youngadult: ['爱情', '失恋', '成长', '都市', '职场', '奋斗', '夜生活', '旅行', '自我探索', '治愈', '公路', '微醺', '金钱', '网络时代', '梦想'],
+    adult: ['怀旧', '故乡', '亲情', '治愈', '秋天', '冬天', '信仰与救赎', '告别', '感恩', '时代呼声', '自由', '自我探索', '旅行', '微醺', '秘密'],
+    senior: ['怀旧', '故乡', '亲情', '感恩', '信仰与救赎', '告别', '秋天', '冬天', '治愈', '时代呼声', '自由', '童年'],
+  };
+  const bonus = AGE_THEME_BONUS[ageGroup];
+  const changes: string[] = [];
+  let changed = false;
+  // 2a) 偏好主题：约每 2–3 年可能调整一次；淘汰一个不再合拍的主题（加入 droppedThemes 永不回加），再按参数权重加一个新主题
+  if (abs - (prefs.ideasWeek ?? -999) >= 26 && rng.chance(0.32)) {
+    prefs.droppedThemes ??= [];
+    const cur = prefs.themes.filter((t) => THEME_MAP[t]);
+    if (cur.length >= 2) {
+      const dropCand = cur.slice().sort((a, b) => {
+        const sa = (AGE_THEME_BONUS[ageGroup].includes(a) ? 2 : 0) + (THEME_MAP[a]?.synergy.includes(artist.genre) ? 1.5 : 0);
+        const sb = (AGE_THEME_BONUS[ageGroup].includes(b) ? 2 : 0) + (THEME_MAP[b]?.synergy.includes(artist.genre) ? 1.5 : 0);
+        return sa - sb;
+      })[0];
+      const options = THEMES.filter((t) => !cur.includes(t.name) && !prefs.droppedThemes!.includes(t.name) && t.name !== '节日' && t.name !== '圣诞');
+      if (dropCand && options.length > 0) {
+        const target = rng.weighted(options.map((t) => {
+          let w = 1;
+          if (t.synergy.includes(artist.genre)) w += 2.2;
+          if (bonus.includes(t.name)) w += 3;
+          if (prefs.artistic > 65 && ['自我探索', '时代呼声', '梦境', '奇幻', '黑色幽默', '秘密', '自由', '彩虹'].includes(t.name)) w += 1.5;
+          if (prefs.mediaShy < 40 && ['派对', '夜生活', '网络时代', '热血', '游戏'].includes(t.name)) w += 1;
+          if (artist.traits.includes('party') && ['派对', '夜生活', '微醺'].includes(t.name)) w += 2;
+          return { value: t.name, weight: w };
+        }));
+        prefs.themes = cur.filter((x) => x !== dropCand).concat(target).slice(0, 4);
+        if (!prefs.droppedThemes.includes(dropCand)) prefs.droppedThemes.push(dropCand);
+        if (prefs.droppedThemes.length > 8) prefs.droppedThemes = prefs.droppedThemes.slice(-8);
+        changes.push(`不再偏爱「${dropCand}」，开始想做「${target}」主题`);
+        changed = true;
+      }
+    }
+  }
+  // 2b) 艺术倾向 / 曝光抗拒：向由艺人参数决定的目标缓慢靠拢（单次最多 ±4，不来回跳）
+  const targetArtistic = clamp(Math.round(40 + (artist.stats.writing - 50) * 0.5 + (artist.traits.includes('genius') ? 14 : 0) + (artist.traits.includes('stubborn') ? 10 : 0) + (artist.reinvention ? 12 : 0) + (artist.fame > 60 ? -4 : 4) + (year >= 2005 ? 4 : 0)), 12, 92);
+  if (Math.abs(targetArtistic - prefs.artistic) >= 6) {
+    const step = clamp(Math.round((targetArtistic - prefs.artistic) * 0.35), -4, 4) || (targetArtistic > prefs.artistic ? 1 : -1);
+    prefs.artistic = clamp(prefs.artistic + step, 12, 94);
+    changes.push(`艺术倾向 ${prefs.artistic - step} → ${prefs.artistic}（${step > 0 ? '更想做自己的作品' : '更愿意拥抱商业与市场'}）`);
+    changed = true;
+  }
+  const targetShy = clamp(Math.round(44 - (artist.fame - 30) * 0.32 + (artist.age < 28 ? 6 : artist.age > 38 ? -4 : 0) + (artist.traits.includes('glassheart') ? 14 : 0) - (artist.traits.includes('drama') ? 14 : 0) + (persona === 'cool' ? 8 : 0) - (prefs.openChosen ? 8 : 0)), 8, 90);
+  if (Math.abs(targetShy - prefs.mediaShy) >= 8) {
+    const step = clamp(Math.round((targetShy - prefs.mediaShy) * 0.3), -4, 4) || (targetShy > prefs.mediaShy ? 1 : -1);
+    prefs.mediaShy = clamp(prefs.mediaShy + step, 8, 92);
+    changes.push(`对曝光型通告的抗拒 ${prefs.mediaShy - step} → ${prefs.mediaShy}（${step > 0 ? '更想保持距离' : '更愿意上节目/接通告'}）`);
+    changed = true;
+  }
+  if (changed) {
+    prefs.ideasWeek = abs;
+    prefs.ideasNote = changes.join('；');
+    news(s, `🎭 ${artist.name} 的想法有了变化`, 'info', `根据年龄、时代与近况：${artist.name}${changes.join('；')}。艺人的偏好与底线会随现实慢慢变化，但“想开了/不再喜欢”是一次性决定，不会反复横跳。`, 'player', '🎭');
+  }
+}
+
+
+/** 限定组合到期自动解散 */
+export function processUnits(s: GameState): void {
+  for (const u of s.units ?? []) {
+    if (!u.active) continue;
+    if (s.date.absWeek >= u.expiresAbsWeek) {
+      u.active = false; u.endedReason = '活动期满，自动解散';
+      news(s, `👋 限定组合「${u.name}」活动期满解散`, 'info', `期间限定组合「${u.name}」活动期满自动解散（共录制 ${u.singles.length} 首合作单曲）；成员各自回归个人活动。`, 'player', '👋');
+    }
+  }
+}
+
+/* ------------------------------- 周推进主体 ------------------------------- */
+
+export function advanceWeek(state: GameState): GameState {
+  const s = state;
+  if (s.gameOver) return s;
+  healStuckProjects(s);
+  // 记录周初粉丝/话题度，供 Era 工作台计算本周粉丝增减
+  for (const a of s.artists) { a.prevFans = a.fans; a.prevDiehard = a.diehardFans; a.prevBuzz = a.buzz; }
+  const { year, week, absWeek } = s.date;
+  const rng = stateRng(s);
+  const scale = dollarScale(year);
+  const world = collectWorld(s);
+  const financeDisc = financeDiscount(s);
+  const promoStaffDiscount = Math.min(0.25, (roleStaff(s, 'promo')?.skill ?? 0) * 0.05);
+  const report = emptyFinanceReport(year, week, absWeek, s.label.cash);
+  const ctx: WeekCtx = { s, rng, year, week, absWeek, scale, world, report, financeDisc, promoStaffDiscount };
+
+  // 0) 重置每周计数器
+  s.bookings.autoAcceptedThisWeek = 0;
+  let __t = profStart();
+
+  // 1) 回归企划执行器（排期到周自动发单/发专/执行宣传节点/启动巡演）
+  executeEraPlans(s, rng);
+  // 1b) 独立日本连发企划执行器（日本企划页排期的单曲/专辑/现场/混音多弹连发）
+  executeJapanPlans(s, rng);
+  processUnits(s);
+
+  // 2) 自动化前置：自动上架商业单曲、自动接洽同步许可、商务通告、发行主管自动发行、制作主管自动立项
+  autoDropRadioFirst(s, rng);
+  if (roleEnabled(s, 'booking')) {
+    const offers = [...s.syncOffers];
+    for (const o of offers) {
+      const artist = s.artists.find((a) => a.id === o.artistId);
+      const minFee = Math.round(6000 * dollarScale(year) / 12);
+      if (o.fee >= minFee && (!artist || !(artist.prefs?.artistic && artist.prefs.artistic > 72))) applySyncOffer(s, o.id, true);
+    }
+  }
+  generateSyncOffers(s, rng);
+  generateBookingOffers(s, rng);
+  autoAcceptBookings(s);
+  autoRenewOrPrompt(s, rng);
+  autoReleasePass(s, rng);
+  autoProducePass(s, rng);
+  autoPromoPass(s, ctx);
+
+  // 3) 生成广播电台收购邀约（如到期）
+  generateRadioOffers(s, rng);
+
+  profMark('0_eraAuto', __t); __t = profStart();
+  // 4) 艺人周：治疗/状态/排期/通告/合同/打单期准备/转型进度
+  const absW = absWeek;
+  const salaryTotal = s.staff.reduce((t, x) => t + x.salary, 0);
+  for (const artist of [...s.artists]) {
+    if (!s.artists.includes(artist)) continue;
+    // 状态与治疗倒计时
+    const condRes = weeklyConditions(s, artist, rng, artist.policy !== 'manual' && roleEnabled(s, 'manager'));
+    for (const nt of condRes.news) {
+      const bad = /成瘾|抑郁|精疲力竭|声带|封杀|瓶颈|失眠|焦虑|酗酒|退队|不满|紧张/.test(nt);
+      const good = /康复|好转|恢复|完成|灵感|热恋|传奇|归来|获释/.test(nt);
+      const tone = bad ? (artist.conditions?.some((c) => ['addiction', 'depression', 'alcohol', 'vocal_damage'].includes(c.id)) ? 'drama' : 'bad') : good ? 'good' : 'info';
+      news(s, `${bad ? '🩺' : good ? '✨' : '📋'} ${nt}`, tone, undefined, 'player', bad ? '🩺' : '✨');
+    }
+    // 正在进行治疗/服刑：暂停工作
+    if (artist.rehab) {
+      if (artist.booking) {
+        artist.booking = null;
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) - 2, 0, 100);
+        artist.publicRep = clamp((artist.publicRep ?? 55) - 0.5, 0, 100);
+      }
+      if (artist.reinvention && artist.reinvention.phase === 'preparing') { /* 转型筹备暂停 */ }
+      continue;
+    }
+    processArtistTraining(s, artist, report, rng);
+    evolveArtistIdeas(s, artist, rng, year);
+    driftMembers(artist, rng);
+    // 成员退队（快乐极低 + 忠诚极低）
+    if (artist.kind === 'band' && artist.members.length > 1) {
+      for (const m of [...artist.members.slice(1)]) {
+        if (m.happiness < 10 && m.loyalty < 20 && rng.chance(0.14)) {
+          artist.members = artist.members.filter((x) => x.id !== m.id);
+          recomputeBandStats(artist);
+          artist.chemistry = clamp((artist.chemistry ?? 70) + 10, 20, 95);
+          artist.happiness = clamp(artist.happiness - 8, 0, 100);
+          artist.stress = clamp(artist.stress + 8, 0, 100);
+          artist.buzz = clamp((artist.buzz ?? 25) + 12, 0, 100);
+          news(s, `💔 ${artist.name} 成员 ${m.name}（${m.role}）宣布离队`, 'drama', `${m.name} 因长期不满与创作分歧选择退出 ${artist.name}。乐队以剩余 ${artist.members.length} 人阵容继续，整体实力与团队默契都受到影响。`, 'player', '💔');
+          break;
+        }
+      }
+    }
+    // 巡演中：跳过常规排期（巡演模块单独结算）；排练/演出期间录音暂停
+    const touring = isTouringNow(s, artist);
+    const hasRecording = s.projects.some((p) => p.artistId === artist.id && p.status === 'recording');
+    if (!touring && !hasRecording) {
+      const auto = artist.policy !== 'manual' && roleEnabled(s, 'manager');
+      let assignment: ArtistAssignment = artist.assignment;
+      if (auto) {
+        assignment = chooseAutoAssignment(s, artist, rng);
+        artist.assignment = assignment;
+      }
+      applyAssignment(s, artist, assignment, rng);
+      // 经纪人技能：降低压力、提高成长（若有专属经纪人）
+      const agent = agentOf(s, artist);
+      if (agent && agent.enabled) {
+        artist.stress = clamp(artist.stress - 0.5 * agent.skill * 0.4, 0, 100);
+        if (artist.happiness < 45) artist.happiness = clamp(artist.happiness + 0.3 * agent.skill * 0.5, 0, 100);
+        if (agent.specialtyGenre === artist.genre) artist.fans = Math.round(artist.fans * 1.0008);
+      }
+      if (s.automation.managerEnabled && artist.policy !== 'manual') {
+        // 自动方针下的微调
+      }
+    }
+    // 商务通告结算
+    if (artist.booking) {
+      const bk = artist.booking;
+      const share = artist.contract.bookingShare ?? 0;
+      const companyRev = bk.weeklyFee * share;
+      report.revenueTotal += companyRev; report.bookingRevenue += companyRev; report.divisions.management.revenue += companyRev;
+      report.bookingFeeRevenue = (report.bookingFeeRevenue ?? 0) + companyRev;
+      artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRev;
+      artist.energy = clamp(artist.energy - bk.energyPerWeek, 0, 100);
+      artist.stress = clamp(artist.stress + bk.stressPerWeek, 0, 100);
+      artist.fame = clamp(artist.fame + bk.famePerWeek, 0, 100);
+      addFans(artist, 1 + bk.fansPctPerWeek, 0.0015, 0.0005);
+      if (bk.type === '代言') artist.publicRep = clamp((artist.publicRep ?? 55) + 0.12, 0, 100);
+      if (bk.type === '综艺' || bk.type === '直播') artist.buzz = clamp((artist.buzz ?? 25) + 0.25, 0, 100);
+      const shy = artist.prefs?.mediaShy ?? 40;
+      const artistic = artist.prefs?.artistic ?? 50;
+      if (shy > 58 && ['综艺', '直播', '代言'].includes(bk.type)) {
+        artist.happiness = clamp(artist.happiness - 1.1, 0, 100);
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) - 0.2, 0, 100);
+      }
+      if (artistic > 64 && ['综艺', '直播'].includes(bk.type)) {
+        artist.happiness = clamp(artist.happiness - 0.9, 0, 100);
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) - 0.2, 0, 100);
+      }
+      if (bk.type === '商演' || bk.type === '巡演') artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.1, 0, 100);
+      if (bk.type === '电台节目') {
+        artist.publicRep = clamp((artist.publicRep ?? 55) + 0.15, 0, 100);
+        const prone = gaffeProne(artist);
+        if (prone > 0 && rng.chance(clamp(0.05 * (0.4 + prone / 100), 0.01, 0.12))) {
+          artist.publicRep = clamp((artist.publicRep ?? 55) - 3, 0, 100);
+          artist.fandomRep = clamp((artist.fandomRep ?? 55) - 1.5, 0, 100);
+          artist.buzz = clamp((artist.buzz ?? 25) + 7, 0, 100);
+          artist.stress = clamp(artist.stress + 3, 0, 100);
+          news(s, `🎙️ ${artist.name} 在电台直播中失言翻车`, 'bad', `${artist.name} 在电台直播访谈里一句不过脑子的发言让主持人当场愣住，片段被听众录下传到网上，引发吐槽（公众口碑 -3、粉圈口碑 -1.5、话题度 +7）。`, 'player', '🎙️');
+        }
+      }
+      if (bk.type === '合唱') {
+        const active = s.releases.filter((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 16 && r.heat > 6).sort((a, b) => b.heat - a.heat)[0];
+        if (active) { active.heat = clamp(active.heat + 3.2, 0, 100); active.radioMomentum = clamp(active.radioMomentum + 0.015, 0, 1.25); }
+        artist.buzz = clamp((artist.buzz ?? 25) + 0.5, 0, 100);
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.08, 0, 100);
+      }
+      // 高曝光类通告累积公众疲劳
+      if (bk.type === '综艺' || bk.type === '直播') artist.fatigue = clamp((artist.fatigue ?? 10) + 0.9, 0, 100);
+      else if (bk.type === '电台节目' || bk.type === '跨界') artist.fatigue = clamp((artist.fatigue ?? 10) + 0.35, 0, 100);
+      bk.weeksLeft -= 1;
+      if (bk.weeksLeft <= 0) {
+        artist.booking = null;
+        const happyNote = shy > 58 && ['综艺', '直播', '代言'].includes(bk.type) ? ' 艺人终于熬完了这个通告，松了一口气。' : ' 合作愉快，双方都表示满意。';
+        news(s, `✅ ${artist.name} 完成通告「${bk.title}」`, 'info', `${artist.name} 顺利完成了为期 ${bk.totalWeeks} 周的通告，酬劳与曝光都已入账。${happyNote}`, 'player', bk.icon);
+      }
+    }
+    // 转型筹备倒计时
+    if (artist.reinvention && artist.reinvention.phase === 'preparing') {
+      artist.reinvention.weeksLeft -= 1;
+      artist.stress = clamp(artist.stress + 0.8, 0, 100);
+      if (artist.reinvention.weeksLeft <= 0) completeReinventionPreparing(s, artist, rng);
+    }
+    // 包装依赖度自然消退、媒体冷遇倒计时、电台封杀倒计时
+    artist.manufactured = clamp((artist.manufactured ?? 0) - 0.32, 0, 100);
+    if ((artist.mediaPenaltyWeeks ?? 0) > 0) { artist.mediaPenaltyWeeks = (artist.mediaPenaltyWeeks ?? 0) - 1; if (artist.mediaPenaltyWeeks <= 0) { artist.mediaPenaltyWeeks = 0; news(s, `📰 媒体对 ${artist.name} 的冷遇逐渐消退`, 'info', `时间冲淡了一切，乐评人与媒体开始重新以作品看待 ${artist.name}。`, 'player', '📰'); } }
+    if ((artist.radioBanWeeks ?? 0) > 0) {
+      artist.radioBanWeeks = (artist.radioBanWeeks ?? 0) - 1;
+      if (artist.radioBanWeeks <= 0) { artist.radioBanWeeks = 0; artist.radioBanReason = undefined; news(s, `📻 电台解封 ${artist.name}`, 'good', `随着风波过去，各大电台恢复播放 ${artist.name} 的歌曲，封杀正式解除。`, 'player', '📻'); }
+    }
+    // 口碑与话题度每周漂移
+    driftReputationAndFans(s, artist, rng);
+    // 技能成长
+    growArtistWeekly(s, artist, rng);
+    // 合约到期保护（正常在 autoRenewOrPrompt 已处理，这里再确保一次）
+    if (artist.contract.endAbsWeek <= absW && s.artists.includes(artist)) {
+      applyEffects(s, [{ kind: 'artistLeave', artistId: artist.id }]);
+    }
+    artist.history.weeks = (artist.history.weeks ?? 0) + 1;
+  }
+
+  // 5) 录制项目推进
+  for (const project of s.projects) {
+    if (project.status !== 'recording') continue;
+    const artist = s.artists.find((a) => a.id === project.artistId);
+    if (!artist) continue;
+    if (artist.rehab || isTouringNow(s, artist)) {
+      if (!project.paused) { project.paused = true; project.notes.push({ absWeek, year, week, text: artist.rehab ? `${artist.name} 正在${artist.rehab.label}，录音计划暂缓。` : `${artist.name} 正在巡演，录音计划暂停，巡演结束后继续。` }); if (project.notes.length > 24) project.notes.shift(); }
+      continue;
+    }
+    project.paused = false;
+    const cost = Math.round(project.weeklyCost * (1 - financeDisc));
+    s.label.cash -= 0;
+    project.totalCost += cost;
+    report.costTotal += cost; report.production += cost; report.divisions.label.costs += cost;
+    const cmod = conditionMods(artist);
+    const agent = agentOf(s, artist);
+    const mod = (artist.energy < 25 ? 0.55 : artist.energy < 45 ? 0.8 : 1) * (artist.stress > 80 ? 0.75 : 1) * (artist.traits.includes('workaholic') ? 1.1 : 1) * cmod.progress * (artist.kind === 'band' ? clamp(0.9 + ((artist.chemistry ?? 80) - 70) * 0.002, 0.82, 1.08) : 1) * (1 + (agent?.skill ?? 0) * 0.015);
+    const step = (100 / project.weeksTotal) * mod;
+    project.progress = clamp(project.progress + step, 0, 100);
+    project.weeksLeft = Math.max(0, Math.ceil(project.weeksTotal - (project.progress / 100) * project.weeksTotal));
+    artist.energy = clamp(artist.energy - project.energyDrain * 0.45, 0, 100);
+    artist.stress = clamp(artist.stress + 1.5, 0, 100);
+    // 制作日志
+    if (rng.chance(0.8) && project.notes.length < 26) project.notes.push({ absWeek, year, week, text: studioNote(artist, project, artist.energy, rng) });
+    if (project.progress >= 100) {
+      finalizeProject(s, project, artist, rng);
+      const q = project.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, project.tracks.length);
+      const h = project.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, project.tracks.length);
+      const typeName = project.type === 'single' ? '单曲' : project.type === 'ep' ? 'EP' : '专辑';
+      news(s, `🎉 ${artist.name} 的${typeName}《${project.title}》录制完成！`, 'good', `共 ${project.tracks.length} 首曲目，平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，企划整体性 ${project.cohesion}。${project.autoRelease && roleEnabled(s, 'release') ? '发行主管将按计划安排发行。' : '前往「制作」页面筹备发行，或为其制定回归企划。'}`, 'player', '🎧');
+      project.autoStage = undefined; project.autoMarkerAbsWeek = undefined;
+    }
+  }
+
+  profMark('1_artistsAndProduction', __t); __t = profStart();
+  // 6) 周边、巡演、发行周结算
+  processMerch(s, rng, report);
+  processTours(s, rng, report, world);
+  // 先单曲后专辑，保证专辑 TEA/SEA 能读到本周关联单曲数据
+  // 仅结算仍活跃的作品：未发行的、发行 130 周内的、热度尚存的、仍在投放/俱乐部/地区营销的、节日季的、带临时加成的
+  // （休眠作品冻结在曲库中，不再每周重复结算，大幅提升后期性能）
+  const isActiveRelease = (r: Release): boolean => {
+    if (r.releaseAbsWeek > absWeek) return false;
+    if (!findArtistById(s, r.artistId)) return false;
+    if (!r.launched) return true;
+    const age = absWeek - r.releaseAbsWeek;
+    if (age <= 130) return true;
+    if (r.heat > 3 && age <= 312) return true; // 旧作残留热度最多按 6 年活跃期处理，避免后期数百张老作品每周重复结算
+    if (Object.values(r.campaign.levels).some((v) => (v ?? 0) > 0)) return true;
+    if (r.clubCampaign || (r.regionMarketing && Object.keys(r.regionMarketing).length > 0)) return true;
+    if (r.isHoliday && (week >= 42 || week <= 7)) return true;
+    if ((r.viralBoost?.weeksLeft ?? 0) > 0 || (r.salesBoost?.weeksLeft ?? 0) > 0) return true;
+    if ((r.dropBoostWeeks ?? 0) > 0 || (r.reissueGlow ?? false)) return true;
+    return false;
+  };
+  const dueReleases = s.releases.filter(isActiveRelease);
+  dueReleases.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'single' ? -1 : 1));
+  for (const rel of dueReleases) {
+    if (!rel.launched && rel.releaseAbsWeek > absWeek) continue;
+    processReleaseWeek(s, rel, ctx);
+  }
+
+  profMark('2_merchToursReleases', __t); __t = profStart();
+  // 7) 对手世界刷新
+  refreshRivals(s, rng);
+
+  profMark('3_rivals', __t); __t = profStart();
+  // 8) 周榜结算 + 打单期新鲜度 + 奖项外记录
+  const __t3 = profStart();
+  computeWeeklyCharts(s, rng);
+  profMark('4a_computeCharts', __t3);
+  const __t2 = profStart();
+  processRegionCharts(s, rng);
+  profMark('4b_regionCharts', __t2);
+  processRegionOps(s, rng, report);
+  processDiscounts(s);
+  processRenpatsu(s);
+  processChartTools(s);
+  processPressing(s, rng);
+  processIdolShow(s, rng);
+  processManufacturing(s, rng);
+  processAcquisitions(s, rng);
+  updateCycles(s);
+  postChartReinventionCheck(s);
+  refreshArtistStatuses(s);
+  // 记录对手厂牌发行总量等平衡（略）
+
+  profMark('4_chartsAndSystems', __t); __t = profStart();
+  // 9) 总部与固定开销：薪资、租金、利息、自有电台广告收入
+  const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
+  const rent = rentFor(s);
+  const branchOverhead = Object.values(s.regionOps ?? {}).filter((o) => o.mode === 'branch').reduce((t, o) => t + regionBranchWeeklyCost(s.date.year), 0);
+  report.salaries += salaries; report.rent += rent; report.costTotal += salaries + rent + branchOverhead;
+  for (const st of s.staff) {
+    const div = st.role === 'manager' || st.role === 'booking' ? 'management' : st.role === 'finance' || st.role === 'head' ? 'corporate' : 'label';
+    report.divisions[div].costs += st.salary;
+  }
+  report.divisions.corporate.costs += rent + branchOverhead;
+  if (branchOverhead > 0) report.notes.push(`海外分公司每周固定运营开销 $${branchOverhead.toLocaleString()}。`);
+  // 自有电台广告收入
+  const radioAd = s.radioMarket.owned.reduce((t, o) => t + o.weeklyAdIncome, 0);
+  if (radioAd > 0) {
+    report.radioAdRevenue += radioAd; report.revenueTotal += radioAd; report.divisions.corporate.revenue += radioAd;
+  }
+  // 并购继承的曲库/版权净收入（含 12 周整合期爬坡与整合顾问费）
+  const acqCatalog = effectiveAcquiredIncome(s);
+  if (acqCatalog > 0) { report.salesRevenue += acqCatalog; report.revenueTotal += acqCatalog; report.divisions.label.revenue += acqCatalog; report.catalogIncome = (report.catalogIncome ?? 0) + acqCatalog; }
+  // 现金与利息（报告净额 = 收入 - 成本；本项目内所有现金收支均通过 report 反映）
+  let cashBeforeFinance = s.label.cash + (report.revenueTotal - report.costTotal);
+  if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -250001 * scale;
+  if (cashBeforeFinance < 0) {
+    const interest = Math.min(Math.round(-cashBeforeFinance * 0.015), Math.round(2500 * scale));
+    report.interest += interest; report.costTotal += interest; report.divisions.corporate.costs += interest;
+  }
+  for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].profit = report.divisions[d].revenue - report.divisions[d].costs;
+  // 难度收入修正
+  const diffRevMult = DIFFICULTY_DEFS[s.difficulty]?.revMult ?? 1;
+  if (diffRevMult !== 1 && report.revenueTotal > 0) {
+    const extra = report.revenueTotal * (diffRevMult - 1);
+    report.revenueTotal += extra; report.cashEnd = cashBeforeFinance + extra - (report.costTotal - 0) + (report.costTotal - report.costTotal);
+    void extra;
+  }
+  report.net = report.revenueTotal - report.costTotal;
+  report.cashStart = s.label.cash;
+  report.cashEnd = Number.isFinite(s.label.cash + report.net) ? s.label.cash + report.net : -999999999;
+  s.label.cash = report.cashEnd;
+  s.label.totalRevenue += report.revenueTotal;
+  s.label.totalCosts += report.costTotal;
+  s.label.peakCash = Math.max(s.label.peakCash ?? 0, s.label.cash);
+  report.byRelease.sort((a, b) => b.revenue - a.revenue);
+  // 财务简报备注
+  if (report.net < 0) report.notes.push(`本周净亏损 $${Math.abs(Math.round(report.net)).toLocaleString()}${report.promotion > report.revenueTotal * 0.5 ? '——宣传投放是最大支出项' : ''}。`);
+  if (s.label.cash < 0) report.notes.push(`现金为负，已产生透支利息 $${report.interest.toLocaleString()}。尽快回款或控制支出！`);
+  s.finance.lastWeek = report;
+  recordFinanceWeekly(s, report); // 详细财报：周历史细项 + 年度财务台账
+  // 破产检查（沙盒模式不会破产）
+  const bankruptcyLine = -250000 * scale;
+  if (s.label.cash < bankruptcyLine && s.difficulty !== 'sandbox' && !s.gameOver) {
+    s.gameOver = { reason: `现金跌破 $${Math.round(bankruptcyLine).toLocaleString()}，债主上门，唱片公司宣告破产。`, year, week };
+    news(s, '💀 公司宣告破产', 'bad', s.gameOver.reason, 'world', '💀');
+  }
+
+  profMark('5_finance', __t); __t = profStart();
+  // 10) 世界修正倒计时、事件、随机事件与自动处理
+  s.worldMods = s.worldMods.filter((m) => { m.weeksLeft -= 1; return m.weeksLeft > 0; });
+  triggerWeeklyEvents(s, rng);
+  autoResolveEvents(s);
+
+  profMark('6_events', __t); __t = profStart();
+  // 11) 刷新星探市场、制作人、员工候选池
+  refreshScoutPool(s, rng);
+  if (absWeek >= s.producersRefreshAbsWeek) { s.producers = makeProducers(s, rng); s.producersRefreshAbsWeek = absWeek + 104; }
+  if (!s.staffCandidates.length || absWeek % 26 === 0) s.staffCandidates = generateStaffCandidates(s, rng, 4);
+  // 清理过期存档数据（存档瘦身：周历史/在榜追踪/本地短评/企划备注）
+  compactStateWeekly(s);
+  if (s.news.length > 160) s.news.length = 160;
+  s.bookings.offers = s.bookings.offers.filter((o) => o.expiresAbsWeek > absWeek);
+
+  profMark('7_poolsCompact', __t); __t = profStart();
+  // 12) 日期推进与年终结算
+  const oldEra = eraForYear(year);
+  s.date.absWeek = absWeek + 1;
+  if (week >= 52) {
+    s.date.week = 1;
+    s.date.year = year + 1;
+    processYearEnd(s, year, rng);
+  } else {
+    s.date.week = week + 1;
+  }
+  profMark('8_dateYearEnd', __t);
+  void oldEra;
+  return s;
+}
+
+/* ------------------------------- 周函数：艺人排期 / 状态 / 成长 ------------------------------- */
+
+function chooseAutoAssignment(s: GameState, artist: Artist, rng: Rng): ArtistAssignment {
+  const bad = (artist.conditions ?? []).filter((c) => c.tone === 'bad').map((c) => c.id);
+  const severe = bad.some((id) => ['burnout', 'depression', 'addiction', 'alcohol', 'vocal_damage', 'anxiety'].includes(id));
+  const scale = dollarScale(s.date.year);
+  const canVacation = s.label.cash > 2500 * scale && !artist.tourId;
+  if (artist.policy === 'recover') return artist.stress > 68 && canVacation ? 'vacation' : 'rest';
+  if (severe && ['burnout', 'depression', 'addiction', 'vocal_damage'].some((id) => bad.includes(id))) return 'rest';
+  if (artist.energy < 32 || artist.stress > 72) return artist.stress > 78 && canVacation ? 'vacation' : 'rest';
+  if (artist.policy === 'hit') {
+    if (artist.creativity < 24) return 'write';
+    const hasHot = s.releases.some((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 12 && r.heat > 22);
+    if (hasHot && artist.energy > 46) return 'promo';
+    const st = effectiveStats(artist);
+    return st.stage < 62 ? 'rehearse' : 'write';
+  }
+  // balanced
+  if (artist.creativity < 34) return 'write';
+  if (artist.energy < 56) return 'rest';
+  const st = effectiveStats(artist);
+  if (st.stage < 56 || (artist.kind === 'band' && (artist.chemistry ?? 80) < 62)) return 'rehearse';
+  const r = rng.next();
+  return r < 0.42 ? 'write' : r < 0.74 ? 'rehearse' : 'promo';
+}
+
+function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignment, rng: Rng): void {
+  const agent = agentOf(s, artist);
+  const aSkill = agent && agent.enabled ? agent.skill : 0;
+  const scale = dollarScale(s.date.year);
+  switch (assignment) {
+    case 'rest':
+      artist.energy = clamp(artist.energy + 7 * (artist.traits.includes('workaholic') ? 0.75 : 1) * (1 + aSkill * 0.03), 0, 100);
+      artist.stress = clamp(artist.stress - 4.6 * (1 + aSkill * 0.04), 0, 100);
+      artist.happiness = clamp(artist.happiness + 1.2, 0, 100);
+      artist.creativity = clamp(artist.creativity + 0.8, 0, 100);
+      artist.fatigue = clamp((artist.fatigue ?? 10) - 2.2, 0, 100);
+      break;
+    case 'write':
+      artist.creativity = clamp(artist.creativity + (6 + (artist.traits.includes('genius') ? 2.4 : 0) + (artist.traits.includes('nightowl') ? 1.6 : 0)) * (1 + aSkill * 0.05), 0, 100);
+      artist.stress = clamp(artist.stress + 1.8, 0, 100);
+      artist.energy = clamp(artist.energy - 1.8, 0, 100);
+      artist.happiness = clamp(artist.happiness + (artist.prefs?.artistic && artist.prefs.artistic > 60 ? 0.9 : 0.3), 0, 100);
+      if (hasCondition(artist, 'writer_block') || (artist.conditions ?? []).some((c) => c.id === 'writer_block')) { if (rng.chance(0.2 + aSkill * 0.04)) { removeCondition(artist, 'writer_block'); news(s, `✏️ ${artist.name} 打破了创作瓶颈`, 'good', '在连续几周的闭关写作后，TA 终于写出了让自己满意的新歌。', 'player', '✏️'); } }
+      break;
+    case 'rehearse':
+      artist.energy = clamp(artist.energy - 2.8, 0, 100);
+      artist.stress = clamp(artist.stress + 1.2, 0, 100);
+      artist.happiness = clamp(artist.happiness + 0.6, 0, 100);
+      if (artist.kind === 'band') artist.chemistry = clamp((artist.chemistry ?? 80) + 0.7, 20, 99);
+      // 舞台实力成长（年轻/低数值更快）
+      if (artist.stats.stage < 92 && rng.chance(clamp(0.03 + (artist.growth ?? 30) / 1100 + aSkill * 0.01, 0.02, 0.16))) {
+        artist.stats.stage = clamp(artist.stats.stage + 1, 5, 97);
+        if (artist.members.length > 1) { const m = rng.pick(artist.members); m.stats.stage = clamp(m.stats.stage + 1, 5, 98); }
+      }
+      break;
+    case 'promo': {
+      artist.energy = clamp(artist.energy - 3, 0, 100);
+      artist.stress = clamp(artist.stress + 1.8, 0, 100);
+      artist.happiness = clamp(artist.happiness + ((artist.prefs?.mediaShy ?? 40) > 62 ? -0.8 : 0.5), 0, 100);
+      addFans(artist, 1.0016, 0, 0.0002);
+      artist.fame = clamp(artist.fame + 0.035, 0, 100);
+      artist.publicRep = clamp((artist.publicRep ?? 55) + 0.06, 0, 100);
+      const active = s.releases.find((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 16 && r.heat > 8);
+      if (active) { active.heat = clamp(active.heat + 0.9, 0, 100); active.radioMomentum = clamp(active.radioMomentum + 0.008, 0, 1.25); }
+      break;
+    }
+    case 'vacation': {
+      const cost = Math.round(520 * scale);
+      if (s.label.cash > cost * 2) {
+        s.label.cash -= cost; s.label.totalCosts += cost;
+        artist.energy = clamp(artist.energy + 13, 0, 100);
+        artist.stress = clamp(artist.stress - 11, 0, 100);
+        artist.happiness = clamp(artist.happiness + 8, 0, 100);
+        artist.creativity = clamp(artist.creativity + 4, 0, 100);
+        for (const id of ['burnout', 'insomnia', 'writer_block', 'anxiety']) if (hasCondition(artist, id)) removeCondition(artist, id);
+        if (rng.chance(0.35)) artist.conditions = (artist.conditions ?? []).filter((c) => c.id !== 'inspired');
+        artist.fatigue = clamp((artist.fatigue ?? 10) - 10, 0, 100);
+      } else {
+        artist.energy = clamp(artist.energy + 6, 0, 100); artist.stress = clamp(artist.stress - 4, 0, 100);
+      }
+      break;
+    }
+  }
+}
+
+function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
+  // 话题度自然衰减；口碑缓慢回归中性
+  artist.buzz = clamp((artist.buzz ?? 25) * 0.86 + (rng.chance(0.04) ? 1.5 : 0), 0, 100);
+  artist.publicRep = clamp((artist.publicRep ?? 55) + (52 - (artist.publicRep ?? 55)) * 0.004, 0, 100);
+  artist.fandomRep = clamp((artist.fandomRep ?? 55) + (55 - (artist.fandomRep ?? 55)) * 0.003, 0, 100);
+  // 公众口碑驱动路人盘自然增减；粉圈口碑驱动死忠转化/脱粉（addFans 内部已按口碑处理）
+  const pub = artist.publicRep ?? 55;
+  if (pub > 64 && artist.fame > 16) {
+    addFans(artist, 1 + ((pub - 62) / 100) * 0.0019, 0, 0.0004);
+  } else if (pub < 34 && artist.fame > 8) {
+    addFans(artist, 1 - ((35 - pub) / 100) * 0.0042, 0, 0);
+  } else {
+    addFans(artist, 1, 0, 0.0004);
+  }
+  // 公众疲劳度：高话题、密集曝光、频繁发片会累积；低曝光时自然消退
+  const buzzNow = artist.buzz ?? 25;
+  const recentLaunch = s.releases.filter((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 8).length;
+  const heavyExposure = s.releases.some((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 6 && Object.values(r.campaign.levels).filter((v) => (v ?? 0) >= 2).length >= 3);
+  let fatigueUp = 0;
+  if (buzzNow > 50) fatigueUp += ((buzzNow - 45) / 100) * 0.75;
+  if (recentLaunch > 0) fatigueUp += 0.55 * Math.min(3, recentLaunch);
+  if (heavyExposure) fatigueUp += 0.45;
+  if (artist.policy === 'recover') artist.fatigue = clamp((artist.fatigue ?? 10) - 3.4, 0, 100);
+  else artist.fatigue = clamp((artist.fatigue ?? 10) + fatigueUp - 1.35, 0, 100);
+  if ((artist.fatigue ?? 0) > 68) {
+    // 过度曝光：公众开始厌烦，公众口碑缓慢下滑
+    artist.publicRep = clamp((artist.publicRep ?? 55) - 0.22, 0, 100);
+    if (rng.chance(0.04)) news(s, `😮‍💨 “怎么哪都是 ${artist.name}？”——过度曝光引发公众疲劳`, 'info', `${artist.name} 近期曝光过于密集，社交媒体上开始出现“审美疲劳”“看腻了”的声音。公众疲劳度已达 ${Math.round(artist.fatigue ?? 0)}，建议减少投放与通告、让 TA 低调休整一阵。`, 'player', '😮‍💨');
+  }
+  // 忠诚缓慢向 50 回归；快乐极端时影响压力
+  artist.loyalty = clamp(artist.loyalty + (52 - artist.loyalty) * 0.0015, 0, 100);
+  if (artist.happiness < 25) artist.stress = clamp(artist.stress + 1.2, 0, 100);
+  if (artist.happiness > 80) artist.stress = clamp(artist.stress - 0.8, 0, 100);
+  artist.energy = clamp(artist.energy, 0, 100);
+}
+
+function growArtistWeekly(s: GameState, artist: Artist, rng: Rng): void {
+  if (artist.age > 36) {
+    // 年龄增长后的自然衰退（概率随年龄增加）
+    if (artist.age >= 40 && rng.chance(0.025 + (artist.age - 40) * 0.004)) {
+      const keys: ('vocal' | 'writing' | 'stage' | 'charm')[] = ['vocal', 'writing', 'stage', 'charm'];
+      const k = rng.pick(keys);
+      if (artist.stats[k] > 40) artist.stats[k] -= 1;
+    }
+    return;
+  }
+  const p = clamp(((artist.growth ?? 30) / 100) * 0.06 * (artist.traits.includes('prodigy') ? 1.4 : 1), 0.004, 0.07);
+  if (rng.chance(p)) {
+    const keys: ('vocal' | 'writing' | 'stage' | 'charm')[] = ['vocal', 'writing', 'stage', 'charm'];
+    const k = rng.pick(keys);
+    if (artist.stats[k] < 94) {
+      artist.stats[k] += 1;
+      artist.growth = Math.max(5, (artist.growth ?? 30) - 0.8);
+      if (artist.members.length > 1) { const m = rng.pick(artist.members); m.stats[k] = clamp(m.stats[k] + 1, 5, 98); }
+    }
+  }
+}
+
+function studioNote(artist: Artist, project: Project, energy: number, rng: Rng): string {
+  const low = energy < 32;
+  const pool = low
+    ? [`${artist.name} 状态不佳，录了两遍就喊停，制作人建议先休息一天。`, `棚里的气氛有点沉闷，大家都能看出 ${artist.name} 很疲惫。`]
+    : [
+      `今天录了《${project.title}》的器乐部分，${rng.pick(['鼓手一条过', '贝斯线格外带感', '弦乐铺底让人起鸡皮疙瘩', '吉他 riff 录了七遍才满意'])}。`,
+      `制作人拉着 ${artist.name} 反复打磨某一段和声，直到深夜才收工。`,
+      `${artist.name} 突然有了新想法，当场改了第二段的编曲，效果出奇地好。`,
+      `录音棚里点了外卖，团队边吃边聊副歌的旋律，${rng.pick(['最后定下了一个更抓耳的版本', '大家一致觉得现在这版最对味'])}。`,
+      `${artist.name} 在休息室哼了一段没写完的旋律，被制作人偷偷录了下来。`,
+    ];
+  return rng.pick(pool);
+}
+
+/* ------------------------------- 转型企划进度 ------------------------------- */
+
+export function completeReinventionPreparing(s: GameState, artist: Artist, rng: Rng): void {
+  const rv = artist.reinvention;
+  if (!rv || rv.phase !== 'preparing') return;
+  const oldGenre = artist.genre;
+  artist.formerGenres = [...new Set([...(artist.formerGenres ?? []), oldGenre])];
+  if (artist.secondaryGenre && artist.secondaryGenre !== rv.targetGenre) { /* 保留旧副修 */ }
+  artist.secondaryGenre = oldGenre;
+  artist.genre = rv.targetGenre;
+  artist.affinity[rv.targetGenre] = Math.max(artist.affinity[rv.targetGenre] ?? 0, rng.int(88, 95));
+  artist.affinity[oldGenre] = Math.max(artist.affinity[oldGenre] ?? 0, 80);
+  rv.phase = 'awaiting_release';
+  rv.weeksLeft = 0;
+  rv.baselineReleaseCount = s.releases.filter((r) => r.artistId === artist.id && r.launched).length;
+  // 形象转变初期：部分老粉观望/流失，但话题度上升
+  addFans(artist, 0.95, -0.05, 0);
+  artist.publicRep = clamp((artist.publicRep ?? 55) + 1, 0, 100);
+  artist.buzz = clamp((artist.buzz ?? 25) + 14, 0, 100);
+  artist.happiness = clamp(artist.happiness + 4, 0, 100);
+  artist.stress = clamp(artist.stress - 3, 0, 100);
+  let personaNote = '';
+  if (rv.targetPersona) {
+    applyPersonaToArtist(artist, rv.targetPersona, s.date.absWeek);
+    personaNote = ` 外形人设同步切换为「${personaName(rv.targetPersona)}」（Before → After 完整落地）。`;
+    news(s, `✨ ${artist.name} 转型造型揭晓：人设切换为「${personaName(rv.targetPersona)}」`, 'info', `Before：「${personaName(artist.prevPersona)}」× ${GENRE_MAP[oldGenre].name} → After：「${personaName(rv.targetPersona)}」× ${GENRE_MAP[rv.targetGenre].name}；造型、曲风一并焕新，话题与路人盘看涨。`, 'player', '✨');
+  }
+  news(s, `🦋 ${artist.name} 以全新形象回归：转型为${GENRE_MAP[rv.targetGenre].name}！`, 'good', `${artist.name} 完成了「${rv.archetype}」转型企划，从${GENRE_MAP[oldGenre].name}转向${GENRE_MAP[rv.targetGenre].name}。新风格首张作品若能在榜单打入 Top 20，转型即告成功；如果遇冷，可能陷入阵痛。眼下部分老粉还在观望。${personaNote}`, 'player', '🦋');
+}
+
+export function postChartReinventionCheck(s: GameState): void {
+  for (const artist of s.artists) {
+    const rv = artist.reinvention;
+    if (!rv || rv.phase !== 'awaiting_release') continue;
+    if (rv.successReleaseId) continue;
+    // 转型企划完成后该艺人发行的第一张同流派作品，若 16 周内未进 Top 40 → 转型阵痛
+    const launched = s.releases.filter((r) => r.artistId === artist.id && r.launched && !r.editionType && r.releaseAbsWeek >= rv.startedAbsWeek && r.genre === rv.targetGenre).sort((a, b) => a.releaseAbsWeek - b.releaseAbsWeek);
+    if (!launched.length) {
+      if (s.date.absWeek - rv.startedAbsWeek > 90) { rv.phase = 'backlash'; news(s, `🦋 ${artist.name} 的转型迟迟没有下文`, 'bad', '转型企划完成后太久没有推出新作，话题度消耗殆尽，粉丝开始流失。', 'player', '🦋'); addFans(artist, 0.94, -0.05, 0); }
+      continue;
+    }
+    const first = launched[0];
+    const pos = first.kind === 'single' ? first.peakSingle : first.peakAlbum;
+    if (pos != null && pos <= 20) { checkReinventionOnRelease(s, artist, first, pos); continue; }
+    const age = s.date.absWeek - first.releaseAbsWeek;
+    const bestPos = pos ?? 999;
+    if (age >= 14 && bestPos > 40) {
+      rv.phase = 'backlash';
+      addFans(artist, 0.92, -0.08, 0);
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) - 4, 0, 100);
+      artist.publicRep = clamp((artist.publicRep ?? 55) - 2, 0, 100);
+      artist.happiness = clamp(artist.happiness - 10, 0, 100);
+      artist.stress = clamp(artist.stress + 8, 0, 100);
+      artist.buzz = clamp((artist.buzz ?? 25) - 8, 0, 100);
+      news(s, `😞 ${artist.name} 转型遇冷：首张转型作品最高仅第 ${bestPos > 100 ? '榜外' : bestPos} 名`, 'bad', `「${rv.archetype}」转型后的首张作品没能打动市场，部分老粉表示“怀念以前的 TA”，死忠粉流失、压力上升。或许需要重新思考方向。`, 'player', '🦋');
+    }
+  }
+}
+
+/* ------------------------------- 星探市场刷新 ------------------------------- */
+
+function refreshScoutPool(s: GameState, rng: Rng): void {
+  const absWeek = s.date.absWeek;
+  s.scoutPool = s.scoutPool.filter((c) => c.expiresAbsWeek > absWeek);
+  let guard = 0;
+  while (s.scoutPool.length < 5 && guard++ < 8) {
+    s.scoutPool.push(generateScoutCandidate(s, rng, { labelFame: s.label.fame }));
+  }
+}
+
+/* ------------------------------- 年终结算 ------------------------------- */
+
+export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): void {
+  archiveRegionYear(s, finishedYear); // 多市场年榜归档（永久保留）
+  const { archive, summary } = buildYearArchive(s, finishedYear, rng);
+  s.charts.years[String(finishedYear)] = archive;
+  archiveUSYear(s, finishedYear); // 把该年 Hot 100 / Billboard 200 全部周榜压缩归档（永久留存）
+  archiveCriticsYear(s, finishedYear);
+  applyAwardEffects(s, archive.awards.shows);
+  s.summaries.push(summary);
+  if (s.summaries.length > 80) s.summaries.shift();
+  // 十年榜
+  if (finishedYear % 10 === 9) {
+    const start = finishedYear - 9;
+    s.charts.decades[String(start)] = buildDecadeArchive(s, start);
+    s.accumulators.decadeSingles = {}; s.accumulators.decadeAlbums = {};
+    s.accumulators.decade = finishedYear + 1;
+    const top = s.charts.decades[String(start)].singles[0];
+    if (top) news(s, `🏆 ${start} 年代十年榜出炉：《${top.title}》（${top.artist}）登顶十年单曲榜`, 'chart', `跨越十年的竞争落下帷幕，${top.labelName} 的《${top.title}》成为 ${start} 年代综合成绩最高的单曲。完整榜单请前往「榜单 → 十年榜」查看。`, 'chart', '📜');
+  }
+  // 重置年度累计
+  const newYear = finishedYear + 1;
+  s.accumulators.year = newYear;
+  s.accumulators.singles = {}; s.accumulators.albums = {};
+  // 年度总结新闻
+  const soY = summary.yearEndSingle;
+  const aoY = summary.yearEndAlbum;
+  news(s, `📅 ${finishedYear} 年度总结：${summary.headline}`, 'chart',
+    `${soY ? `年度冠军单曲：${soY.artist}《${soY.title}》；` : ''}${aoY ? `年度冠军专辑：${aoY.artist}《${aoY.title}》。` : ''} 你的厂牌全年共有 ${summary.playerSinglesOnYearEnd} 首单曲、${summary.playerAlbumsOnYearEnd} 张专辑进入年榜；${summary.playerAwardsWon.length ? `斩获 ${summary.playerAwardsWon.length} 项年度大奖：${summary.playerAwardsWon.slice(0, 4).join('、')}${summary.playerAwardsWon.length > 4 ? ' 等' : ''}。` : '本年度未获大奖，明年再战。'}`, 'chart', '📅');
+  // 艺人年龄增长与自然变化
+  const ageAll = [...s.artists, ...s.alumni];
+  for (const a of ageAll) { a.age += 1; }
+  for (const st of [...s.staff]) { st.salary = Math.round(st.salary * 1.015 / 10) * 10; }
+  // 预算按通胀同步上调
+  const ratio = dollarScale(newYear) / dollarScale(finishedYear);
+  s.automation.weeklyPromoBudget = Math.round((s.automation.weeklyPromoBudget * ratio) / 500) * 500;
+  s.automation.autoProduceBudget = Math.round(((s.automation.autoProduceBudget ?? 60000 * dollarScale(finishedYear)) * ratio) / 1000) * 1000;
+  s.automation.bookingMinWeeklyFee = Math.round((s.automation.bookingMinWeeklyFee * ratio) / 100) * 100;
+  // 新年代章节切换提醒
+  const newEra = eraForYear(newYear);
+  const oldEra = eraForYear(finishedYear);
+  if (newEra.id !== oldEra.id) {
+    s.eraTransitionPending = newEra.id;
+    news(s, `🎬 时代变了：进入「${newEra.name}」`, 'era', `${newEra.tagline}——${newEra.desc}`, 'world', '🎬');
+  }
+  // 榜单/折算规则改制的年份提示
+  const ruleNews: Record<number, string> = {
+    1977: '本年代起历史总榜系数进入 1.6–1.7 区间；点唱机计分已彻底退出。',
+    1991: 'SoundScan 条形码实销统计全面启用（基准 1.0 年代开启）；专辑榜按真实销量排名。',
+    1999: 'Hot 100 进入电台统治时代：无商业单曲的电台热歌也可进榜，电台权重升至约四分之三。',
+    2005: '数字下载销量首次计入 Hot 100，与电台分庭抗礼；彩铃收入成为单曲新财源。',
+    2013: '流媒体首次计入 Hot 100（YouTube 视频与音频同权）；历史总榜系数从 0.9 起逐年下调。',
+    2014: 'Billboard 200 改制：专辑榜采用消费量（纯销 + TEA 10:1 + SEA 1500 次点播音频流 = 1 张，视频/被动播放不计）。',
+    2018: 'Hot 100 分档计权：付费流 1.0 / 广告流 2/3 / 程序化被动流 1/2；Billboard 200 改为付费音频 1250、广告音频 3750 = 1 张（视频与被动播放不计）。',
+    2020: '历史总榜系数进入 0.75 → 0.5 的逐年下调通道（推测值）；疫情冲击线下演出。',
+    2024: '官方音乐视频流正式计入 Billboard 200 的 SEA 折算（付费 1250 / 广告支持与视频 3750 = 1 张）。',
+    2026: '2026 新规：单曲榜折算——销量 1:1、电台 700 人次 = 1 单位、付费流 100 次 = 1 单位、广告流 250 次 = 1 单位、被动流 400 次 = 1 单位、视频按广告档 250 次 = 1 单位；专辑 SEA：付费 1000 次 / 广告支持 2500 次 = 1 张。',
+  };
+  if (ruleNews[newYear]) news(s, `📊 ${newYear} 年榜单与折算规则更新`, 'era', ruleNews[newYear], 'world', '📊');
+}
+
+/* ------------------------------- 连续推进（自动跑 N 周，遇到需要拍板的事件/年终/换时代停下） ------------------------------- */
+
+export interface AutoAdvanceResult {
+  weeksRun: number;
+  stopReason: 'maxWeeks' | 'decision' | 'yearEnd' | 'era' | 'gameOver';
+}
+
+export function advanceWeeksAuto(state: GameState, maxWeeks: number): AutoAdvanceResult {
+  const s = state;
+  const startYear = s.date.year;
+  const startPending = s.pendingEvents.length;
+  let run = 0;
+  for (let i = 0; i < maxWeeks; i++) {
+    if (s.gameOver) return { weeksRun: run, stopReason: 'gameOver' };
+    const beforeEraPending = s.eraTransitionPending && s.eraTransitionPending !== s.lastSeenEraId ? s.eraTransitionPending : null;
+    advanceWeek(s);
+    run += 1;
+    if (s.gameOver) return { weeksRun: run, stopReason: 'gameOver' };
+    if (s.pendingEvents.length > startPending && s.pendingEvents.length > 0 && !allPendingAuto(s)) return { weeksRun: run, stopReason: 'decision' };
+    if (s.date.year > startYear) {
+      if (s.eraTransitionPending && s.eraTransitionPending !== s.lastSeenEraId) return { weeksRun: run, stopReason: 'era' };
+      return { weeksRun: run, stopReason: 'yearEnd' };
+    }
+    const afterEraPending = s.eraTransitionPending && s.eraTransitionPending !== s.lastSeenEraId ? s.eraTransitionPending : null;
+    if (afterEraPending && afterEraPending !== beforeEraPending) return { weeksRun: run, stopReason: 'era' };
+  }
+  return { weeksRun: run, stopReason: 'maxWeeks' };
+}
+
+function allPendingAuto(s: GameState): boolean {
+  return s.pendingEvents.every((e) => !e.choices.some((c) => !e.autoChoiceId));
+}

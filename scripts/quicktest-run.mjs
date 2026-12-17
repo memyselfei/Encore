@@ -1,0 +1,10 @@
+import { build } from 'esbuild';
+import { fileURLToPath } from 'url';
+import path from 'path';
+import { spawnSync } from 'child_process';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const entry = process.argv[2] || 'quicktest';
+const outfile = path.join(__dirname, `.${entry}.bundle.mjs`);
+await build({ entryPoints: [path.join(__dirname, `${entry}.ts`)], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'warning', define: { 'process.env.NODE_ENV': '"production"' } });
+const res = spawnSync(process.execPath, [outfile, ...process.argv.slice(3)], { stdio: 'inherit' });
+process.exit(res.status ?? 0);

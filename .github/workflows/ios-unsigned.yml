@@ -1,0 +1,79 @@
+name: Build unsigned iOS IPA (Encore)
+
+# 在 GitHub 的 macOS 云构建机上编译「未签名 .ipa」（Capacitor 9 要求 Node 24 + Xcode 27，使用 xcode-27 运行器镜像）。
+# 下载后可用 Windows 上的 Sideloadly / AltStore 用你的 Apple ID 重签名并侧载到 iPad（iPad mini 7 / iPadOS 18 均可）。
+# 不需要自己有 Mac。
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'ios/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/ios-unsigned.yml'
+
+jobs:
+  build-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build:ipad
+
+      - name: Sync Capacitor iOS project
+        run: npx cap sync ios
+
+      - name: Build unsigned app (xcodebuild)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes | head -5 || true
+          cd ios/App
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned .ipa
+        run: |
+          set -e
+          APP_DIR="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos"
+          ls -la "$APP_DIR"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_DIR/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry Encore-unsigned.ipa Payload
+          ls -lh Encore-unsigned.ipa
+          echo "IPA_PATH=$RUNNER_TEMP/ipa/Encore-unsigned.ipa" >> "$GITHUB_ENV"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Encore-unsigned-ipa
+          path: ${{ env.IPA_PATH }}
+          if-no-files-found: error
+          retention-days: 30

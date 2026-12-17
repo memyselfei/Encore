@@ -1,0 +1,244 @@
+/* 全局状态（Zustand）：存档、页面导航、模态框、提示消息、推进周 */
+import { create } from 'zustand';
+import type { GameState } from './game/types';
+import { advanceWeek, advanceWeeksAuto, healStuckProjects, newGame, type NewGameOptions } from './game/sim';
+import { saveToSlot, loadSlot, listSaveMetas, deleteSlot, SLOT_LABELS, type SaveMeta } from './save';
+
+export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'japan' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'artistEra' | 'work';
+
+export type ModalState =
+  | { type: 'artist'; artistId: string; tab?: string }
+  | { type: 'newProject'; artistId?: string; variant?: 'live' | 'remix' }
+  | { type: 'era'; projectId: string }
+  | { type: 'releaseWizard'; projectId: string; kind: 'single' | 'album'; trackId?: string }
+  | { type: 'releaseDetail'; releaseId: string }
+  | { type: 'edition'; originalReleaseId: string }
+  | { type: 'compilation'; kind: 'greatest' | 'label'; artistId?: string }
+  | { type: 'negotiate'; candidateId: string }
+  | { type: 'customArtist' }
+  | { type: 'tourCreate'; artistId?: string }
+  | { type: 'merchCreate'; artistId?: string }
+  | { type: 'help'; section?: string }
+  | { type: 'saves' }
+  | { type: 'cheats' }
+  | { type: 'imprintCreate' }
+  | null;
+
+export interface Toast {
+  id: number;
+  msg: string;
+  tone: 'info' | 'good' | 'bad';
+}
+
+interface Store {
+  state: GameState | null;
+  screen: 'menu' | 'game';
+  page: PageId;
+  modal: ModalState;
+  toasts: Toast[];
+  saves: Record<string, { time: number; meta: SaveMeta | null }>;
+  busy: boolean;
+  // 启动时加载自动存档
+  boot: () => Promise<void>;
+  refreshSaves: () => Promise<void>;
+  startNewGame: (opts: NewGameOptions) => void;
+  continueGame: () => Promise<boolean>;
+  loadFromSlot: (slot: string) => Promise<boolean>;
+  saveTo: (slot: string) => Promise<void>;
+  deleteSave: (slot: string) => Promise<void>;
+  saveImported: (state: GameState, slot?: string) => void;
+  quitToMenu: () => Promise<void>;
+  setPage: (p: PageId) => void;
+  openModal: (m: ModalState) => void;
+  closeModal: () => void;
+  activeArtistId: string | null;
+  activeReleaseId: string | null;
+  /** 进入某艺人的专属 Era 工作台 */
+  openArtistEra: (artistId: string) => void;
+  /** 进入某作品的独立页面 */
+  openWork: (releaseId: string) => void;
+  toast: (msg: string, tone?: Toast['tone']) => void;
+  dismissToast: (id: number) => void;
+  /** 克隆状态后执行操作并保存（返回 fn 的返回值） */
+  perform: <T>(fn: (draft: GameState) => T) => T;
+  /** 推进一周 */
+  advance: () => void;
+  /** 连续推进若干周（遇到事件/年终/换时代停下） */
+  advanceAuto: (weeks: number) => void;
+}
+
+let toastSeq = 1;
+
+/** 浅拷贝出新的顶层状态对象作为操作草稿（嵌套对象原地修改）
+ * 说明：此前每次操作/推进周都会 structuredClone 整份存档（40 年后约 20MB，单次 200–300ms，是后期点按卡顿的主因）。
+ * 引擎与所有操作本身都是「原地修改传入 state」的风格（测试脚本即直接修改 draft），React 侧所有订阅都读取 st.state（新引用）即可刷新，
+ * 因此这里只需浅拷贝顶层对象 + 原地修改嵌套数据：动作耗时从 O(整份存档) 降为 O(改动量)，同时避免整份状态深拷贝产生的 GC 压力。 */
+function shallowDraft(cur: GameState): GameState {
+  return { ...cur };
+}
+let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleAutosave(state: GameState) {
+  if (autosaveTimer) clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => { void saveToSlot('auto', state); }, 600);
+}
+
+export const useStore = create<Store>((set, get) => ({
+  state: null, screen: 'menu', page: 'dashboard', modal: null, toasts: [], saves: {}, busy: false, activeArtistId: null, activeReleaseId: null,
+
+  boot: async () => {
+    await get().refreshSaves();
+  },
+
+  refreshSaves: async () => {
+    const metas = await listSaveMetas();
+    const saves: Record<string, { time: number; meta: SaveMeta | null }> = {};
+    for (const [k, v] of Object.entries(metas)) saves[k] = { time: v.time, meta: v.meta };
+    set({ saves });
+  },
+
+  startNewGame: (opts) => {
+    const state = newGame(opts);
+    set({ state, screen: 'game', page: 'dashboard', modal: null });
+    void saveToSlot('auto', state);
+    get().toast('新公司成立！先到「星探」签下你的第一位艺人吧。', 'good');
+  },
+
+  continueGame: async () => {
+    const res = await loadSlot('auto');
+    if (res.ok && res.file) {
+      healStuckProjects(res.file.state);
+      set({ state: res.file.state, screen: 'game', page: 'dashboard', modal: null });
+      return true;
+    }
+    return false;
+  },
+
+  loadFromSlot: async (slot) => {
+    const res = await loadSlot(slot);
+    if (res.ok && res.file) {
+      healStuckProjects(res.file.state);
+      set({ state: res.file.state, screen: 'game', page: 'dashboard', modal: null });
+      if (slot !== 'auto') void saveToSlot('auto', res.file.state);
+      get().toast(`已读取「${SLOT_LABELS[slot] ?? slot}」`, 'good');
+      return true;
+    }
+    get().toast(res.error ? `读取失败：${res.error}` : '该存档位为空', 'bad');
+    return false;
+  },
+
+  saveTo: async (slot) => {
+    const st = get().state;
+    if (!st) return;
+    const r = await saveToSlot(slot, st);
+    await get().refreshSaves();
+    get().toast(r.ok ? `已保存到「${SLOT_LABELS[slot] ?? slot}」` : `保存失败：${r.error ?? ''}`, r.ok ? 'good' : 'bad');
+  },
+
+  deleteSave: async (slot) => {
+    await deleteSlot(slot);
+    await get().refreshSaves();
+    get().toast(`已删除「${SLOT_LABELS[slot] ?? slot}」`, 'info');
+  },
+
+  saveImported: (state, slot = 'slot1') => {
+    healStuckProjects(state);
+    set({ state, screen: 'game', page: 'dashboard', modal: null });
+    void saveToSlot(slot, state).then(() => get().refreshSaves());
+    get().toast('存档导入成功！', 'good');
+  },
+
+  quitToMenu: async () => {
+    const st = get().state;
+    if (st) await saveToSlot('auto', st);
+    await get().refreshSaves();
+    set({ screen: 'menu', modal: null, page: 'dashboard' });
+  },
+
+  setPage: (p) => set({ page: p, modal: null }),
+  openArtistEra: (artistId) => set({ page: 'artistEra', activeArtistId: artistId, modal: null }),
+  openWork: (releaseId) => set({ page: 'work', activeReleaseId: releaseId, modal: null }),
+  openModal: (m) => set({ modal: m }),
+  closeModal: () => set({ modal: null }),
+
+  toast: (msg, tone = 'info') => {
+    const id = toastSeq++;
+    set({ toasts: [...get().toasts, { id, msg, tone }].slice(-4) });
+    setTimeout(() => get().dismissToast(id), 4200);
+  },
+  dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+
+  perform: <T,>(fn: (draft: GameState) => T): T => {
+    const cur = get().state;
+    if (!cur) throw new Error('no game');
+    const draft = shallowDraft(cur);
+    let res: T;
+    try {
+      res = fn(draft);
+    } catch (e) {
+      console.error('perform error', e);
+      get().toast(`操作失败：${e instanceof Error ? e.message : String(e)}`, 'bad');
+      throw e;
+    }
+    set({ state: draft });
+    scheduleAutosave(draft);
+    return res;
+  },
+
+  advance: () => {
+    const cur = get().state;
+    if (!cur || get().busy) return;
+    if (cur.gameOver) { get().toast('公司已经破产，无法继续推进。可从主菜单重新开始。', 'bad'); return; }
+    const draft = shallowDraft(cur);
+    const pendingBefore = draft.pendingEvents.length;
+    try {
+      advanceWeek(draft);
+    } catch (e) {
+      console.error('advance error', e);
+      get().toast(`推进出错：${e instanceof Error ? e.message : String(e)}`, 'bad');
+      return;
+    }
+    set({ state: draft });
+    void saveToSlot('auto', draft).then(() => get().refreshSaves());
+    const rep = draft.finance.lastWeek;
+    if (rep) {
+      const net = Math.round(rep.net);
+      const newPending = draft.pendingEvents.length - pendingBefore;
+      if (draft.gameOver) get().toast('公司宣告破产……', 'bad');
+      else if (draft.date.week === 1 && draft.eraTransitionPending && draft.eraTransitionPending !== draft.lastSeenEraId) get().toast('新时代来临，榜单规则发生变化！', 'info');
+      else if (newPending > 0 && draft.pendingEvents.some((e) => e.absWeek === draft.date.absWeek - 1 || e.absWeek === (draft.date.absWeek === 0 ? 0 : draft.date.absWeek - 1))) get().toast(`有 ${newPending} 件新事件等待你拍板（收件箱）`, 'info');
+      else get().toast(`第 ${rep.week} 周结算：净收入 ${net >= 0 ? '+' : '-'}$${Math.abs(net).toLocaleString()}`, net >= 0 ? 'good' : 'bad');
+    }
+  },
+
+  advanceAuto: (weeks) => {
+    const cur = get().state;
+    if (!cur || get().busy) return;
+    if (cur.gameOver) { get().toast('公司已经破产，无法继续推进。', 'bad'); return; }
+    const draft = shallowDraft(cur);
+    try {
+      const res = advanceWeeksAuto(draft, weeks);
+      set({ state: draft });
+      void saveToSlot('auto', draft).then(() => get().refreshSaves());
+      const msg = res.stopReason === 'decision' ? `推进了 ${res.weeksRun} 周：有事件需要你拍板，已暂停`
+        : res.stopReason === 'yearEnd' ? `推进了 ${res.weeksRun} 周：新的一年来临，年度总结已生成`
+          : res.stopReason === 'era' ? `推进了 ${res.weeksRun} 周：时代变了！`
+            : res.stopReason === 'gameOver' ? '公司在推进途中宣告破产……'
+              : `已连续推进 ${res.weeksRun} 周`;
+      get().toast(msg, res.stopReason === 'gameOver' ? 'bad' : 'info');
+    } catch (e) {
+      console.error('advanceAuto error', e);
+      get().toast(`推进出错：${e instanceof Error ? e.message : String(e)}`, 'bad');
+    }
+  },
+}));
+
+/** 辅助：把 ActionResult 转成提示 */
+export function reportResult(res: { ok?: boolean; error?: string; message?: string } | void | undefined | null, successFallback?: string): boolean {
+  const st = useStore.getState();
+  if (!res) return true;
+  if (res.ok === false) { st.toast(res.error ?? '操作失败', 'bad'); return false; }
+  const m = res.message ?? successFallback;
+  if (m) st.toast(m, 'good');
+  return true;
+}

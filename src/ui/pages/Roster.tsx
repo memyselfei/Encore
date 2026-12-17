@@ -1,0 +1,82 @@
+/* 旗下艺人：卡片总览 + 离队艺人 */
+import React, { useState } from 'react';
+import { useStore } from '../../store';
+import { GENRE_MAP } from '../../game/genres';
+import { Avatar, StatusBadge, fmtFans, Bar, Stars } from '../components';
+import { CONTRACT_LABEL } from '../labels';
+import { TRAIT_MAP } from '../../game/artists';
+
+export function RosterPage() {
+  const { state, openModal, openArtistEra } = useStore();
+  const [showAlumni, setShowAlumni] = useState(false);
+  if (!state) return null;
+  const s = state;
+  const list = showAlumni ? s.alumni : s.artists;
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h2>🎤 旗下艺人</h2>
+          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案</div>
+        </div>
+        <div className="grow" />
+        <div className="seg">
+          <button className={!showAlumni ? 'on' : ''} onClick={() => setShowAlumni(false)}>旗下艺人（{s.artists.length}）</button>
+          <button className={showAlumni ? 'on' : ''} onClick={() => setShowAlumni(true)}>离队艺人（{s.alumni.length}）</button>
+        </div>
+      </div>
+      {list.length === 0 && <div className="empty">{showAlumni ? '还没有离队的艺人。' : '还没有签约艺人。去「星探与签约」签下第一位歌手吧！'}</div>}
+      <div className="grid g3">
+        {list.map((a) => {
+          const imp = s.imprints.find((i) => i.id === a.imprintId);
+          const cycle = a.promoCycle;
+          const rel = s.releases.find((r) => r.id === cycle?.anchorReleaseId) ?? s.releases.filter((r) => r.artistId === a.id && r.launched).sort((x, y) => y.releaseAbsWeek - x.releaseAbsWeek)[0];
+          const dieShare = a.fans > 0 ? (a.diehardFans / a.fans) * 100 : 0;
+          return (
+            <div key={a.id} className="card artist-card" onClick={() => openArtistEra(a.id)}>
+              <div className="artist-head">
+                <Avatar look={a.look} size={62} />
+                <div className="grow">
+                  <div className="row wrap" style={{ gap: 6 }}><span className="artist-name">{a.name}</span><StatusBadge artist={a} small /></div>
+                  <div className="tiny muted">{a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · {(a.gender === 'm' ? '男' : a.gender === 'f' ? '女' : '') ? `${a.gender === 'm' ? '男' : '女'} · ` : ''}{GENRE_MAP[a.genre]?.name}{a.secondaryGenre ? ` / ${GENRE_MAP[a.secondaryGenre]?.name}` : ''} · 年龄 {a.age}</div>
+                  <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
+                    <span className={`chip ${a.contract.type === 'full360' ? 'red' : a.contract.type === 'recording' ? 'blue' : a.contract.type === 'management' ? 'gold' : 'green'}`}>{CONTRACT_LABEL[a.contract.type]}</span>
+                    {imp && <span className="tag" style={{ background: imp.color + '22', color: imp.color }}>{imp.isMain ? '主厂牌' : imp.name}</span>}
+                    {a.radioBanWeeks ? <span className="chip red">📵 封杀 {a.radioBanWeeks} 周</span> : null}
+                    {a.reinvention && <span className="chip purple">🔄 转型中</span>}
+                  </div>
+                </div>
+              </div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="chip">知名度 {Math.round(a.fame)}</span>
+                <span className="chip">总粉 {fmtFans(a.fans)}</span>
+                <span className="chip red">死忠 {fmtFans(a.diehardFans)}</span>
+                <span className="chip" title="当前周期新鲜度 / 状态">😀 {Math.round(a.happiness)} · ⚡ {Math.round(a.energy)} · 😰 {Math.round(a.stress)}</span>
+              </div>
+              <div>
+                <div className="row between tiny muted"><span>死忠占比</span><span>{dieShare.toFixed(0)}%</span></div>
+                <Bar value={dieShare} color="#b5442c" thin />
+              </div>
+              <div className="grid" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                <div><div className="tiny muted">公众口碑</div><div className="b small">{Math.round(a.publicRep)}</div><Bar value={a.publicRep} color="#2f6f68" thin /></div>
+                <div><div className="tiny muted">粉圈口碑</div><div className="b small">{Math.round(a.fandomRep)}</div><Bar value={a.fandomRep} color="#c08a2e" thin /></div>
+                <div><div className="tiny muted">话题度</div><div className="b small">{Math.round(a.buzz)}</div><Bar value={a.buzz} color="#b5442c" thin /></div>
+              </div>
+              {(a.conditions?.length ?? 0) > 0 && <div className="tiny">{(a.conditions ?? []).slice(0, 4).map((c) => <span key={c.id} className="tag" style={{ marginRight: 4 }} title={c.desc}>{c.icon}{c.name}</span>)}</div>}
+              {a.traits.length > 0 && <div className="tiny muted">{a.traits.slice(0, 4).map((t) => <span key={t} style={{ marginRight: 6 }} title={TRAIT_MAP[t]?.desc}>{TRAIT_MAP[t]?.name ?? t}</span>)}</div>}
+              {rel && (rel.launched ? (
+                <div className="row between tiny" style={{ background: 'var(--card-2)', borderRadius: 8, padding: '5px 8px' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>🎵 最新：{rel.title}</span>
+                  <span className="mono b">{rel.kind === 'single' ? (rel.lastSinglePos ? `#${rel.lastSinglePos}` : '未上榜') : (rel.lastAlbumPos ? `#${rel.lastAlbumPos}` : '未上榜')}</span>
+                </div>
+              ) : null)}
+              {a.policy === 'manual' && <div className="tiny muted">当前安排：{({ rest: '休整', write: '创作', rehearse: '排练', promo: '宣传', vacation: '度假' } as any)[a.assignment]}</div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export { Stars };

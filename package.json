@@ -1,0 +1,44 @@
+{
+  "name": "encore-label",
+  "productName": "金曲年代",
+  "version": "1.0.0",
+  "description": "金曲年代 ENCORE — 以榜单为核心的唱片公司经营模拟游戏",
+  "author": "Encore Studio",
+  "private": true,
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --host 127.0.0.1",
+    "electron:dev": "electron .",
+    "electron:start": "cross-env ENCORE_DEV_URL=http://localhost:4173 electron .",
+    "package": "node scripts/package.cjs",
+    "test:sim": "node scripts/simtest-run.mjs",
+    "test:region": "node scripts/regiontest-run.mjs",
+    "build:ipad": "tsc --noEmit && vite build",
+    "serve:ipad": "node scripts/serve-ipad.cjs",
+    "ipad": "tsc --noEmit && vite build && node scripts/serve-ipad.cjs",
+    "icons": "electron scripts/make-icons.cjs",
+    "ios:copy": "vite build && cap copy ios",
+    "ios:assets": "electron scripts/make-ios-assets.cjs",
+    "cap:sync": "npm run build:ipad && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "lz-string": "^1.5.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.3.6",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "electron": "^33.3.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

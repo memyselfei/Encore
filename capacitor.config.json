@@ -1,0 +1,16 @@
+{
+  "appId": "com.encore.labelgame",
+  "appName": "金曲年代",
+  "webDir": "dist",
+  "backgroundColor": "#17120e",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "backgroundColor": "#17120e",
+    "preferredContentMode": "mobile",
+    "scrollEnabled": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

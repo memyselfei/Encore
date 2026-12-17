@@ -1,0 +1,341 @@
+/* 本地乐坛持续推演：7 个市场的本地化名字/歌名/厂牌池 + 持久化本地艺人池/本地厂牌/每周发片/走势/流派浪潮/本地新闻。
+ * 本地乐坛的流派选择受「市场风向」驱动，产出（本地单曲/专辑/影像）进入 7 市场地区榜单。
+ */
+import type { GameState, GenreId } from './types';
+import { availableGenres, genreAvailable } from './genres';
+import type { Rng } from './rng';
+import { clamp } from './rng';
+import { refsFor } from './eras';
+import { regionScale } from './global';
+import { marketWindScore } from './marketwind';
+import { news } from './releases';
+
+export type SceneMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
+
+export const SCENE_MARKETS: SceneMarketId[] = ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'];
+
+export const SCENE_GENRES: GenreId[] = ['pop', 'rock', 'soul', 'country', 'folk', 'jazz', 'disco', 'funk', 'punk', 'metal', 'hiphop', 'rnb', 'edm', 'synthpop', 'grunge', 'reggae', 'latin', 'blues', 'gospel', 'classical', 'swing', 'rockabilly', 'altrock', 'indie', 'emo', 'bluegrass', 'americana', 'smoothjazz', 'house', 'kpop', 'jpop', 'reggaeton', 'citypop', 'trap'];
+
+export const SCENE_LABELS: Record<SceneMarketId, string[]> = {
+  us: ['Neon Harbor', 'Mason Vale', 'Ruby Sinclair', 'The Copper Lines', 'Jett Monroe', 'Ava Delaney', 'Silas Reed', 'Lola Bright', 'Hollis Grant', 'Marlowe', 'Duke Ellison', 'Sienna Blake', 'The Cobalt Kids', 'Otis Wren', 'Nicolette', 'Kade Rivers'],
+  uk: ['The Camden Rovers', 'Elena Whitmore', 'Soho Static', 'Callum Ashby', 'Brixton Belles', 'Northbound', 'Poppy Hargreaves', 'The Tyne', 'Dylan Mercer', 'Velvet Union', 'Isla Finch', 'The Mersey Sons', 'Alfie Quinn', 'Cora Blackwood', 'Harrow & Heath', 'Juno Fairweather'],
+  europe: ['Stella Maris', 'Kompass', 'Élodie Laurent', 'Die Nachtfalter', 'Luca Ferri', 'Nórdico', 'Marta Sol', 'Vektor', 'Petit Tonnerre', 'Aurora Borealis', 'Mila Horvat', 'Der Blaue Reiter', 'Sofia Marchetti', 'Les Étoiles', 'Jonas Lindqvist', 'Casa del Sol'],
+  japan: ['星野真绫', '蒼井莉央', 'Luna Nova', '雨宮徹', '桜庭光', 'THE BLUE COMETS', '白石澪', 'Velvet Circuit', '佐倉凛', 'KIRAMEKI', '北川航', 'Moonlit Parade', '朝比奈咲', 'Paper Cranes', '神谷透', 'Neon Kabuki', '花村玲奈', '夜明けの列車', '水瀬ことね', '虹色シアター', '藤堂蓮', 'Starlight Youth'],
+  korea: ['STARLIT', '김도윤', 'NOVA WAVE', '이서연', 'Crimson Hour', '박지훈', 'ECLIPSE', '한소희', 'AURORA 9', '최민준', 'Velvet Code', '윤하린', 'BLACK PEARL', '정우진', 'LUNARIS', '강예린', 'MOONDUST', '서지우', 'DAYBREAK', '임하늘', 'CANDY FLASH', '오세훈', 'PARALLAX', '신유진'],
+  latam: ['Sol Bravo', 'Valentina Cruz', 'Los Relámpagos', 'Mateo Rivas', 'Cielo Azul', 'Carla Mendoza', 'Ritmo Caliente', 'Diego Salazar', 'Lua Dourada', 'Banda Aurora', 'Camila Reyes', 'Trópico Sur', 'Elías Montoya', 'Las Sirenas', 'Rafael Duarte', 'Isabela Nunes', 'Sonido Verde', 'Tomás Ibarra'],
+  anz: ['The Southern Cross', 'Mia Harper', 'Kauri Ridge', 'Jack Callaghan', 'Silver Fern', 'Tilly Munro', 'The Outback Sons', 'Ruby Tasman', 'Lachlan Reid', 'Harbour Lights', 'Wattle & Wine', 'Ella Ngata', 'The Reef Runners', 'Hugo Brennan', 'Kiri Starlight', 'Bondi Electric'],
+};
+
+export const SCENE_TITLE_POOLS: Record<SceneMarketId, string[]> = {
+  us: ['Midnight Drive', 'Paper Crown', 'Afterglow', 'Runaway Radio', 'Golden State', 'Bad Habit', 'Neon River', 'Static Love', 'Wildfire', 'One More Night', 'Dust & Chrome', 'Sunday Sinner', 'Highway Prayer', 'Velvet Rope', 'Gasoline Heart', 'American Dreamer', 'Slow Burn', 'Coastline'],
+  uk: ['Rain on the Tube', 'Northern Skies', 'Tea & Nicotine', 'Brick Lane Blues', 'Silent Alarm', 'Sovereign Hearts', 'Grey Harbour', 'Saturday Lads', 'Concrete Garden', 'Electric Union', 'Last Train Home', 'Pinstripe Moon', 'Thames at Dawn', 'Rooftop Romance', 'Stone Roses Fall', 'Empty Pubs'],
+  europe: ['Nuit Blanche', 'Sterne über Berlin', 'Corazón de Madrid', 'Notte a Milano', 'Kylmä kesä', 'Lumière', 'Rue des rêves', 'Nordlicht', 'Vita veloce', 'Sol de invierno', 'Chanson d\'hiver', 'Strade di Roma', 'Tanz im Regen', 'Het Licht', 'Mar de Lisboa', 'Kesäyö'],
+  japan: ['桜色の約束', 'Tokyo Midnight', '雨上がりのメロディ', 'ハートビート', '夏の残像', 'Moonlight Serenade', 'さよならの向こう', '光の速さで', 'ネオン・ラプソディ', '星屑の詩', 'ガラスの街', '木枯らしブルース', '僕らの季節', '恋のリフレイン', '銀河鉄道の夜', 'ハレルヤ', '夢のカケラ', '硝子の少年', '風の向こうへ', 'コスモス', 'Last Song', 'ひまわり', '真夜中のドア', '花火'],
+  korea: ['Starlight Drive', '너의 계절', 'Cherry Blossom', 'Midnight Seoul', 'Dynamite Heart', '기억의 밤', 'Neon Love', 'Beautiful Lie', '별빛 소나타', 'Butterfly Effect', '첫눈처럼', 'Firework', 'Paradise City', '비밀의 정원', '우리의 여름', 'Rebel Heart', '밤하늘', 'Overdrive', '봄날', 'Fantasy', '기적', 'Diamond', '끝나지 않은 이야기', 'Shining'],
+  latam: ['Corazón Latino', 'Noche de Verano', 'Baila Conmigo', 'Luna Llena', 'Fuego y Arena', 'Amor Prohibido', 'Ritmo del Mar', 'Sol y Sombra', 'Mi Tierra', 'Vuelve a Mí', 'Saudade', 'Cielo Rojo', 'Te Extraño', 'La Última Noche', 'Morena', 'Bajo la Lluvia', 'Corazón Roto', 'Fiesta'],
+  anz: ['Southern Sky', 'Saltwater Summer', 'Back in Brisbane', 'Red Dust Road', 'Harbour Lights', 'Kiwi Summer', 'Great Ocean Drive', 'Pub Rock Anthem', 'Golden Wattle', 'Down Under Lights', 'Cricket Season', 'Melbourne Rain', 'Pacific Highway', 'She\'ll Be Right', 'Bound for Glory', 'Fremantle Breeze'],
+};
+
+export const SCENE_LABEL_POOLS: Record<SceneMarketId, string[]> = {
+  us: ['Empire Sound', 'Sunset Records', 'Liberty Groove', 'Atlas Music', 'Bluebird Records', 'Copperline Music', 'Northstar Entertainment'],
+  uk: ['Thames Coast Music', 'Albion Sound Group', 'Midnight Brit Records', 'Camden Wax', 'Northern Line Records'],
+  europe: ['Europa Klang', 'Continentale Musique', 'Nordic Wave Music', 'Lumen Records', 'Casa Sonora', '慕声唱片'],
+  japan: ['樱音 Creation', 'Tokyo Beat Works', '关西 Sound Partners', 'Aozora Records', '星云 Music', 'Harajuku Tracks'],
+  korea: ['汉江 Entertainment', 'Seoul Sound Lab', 'K-Star Media', 'Hangang Music', 'Aurora Entertainment', '江南 Music'],
+  latam: ['Sol Latino Música', 'Disco Caliente', 'Andes Music', 'Ritmo Records', 'Estrella Latina'],
+  anz: ['Southern Cross Music', 'Kiwi Sound Collective', 'Pacific Records', 'Outback Tracks', 'Tasman Entertainment'],
+};
+
+export const SCENE_LANGUAGE: Record<SceneMarketId, string> = {
+  us: 'English', uk: 'English (UK)', europe: 'Multi-language (DE/FR/ES/IT/Nordic)', japan: '日本語', korea: '한국어', latam: 'Español / Português', anz: 'English (AU/NZ)',
+};
+
+/* ------------------------------- 本地乐坛持久状态 ------------------------------- */
+
+export type LocalReleaseKind = 'single' | 'album' | 'dvd';
+
+export interface LocalRelease {
+  id: string;
+  title: string;
+  kind: LocalReleaseKind;
+  genre: GenreId;
+  absWeek: number;
+  year: number;
+  week: number;
+  power: number;     // 首周相对强度（由艺人 tier/热度决定）
+  quality: number;   // 0-100
+  hook: number;      // 0-100
+}
+
+export interface LocalArtist {
+  id: string;
+  market: SceneMarketId;
+  name: string;
+  genre: GenreId;
+  label: string;
+  tier: 0 | 1 | 2 | 3; // 0 新人 / 1 新星 / 2 当红 / 3 顶流
+  debutYear: number;
+  heat: number;       // 0-100 当前热度
+  peakHeat: number;
+  active: boolean;
+  releases: LocalRelease[];
+}
+
+export interface LocalSceneState {
+  artists: LocalArtist[];
+  lastAbsWeek: number;
+  launches: number;
+  retirements: number;
+}
+
+const NAME_SUFFIX: Record<SceneMarketId, string[]> = {
+  us: [' & The Drifters', ' Jr.', ' & The Saints'], uk: [' & The Chaps', ' (UK)', ' & The Rovers'],
+  europe: [' & Friends', ' (FR)', ' Band'], japan: [' with Friends', '（新）'], korea: [' & Friends', ' (KR)'],
+  latam: [' y los Amigos', ' (BR)'], anz: [' & The Mates', ' (NZ)'],
+};
+
+function hash01(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+function pickGenre(rng: Rng, market: SceneMarketId, year: number): GenreId {
+  const items = SCENE_GENRES.filter((g) => genreAvailable(g, year)).map((g) => ({ value: g, weight: Math.pow(Math.max(4, marketWindScore(market, g, year)), 1.9) }));
+  return rng.weighted(items);
+}
+
+function uniqueName(market: SceneMarketId, base: string, used: Set<string>): string {
+  if (!used.has(base)) { used.add(base); return base; }
+  const suffixes = NAME_SUFFIX[market];
+  for (const suf of suffixes) {
+    const cand = base + suf;
+    if (!used.has(cand)) { used.add(cand); return cand; }
+  }
+  let n = 2;
+  while (used.has(`${base} ${n}`) && n < 99) n++;
+  const cand = `${base} ${n}`;
+  used.add(cand);
+  return cand;
+}
+
+function makeLocalArtist(rng: Rng, market: SceneMarketId, year: number, used: Set<string>, tier?: 0 | 1 | 2 | 3, debutYear?: number): LocalArtist {
+  const base = rng.pick(SCENE_LABELS[market]);
+  const name = uniqueName(market, base, used);
+  const t: 0 | 1 | 2 | 3 = tier ?? rng.weighted([{ value: 0 as const, weight: 42 }, { value: 1 as const, weight: 30 }, { value: 2 as const, weight: 20 }, { value: 3 as const, weight: 8 }]);
+  const heatBase = t === 3 ? 72 : t === 2 ? 52 : t === 1 ? 32 : 14;
+  const heat = clamp(heatBase + rng.range(-8, 12), 5, 96);
+  return {
+    id: `loc_${market}_${year}_${Math.floor(rng.next() * 1e9).toString(36)}${Math.floor(rng.next() * 1e9).toString(36)}`,
+    market, name, genre: pickGenre(rng, market, year), label: rng.pick(SCENE_LABEL_POOLS[market]),
+    tier: t, debutYear: debutYear ?? year - rng.int(0, t === 3 ? 18 : t === 2 ? 9 : 4), heat, peakHeat: heat, active: true, releases: [],
+  };
+}
+
+const ARTISTS_PER_MARKET = 22;
+
+/** 确保本地乐坛存在（旧存档/新游戏首次调用时初始化 7 个市场本地艺人与厂牌） */
+export function ensureLocalScene(s: GameState, rng: Rng): LocalSceneState {
+  if (s.localScene && s.localScene.artists.length > 0) return s.localScene;
+  const year = s.date.year;
+  const artists: LocalArtist[] = [];
+  for (const market of SCENE_MARKETS) {
+    const used = new Set<string>();
+    for (let i = 0; i < ARTISTS_PER_MARKET; i++) artists.push(makeLocalArtist(rng, market, year, used));
+  }
+  const st: LocalSceneState = { artists, lastAbsWeek: s.date.absWeek, launches: 0, retirements: 0 };
+  s.localScene = st;
+  return st;
+}
+
+export function localArtistsOf(s: GameState, market: SceneMarketId): LocalArtist[] {
+  return (s.localScene?.artists ?? []).filter((a) => a.market === market);
+}
+
+export function localSceneItem(s: GameState, market: SceneMarketId, rng: Rng, genre?: GenreId): { artist: string; title: string; label: string; genre: GenreId } {
+  const g = genre ?? pickGenre(rng, market, s.date.year);
+  return { artist: rng.pick(SCENE_LABELS[market]), title: rng.pick(SCENE_TITLE_POOLS[market]), label: rng.pick(SCENE_LABEL_POOLS[market]), genre: g };
+}
+
+/* ------------------------------- 每周推演 ------------------------------- */
+
+/** 本地乐坛每周推演：艺人状态起伏、新作发行（跟随市场风向）、新人出道/老将淡出、偶尔发本地新闻 */
+export function simulateLocalScene(s: GameState, rng: Rng): void {
+  const scene = ensureLocalScene(s, rng);
+  const absWeek = s.date.absWeek;
+  const year = s.date.year;
+  if (scene.lastAbsWeek === absWeek) return;
+  scene.lastAbsWeek = absWeek;
+
+  for (const market of SCENE_MARKETS) {
+    let list = scene.artists.filter((a) => a.market === market && a.active);
+    const usedNames = new Set(scene.artists.filter((a) => a.market === market).map((a) => a.name));
+
+    // 1) 热度演化 + 发片
+    for (const a of list) {
+      const last = a.releases[a.releases.length - 1];
+      const age = last ? absWeek - last.absWeek : 999;
+      const wind = marketWindScore(market, a.genre, year);
+      let dh = -0.28;
+      if (age <= 2) dh += 2.6;
+      else if (age <= 8) dh += 0.75;
+      else if (age <= 20) dh -= 0.12;
+      else dh -= 0.32;
+      dh += (wind - 55) / 180; // 风向当红流派艺人涨热更快
+      a.heat = clamp(a.heat + dh + rng.range(-0.4, 0.4), 3, 99);
+      a.peakHeat = Math.max(a.peakHeat, a.heat);
+      // 升档/降档（tier 会缓慢变化）
+      if (a.tier < 3 && a.heat > (a.tier === 2 ? 78 : a.tier === 1 ? 58 : 38) && rng.chance(0.07)) a.tier = (a.tier + 1) as 0 | 1 | 2 | 3;
+      if (a.tier > 0 && a.heat < (a.tier === 3 ? 42 : a.tier === 2 ? 30 : 18) && rng.chance(0.06)) a.tier = (a.tier - 1) as 0 | 1 | 2 | 3;
+
+      // 发片概率：tier 越高越活跃；刚发过片冷却一段时间
+      const gapSingle = a.tier === 3 ? 7 : a.tier === 2 ? 9 : 14;
+      const gapAlbum = a.tier === 3 ? 26 : 38;
+      const lastSingleAge = last && last.kind === 'single' ? age : 999;
+      const lastAlbumAge = (() => { for (let i = a.releases.length - 1; i >= 0; i--) if (a.releases[i].kind === 'album') return absWeek - a.releases[i].absWeek; return 999; })();
+      const pS = (a.tier === 3 ? 0.085 : a.tier === 2 ? 0.06 : a.tier === 1 ? 0.038 : 0.022) * (0.7 + a.heat / 140);
+      if (lastSingleAge >= gapSingle && rng.chance(pS)) {
+        const g = rng.chance(0.62) ? a.genre : pickGenre(rng, market, year);
+        const quality = clamp(rng.gauss() * 12 + 52 + a.tier * 4 + (wind - 50) * 0.06, 20, 94);
+        const hook = clamp(rng.gauss() * 13 + 50 + a.tier * 3 + a.heat * 0.1, 18, 96);
+        const lr: LocalRelease = {
+          id: `lr_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'single', genre: g,
+          absWeek, year, week: s.date.week, power: (0.6 + a.tier * 0.22) * (0.72 + a.heat / 160) * rng.range(0.85, 1.18), quality, hook,
+        };
+        a.releases.push(lr); scene.launches += 1;
+        if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
+        if (a.tier >= 2 && rng.chance(0.22)) {
+          news(s, `🌐 ${localLabel(market, 'newSingle', a.name, lr.title)}`, 'chart', `${a.label} 旗下 ${a.name} 推出新单曲《${lr.title}》，当地热度上升。`, 'world', marketFlag(market));
+        }
+      }
+      const pA = (a.tier === 3 ? 0.035 : a.tier === 2 ? 0.024 : a.tier === 1 ? 0.014 : 0.008) * (0.7 + a.heat / 150);
+      if (lastAlbumAge >= gapAlbum && rng.chance(pA)) {
+        const g = rng.chance(0.7) ? a.genre : pickGenre(rng, market, year);
+        const quality = clamp(rng.gauss() * 11 + 54 + a.tier * 4 + (wind - 50) * 0.06, 22, 95);
+        const lr: LocalRelease = {
+          id: `la_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'album', genre: g,
+          absWeek, year, week: s.date.week, power: (0.62 + a.tier * 0.22) * (0.72 + a.heat / 170) * rng.range(0.85, 1.16), quality, hook: clamp(quality + rng.range(-8, 8), 15, 97),
+        };
+        a.releases.push(lr); scene.launches += 1;
+        if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
+        if (rng.chance(a.tier >= 2 ? 0.5 : 0.25)) {
+          news(s, `💿 ${localLabel(market, 'newAlbum', a.name, lr.title)}`, 'chart', `${a.label} 发行 ${a.name} 的专辑《${lr.title}》。`, 'world', marketFlag(market));
+        }
+        // 热门专辑带动影像 DVD 发行
+        if (year >= 1985 && a.tier >= 1 && rng.chance(0.3)) {
+          const dvd: LocalRelease = {
+            id: `ld_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: `${rng.pick(SCENE_TITLE_POOLS[market])} LIVE`, kind: 'dvd', genre: g,
+            absWeek, year, week: s.date.week, power: lr.power * rng.range(0.42, 0.72), quality: clamp(lr.quality + rng.range(-6, 6), 20, 95), hook: lr.hook,
+          };
+          a.releases.push(dvd);
+        }
+      }
+    }
+
+    // 2) 淡出与新人：本地乐坛持续换代
+    list = scene.artists.filter((a) => a.market === market && a.active);
+    for (const a of list) {
+      const last = a.releases[a.releases.length - 1];
+      const stale = !last || absWeek - last.absWeek > 80;
+      if (stale && a.heat < 13 && rng.chance(0.035)) {
+        a.active = false; scene.retirements += 1;
+        if (rng.chance(0.25)) news(s, `🍂 ${localLabel(market, 'retire', a.name, '')}`, 'info', `${a.name} 与 ${a.label} 合约到期后淡出乐坛。`, 'world', marketFlag(market));
+      }
+    }
+    const activeCount = scene.artists.filter((a) => a.market === market && a.active).length;
+    if (activeCount < ARTISTS_PER_MARKET) {
+      const newcomer = makeLocalArtist(rng, market, year, usedNames, 0, year);
+      newcomer.heat = rng.range(10, 24);
+      scene.artists.push(newcomer);
+      if (rng.chance(0.45)) news(s, `🌱 ${localLabel(market, 'debut', newcomer.name, '')}`, 'info', `新人 ${newcomer.name} 签约 ${newcomer.label}，被视为当地乐坛值得关注的新面孔。`, 'world', marketFlag(market));
+    }
+    // 控制艺人池上限
+    const all = scene.artists.filter((a) => a.market === market);
+    if (all.length > ARTISTS_PER_MARKET * 2) {
+      const drop = all.filter((a) => !a.active).sort((x, y) => x.heat - y.heat);
+      const dropSet = new Set(drop.slice(0, all.length - ARTISTS_PER_MARKET * 2).map((a) => a.id));
+      scene.artists = scene.artists.filter((a) => !dropSet.has(a.id));
+    }
+  }
+}
+
+export function marketFlag(market: SceneMarketId): string {
+  return market === 'us' ? '🇺🇸' : market === 'uk' ? '🇬🇧' : market === 'europe' ? '🇪🇺' : market === 'japan' ? '🇯🇵' : market === 'korea' ? '🇰🇷' : market === 'latam' ? '🌎' : '🌏';
+}
+
+/** 本地语言新闻标题模板（名字与标题用当地语言） */
+function localLabel(market: SceneMarketId, kind: 'newSingle' | 'newAlbum' | 'debut' | 'retire', artist: string, title: string): string {
+  switch (market) {
+    case 'japan':
+      return kind === 'newSingle' ? `日本乐坛：${artist} 新曲《${title}》话题上升` : kind === 'newAlbum' ? `日本乐坛：${artist} 新专辑《${title}》发行` : kind === 'debut' ? `日本乐坛：新人 ${artist} 出道` : `日本乐坛：${artist} 淡出舞台`;
+    case 'korea':
+      return kind === 'newSingle' ? `한국 가요계: ${artist} 신곡 「${title}」 발표` : kind === 'newAlbum' ? `한국 가요계: ${artist} 새 앨범 「${title}」` : kind === 'debut' ? `한국 가요계: 신인 ${artist} 데뷔` : `한국 가요계: ${artist} 활동 중단`;
+    case 'latam':
+      return kind === 'newSingle' ? `Música latina: ${artist} estrena «${title}»` : kind === 'newAlbum' ? `Música latina: ${artist} lanza «${title}»` : kind === 'debut' ? `Música latina: debuta ${artist}` : `Música latina: ${artist} se despide`;
+    case 'europe':
+      return kind === 'newSingle' ? `Europe musicale : ${artist} — « ${title} »` : kind === 'newAlbum' ? `Europe musicale : ${artist} — album « ${title} »` : kind === 'debut' ? `Europe musicale : ${artist} fait ses débuts` : `Europe musicale : ${artist} tire sa révérence`;
+    case 'uk':
+      return kind === 'newSingle' ? `UK charts buzz: ${artist} — “${title}”` : kind === 'newAlbum' ? `UK charts buzz: ${artist} announces “${title}”` : kind === 'debut' ? `UK charts buzz: ${artist} makes a name for itself` : `UK charts buzz: ${artist} bows out`;
+    case 'anz':
+      return kind === 'newSingle' ? `AUS/NZ music: ${artist} drops “${title}”` : kind === 'newAlbum' ? `AUS/NZ music: ${artist} releases “${title}”` : kind === 'debut' ? `AUS/NZ music: ${artist} arrives` : `AUS/NZ music: ${artist} calls it a day`;
+    default:
+      return kind === 'newSingle' ? `US scene: ${artist} drops “${title}”` : kind === 'newAlbum' ? `US scene: ${artist} announces “${title}”` : kind === 'debut' ? `US scene: newcomer ${artist}` : `US scene: ${artist} steps back`;
+  }
+}
+
+/* ------------------------------- 本地榜单计分（供地区榜单调用） ------------------------------- */
+
+/** 本地乐坛单周单位基数（按市场/年代/品类） */
+export function localUnitsBase(market: SceneMarketId, kind: LocalReleaseKind, year: number): number {
+  const refs = refsFor(year);
+  const sc = market === 'us' ? 1 : Math.max(0.06, regionScale(market, year));
+  const baseAlbum = refs.album * 0.5;
+  if (market === 'japan') {
+    if (kind === 'dvd') return baseAlbum * sc * 0.14 * (year < 1998 ? 1.15 : year < 2010 ? 1.25 : 0.72);
+    const eraSingle = year < 1970 ? 0.55 : year < 1980 ? 0.8 : year < 1990 ? 1.1 : year < 2000 ? 1.25 : year < 2010 ? 0.85 : year < 2020 ? 0.72 : 0.66;
+    const eraAlbum = year < 1970 ? 0.6 : year < 1980 ? 0.85 : year < 1990 ? 1.1 : year < 2000 ? 1.25 : year < 2010 ? 0.95 : year < 2020 ? 0.8 : 0.7;
+    return baseAlbum * sc * (kind === 'single' ? 0.42 * eraSingle : 0.55 * eraAlbum);
+  }
+  if (market === 'korea') {
+    const eraAlbum = year < 1985 ? 0.15 : year < 1995 ? 0.3 : year < 2005 ? 0.45 : year < 2012 ? 0.7 : year < 2018 ? 1.5 : 2.2;
+    const eraSingle = year < 1985 ? 0.25 : year < 1995 ? 0.4 : year < 2005 ? 0.62 : year < 2012 ? 0.7 : 0.9;
+    if (kind === 'dvd') return baseAlbum * sc * 0.12;
+    return baseAlbum * Math.max(sc, 0.08) * (kind === 'single' ? 0.3 * eraSingle : 0.4 * eraAlbum);
+  }
+  const eraSingle = year < 1970 ? 0.55 : year < 1985 ? 1.0 : year < 2000 ? 1.15 : year < 2010 ? 0.72 : year < 2018 ? 0.56 : 0.5;
+  const eraAlbum = year < 1970 ? 0.6 : year < 1985 ? 1.0 : year < 2000 ? 1.12 : year < 2010 ? 0.9 : year < 2018 ? 0.72 : 0.64;
+  if (kind === 'dvd') return baseAlbum * sc * 0.13 * (year < 2000 ? 1.1 : year < 2010 ? 1.2 : 0.72);
+  return baseAlbum * sc * (kind === 'single' ? 0.4 * eraSingle : 0.46 * eraAlbum);
+}
+
+/** 某条本地作品在本周的单位数（首周爆发 + 衰减 + 流派风向 × 品质 × 周噪声） */
+export function localReleaseUnits(market: SceneMarketId, lr: LocalRelease, absWeek: number, year: number): number {
+  const age = absWeek - lr.absWeek;
+  const maxAge = lr.kind === 'single' ? 26 : lr.kind === 'dvd' ? 16 : 72;
+  if (age < 0 || age > maxAge) return 0;
+  let decay: number;
+  if (lr.kind === 'single') decay = age === 0 ? 1 : age === 1 ? 0.58 : age === 2 ? 0.4 : Math.pow(0.81, age - 2) * 0.4;
+  else if (lr.kind === 'dvd') decay = age === 0 ? 1 : age === 1 ? 0.46 : Math.pow(0.74, age - 1) * 0.46;
+  else decay = age === 0 ? 1 : age === 1 ? 0.52 : age === 2 ? 0.36 : age <= 8 ? 0.36 * Math.pow(0.93, age - 2) : 0.36 * Math.pow(0.93, 6) * Math.pow(0.975, age - 8);
+  const wind = 0.55 + (marketWindScore(market, lr.genre, year) / 100) * 0.95;
+  const qual = 0.5 + (lr.quality / 100) * 0.65 + (lr.hook / 100) * 0.3;
+  const noise = 0.85 + hash01(lr.id + ':' + absWeek) * 0.3;
+  const base = localUnitsBase(market, lr.kind, year);
+  return Math.max(1, base * lr.power * decay * wind * qual * noise);
+}
+
+/** 最近本地乐坛动态（UI 用，按市场取最近发行的作品） */
+export function localSceneFeed(s: GameState, market: SceneMarketId, limit = 6): { artist: string; label: string; title: string; kind: LocalReleaseKind; genre: GenreId; year: number; week: number; absWeek: number; heat: number }[] {
+  const list = localArtistsOf(s, market);
+  const out: { artist: string; label: string; title: string; kind: LocalReleaseKind; genre: GenreId; year: number; week: number; absWeek: number; heat: number }[] = [];
+  for (const a of list) {
+    for (const r of a.releases) out.push({ artist: a.name, label: a.label, title: r.title, kind: r.kind, genre: r.genre, year: r.year, week: r.week, absWeek: r.absWeek, heat: a.heat });
+  }
+  return out.sort((x, y) => y.absWeek - x.absWeek).slice(0, limit);
+}
+
+/** 本地乐坛当红艺人（UI 用） */
+export function localTopArtists(s: GameState, market: SceneMarketId, limit = 5): LocalArtist[] {
+  return localArtistsOf(s, market).filter((a) => a.active).sort((a, b) => b.heat - a.heat).slice(0, limit);
+}

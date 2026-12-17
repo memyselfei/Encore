@@ -1,0 +1,711 @@
+/* 公司与财务：总部办公室、员工团队、子厂牌矩阵、自动化/托管、事业部财务与现金预测、曲库交易、电台收购、公司目标 */
+import React, { useMemo, useState } from 'react';
+import { useStore, reportResult } from '../../store';
+import { OFFICES, ROLES, ROLE_MAP, IMPRINT_ARCHETYPES } from '../../game/content';
+import type { RoleId } from '../../game/types';
+import { officeDef, rentFor, upgradeCostFor, staffSlotsUsed, feeFor, BOSS_AGENT_CAP } from '../../game/staff';
+import { dollarScale } from '../../game/eras';
+import {
+  upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
+  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy,
+  sellCatalogAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction,
+} from '../../game/actions';
+import { acquisitionTargets } from '../../game/acquisition';
+import { DiscountPanel } from '../DiscountPanel';
+import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyPlusPanels';
+import { FinancePanel } from '../FinancePanel';
+import { catalogValue, canSellCatalog } from '../../game/extras';
+import { forecastCashFlow } from '../../game/forecast';
+import { RADIO_FORMATS } from '../../game/names';
+import { radioStationTaste, radioTasteFor, radioProfile, availableRadioProfiles } from '../../game/radioformats';
+import { GENRE_MAP } from '../../game/genres';
+import { Avatar, Stars, Tabs, Modal, Bar, fmtMoney, fmtNum, fmtFans, StatusBadge } from '../components';
+
+const HEAD_ROLE_META = { icon: '🎨', title: '厂牌主理人', divisionName: '唱片事业部', desc: '子厂牌主理人：负责子厂牌经营，技能星级为旗下匹配定位艺人提供额外作品质量与发行加成。' };
+function roleMeta(role: any) { return (ROLE_MAP as any)[role] ?? HEAD_ROLE_META; }
+
+export function CompanyPage() {
+  const { state, perform, toast } = useStore();
+  const [tab, setTab] = useState('office');
+  const [group, setGroup] = useState('hq');
+  if (!state) return null;
+  const s = state;
+  const GROUPS: { id: string; label: string; icon: string; desc: string; tabs: { id: string; label: string }[] }[] = [
+    { id: 'hq', label: '总部与团队', icon: '🏢', desc: '办公室 / 详细财报 / 团队 / 子厂牌', tabs: [
+      { id: 'office', label: '总部与财务' }, { id: 'finance', label: '详细财报' },
+      { id: 'staff', label: `团队 (${s.staff.length}/${officeDef(s.officeLevel).staffSlots})` }, { id: 'imprints', label: `子厂牌矩阵 (${s.imprints.length}/5)` },
+    ] },
+    { id: 'grow', label: '扩张与营销', icon: '🤝', desc: '并购部 / 选秀 / 全品类折扣', tabs: [
+      { id: 'ma', label: `并购部 (${s.acquisitions?.length ?? 0})` }, { id: 'idol', label: '选秀练习生' }, { id: 'discounts', label: '全品类折扣' },
+    ] },
+    { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '制造外包 / 渠道与平台', tabs: [{ id: 'mfg', label: '制造外包' }, { id: 'channels', label: '渠道与平台' }] },
+    { id: 'auto', label: '自动化', icon: '🤖', desc: '一键托管与各岗位自动化', tabs: [{ id: 'auto', label: '自动化与托管' }] },
+  ];
+  const curGroup = GROUPS.find((g) => g.id === group) ?? GROUPS[0];
+  const selectGroup = (gid: string) => { const g = GROUPS.find((x) => x.id === gid) ?? GROUPS[0]; setGroup(g.id); if (!g.tabs.some((x) => x.id === tab)) setTab(g.tabs[0].id); };
+  const selectTab = (tid: string) => { setTab(tid); const g = GROUPS.find((x) => x.tabs.some((y) => y.id === tid)); if (g) setGroup(g.id); };
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h2>🏢 公司与财务</h2>
+          <div className="sub">按「总部与团队 / 扩张与营销 / 制造与渠道 / 自动化」四组管理公司：升级办公室、雇佣团队、创立子厂牌、并购、制造议价与渠道合约</div>
+        </div>
+        <div className="grow" />
+        <div className="seg">
+          <button className={s.automation.masterAutopilot ? 'on' : ''} onClick={() => { perform((d) => setMasterAutopilot(d, !s.automation.masterAutopilot)); toast(s.automation.masterAutopilot ? '已关闭一键托管：员工仍按各自开关执行' : '一键托管已开启：主管/老板将自动运转基础流程（可在“自动化”页细调）', 'good'); }}>{s.automation.masterAutopilot ? '🤖 一键托管：开' : '🤖 一键托管：关'}</button>
+        </div>
+      </div>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+        {GROUPS.map((g) => (
+          <button key={g.id} className={`btn small ${curGroup.id === g.id ? 'dark' : ''}`} title={g.desc} onClick={() => selectGroup(g.id)}>{g.icon} {g.label}</button>
+        ))}
+      </div>
+      {curGroup.tabs.length > 1 && (
+        <Tabs value={tab} onChange={selectTab} tabs={curGroup.tabs} />
+      )}
+      {curGroup.tabs.length <= 1 && (
+        <div className="section-label" style={{ marginTop: 2 }}>{curGroup.desc}</div>
+      )}
+      {tab === 'office' && <OfficeTab />}
+      {tab === 'finance' && <FinancePanel />}
+      {tab === 'staff' && <StaffTab />}
+      {tab === 'imprints' && <ImprintTab />}
+      {tab === 'ma' && <AcquisitionTab />}
+      {tab === 'discounts' && <DiscountPanel />}
+      {tab === 'mfg' && <ManufacturingPanel />}
+      {tab === 'idol' && <IdolShowPanel />}
+      {tab === 'channels' && <ChannelDealPanel />}
+      {tab === 'auto' && <AutoTab />}
+    </div>
+  );
+}
+
+/* ------------------------------- 总部与财务 ------------------------------- */
+
+function OfficeTab() {
+  const { state, perform } = useStore();
+  const [radioDetail, setRadioDetail] = useState<string | null>(null);
+  const s = state!;
+  const year = s.date.year;
+  const scale = dollarScale(year);
+  const cur = officeDef(s.officeLevel);
+  const next = OFFICES[s.officeLevel + 1];
+  const upCost = upgradeCostFor(s);
+  const rent = rentFor(s);
+  const rep = s.finance.lastWeek;
+  const fc = useMemo(() => forecastCashFlow(s, 8), [s]);
+  const [confirmSell, setConfirmSell] = useState<string | null>(null);
+  const branchCost = Object.values(s.regionOps ?? {}).filter((o) => o.mode === 'branch').length * 0;
+  void branchCost;
+
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="card">
+          <div className="card-title">🏢 办公室与租金</div>
+          <div className="notice">
+            <b style={{ fontSize: 15 }}>{cur.name}</b>（{s.officeLevel + 3} 级中的第 {s.officeLevel + 1} 级）· {cur.desc}
+          </div>
+          <div className="grid g4" style={{ marginTop: 10 }}>
+            <div className="kpi"><div className="k">艺人容量</div><div className="v">{s.artists.length}/{cur.rosterCap}</div></div>
+            <div className="kpi"><div className="k">员工工位</div><div className="v">{staffSlotsUsed(s)}/{cur.staffSlots}</div></div>
+            <div className="kpi"><div className="k">每周租金</div><div className="v">{fmtMoney(rent)}</div></div>
+            <div className="kpi"><div className="k">每周薪资</div><div className="v">{fmtMoney(s.staff.reduce((t, x) => t + x.salary, 0))}</div></div>
+          </div>
+          {next ? (
+            <div style={{ marginTop: 10 }}>
+              <div className="row between"><span className="small">下一级：<b>{next.name}</b>（艺人容量 {next.rosterCap} 组 · 工位 {next.staffSlots} 个 · 周租约 {fmtMoney(next.rentBase * scale)}）</span><button className="btn primary" disabled={s.label.cash < upCost} onClick={() => reportResult(perform((d) => upgradeOfficeAction(d)))}>升级（{fmtMoney(upCost)}）</button></div>
+              <div className="tiny muted" style={{ marginTop: 4 }}>{next.desc} 升级费用与租金随年代通胀调整。</div>
+            </div>
+          ) : <div className="notice good" style={{ marginTop: 10 }}>已经是最高等级的「娱乐帝国」。</div>}
+          <div className="tiny muted" style={{ marginTop: 8 }}>老板亲自直管艺人上限 {BOSS_AGENT_CAP} 组；更多艺人需要雇佣经纪人（每人最多带 3 组）。</div>
+        </div>
+
+        <div className="card">
+          <div className="card-title">📊 上周财务简报（{rep ? `${rep.year} 年第 ${rep.week} 周` : '尚无记录'}）</div>
+          {rep ? (
+            <>
+              <div className="grid g4" style={{ gap: 8 }}>
+                <div className="kpi"><div className="k">总收入</div><div className="v">{fmtMoney(rep.revenueTotal)}</div></div>
+                <div className="kpi"><div className="k">总成本</div><div className="v">{fmtMoney(rep.costTotal)}</div></div>
+                <div className="kpi"><div className="k">净额</div><div className="v" style={{ color: rep.net >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(rep.net)}</div></div>
+                <div className="kpi"><div className="k">期末现金</div><div className="v">{fmtMoney(rep.cashEnd)}</div></div>
+              </div>
+              <div className="grid g2" style={{ gap: 10, marginTop: 10 }}>
+                <div>
+                  <div className="section-label" style={{ marginTop: 0 }}>收入明细</div>
+                  {([
+                    ['唱片销售', rep.salesRevenue], ['流媒体', rep.streamingRevenue], ['经纪/商务', rep.bookingRevenue], ['电台广告', rep.radioAdRevenue],
+                  ] as [string, number][]).map(([k, v]) => <div key={k} className="row between small" style={{ padding: '2px 0' }}><span className="muted">{k}</span><span className="mono">{fmtMoney(v as number)}</span></div>)}
+                </div>
+                <div>
+                  <div className="section-label" style={{ marginTop: 0 }}>成本明细</div>
+                  {([
+                    ['制造/生产', (rep.manufacturing ?? 0) + (rep.production ?? 0)], ['版税', rep.royalties], ['宣传投放', rep.promotion], ['薪资', rep.salaries], ['租金', rep.rent], ['利息', rep.interest], ['其他', rep.otherCosts],
+                  ] as [string, number][]).map(([k, v]) => <div key={k} className="row between small" style={{ padding: '2px 0' }}><span className="muted">{k}</span><span className="mono">{fmtMoney(v as number)}</span></div>)}
+                </div>
+              </div>
+              <div className="section-label">分事业部业绩</div>
+              <table className="plain">
+                <thead><tr><th>事业部</th><th className="right">收入</th><th className="right">成本</th><th className="right">利润</th></tr></thead>
+                <tbody>
+                  {([['management', '经纪事业部'], ['label', '唱片事业部'], ['corporate', '集团总部']] as const).map(([k, name]) => (
+                    <tr key={k}><td>{name}</td><td className="right mono">{fmtMoney(rep.divisions[k].revenue)}</td><td className="right mono">{fmtMoney(rep.divisions[k].costs)}</td><td className="right mono" style={{ color: rep.divisions[k].profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(rep.divisions[k].profit)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              {rep.notes.length > 0 && <div className="col" style={{ gap: 4, marginTop: 8 }}>{rep.notes.map((n, i) => <div key={i} className="notice small" style={{ padding: '5px 8px' }}>{n}</div>)}</div>}
+            </>
+          ) : <div className="empty">推进一周后这里会出现详细的财务简报。</div>}
+        </div>
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr' }}>
+        <div className="card">
+          <div className="card-title">🔮 未来 8 周现金预测（预测师）<span className="more">已承诺支出 {fmtMoney(fc.committedOut)} · 预期入账 {fmtMoney(fc.expectedIn)}</span></div>
+          {fc.warnings.map((w, i) => <div key={i} className="notice warn small" style={{ marginBottom: 5 }}>{w}</div>)}
+          <table className="plain">
+            <thead><tr><th>周</th><th className="right">预计流入</th><th className="right">预计流出</th><th className="right">净额</th><th className="right">期末现金</th><th>备注</th></tr></thead>
+            <tbody>{fc.rows.map((r) => <tr key={r.offset}><td>+{r.offset} 周</td><td className="right mono">{fmtMoney(r.inflow)}</td><td className="right mono">{fmtMoney(r.outflow)}</td><td className="right mono" style={{ color: r.net >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(r.net)}</td><td className="right mono b" style={{ color: r.cash < 0 ? 'var(--bad)' : undefined }}>{fmtMoney(r.cash)}</td><td className="tiny muted">{r.note}</td></tr>)}</tbody>
+          </table>
+          <div className="tiny muted" style={{ marginTop: 6 }}>现金为负会按周计息 1.5%（有上限），非沙盒模式下现金跌破按年代通胀调整后的破产线会宣告破产。</div>
+        </div>
+        <div className="card">
+          <div className="card-title">📡 美国电台集团收购 <span className="more">电台只在美国市场存在（K/W 呼号 · 美国各广播区域）· 最多持有 3 家，同档位不可重复</span></div>
+          {s.radioMarket.owned.length > 0 && <div className="col" style={{ gap: 6, marginBottom: 8 }}>{s.radioMarket.owned.map((o) => { const rt = radioStationTaste(o); return (<div key={o.id} className="notice good small"><div className="row wrap" style={{ gap: 6 }}><span className="grow">📻 已持有：<b>{o.name}</b>（{o.tierName}{o.format ? ` · ${o.format}` : ''}）· 每周广告净收入 {fmtMoney(o.weeklyAdIncome)} · 旗下在宣作品电台听众保底 +{(o.tier + 1) * 6}%</span><button className="btn tiny" onClick={() => setRadioDetail(o.id)}>📋 详情</button></div><div className="tiny" style={{ marginTop: 2 }}><span className="good">❤️ 喜欢：{rt.likes.map((g) => GENRE_MAP[g]?.name ?? g).join('、') || '—'}</span> · <span className="bad">💔 不喜欢：{rt.dislikes.map((g) => GENRE_MAP[g]?.name ?? g).join('、') || '—'}</span></div></div>); })}</div>}
+          {s.radioMarket.offers.length === 0 && <div className="empty">目前没有美国电台集团求售。提升厂牌声望与现金后，会陆续有电台集团主动报价。</div>}
+          {s.radioMarket.offers.map((o) => (
+            <div key={o.id} className="list-row">
+              <div className="grow"><b className="small">{o.name} <span className="chip">{o.tierName}</span>{o.format && <span className="chip blue">{o.format}</span>}</b><div className="tiny muted">{o.formatDesc ? `${o.formatDesc} · ` : ''}收购价约 {fmtMoney(o.price, false)} · 每周广告净收入 {fmtMoney(o.weeklyAdIncome)} · 回报期约 {Math.round(o.price / Math.max(1, o.weeklyAdIncome))} 周 · 旗下作品电台听众 +{(o.tier + 1) * 6}%</div><div className="tiny" style={{ marginTop: 2 }}>{(() => { const rt = radioStationTaste(o); return <><span className="good">❤️ 喜欢：{rt.likes.map((g) => GENRE_MAP[g]?.name ?? g).join('、') || '—'}</span> · <span className="bad">💔 不喜欢：{rt.dislikes.map((g) => GENRE_MAP[g]?.name ?? g).join('、') || '—'}</span></>; })()}</div></div>
+              <span className="row" style={{ gap: 5 }}><button className="btn small ghost" onClick={() => setRadioDetail(o.id)}>📋 详情</button><button className="btn small primary" disabled={s.label.cash < o.price || s.radioMarket.owned.some((x) => x.tier === o.tier)} onClick={() => reportResult(perform((d) => buyRadioGroupAction(d, o.id)))}>{s.radioMarket.owned.some((x) => x.tier === o.tier) ? '同档已持有' : '收购'}</button></span>
+            </div>
+          ))}
+          <details style={{ marginTop: 8 }}>
+            <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>📻 全美电台分类一览（{s.date.year} 年存在 {availableRadioProfiles(s.date.year).length} 类 / 共 {RADIO_FORMATS.length} 类 · 随年代出现/消失 · 点击展开）</summary>
+            <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>
+              {availableRadioProfiles(s.date.year).map((p) => <span key={p.name} className="chip" style={{ fontSize: 10.5 }} title={`${p.desc}（${p.audience}）`}>{p.name}</span>)}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 4 }}>电台只在美国市场存在，且分类随现实年代出现/消失（例如 80 年代没有嘻哈电台、EDM 电台与 Americana 电台；大乐队电台到 60 年代初就退出历史舞台；合成器流行电台 70 年代末出现）。收购邀约只会使用当年存在的分类；全美电台只在美国计分，其他市场只做销量、巡演与地区营销。</div>
+          </details>
+        </div>
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr' }}>
+        <div className="card">
+          <div className="card-title">💼 曲库交易（Catalog Sale）<span className="more">按作品收入 / 认证 / 历史总榜 / 名气 / 死忠估值</span></div>
+          {s.artists.length === 0 && <div className="empty">还没有签约艺人。</div>}
+          {s.artists.map((a) => {
+            const chk = canSellCatalog(s, a.id);
+            const val = catalogValue(s, a.id);
+            return (
+              <div key={a.id} className="list-row">
+                <Avatar look={a.look} size={36} />
+                <div className="grow"><b className="small">{a.name}</b> <StatusBadge artist={a} small /><div className="tiny muted">曲库估值 <b className="mono">{fmtMoney(val, false)}</b>{chk.ok ? '' : ` · ${chk.reason}`}</div></div>
+                {confirmSell === a.id ? (
+                  <div className="row" style={{ gap: 4 }}>
+                    <button className="btn tiny ghost" onClick={() => setConfirmSell(null)}>再想想</button>
+                    <button className="btn tiny primary" onClick={() => { const r = perform((d) => sellCatalogAction(d, a.id)); setConfirmSell(null); reportResult(r); }}>确认出售（税前 {fmtMoney(val)}）</button>
+                  </div>
+                ) : <button className="btn small" disabled={!chk.ok} onClick={() => setConfirmSell(a.id)}>出售曲库</button>}
+              </div>
+            );
+          })}
+          <div className="notice" style={{ marginTop: 8 }}>出售后一次性拿到巨额现金，但这些作品之后的销售收入全部归买方（公司收入归 0），且不再计入地区榜。适合现金吃紧或想套现转型时使用。</div>
+        </div>
+
+        <div className="card">
+          <div className="card-title">🎯 公司目标与成就</div>
+          {[
+            { label: '厂牌声望达到 16（可创立子厂牌）', done: s.label.fame >= 16 },
+            { label: '签下 3 组艺人', done: s.artists.length >= 3 || s.alumni.length + s.artists.length >= 3 },
+            { label: '发行第一张作品', done: s.releases.some((r) => r.launched) },
+            { label: '拿到首支冠军单曲', done: s.records.no1Singles.length > 0 },
+            { label: '拿到首张冠军专辑', done: s.records.no1Albums.length > 0 },
+            { label: '累计获得 10 首 Top 10 单曲', done: s.records.top10Singles >= 10 },
+            { label: '公司现金突破 $1,000,000', done: s.label.cash >= 1_000_000 },
+            { label: '升级到「唱片大厦」或更高办公室', done: s.officeLevel >= 3 },
+            { label: '拥有自己的子厂牌', done: s.imprints.length >= 2 },
+            { label: '在海外设立合作或分公司', done: Object.keys(s.regionOps ?? {}).length > 0 },
+            { label: '旗下作品登顶日本 O 榜或韩国销量榜', done: (s.regionCharts ?? []).some((sn) => sn.entries.some((e) => e.isPlayer && e.pos === 1)) },
+          ].map((g, i) => (
+            <div key={i} className="list-row" style={{ padding: '6px 0' }}><span>{g.done ? '✅' : '⬜'}</span><span className={`grow small ${g.done ? 'good' : 'muted'}`}>{g.label}</span></div>
+          ))}
+          <div className="hr-dashed" />
+          <div className="kv">
+            <span className="k">累计总收入 / 总成本</span><span className="v">{fmtMoney(s.label.totalRevenue)} / {fmtMoney(s.label.totalCosts)}</span>
+            <span className="k">历史总销量</span><span className="v">{fmtNum(s.label.totalUnits)}</span>
+            <span className="k">累计冠军单曲 / 专辑</span><span className="v">{s.records.no1Singles.length} 首 / {s.records.no1Albums.length} 张</span>
+            <span className="k">获奖总数</span><span className="v">{s.records.awards.length} 项</span>
+          </div>
+        </div>
+      </div>
+      {radioDetail && (() => {
+        const offer = s.radioMarket.offers.find((x) => x.id === radioDetail);
+        const owned = s.radioMarket.owned.find((x) => x.id === radioDetail);
+        const st: any = offer ?? owned;
+        if (!st) return null;
+        const rt = radioStationTaste(st);
+        const prof = radioProfile(st.format);
+        const isOwned = !!owned;
+        const allLikes = rt.likes.length ? rt.likes : (prof?.likes ?? []);
+        const allDislikes = rt.dislikes.length ? rt.dislikes : (prof?.dislikes ?? []);
+        return (
+          <Modal title={<span className="row" style={{ gap: 8 }}><span style={{ fontSize: 24 }}>📻</span><span>{st.name}</span></span>}
+            sub={`${st.tierName} · ${st.format ?? '分类未标注'} · ${st.dial ?? 'FM'} · ${isOwned ? '自有电台' : '收购邀约'}`} icon="" size="wide" onClose={() => setRadioDetail(null)}
+            footer={<><div className="grow small muted">电台只在美国市场存在；自有电台的喜欢/不喜欢会实际作用于旗下作品（每 1 家喜欢 +5% 电台听众 / momentum +0.02；不喜欢 -6% / -0.025）。</div>{!isOwned && <button className="btn primary" disabled={s.label.cash < st.price || s.radioMarket.owned.some((x: any) => x.tier === st.tier)} onClick={() => { if (confirm(`以 ${fmtMoney(st.price)} 收购「${st.name}」？`)) { const r = perform((d) => buyRadioGroupAction(d, st.id)); reportResult(r); setRadioDetail(null); } }}>{s.radioMarket.owned.some((x: any) => x.tier === st.tier) ? '同档已持有' : `收购（${fmtMoney(st.price, false)}）`}</button>}<button className="btn ghost" onClick={() => setRadioDetail(null)}>关闭</button></>}>
+            <div className="grid g4" style={{ gap: 8, marginBottom: 10 }}>
+              <div className="kpi"><div className="k">{isOwned ? '已持有电台' : '收购价'}</div><div className="v">{isOwned ? `${st.tierName}` : fmtMoney(st.price, false)}</div><div className="s">{isOwned ? `${s.startYear + Math.floor((owned?.acquiredAbsWeek ?? 0) / 52)} 年收购（第 ${owned?.acquiredAbsWeek ?? 0} 周）` : `回报期约 ${Math.round(st.price / Math.max(1, st.weeklyAdIncome))} 周`}</div></div>
+              <div className="kpi"><div className="k">每周广告净收入</div><div className="v">{fmtMoney(st.weeklyAdIncome, false)}</div><div className="s">自动计入公司每周收入</div></div>
+              <div className="kpi"><div className="k">旗下作品电台听众保底</div><div className="v">+{(st.tier + 1) * 6}%</div><div className="s">档位 {st.tier + 1} 级保底与 momentum 目标提升</div></div>
+              <div className="kpi"><div className="k">电台分类</div><div className="v" style={{ fontSize: 13 }}>{st.format ?? '—'}</div><div className="s">{prof?.group ?? '综合'}类</div></div>
+            </div>
+            <div className="card flat" style={{ padding: 12, marginBottom: 10 }}>
+              <div className="card-title" style={{ fontSize: 15 }}>📡 电台定位</div>
+              <div className="small" style={{ lineHeight: 1.65 }}>{st.formatDesc ?? prof?.desc ?? '综合广播电台。'}</div>
+              {prof && <div className="tiny muted" style={{ marginTop: 4 }}>受众画像：{prof.audience} · 代表频段：{prof.name}{prof.name !== st.format ? `（档案：${prof.short}）` : ''}</div>}
+            </div>
+            <div className="grid g2" style={{ gap: 10, marginBottom: 10 }}>
+              <div className="card flat" style={{ padding: 12 }}>
+                <div className="card-title" style={{ fontSize: 15 }}>❤️ 喜欢 / 💔 不喜欢</div>
+                <div className="section-label" style={{ marginTop: 0 }}>喜欢的曲风（播放更积极）</div>
+                <div className="row wrap" style={{ gap: 5 }}>{allLikes.map((g) => <span key={g} className="chip green">{GENRE_MAP[g]?.name ?? g}</span>)}</div>
+                <div className="section-label">不喜欢的曲风（较少播放）</div>
+                <div className="row wrap" style={{ gap: 5 }}>{allDislikes.map((g) => <span key={g} className="chip red">{GENRE_MAP[g]?.name ?? g}</span>)}</div>
+              </div>
+              <div className="card flat" style={{ padding: 12 }}>
+                <div className="card-title" style={{ fontSize: 15 }}>🎤 旗下艺人契合度</div>
+                {s.artists.length === 0 && <div className="tiny muted">还没有签约艺人。</div>}
+                {s.artists.map((a) => {
+                  const fit = radioTasteFor(st, a.genre);
+                  const label = fit === 'like' ? '❤️ 喜欢 · 电台听众 +5%/家、momentum +0.02' : fit === 'dislike' ? '💔 不喜欢 · 电台听众 -6%/家、momentum -0.025' : '😐 中立 · 不偏好也不排斥';
+                  return <div key={a.id} className="list-row" style={{ padding: '4px 0' }}><Avatar look={a.look} size={24} /><div className="grow small"><b>{a.name}</b> <span className="muted tiny">{GENRE_MAP[a.genre]?.name ?? a.genre}</span></div><span className={`chip ${fit === 'like' ? 'green' : fit === 'dislike' ? 'red' : ''}`} title={label}>{label}</span></div>;
+                })}
+                <div className="tiny muted" style={{ marginTop: 6 }}>以上偏好只在你已持有的自有电台中生效；未收购的邀约仅作为购买前的参考。</div>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
+    </div>
+  );
+}
+
+/* ------------------------------- 员工团队 ------------------------------- */
+
+function StaffTab() {
+  const { state, perform } = useStore();
+  const s = state!;
+  const year = s.date.year;
+  const slots = officeDef(s.officeLevel).staffSlots;
+  const [focus, setFocus] = useState<RoleId | ''>('');
+  const cands = s.staffCandidates;
+  const staffByRole = (role: RoleId) => s.staff.filter((x) => x.role === role);
+  const enabledByRole = (role: RoleId) => s.staff.some((x) => x.role === role && x.enabled);
+  const roleState = (role: RoleId): { label: string; cls: string } => {
+    if (enabledByRole(role)) return { label: '在岗运转中', cls: 'green' };
+    if (staffByRole(role).length > 0) return { label: '已雇佣·未启用', cls: '' };
+    if (s.automation.masterAutopilot) return { label: '空缺 · 老板托管代管基础流程', cls: 'gold' };
+    return { label: '空缺 · 未托管（需老板亲自操作）', cls: 'red' };
+  };
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <div className="card">
+        <div className="row wrap between">
+          <div className="card-title" style={{ margin: 0 }}>🧑‍💼 岗位与职责 <span className="more">工位 {s.staff.length}/{slots} · 每周薪资合计 {fmtMoney(s.staff.reduce((t, x) => t + x.salary, 0))}</span></div>
+          <div className="row wrap">
+            <select className="input small" style={{ padding: '5px 8px' }} value={focus} onChange={(e) => setFocus(e.target.value as any)}>
+              <option value="">人才市场：不限岗位</option>
+              {ROLES.map((r) => <option key={r.id} value={r.id}>重点寻找：{r.title}（{r.id === 'head' ? '创立子厂牌需要' : r.id === 'manager' ? '带更多艺人需要' : ''}）</option>)}
+            </select>
+            <button className="btn small primary" onClick={() => reportResult(perform((d) => refreshStaffCandidatesAction(d, focus || undefined)))}>🔄 刷新人才市场（${Math.round(400 * dollarScale(year)).toLocaleString()}）</button>
+          </div>
+        </div>
+        <div className="grid g4" style={{ gap: 9, marginTop: 10 }}>
+          {ROLES.map((r) => {
+            const st = roleState(r.id);
+            const mine = staffByRole(r.id);
+            return (
+              <div key={r.id} className="card flat" style={{ padding: '9px 11px', background: 'var(--card-2)' }}>
+                <div className="row between"><b className="small">{r.icon} {r.title}</b><span className={`chip ${st.cls}`}>{st.label}</span></div>
+                <div className="tiny muted" style={{ marginTop: 3 }}>{r.divisionName} · {r.desc}</div>
+                {mine.length > 0 && <div className="tiny" style={{ marginTop: 4 }}>{mine.map((m) => <div key={m.id}>• {m.name} <Stars n={m.skill} size={10} />（{fmtMoney(m.salary, false)}/周{!m.enabled ? ' · 已停用' : ''}）{m.role === 'manager' ? ` · 带 ${m.assignedArtistIds?.length ?? 0}/3 组` : ''}{m.role === 'head' ? ` · 负责 ${s.imprints.find((i) => i.headStaffId === m.id)?.name ?? '未分配'}` : ''}</div>)}</div>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">💼 在岗员工（{s.staff.length} 人）</div>
+        {s.staff.length === 0 && <div className="empty">还没有雇佣任何员工。没有主管时，可以开启「一键托管」由老板亲自按基础流程自动运转；或从下方人才市场雇佣 1–5 星的专业人才。</div>}
+        {s.staff.map((m) => {
+          const rd = roleMeta(m.role);
+          return (
+            <div key={m.id} className="list-row" style={{ alignItems: 'flex-start' }}>
+              <Avatar look={m.look} size={40} />
+              <div className="grow">
+                <div className="row wrap" style={{ gap: 6 }}><b>{m.name}</b><span className="chip">{rd.icon} {rd.title}</span><Stars n={m.skill} size={11} /><span className="chip gold">{fmtMoney(m.salary, false)} / 周</span>{m.trait && <span className="chip purple">{m.trait}</span>}{m.specialtyGenre && <span className="chip">擅长 {GENRE_MAP[m.specialtyGenre]?.name}</span>}{m.style && <span className="chip">{m.style}</span>}</div>
+                <div className="tiny muted">{m.bio}</div>
+                {m.role === 'manager' && <div className="tiny muted">名下艺人：{(m.assignedArtistIds ?? []).map((id) => s.artists.find((a) => a.id === id)?.name).filter(Boolean).join('、') || '暂无'}（容量 {m.assignedArtistIds?.length ?? 0}/3）</div>}
+              </div>
+              <label className="row small" style={{ gap: 4, cursor: 'pointer' }}><input type="checkbox" checked={m.enabled} onChange={(e) => perform((d) => toggleStaffEnabled(d, m.id, e.target.checked))} /> 启用</label>
+              <button className="btn small ghost" onClick={() => { if (confirm(`确定解雇 ${m.name} 吗？将支付 2 周薪资作为遣散费。`)) reportResult(perform((d) => fireStaffAction(d, m.id))); }}>解雇</button>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="card">
+        <div className="card-title">🎓 人才市场候选人 <span className="more">雇佣需支付签约金 + 每周薪资；星级越高加成越强</span></div>
+        {cands.length === 0 && <div className="empty">人才市场暂时没有候选人，点击上方「刷新人才市场」寻找。想创立子厂牌时请重点寻找「厂牌主理人」。</div>}
+        <div className="grid g2" style={{ gap: 10 }}>
+          {cands.map((c) => {
+            const rd = roleMeta(c.role);
+            const hc = c.role === 'head' && cands.filter((x) => x.role === 'head').length === 1;
+            return (
+              <div key={c.id} className="card flat" style={{ padding: '10px 12px', background: 'var(--card-2)' }}>
+                <div className="row top" style={{ gap: 10 }}>
+                  <Avatar look={c.look} size={44} />
+                  <div className="grow">
+                    <div className="row wrap" style={{ gap: 5 }}><b>{c.name}</b><span className="chip">{rd.icon} {rd.title}</span><Stars n={c.skill} /></div>
+                    <div className="tiny muted" style={{ marginTop: 2 }}>{c.bio}</div>
+                    <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
+                      <span className="chip gold">签约金 {fmtMoney(c.fee, false)}</span><span className="chip">周薪 {fmtMoney(c.salary, false)}</span>
+                      {c.trait && <span className="chip purple">{c.trait}</span>}{c.specialtyGenre && <span className="chip">擅长 {GENRE_MAP[c.specialtyGenre]?.name}</span>}{c.style && <span className="chip">{c.style}</span>}
+                      {c.role === 'manager' && <span className="chip green">可带 3 组艺人</span>}
+                      {hc && <span className="chip blue">唯一主理人候选：可用于创立子厂牌</span>}
+                    </div>
+                  </div>
+                  <button className="btn small primary" disabled={s.staff.length >= slots || s.label.cash < c.fee} title={s.staff.length >= slots ? '工位已满，请升级办公室' : ''} onClick={() => reportResult(perform((d) => hireStaffAction(d, c.id)))}>{s.staff.length >= slots ? '工位已满' : '雇佣'}</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------- 子厂牌矩阵 ------------------------------- */
+
+function ImprintTab() {
+  const { state, perform, openModal } = useStore();
+  const s = state!;
+  const [showCreate, setShowCreate] = useState(false);
+  const canCreate = s.imprints.length < 5;
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <div className="row wrap between">
+        <div className="small muted">最多拥有 5 个厂牌（主厂牌 + 4 个子厂牌）。子厂牌可定位单一流派或混合流派（如 摇滚×民谣、流行×嘻哈）：把对应流派艺人划入即可获得<b>作品质量 +4、发行/宣传 +6%</b> 加成；厂牌主理人星级再叠加额外加成。创立子厂牌需要：办公室 ≥ 小型办公室、厂牌声望 ≥ 16、启动费 + 一位「厂牌主理人」候选人（并占用一个工位）。</div>
+        <button className="btn primary" disabled={!canCreate} onClick={() => setShowCreate(true)}>{!canCreate ? '厂牌数量已满（5/5）' : '＋ 创立新子厂牌'}</button>
+      </div>
+      <div className="grid g2">
+        {s.imprints.map((imp) => {
+          const head = imp.headStaffId ? s.staff.find((x) => x.id === imp.headStaffId) : null;
+          const artists = s.artists.filter((a) => (a.imprintId ?? s.imprints[0].id) === imp.id);
+          const heads = s.staff.filter((x) => x.role === 'head');
+          return (
+            <div key={imp.id} className="card" style={{ borderTop: `4px solid ${imp.color}` }}>
+              <div className="row between">
+                <div><div className="artist-name" style={{ fontSize: 18 }}>{imp.name} {imp.isMain && <span className="chip">主厂牌</span>}</div><div className="tiny muted">{imp.archetype} · {imp.createdYear} 年创立 · {imp.desc}</div></div>
+                <div className="right"><div className="chip" style={{ background: imp.color + '22', color: imp.color }}>{imp.focus === 'hits' ? '金曲导向' : imp.focus === 'artistic' ? '艺术口碑' : imp.focus === 'scouting' ? '新星挖掘' : '均衡经营'}</div></div>
+              </div>
+              <div className="row wrap" style={{ gap: 5, marginTop: 8 }}>
+                {imp.specialties.map((g) => <span key={g} className="chip">{GENRE_MAP[g]?.name} 专属</span>)}
+                <span className="chip gold">匹配作品质量 +4 · 发行 +6%{head ? ` · 主理人加成 ★${head.skill}` : ''}</span>
+              </div>
+              {!imp.isMain && (
+                <div className="field" style={{ marginTop: 8 }}>
+                  <label>厂牌主理人（主理人星级会给该厂牌匹配流派艺人额外加成）</label>
+                  <select className="input" value={imp.headStaffId ?? ''} onChange={(e) => { const v = e.target.value || null; if (v) reportResult(perform((d) => assignHeadToImprintAction(d, imp.id, v))); }}>
+                    <option value="">{head ? `${head.name}（当前）` : '老板兼管（无主理人加成）'}</option>
+                    {heads.map((h) => <option key={h.id} value={h.id}>{h.name} ★{h.skill}（当前负责：{s.imprints.find((i) => i.headStaffId === h.id)?.name ?? '无'}）</option>)}
+                  </select>
+                </div>
+              )}
+              <div className="section-label">旗下艺人（{artists.length} 组）</div>
+              {artists.length === 0 && <div className="tiny muted">还没有艺人。</div>}
+              {artists.map((a) => {
+                const match = imp.specialties.includes(a.genre);
+                return (
+                  <div key={a.id} className="list-row" style={{ padding: '5px 0' }}>
+                    <Avatar look={a.look} size={28} />
+                    <div className="grow small"><b>{a.name}</b> <span className="muted">{GENRE_MAP[a.genre]?.name}</span> {match ? <span className="chip green">流派契合 ✓</span> : <span className="chip">非定位流派</span>}</div>
+                    <select className="input small" style={{ padding: '2px 6px', fontSize: 11.5 }} value={imp.id} onChange={(e) => reportResult(perform((d) => setArtistImprint(d, a.id, e.target.value)))}>
+                      {s.imprints.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                  </div>
+                );
+              })}
+              {artists.length === 0 && s.artists.length > 0 && (
+                <div className="row wrap" style={{ gap: 5 }}>{s.artists.map((a) => <button key={a.id} className="btn tiny" onClick={() => reportResult(perform((d) => setArtistImprint(d, a.id, imp.id)))}>划入 {a.name}</button>)}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {showCreate && <ImprintCreateModal onClose={() => setShowCreate(false)} />}
+    </div>
+  );
+}
+
+function ImprintCreateModal({ onClose }: { onClose: () => void }) {
+  const { state, perform } = useStore();
+  const s = state!;
+  const [archId, setArchId] = useState(IMPRINT_ARCHETYPES[0].id);
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(IMPRINT_ARCHETYPES[0].color);
+  const [focus, setFocus] = useState<'balanced' | 'hits' | 'artistic' | 'scouting'>('balanced');
+  const headCands = s.staffCandidates.filter((c) => c.role === 'head');
+  const [headId, setHeadId] = useState(headCands[0]?.id ?? '');
+  const arch = IMPRINT_ARCHETYPES.find((x) => x.id === archId) ?? IMPRINT_ARCHETYPES[0];
+  const scale = dollarScale(s.date.year);
+  const launchCost = Math.round(((s.imprints.length === 1 ? 120000 : s.imprints.length === 2 ? 190000 : 280000) * scale) / 1000) * 1000;
+  const head = headCands.find((c) => c.id === headId);
+  const total = launchCost + (head?.fee ?? 0);
+  const slots = officeDef(s.officeLevel).staffSlots;
+  const blockers: string[] = [];
+  if (s.officeLevel < 1) blockers.push('办公室未达到「小型办公室」');
+  if (s.label.fame < 16) blockers.push(`厂牌声望不足 16（当前 ${Math.round(s.label.fame)}）`);
+  if (s.staff.length >= slots) blockers.push(`工位已满（${slots}/${slots}），请先升级办公室或解雇员工`);
+  if (!head) blockers.push('缺少主理人候选人：请到「团队」刷新人才市场并重点寻找「厂牌主理人」');
+  if (s.label.cash < total) blockers.push('现金不足以支付启动费 + 主理人签约金');
+  const submit = () => {
+    const res = perform((d) => createImprintAction(d, { name: name.trim(), color, archetypeId: archId, headCandidateId: headId, focus }) as any);
+    if (reportResult(res)) onClose();
+  };
+  return (
+    <Modal title="🎨 创立新子厂牌" sub={`启动费 ${fmtMoney(launchCost)} + 主理人签约金 ${fmtMoney(head?.fee ?? 0)} = 合计 ${fmtMoney(total)}`} icon="🎨" size="wide" onClose={onClose}
+      footer={<><div className="grow small muted">{blockers.length ? blockers.join('；') : `子厂牌定位：${arch.name}（${arch.specialties.map((g) => GENRE_MAP[g]?.name).join(' × ')}）`}</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={blockers.length > 0} onClick={submit}>成立子厂牌</button></>}>
+      <div className="col">
+        <div className="grid g2">
+          <div className="field"><label>子厂牌名称</label><input className="input" value={name} maxLength={14} placeholder="例如：霓虹声浪 / 南区街头" onChange={(e) => setName(e.target.value)} /></div>
+          <div className="field"><label>品牌主色</label><div className="row wrap" style={{ gap: 6 }}>{['#b3322b', '#2d466e', '#1f7a75', '#6d3f99', '#d39a2c', '#2f8f5b', '#d6538f', '#8a3b2e', '#2f8f9d'].map((c) => <span key={c} className={`swatch ${color === c ? 'sel' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />)}</div></div>
+        </div>
+        <div>
+          <div className="section-label">定位流派（单一或混合）</div>
+          <div className="grid g4" style={{ gap: 7 }}>
+            {IMPRINT_ARCHETYPES.map((a) => (
+              <button key={a.id} className={`pick-card ${archId === a.id ? 'sel' : ''}`} style={{ padding: '7px 9px', borderTop: `3px solid ${a.color}` }} onClick={() => { setArchId(a.id); setColor(a.color); }}>
+                <div className="pick-title" style={{ fontSize: 12.5 }}>{a.name}</div>
+                <div className="pick-desc" style={{ fontSize: 11 }}>{a.specialties.map((g) => GENRE_MAP[g]?.name).join(' × ')}<br />{a.desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid g2">
+          <div className="field"><label>经营风格</label>
+            <div className="seg">
+              {([['balanced', '均衡经营'], ['hits', '金曲导向'], ['artistic', '艺术口碑'], ['scouting', '新星挖掘']] as const).map(([id, label]) => <button key={id} className={focus === id ? 'on' : ''} onClick={() => setFocus(id)}>{label}</button>)}
+            </div>
+          </div>
+          <div className="field"><label>主理人（来自人才市场的主理人候选人；创立后占用 1 个工位）</label>
+            <select className="input" value={headId} onChange={(e) => setHeadId(e.target.value)}>
+              {headCands.length === 0 && <option value="">暂无主理人候选人——请先到「团队」刷新人才市场</option>}
+              {headCands.map((c) => <option key={c.id} value={c.id}>{c.name} ★{c.skill} · {c.trait} · 签约金 {fmtMoney(c.fee, false)} · 周薪 {fmtMoney(c.salary, false)}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="notice">匹配该定位的旗下艺人进入子厂牌后：作品质量 +4、发行/宣传 +6%；主理人技能星级再提供额外加成。可在艺人档案或本页随时调整艺人归属。</div>
+        {blockers.length > 0 && <div className="notice warn">{blockers.map((b) => <div key={b}>• {b}</div>)}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------- 自动化与托管 ------------------------------- */
+
+function AutoTab() {
+  const { state, perform, toast } = useStore();
+  const s = state!;
+  const a = s.automation;
+  const scale = dollarScale(s.date.year);
+  const set = (patch: Partial<typeof a>) => perform((d) => setAutomation(d, patch as any));
+  const roles = ROLES.filter((r) => r.id !== 'head');
+  const onCount = [a.managerEnabled, a.bookingEnabled, a.promoEnabled, a.productionEnabled, a.releaseEnabled, a.financeEnabled].filter(Boolean).length;
+  const budget = a.weeklyPromoBudget;
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <div className="card" style={{ borderColor: a.masterAutopilot ? 'rgba(46,125,91,.5)' : undefined }}>
+        <div className="row between wrap">
+          <div>
+            <div className="card-title" style={{ marginBottom: 4 }}>🤖 一键托管（Master Autopilot）</div>
+            <div className="small muted">没有雇佣主管时，老板也会按基础流程自动运转：自动立项、排期发行、维护宣传、接安全通告与续约、经营人脉……开启后所有安全项自动处理，只把需要拍板的事件留给你。可独立关闭下面任一权责开关。</div>
+          </div>
+          <button className={`btn big ${a.masterAutopilot ? 'teal' : 'primary'}`} onClick={() => { perform((d) => setMasterAutopilot(d, !a.masterAutopilot)); toast(a.masterAutopilot ? '已关闭一键托管' : '一键托管已开启！', 'good'); }}>{a.masterAutopilot ? '✅ 托管运行中 · 点击关闭' : '开启一键托管'}</button>
+        </div>
+      </div>
+
+      <div className="grid g2">
+        <div className="card">
+          <div className="card-title">权责开关（已开启 {onCount} / 6）· 有对应主管在岗时由主管执行，空缺时可托管代管</div>
+          {[
+            ['managerEnabled', '🧑‍💼 经纪人：艺人日常排期与身心照料', '按艺人方针自动安排休整 / 创作 / 排练 / 宣传，化解情绪与健康类事件，降低压力累积。'],
+            ['bookingEnabled', '🤵 商务经纪：自动接洽商务通告', '按最低周报酬门槛自动筛选并接下报酬达标的商务通告（仅全合约/经纪约艺人）；开启自动巡演时安排巡演。'],
+            ['promoEnabled', '📣 宣传主管：自动维护渠道投放', '在每周宣传预算上限内自动维护各渠道投放强度，按年代与打单阶段切换主攻阵地，收尾停投避免无效烧钱。'],
+            ['productionEnabled', '🎚️ 规划经理人（制作主管）：为艺人自动立项', '为开启「自动企划」的艺人自动启动新企划：所有支出都是公司的钱，但经理人只拿到每张企划的一笔预算，必须在预算内精打细算挑制作人/录音棚组合——超预算就不开新企划。'],
+            ['releaseEnabled', '📅 发行主管：自动排期与长线打单', '为完成的项目自动筹备发行；专辑先打先行曲、择机发专辑、持续打后续单曲；1999–2012 自动采用电台预热择机上架。'],
+            ['financeEnabled', '🧮 财务总监：成本优化与现金流预警', '启用财务总监后所有运营与制作/制造成本按技能打折；没有 CFO 时此项仅作提示。'],
+          ].map(([k, title, desc]) => {
+            const key = k as keyof typeof a;
+            const hasStaff = s.staff.some((x) => x.enabled && ({ managerEnabled: 'manager', bookingEnabled: 'booking', promoEnabled: 'promo', productionEnabled: 'production', releaseEnabled: 'release', financeEnabled: 'finance' } as any)[k as string] === x.role);
+            return (
+              <div key={k} className="list-row" style={{ alignItems: 'flex-start', opacity: a.masterAutopilot ? 0.85 : 1 }}>
+                <label className="row" style={{ gap: 8, cursor: 'pointer', marginTop: 2 }}><input type="checkbox" checked={!!a[key as keyof typeof a] as any} onChange={(e) => set({ [key]: e.target.checked } as any)} /></label>
+                <div className="grow">
+                  <div className="row wrap" style={{ gap: 6 }}><b className="small">{title}</b><span className={`chip ${hasStaff ? 'green' : a.masterAutopilot ? 'gold' : ''}`}>{hasStaff ? '主管在岗' : a.masterAutopilot ? '托管代管' : '无人负责'}</span></div>
+                  <div className="tiny muted">{desc}</div>
+                </div>
+              </div>
+            );
+          })}
+          <div className="hr-dashed" />
+          <div className="col" style={{ gap: 8 }}>
+            {[
+              ['autoRenew', '合约到期自动续约（经纪/主管）', '开启后到期合约在条件允许时自动续约，避免艺人流失。'],
+              ['autoFollowUps', '专辑后续单曲长线打单（发行主管）', '专辑发行后自动持续打后续单曲，一张专辑可打 1–2 年。'],
+              ['eraAutoMode', '回归企划执行器', '开启后按艺人/企划的回归企划时间表到周自动执行专辑发行日、打单排期、宣传节点与巡演计划。'],
+              ['autoTour', '经纪人/商务经纪自动安排巡演', '艺人知名度与状态合适时自动筹办巡演；回归企划的巡演节点也依赖此开关。'],
+            ].map(([k, title, desc]) => (
+              <label key={k} className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={!!(a as any)[k]} onChange={(e) => set({ [k]: e.target.checked } as any)} />
+                <div><b className="small">{title}</b><div className="tiny muted">{desc}</div></div>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="col">
+          <div className="card">
+            <div className="card-title">💵 宣传预算与默认参数</div>
+            <div className="field">
+              <label>每周宣传预算上限：<b>{fmtMoney(budget, false)}</b>（当前价格水平；实际按年代购买力折算）</label>
+              <input type="range" min={Math.round(3000 * scale / 100) * 100} max={Math.round(200000 * scale / 100) * 100} step={Math.round(500 * scale / 100) * 100} value={budget} onChange={(e) => perform((d) => setPromoBudget(d, Number(e.target.value)))} />
+              <div className="row wrap" style={{ gap: 5 }}>
+                {[0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.008].map((f) => <button key={f} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} onClick={() => perform((d) => setPromoBudget(d, Math.round(budgetCap(f, s) + (s.initialCash ? 0 : 0))))}>{fmtMoney(Math.round(budgetCap(f, s)))}</button>)}
+              </div>
+              <div className="tiny muted">当前每周实际宣传投放约 <b>{fmtMoney(s.releases.filter((r) => r.launched && r.campaign.auto).reduce((t, r) => t + 0, 0))}</b>（手动渠道配置见各作品发行档案）。宣传主管会在预算内合理分配，预算越高越能持续维持热度与电台 momentum，但烧钱也越快。</div>
+            </div>
+            <div className="hr-dashed" />
+            <div className="field">
+              <label>默认自动企划类型（制作主管使用）</label>
+              <div className="seg">
+                {([['single', '单曲'], ['ep', 'EP'], ['balanced', '专辑为主']] as const).map(([id, label]) => <button key={id} className={(a.defaultProducePlan === id) ? 'on' : ''} onClick={() => set({ defaultProducePlan: id as any } as any)}>{label}</button>)}
+              </div>
+              <div className="tiny muted">当前：{a.defaultProducePlan === 'single' ? '单曲' : a.defaultProducePlan === 'ep' ? 'EP' : '专辑'}。制作主管也会参考艺人方针（如冲榜型优先发单曲）。</div>
+            </div>
+            <div className="hr-dashed" />
+            <div className="field">
+              <label>规划经理人 · 每张自动企划预算上限：<b>{fmtMoney(a.autoProduceBudget ?? Math.round(60000 * scale), false)}</b></label>
+              <input type="range" min={Math.round(8000 * scale)} max={Math.round(800000 * scale)} step={Math.round(2000 * scale)} value={Math.max(Math.round(8000 * scale), Math.min(Math.round(800000 * scale), a.autoProduceBudget ?? Math.round(60000 * scale)))} onChange={(e) => perform((d) => setAutoProduceBudget(d, Number(e.target.value)))} />
+              <div className="row wrap" style={{ gap: 5 }}>
+                {[['省着来', 20000], ['常规', 60000], ['精品', 150000], ['大手笔', 400000]].map(([lab, base]) => <button key={lab as string} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} onClick={() => perform((d) => setAutoProduceBudget(d, Math.round((base as number) * dollarScale(s.date.year) / 1000) * 1000))}>{lab}（{fmtMoney(Math.round((base as number) * dollarScale(s.date.year)))}）</button>)}
+              </div>
+              <div className="tiny muted">游戏里所有花费都是公司的钱，没有“个人预算”这一说；但既然把规划交给经理人（制作主管/托管），就给 TA 一笔每张企划预算：TA 会在预算内精打细算挑制作人、录音棚与方案，花超预算就不立项。预算太低可能只够做单曲或干脆按兵不动，预算高才能做精品专辑/大制作。默认按当前年代价格约 {fmtMoney(Math.round(60000 * scale))}。</div>
+            </div>
+            <div className="hr-dashed" />
+            <div className="field">
+              <label>商务经纪自动接单最低周报酬门槛：<b>{fmtMoney(a.bookingMinWeeklyFee, false)}</b></label>
+              <input type="range" min={Math.round(500 * scale)} max={Math.round(30000 * scale)} step={Math.round(200 * scale)} value={a.bookingMinWeeklyFee} onChange={(e) => set({ bookingMinWeeklyFee: Number(e.target.value) } as any)} />
+              <div className="tiny muted">低于该周报酬的商务通告会自动谢绝；唱片约/发行授权约艺人的通告本就不受理。</div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-title">🎯 艺人自动企划开关</div>
+            <div className="tiny muted" style={{ marginBottom: 6 }}>只有开启「自动企划」的艺人才会被制作主管/托管自动立项；可逐个开关，或在艺人档案里设定方针。</div>
+            {s.artists.map((ar) => (
+              <div key={ar.id} className="row between" style={{ padding: '5px 0', borderBottom: '1px dashed var(--line)' }}>
+                <div className="row" style={{ gap: 6 }}><Avatar look={ar.look} size={26} /><div><b className="small">{ar.name}</b><div className="tiny muted">{GENRE_MAP[ar.genre]?.name} · {ar.contract.type === 'management' ? '经纪约不可发片' : ar.policy === 'manual' ? '手动经营' : ar.policy === 'balanced' ? '均衡发展' : ar.policy === 'hit' ? '冲榜导向' : '休整恢复'}</div></div></div>
+                <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={ar.autoProduce} disabled={ar.contract.type === 'management'} onChange={(e) => perform((d) => { const x = d.artists.find((z) => z.id === ar.id); if (x) x.autoProduce = e.target.checked; })} /> 自动企划</label>
+              </div>
+            ))}
+            {s.artists.length === 0 && <div className="tiny muted">还没有签约艺人。</div>}
+          </div>
+        </div>
+      </div>
+      <div className="notice">
+        🤖 <b>托管说明</b>：一键托管会强制开启经纪人、商务、宣传、制作、发行、财务、自动续约、后续单曲、回归企划执行器与自动巡演，并把手动方针的艺人改为「均衡发展 + 自动企划」。关闭一键托管不会重置各权责开关，可自由组合（例如只开制作与发行自动排期，宣传与通告亲自操盘）。游戏性上，手动操盘（定制企划、精准投放、特别企划与营销活动、巡演与周边）总能比全托管打得更高。
+      </div>
+    </div>
+  );
+}
+
+function budgetCap(f: number, s: any): number {
+  // 以初始现金为基准的推荐预算档位，随年代系数调整到当前价格水平
+  const base = s.initialCash * f;
+  const curScale = dollarScale(s.date.year);
+  const startScale = dollarScale(s.startYear);
+  return Math.max(2000, Math.round(base * (curScale / Math.max(0.5, startScale)) / 100) * 100);
+}
+
+
+/* ------------------------------- 并购部 ------------------------------- */
+
+function AcquisitionTab() {
+  const { state, perform } = useStore();
+  const s = state!;
+  const targets = acquisitionTargets(s);
+  const done = s.acquisitions ?? [];
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <div className="card">
+        <div className="card-title">🤝 并购部 · 收购其他公司 <span className="more">整包继承：艺人合约 / 曲库母带权与词曲版权 / 自有电台 / 友好电台 / 团队 / 渠道合约 / 债务</span></div>
+        <div className="grid g3" style={{ gap: 8 }}>
+          <div className="kpi"><div className="k">每周继承曲库/版权净收入</div><div className="v">{fmtMoney(s.acquiredCatalogIncome ?? 0)}</div><div className="s">已并入每周财务（唱片事业部收入）</div></div>
+          <div className="kpi"><div className="k">继承的友好电台</div><div className="v">{(s.friendlyStations ?? 0)} 家</div><div className="s">友好电台投放更省、加播/强推更易获批（关系网）</div></div>
+          <div className="kpi"><div className="k">自有电台资产</div><div className="v">{s.radioMarket.owned.length} 家</div><div className="s">每周广告净收入 {fmtMoney(s.radioMarket.owned.reduce((t, o) => t + o.weeklyAdIncome, 0))}</div></div>
+        </div>
+        <div className="notice small" style={{ marginTop: 8 }}>收购流程：选择目标 → 支付价格与承接债务 → 继承资产（对手厂牌整包收购会将其厂牌、艺人、在榜作品从对手阵营移除；其艺人合约与曲库版权转为你的资产并产生每周曲库净收入）→ 后续可做尽职调查、整合期、反垄断审查等深化（下一批）。</div>
+      </div>
+      <div className="grid g2" style={{ gap: 10 }}>
+        {targets.map((t) => {
+          const dd = s.ddResults?.[t.id];
+          const total = (dd ? Math.round(t.price * 0.95 / 100) * 100 : t.price) + t.debt + (dd?.hiddenDebt ?? 0);
+          const can = s.label.cash >= total;
+          return (
+            <div key={t.id} className="card flat" style={{ padding: '11px 13px', background: 'var(--card-2)' }}>
+              <div className="row top" style={{ gap: 8 }}>
+                <span style={{ fontSize: 28 }}>{t.icon}</span>
+                <div className="grow">
+                  <div className="row wrap" style={{ gap: 5 }}><b style={{ fontSize: 15 }}>{t.name}</b><span className="chip red">{t.kindLabel}</span></div>
+                  <div className="tiny muted" style={{ marginTop: 3, lineHeight: 1.55 }}>{t.desc}</div>
+                </div>
+              </div>
+              <div className="row wrap" style={{ gap: 5, marginTop: 8 }}>
+                <span className="chip gold">收购价 {fmtMoney(t.price)}</span>
+                {t.debt > 0 && <span className="chip red">承接债务 {fmtMoney(t.debt)}</span>}
+                {t.catalogIncome > 0 && <span className="chip green">每周曲库净收入 +{fmtMoney(t.catalogIncome)}</span>}
+                {t.friendlyStations > 0 && <span className="chip blue">友好电台 +{t.friendlyStations}</span>}
+                {t.radio && <span className="chip">自有电台 1 家（周广告 +{fmtMoney(t.radio.weeklyAdIncome)}）</span>}
+                <span className="chip">团队：{t.staff.length} 组</span>
+              </div>
+              {t.artists.length > 0 && <div className="tiny muted" style={{ marginTop: 5 }}>继承艺人合约：{t.artists.join('、')}</div>}
+              <div className="row wrap" style={{ gap: 6, marginTop: 8, alignItems: 'center' }}>
+                <button className="btn small" title="付费调查隐藏负债/诉讼，并把交易价压低 5%" onClick={() => { if (confirm(`对「${t.name}」做尽职调查（约 $6,000 起）？`)) reportResult(perform((d) => dueDiligenceAction(d, t.id))); }}>{dd ? (dd.hiddenDebt > 0 ? `🔎 尽调：隐藏负债 ${fmtMoney(dd.hiddenDebt)}` : '🔎 尽调：财务干净 · 已压价 5%') : '🔎 尽职调查'}</button>
+                <button className="btn small primary" disabled={!can} onClick={() => { if (confirm(`确认以 ${fmtMoney(total)} 收购「${t.name}」？将整包继承其曲库版权、电台/友好电台、艺人合约与团队。`)) { const r = perform((d) => acquireTargetAction(d, t.id)); reportResult(r); } }}>{can ? `收购（合计 ${fmtMoney(total)}）` : `现金不足（需 ${fmtMoney(total)}）`}</button>
+                <span className="tiny muted">投资额不回冲当期成本；回本周期约 {t.catalogIncome + (t.radio?.weeklyAdIncome ?? 0) > 0 ? Math.round(total / ((t.catalogIncome + (t.radio?.weeklyAdIncome ?? 0)) || 1)) + ' 周' : '—'}</span>
+              </div>
+            </div>
+          );
+        })}
+        {targets.length === 0 && <div className="empty">目前没有待售目标。继续经营提升声望，对手会主动求售。</div>}
+      </div>
+      <div className="card">
+        <div className="card-title">📜 已完成的收购</div>
+        {done.length === 0 && <div className="empty">尚未收购任何公司。</div>}
+        {done.map((a) => (
+          <div key={a.id} className="list-row" style={{ alignItems: 'flex-start' }}>
+            <span className="chip gold">{a.year}·W{a.week}</span>
+            <div className="grow small"><b>{a.name}</b> <span className="chip">{a.kindLabel}</span>
+              <div className="tiny muted">交易额 {fmtMoney(a.cost)} · 每周曲库净收入 +{fmtMoney(a.catalogIncome)} · 友好电台 +{a.friendlyStations}{a.radioName ? ` · 自有电台：${a.radioName}` : ''}{a.artists.length ? ` · 继承艺人：${a.artists.join('、')}` : ''} · 团队：{a.staff.join('、')}</div>
+              {a.integrateUntilAbsWeek && a.integrateUntilAbsWeek > s.date.absWeek && <div className="tiny" style={{ color: 'var(--danger-text)' }}>🧩 整合期进行中（剩 {a.integrateUntilAbsWeek - s.date.absWeek} 周）：曲库收入按 50%→100% 爬坡，并扣除整合顾问费。</div>}
+            </div>
+            <button className="btn tiny" onClick={() => { if (confirm(`确认出售「${a.name}」？将按原交易额 65% 回笼现金，并失去其曲库收入/电台/友好电台。`)) reportResult(perform((d) => divestAcquisitionAction(d, a.id))); }}>💰 出售处置</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
