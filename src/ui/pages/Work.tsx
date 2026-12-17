@@ -60,7 +60,7 @@ export function WorkPage() {
   return (
     <div>
       <div className="page-head">
-        <button className="btn small ghost" onClick={() => setPage('releases')}>← 发行与打单</button>
+        <button className="btn small ghost sw-hide-in-window" onClick={() => setPage('releases')}>← 发行与打单</button>
         {artist && <button className="btn small" onClick={() => openArtistEra(artist.id)}>🎤 {artist.name} 的 Era 工作台</button>}
         <div className="grow" />
         <button className="btn primary" onClick={() => openModal({ type: 'releaseDetail', releaseId: rel.id })}>🎛️ 操盘台（发售 / 投放 / 特别企划 / 营销 / 调价）</button>

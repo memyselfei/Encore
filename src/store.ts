@@ -5,6 +5,14 @@ import { advanceWeek, advanceWeeksAuto, healStuckProjects, newGame, type NewGame
 import { saveToSlot, loadSlot, listSaveMetas, deleteSlot, SLOT_LABELS, type SaveMeta } from './save';
 
 export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'japan' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'artistEra' | 'work';
+export type PrimaryPageId = Exclude<PageId, 'work' | 'artistEra'>;
+
+/** 独立页面窗口栈（r34）：主菜单的各功能页、作品档案与艺人 Era 都作为「桌面窗口」浮在工作台之上，
+ *  支持返回（出栈）与 ✕ 关闭（整栈关闭）。栈为空时露出底层总览工作台。 */
+export type WindowEntry =
+  | { kind: 'page'; page: PrimaryPageId; key: string }
+  | { kind: 'work'; releaseId: string; key: string }
+  | { kind: 'artistEra'; artistId: string; key: string };
 
 export type ModalState =
   | { type: 'artist'; artistId: string; tab?: string }
@@ -35,6 +43,8 @@ interface Store {
   state: GameState | null;
   screen: 'menu' | 'game';
   page: PageId;
+  /** 独立页面窗口栈（栈顶为当前显示的窗口；底层为总览工作台） */
+  stack: WindowEntry[];
   modal: ModalState;
   toasts: Toast[];
   saves: Record<string, { time: number; meta: SaveMeta | null }>;
@@ -50,6 +60,14 @@ interface Store {
   saveImported: (state: GameState, slot?: string) => void;
   quitToMenu: () => Promise<void>;
   setPage: (p: PageId) => void;
+  /** 从侧栏 / 底部标签 / 顶栏直接打开一个独立页面窗口（重置窗口栈，只保留这一层） */
+  openWindow: (p: PageId) => void;
+  /** 窗口内「返回」：回到上一层窗口；已在最底层则回到总览工作台 */
+  overlayBack: () => void;
+  /** 点 ✕ 关闭整个独立页面窗口，回到总览工作台 */
+  overlayClose: () => void;
+  /** 点面包屑：跳到窗口栈中的某一层 */
+  overlayJump: (index: number) => void;
   openModal: (m: ModalState) => void;
   closeModal: () => void;
   activeArtistId: string | null;
@@ -69,6 +87,23 @@ interface Store {
 }
 
 let toastSeq = 1;
+let winSeq = 1;
+function nextWinKey(): string { return `win-${winSeq++}`; }
+
+/** 把当前窗口栈顶同步成旧字段 page / activeReleaseId / activeArtistId，兼容各页面与音乐场景读取 */
+function mirrorOf(stack: WindowEntry[]): { page: PageId; activeReleaseId: string | null; activeArtistId: string | null } {
+  const top = stack[stack.length - 1];
+  if (!top) return { page: 'dashboard', activeReleaseId: null, activeArtistId: null };
+  if (top.kind === 'page') return { page: top.page, activeReleaseId: null, activeArtistId: null };
+  if (top.kind === 'work') return { page: 'work', activeReleaseId: top.releaseId, activeArtistId: null };
+  return { page: 'artistEra', activeReleaseId: null, activeArtistId: top.artistId };
+}
+
+function primaryOf(p: PageId): PrimaryPageId {
+  if (p === 'work') return 'releases';
+  if (p === 'artistEra') return 'roster';
+  return p;
+}
 
 /** 浅拷贝出新的顶层状态对象作为操作草稿（嵌套对象原地修改）
  * 说明：此前每次操作/推进周都会 structuredClone 整份存档（40 年后约 20MB，单次 200–300ms，是后期点按卡顿的主因）。
@@ -85,7 +120,7 @@ function scheduleAutosave(state: GameState) {
 }
 
 export const useStore = create<Store>((set, get) => ({
-  state: null, screen: 'menu', page: 'dashboard', modal: null, toasts: [], saves: {}, busy: false, activeArtistId: null, activeReleaseId: null,
+  state: null, screen: 'menu', page: 'dashboard', stack: [], modal: null, toasts: [], saves: {}, busy: false, activeArtistId: null, activeReleaseId: null,
 
   boot: async () => {
     await get().refreshSaves();
@@ -100,7 +135,7 @@ export const useStore = create<Store>((set, get) => ({
 
   startNewGame: (opts) => {
     const state = newGame(opts);
-    set({ state, screen: 'game', page: 'dashboard', modal: null });
+    set({ state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
     void saveToSlot('auto', state);
     get().toast('新公司成立！先到「星探」签下你的第一位艺人吧。', 'good');
   },
@@ -109,7 +144,7 @@ export const useStore = create<Store>((set, get) => ({
     const res = await loadSlot('auto');
     if (res.ok && res.file) {
       healStuckProjects(res.file.state);
-      set({ state: res.file.state, screen: 'game', page: 'dashboard', modal: null });
+      set({ state: res.file.state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
       return true;
     }
     return false;
@@ -119,7 +154,7 @@ export const useStore = create<Store>((set, get) => ({
     const res = await loadSlot(slot);
     if (res.ok && res.file) {
       healStuckProjects(res.file.state);
-      set({ state: res.file.state, screen: 'game', page: 'dashboard', modal: null });
+      set({ state: res.file.state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
       if (slot !== 'auto') void saveToSlot('auto', res.file.state);
       get().toast(`已读取「${SLOT_LABELS[slot] ?? slot}」`, 'good');
       return true;
@@ -144,7 +179,7 @@ export const useStore = create<Store>((set, get) => ({
 
   saveImported: (state, slot = 'slot1') => {
     healStuckProjects(state);
-    set({ state, screen: 'game', page: 'dashboard', modal: null });
+    set({ state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
     void saveToSlot(slot, state).then(() => get().refreshSaves());
     get().toast('存档导入成功！', 'good');
   },
@@ -153,12 +188,72 @@ export const useStore = create<Store>((set, get) => ({
     const st = get().state;
     if (st) await saveToSlot('auto', st);
     await get().refreshSaves();
-    set({ screen: 'menu', modal: null, page: 'dashboard' });
+    set({ screen: 'menu', modal: null, page: 'dashboard', stack: [], activeArtistId: null, activeReleaseId: null });
   },
 
-  setPage: (p) => set({ page: p, modal: null }),
-  openArtistEra: (artistId) => set({ page: 'artistEra', activeArtistId: artistId, modal: null }),
-  openWork: (releaseId) => set({ page: 'work', activeReleaseId: releaseId, modal: null }),
+  setPage: (p) => {
+    const cur = get();
+    if (p === 'dashboard') {
+      set({ stack: [], ...mirrorOf([]), modal: null });
+      return;
+    }
+    const top = cur.stack[cur.stack.length - 1];
+    if (top && top.kind === 'page' && top.page === p) { set({ modal: null }); return; }
+    const stack: WindowEntry[] = [...cur.stack, { kind: 'page', page: primaryOf(p), key: nextWinKey() }];
+    set({ stack, ...mirrorOf(stack), modal: null });
+  },
+
+  openWindow: (p) => {
+    const cur = get();
+    if (p === 'dashboard') {
+      set({ stack: [], ...mirrorOf([]), modal: null });
+      return;
+    }
+    const pg = primaryOf(p);
+    const top = cur.stack[cur.stack.length - 1];
+    if (cur.stack.length === 1 && top && top.kind === 'page' && top.page === pg) {
+      set({ modal: null });
+      return;
+    }
+    // 侧栏 / 底部标签切换：重置窗口栈，只保留这一层窗口（底层始终是总览工作台）
+    const stack: WindowEntry[] = [{ kind: 'page', page: pg, key: nextWinKey() }];
+    set({ stack, ...mirrorOf(stack), modal: null });
+  },
+
+  overlayBack: () => {
+    const cur = get();
+    if (cur.stack.length === 0) return;
+    const stack = cur.stack.slice(0, -1);
+    set({ stack, ...mirrorOf(stack) });
+  },
+
+  overlayClose: () => {
+    set({ stack: [], ...mirrorOf([]), modal: null });
+  },
+
+  overlayJump: (index) => {
+    const cur = get();
+    if (index < 0 || index >= cur.stack.length) return;
+    const stack = cur.stack.slice(0, index + 1);
+    set({ stack, ...mirrorOf(stack) });
+  },
+
+  openArtistEra: (artistId) => {
+    const cur = get();
+    const top = cur.stack[cur.stack.length - 1];
+    if (top && top.kind === 'artistEra' && top.artistId === artistId) { set({ modal: null }); return; }
+    const stack: WindowEntry[] = [...cur.stack, { kind: 'artistEra', artistId, key: nextWinKey() }];
+    set({ stack, ...mirrorOf(stack), modal: null });
+  },
+
+  openWork: (releaseId) => {
+    const cur = get();
+    const top = cur.stack[cur.stack.length - 1];
+    if (top && top.kind === 'work' && top.releaseId === releaseId) { set({ modal: null }); return; }
+    const stack: WindowEntry[] = [...cur.stack, { kind: 'work', releaseId, key: nextWinKey() }];
+    set({ stack, ...mirrorOf(stack), modal: null });
+  },
+
   openModal: (m) => set({ modal: m }),
   closeModal: () => set({ modal: null }),
 

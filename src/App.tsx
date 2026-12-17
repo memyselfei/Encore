@@ -6,19 +6,7 @@ import { Modal, fmtMoney, NewsList } from './ui/components';
 import { ERAS, eraForYear, eraById, formulaSummaryText, albumRuleNoteFor } from './game/eras';
 import { ackSummary, ackEra } from './game/actions';
 import { DashboardPage } from './ui/pages/Dashboard';
-import { ChartsPage } from './ui/pages/Charts';
-import { RosterPage } from './ui/pages/Roster';
-import { ScoutPage } from './ui/pages/Scout';
-import { StudioPage } from './ui/pages/Studio';
-import { ReleasesPage } from './ui/pages/Releases';
-import { GlobalPage } from './ui/pages/Global';
-import { ToursPage } from './ui/pages/Tours';
-import { InboxPage } from './ui/pages/Inbox';
-import { CompanyPage } from './ui/pages/Company';
-import { ArtistEraPage } from './ui/pages/ArtistEra';
-import { WorkPage } from './ui/pages/Work';
-import { JapanPage } from './ui/pages/Japan';
-import { RivalsPage } from './ui/pages/Rivals';
+import { StandaloneWindow } from './ui/StandaloneWindow';
 import { GameModals } from './ui/modals';
 import { useAudio, TRACK_BY_ID, eraBgmGenre, primeAudioUnlock, playSfx } from './audio';
 
@@ -93,7 +81,7 @@ function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: '
       </button>
       <button className="btn small ghost theme-toggle" onClick={onToggleTheme} title={theme === 'dark' ? '切换到浅色主题' : '切换到夜间模式'}>{theme === 'dark' ? '☀️' : '🌙'}<span className="theme-label">{theme === 'dark' ? '浅色' : '夜间'}</span></button>
       {pending > 0 && (
-        <button className="btn small" style={{ background: '#f6dcd4', borderColor: 'rgba(178,58,44,.4)', color: '#9c3620' }} onClick={() => useStore.getState().setPage('inbox')}>
+        <button className="btn small" style={{ background: '#f6dcd4', borderColor: 'rgba(178,58,44,.4)', color: '#9c3620' }} onClick={() => useStore.getState().openWindow('inbox')}>
           📨 {pending} 件待决事件
         </button>
       )}
@@ -109,7 +97,7 @@ function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: '
 }
 
 function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void; theme: 'light' | 'dark'; onToggleTheme: () => void }) {
-  const { state, page, setPage, openModal } = useStore();
+  const { state, page, openWindow, openModal } = useStore();
   if (!state) return null;
   const era = eraForYear(state.date.year);
   const pending = state.pendingEvents.length;
@@ -129,7 +117,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         {NAV.map((n) => (
           <React.Fragment key={n.id}>
             {n.sepBefore && <div className="nav-sep">{n.sepBefore}</div>}
-            <button className={`nav-item ${(page === n.id || (n.id === 'roster' && page === 'artistEra') || (n.id === 'releases' && page === 'work')) ? 'active' : ''}`} onClick={() => { setPage(n.id); onNavigate?.(); }}>
+            <button className={`nav-item ${(page === n.id || (n.id === 'roster' && page === 'artistEra') || (n.id === 'releases' && page === 'work')) ? 'active' : ''}`} onClick={() => { openWindow(n.id); onNavigate?.(); }} title={n.id === 'dashboard' ? '回到总览工作台（关闭已打开的窗口）' : `以独立页面窗口打开：${n.label}（可返回、可点 ✕ 关闭）`}>
               <span className="ico">{n.icon}</span>
               <span>{n.label}</span>
               {n.id === 'inbox' && pending > 0 && <span className="badge">{pending}</span>}
@@ -145,7 +133,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r33</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r34</div>
       </div>
     </div>
   );
@@ -269,13 +257,13 @@ const MOBILE_TABS: { id: PageId; label: string; icon: string }[] = [
 
 /** iPad / 平板竖屏底部标签栏（5 个主入口 + 更多打开抽屉） */
 function MobileTabBar({ onMore }: { onMore: () => void }) {
-  const { page, setPage, state } = useStore();
+  const { page, openWindow, state } = useStore();
   const pending = state?.pendingEvents.length ?? 0;
   const isOn = (id: PageId) => page === id || (id === 'roster' && page === 'artistEra') || (id === 'releases' && page === 'work');
   return (
     <div className="mobile-tabbar">
       {MOBILE_TABS.map((t) => (
-        <button key={t.id} className={`mtab ${isOn(t.id) ? 'on' : ''}`} onClick={() => setPage(t.id)}>
+        <button key={t.id} className={`mtab ${isOn(t.id) ? 'on' : ''}`} onClick={() => openWindow(t.id)}>
           <span className="mi">{t.icon}</span><span>{t.label}</span>
           {t.id === 'dashboard' && pending > 0 && <i className="mbadge">{pending}</i>}
         </button>
@@ -360,9 +348,16 @@ export default function App() {
   }, [screen, state?.date.absWeek]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.splash-gate')) return;
+      // Esc：独立页面窗口内等同「返回」（嵌套回上一层，最底层回总览工作台）；弹窗打开时让弹窗自己处理
+      if (e.key === 'Escape') {
+        if (document.querySelector('.modal-mask')) return;
+        const st = useStore.getState();
+        if (st.screen === 'game' && st.stack.length > 0) { e.preventDefault(); st.overlayBack(); }
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (document.querySelector('.splash-gate')) return;
       if (e.code === 'Space' && useStore.getState().screen === 'game' && !useStore.getState().modal) {
         e.preventDefault();
         playSfx('week_tick');
@@ -377,7 +372,6 @@ export default function App() {
 
   const era = eraForYear(state.date.year);
   const decadeArt = Math.max(1950, Math.min(2020, Math.floor(state.date.year / 10) * 10));
-  const pageArt = page === 'dashboard' ? `era_${decadeArt}` : page === 'studio' ? 'studio' : page === 'charts' || page === 'work' ? 'charts' : page === 'roster' || page === 'artistEra' ? 'stage' : page === 'scout' ? 'radio' : page === 'tours' ? 'tour' : page === 'global' || page === 'japan' ? 'global' : page === 'rivals' ? 'rivals' : 'office';
   const unseenYear = state.summaries.reduce((mx, s) => Math.max(mx, s.year), -1) > (state.lastSeenSummaryYear ?? state.startYear - 1)
     ? Math.max(...state.summaries.map((s) => s.year))
     : null;
@@ -399,8 +393,11 @@ export default function App() {
       {drawerOpen && <div className="drawer-mask" onClick={() => setDrawerOpen(false)} />}
       <div className="main">
         <TopBar onMenu={() => setDrawerOpen(true)} theme={theme} onToggleTheme={toggleTheme} />
-        <div className="content content-art" id="main-content" style={{ ['--page-art' as any]: `url(./art/${pageArt}.png)` }}>
-          <PageRouter />
+        <div className="stage">
+          <div className="content content-art" id="main-content" style={{ ['--page-art' as any]: `url(./art/era_${decadeArt}.png)` }}>
+            <DashboardPage />
+          </div>
+          <StandaloneWindow />
         </div>
         <MobileTabBar onMore={() => setDrawerOpen(true)} />
       </div>
@@ -423,27 +420,6 @@ export default function App() {
       <Toasts toasts={toasts} dismiss={dismissToast} />
     </div>
   );
-}
-
-function PageRouter() {
-  const page = useStore((s) => s.page);
-  switch (page) {
-    case 'dashboard': return <DashboardPage />;
-    case 'artistEra': return <ArtistEraPage />;
-    case 'work': return <WorkPage />;
-    case 'charts': return <ChartsPage />;
-    case 'roster': return <RosterPage />;
-    case 'scout': return <ScoutPage />;
-    case 'studio': return <StudioPage />;
-    case 'releases': return <ReleasesPage />;
-    case 'japan': return <JapanPage />;
-    case 'global': return <GlobalPage />;
-    case 'rivals': return <RivalsPage />;
-    case 'tours': return <ToursPage />;
-    case 'inbox': return <InboxPage />;
-    case 'company': return <CompanyPage />;
-    default: return <DashboardPage />;
-  }
 }
 
 function Toasts({ toasts, dismiss }: { toasts: { id: number; msg: string; tone: string }[]; dismiss: (id: number) => void }) {

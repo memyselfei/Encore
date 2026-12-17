@@ -51,7 +51,7 @@ export function ArtistEraPage() {
   return (
     <div>
       <div className="page-head">
-        <button className="btn small ghost" onClick={() => setPage('roster')}>← 旗下艺人</button>
+        <button className="btn small ghost sw-hide-in-window" onClick={() => setPage('roster')}>← 旗下艺人</button>
         <div>
           <h2>🎤 {artist.name} · Era 工作台</h2>
           <div className="sub">当前：{era.title} · {era.stageLabel} · 关注度 {era.attention} / 新鲜度 {Math.round(era.freshness)}</div>
