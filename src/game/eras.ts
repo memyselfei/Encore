@@ -948,21 +948,30 @@ export const SPECIALS: SpecialDef[] = [
     strength: [[2020, 1.0], [2040, .95]],
     desc: '直接向流媒体平台付费购买首页推荐位、算法助推与多个热门歌单收录。不用赌运气：未来 3 周流媒体稳定 ×1.65，立刻抬升热度并提高付费播放占比。',
   },
+  {
+    id: 'itunes_takeover', name: '包下整个 iTunes 首页', icon: '🍎', costBase: 60000, from: 2008, to: 2016, cooldown: 12,
+    tag: '包场',
+    strength: [[2008, 1.0], [2012, 1.05], [2016, .95]],
+    desc: '2008–2016 年 iTunes 统治数字下载的年代：整周包下 iTunes 首页巨幅海报与推荐位——热度 +18、未来 2 周销量 ×1.55，并带动同企划已上线单曲热度 +6 / 销量 ×1.12（1 周）。花费高昂、反复包场会引发“资本强推”反感而伤粉圈口碑。',
+  },
 ];
 
 export const SPECIAL_MAP: Record<SpecialId, SpecialDef> = Object.fromEntries(SPECIALS.map((s) => [s.id, s])) as Record<SpecialId, SpecialDef>;
 
 export function specialAvailable(id: SpecialId, year: number): boolean {
   const sp = SPECIAL_MAP[id];
+  if (!sp) return false;
   return year >= sp.from && year <= sp.to;
 }
 
 export function specialStrength(id: SpecialId, year: number): number {
-  return evalCurve(SPECIAL_MAP[id].strength, year);
+  const sp = SPECIAL_MAP[id];
+  return sp ? evalCurve(sp.strength, year) : 1;
 }
 
 export function specialCost(id: SpecialId, year: number): number {
-  return Math.round(SPECIAL_MAP[id].costBase * dollarScale(year));
+  const sp = SPECIAL_MAP[id];
+  return sp ? Math.round(sp.costBase * dollarScale(year)) : 0;
 }
 
 export function availableSpecials(year: number): SpecialDef[] {

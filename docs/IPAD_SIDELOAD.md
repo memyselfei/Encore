@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 1.2MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r38**（现实规则校准与最终稳定版：2025 Billboard Hot 100 四档 Recurrent 新规、门票/周边捆绑 2020 截止；删除旧版混音专辑与纪念版重复入口，统一走制作企划混音专辑向导与特别版本面板；豪华版混音单曲按附加曲目准确索引、主曲改名/Feat. 同步预录 Remix 标题、混音专辑不再重复叠加 Mix 后缀；完整保留 r37 的专辑不设曲目数/多制作人/单曲 Remix/改名与 Feat./纪录去重/历史总榜前 100/对手加强，以及 r36 全部修复、r35 随机时长 68 首原创配乐、r34 独立页面窗口），网页资源已同步进 `ios/App/App/public/`）：
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.38.0 (38)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r39**（长线稳定性与全功能联动验证版：修复制作人每两年刷新导致在制企划引用旧制作人丢失的问题；补全「包下整个 iTunes 首页」特别企划（2008–2016）并加固查询；通过 1990–2030 四十年全功能联动长测（143/143 功能覆盖、0 异常）、1958 年起三十五年早期开局长测、15 年一键托管自动运转长测与 r39 回归；完整保留 r38 的 2025 Billboard 四档 Recurrent、2020 捆绑截止、重复入口清理，以及 r37/r36/r35/r34 全部内容与修复），网页资源已同步进 `ios/App/App/public/`）：
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.39.0 (39)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 

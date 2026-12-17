@@ -1265,7 +1265,20 @@ export function advanceWeek(state: GameState): GameState {
   profMark('6_events', __t); __t = profStart();
   // 11) 刷新星探市场、制作人、员工候选池
   refreshScoutPool(s, rng);
-  if (absWeek >= s.producersRefreshAbsWeek) { s.producers = makeProducers(s, rng); s.producersRefreshAbsWeek = absWeek + 104; }
+  if (absWeek >= s.producersRefreshAbsWeek) {
+    // 制作人每两年更新一批，但正在录制/待发行的企划仍引用旧制作人：保留这些旧制作人直到企划发行，避免长线游玩时企划中途换人、曲目制作人丢失
+    const keepIds = new Set<string>();
+    for (const p of s.projects) {
+      if (p.status === 'recording' || p.status === 'finished') {
+        keepIds.add(p.producerId);
+        for (const id of p.producerIds ?? []) keepIds.add(id);
+      }
+    }
+    const fresh = makeProducers(s, rng);
+    const kept = s.producers.filter((p) => keepIds.has(p.id) && !fresh.some((f) => f.id === p.id));
+    s.producers = [...fresh, ...kept];
+    s.producersRefreshAbsWeek = absWeek + 104;
+  }
   if (!s.songwriters || !s.songwriters.length) ensureSongwriters(s, rng);
   if (!s.staffCandidates.length || absWeek % 26 === 0) s.staffCandidates = generateStaffCandidates(s, rng, 4);
   // 清理过期存档数据（存档瘦身：周历史/在榜追踪/本地短评/企划备注）
