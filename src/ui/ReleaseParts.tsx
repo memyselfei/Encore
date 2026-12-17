@@ -1,5 +1,5 @@
 /* 发行相关弹窗：发行向导、发行档案（打单/宣传/特别企划/营销/走势/财务/调价）、特别版本、精选集与厂牌合集 */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { FormatId, GenreId, Release, SalesPlan, SpecialId, EditionType } from '../game/types';
 import { GENRE_MAP } from '../game/genres';
@@ -33,11 +33,39 @@ import { TrendChart, SequenceLine } from './TrendChart';
 
 /* ============================ 发行向导 ============================ */
 
+/** 价格输入框：内部保留文本草稿，清空/输入过程中不被建议价立刻弹回，失焦时才校验回填（修复 iPad 上改不动价格的问题） */
+function PriceInput({ value, onChange, width = 76, min = 0.5 }: { value: number; onChange: (v: number) => void; width?: number; min?: number }) {
+  const [text, setText] = useState<string>(() => String(value));
+  useEffect(() => {
+    setText((prev) => (Number(prev) === value ? prev : String(value)));
+  }, [value]);
+  return (
+    <input
+      className="input tiny" type="number" inputMode="decimal" step="0.5" min={min}
+      style={{ width, padding: '3px 6px', textAlign: 'right' }}
+      value={text}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setText(raw);
+        const n = Number(raw);
+        if (raw.trim() !== '' && Number.isFinite(n) && n >= min) onChange(Math.round(n * 100) / 100);
+      }}
+      onBlur={() => {
+        const n = Number(text);
+        if (text.trim() === '' || !Number.isFinite(n) || n < min) { setText(String(value)); return; }
+        const v = Math.max(min, Math.round(n * 100) / 100);
+        onChange(v); setText(String(v));
+      }}
+    />
+  );
+}
+
 export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { projectId: string; kind: 'single' | 'album'; trackId?: string; onClose: () => void }) {
   const state = useStore((st) => st.state)!;
   const { perform, openModal, toast } = useStore();
   const s = state;
   const project = s.projects.find((p) => p.id === projectId);
+  const isLiveAlbum = !!project && project.variant === 'live';
   const artist = project ? s.artists.find((a) => a.id === project.artistId) : undefined;
   const year = s.date.year;
   const scale = dollarScale(year);
@@ -119,6 +147,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
     });
   };
   const switchMode = (m: 'single' | 'album', tid?: string) => {
+    if (isLiveAlbum && m === 'single') { toast('现场专辑直接整体发行，不拆单曲打单', 'info'); return; }
     setMode(m); if (tid) setTrackSel(tid);
     applyRecommendedIfUntouched(m, tid);
     const fmts = defaultFormats(s, m, year);
@@ -147,6 +176,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
         project.genre, year)
     : [];
   const pickSingleForMarket = (tid: string) => {
+    if (isLiveAlbum) return;
     const t = project.tracks.find((x) => x.id === tid);
     if (!t) return;
     setMode('single'); setTrackSel(tid);
@@ -157,7 +187,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   };
 
   return (
-    <Modal title={`📀 筹备发行 · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `专辑《${project.title}》`}`} sub={`${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.theme}主题 · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
+    <Modal title={`📀 筹备发行 · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : '专辑'}《${project.title}》`}`} sub={`${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
       footer={
         <>
           <div className="grow small muted">预估前 6 周：销量 {fmtNum(forecast.firstUnits)}（首周） · 最高名次 {forecast.peakPos ? `#${forecast.peakPos}` : '—'} · 收入 {fmtMoney(forecast.totalRevenue)} · 利润 {fmtMoney(forecast.totalProfit)}</div>
@@ -169,9 +199,10 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
         <div className="col">
           <div className="row wrap" style={{ gap: 8 }}>
             <div className="seg">
-              <button className={mode === 'single' ? 'on' : ''} onClick={() => switchMode('single')}>🎵 发行单曲</button>
-              <button className={mode === 'album' ? 'on' : ''} disabled={project.type === 'single'} onClick={() => switchMode('album')}>💿 发行专辑/EP</button>
+              {!isLiveAlbum && <button className={mode === 'single' ? 'on' : ''} onClick={() => switchMode('single')}>🎵 发行单曲</button>}
+              <button className={mode === 'album' ? 'on' : ''} disabled={project.type === 'single'} onClick={() => switchMode('album')}>{isLiveAlbum ? '🎤 现场专辑 · 直接整体发行' : '💿 发行专辑/EP'}</button>
             </div>
+            {isLiveAlbum && <span className="chip gold">现场专辑不打单、不拆先行曲 · 直接整体发行</span>}
             {project.type !== 'single' && mode === 'single' && <span className="chip blue">这张单曲在专辑发行前是「先行曲」（最多 3 首，帮专辑蓄水 funnel 与预热），专辑发行后发的则是「后续打单曲」。</span>}
             {alreadyReleased && <span className="chip red">{mode === 'album' ? '该企划已发行过专辑' : '该企划单曲已发行'}</span>}
           </div>
@@ -185,7 +216,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
                   const tg = trackGenreOf(project, t);
                   return (
                     <button key={t.id} className={`pick-card ${activeTrackId === t.id ? 'sel' : ''} ${used ? 'disabled' : ''}`} style={{ padding: '7px 10px' }} disabled={used} onClick={() => pickTrack(t.id)}>
-                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{t.trackNo}. {t.title} {used && <span className="chip">已发行</span>}</span><span className="mono tiny">质 {t.quality} · 钩 {t.hook}</span></div>
+                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{t.trackNo}. {t.title} {t.feat && <span className="chip purple" style={{ fontSize: 10 }}>🤝 Feat. {t.feat.name}</span>} {used && <span className="chip">已发行</span>}</span><span className="mono tiny">质 {t.quality} · 钩 {t.hook}</span></div>
                       <div className="row wrap" style={{ gap: 4, margin: '3px 0' }}>
                         <span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>
                         {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
@@ -265,7 +296,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
                     <div className="pick-desc" style={{ fontSize: 11 }}>{f.desc}</div>
                     <div className="row between" style={{ marginTop: 4 }}>
                       <span className="tiny muted">单份成本 ${unitCostFor(f.id, year, certMult).toFixed(2)}</span>
-                      {on && <span className="row" style={{ gap: 3 }} onClick={(e) => e.stopPropagation()}><span className="tiny">售价 $</span><input className="input tiny" type="number" step="0.5" min="0.5" style={{ width: 62, padding: '2px 5px' }} value={prices[f.id] ?? suc} onChange={(e) => setPrices((p) => ({ ...p, [f.id]: Math.max(0.5, Number(e.target.value) || suc) }))} /></span>}
+                      {on && <span className="row" style={{ gap: 3 }} onClick={(e) => e.stopPropagation()}><span className="tiny">售价 $</span><PriceInput value={prices[f.id] ?? suc} onChange={(v) => setPrices((p) => ({ ...p, [f.id]: v }))} width={78} /></span>}
                     </div>
                   </div>
                 );
@@ -538,7 +569,8 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 {rel.recurrent && <span className="chip">长尾收入中</span>}
               </div>
               <div className="bar-row"><span className="lbl">热度</span><Bar value={rel.heat} color="#b5442c" /><span className="val">{Math.round(rel.heat)}</span></div>
-              <div className="bar-row"><span className="lbl">电台 momentum</span><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /><span className="val">{(rel.radioMomentum * 100).toFixed(0)}%</span></div>
+              {isSingle && <div className="bar-row"><span className="lbl">电台 momentum</span><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /><span className="val">{(rel.radioMomentum * 100).toFixed(0)}%</span></div>}
+              {!isSingle && <div className="tiny muted">专辑 / 现场专辑 / 精选 / 影像作品不走单曲电台打单，没有「电台 momentum」；热度与销量由作品质量、粉丝盘、宣传投放、特别企划与巡演驱动。</div>}
               <div className="kv" style={{ marginTop: 8 }}>
                 <span className="k">累计销量（美国口径）</span><span className="v">{fmtNum(rel.totalUnits)}</span>
                 {!isSingle && (rel.totalClubUnits ?? 0) > 0 && <><span className="k">其中唱片俱乐部走量</span><span className="v">{fmtNum(rel.totalClubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）</span></>}
@@ -779,6 +811,14 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               { kind: 'gap' as const, omitted: fullHist.length - 40 },
               ...fullHist.slice(0, 20).reverse().map((h, idx) => ({ kind: 'row' as const, h, idx })),
             ];
+        const ovRegionRows = m.regions ?? [];
+        const ovWeekUnits = ovRegionRows.reduce((t, r) => t + r.units, 0);
+        const ovWeekRev = ovRegionRows.reduce((t, r) => t + r.revenue, 0);
+        const ovCumUnits = ovRegionRows.reduce((t, r) => t + (rel.regionCumUnits?.[r.id] ?? 0), 0);
+        const ovCumRev = ovRegionRows.reduce((t, r) => t + (rel.regionCumRevenue?.[r.id] ?? 0), 0);
+        const allCumUnits = (rel.totalUnits ?? 0) + ovCumUnits;
+        const usWeekRev = Math.max(0, (m.revenue ?? 0) - ovWeekRev);
+        const usCumRev = Math.max(0, (rel.totalRevenue ?? 0) - ovCumRev);
         return (
         <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr' }}>
           <div className="card flat" style={{ padding: 12 }}>
@@ -802,9 +842,18 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             {rel.recurrent && <div className="notice" style={{ marginTop: 8 }}>🔁 已转 Recurrent：退出主榜但持续有长尾销售收入。再次大力宣传也难回主榜（节日主题除外，每年 11–12 月自动回归）。</div>}
           </div>
           <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 15 }}>📊 本周指标拆解</div>
+            {m.breakdown && m.breakdown.length > 0 ? m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 6 }}><div className="row between small"><span><b>{b.label}</b></span><span className="mono">{fmtNum(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} /></div>) : <div className="tiny muted">暂无拆解数据。</div>}
+            <div className="kv" style={{ marginTop: 8 }}>
+              <span className="k">本周销量（实 / 数 / 等效）</span><span className="v">{fmtNum(m.units)} · {fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}{m.chartUnits != null ? ` / ${fmtNum(m.chartUnits)}` : ''}</span>
+              <span className="k">流媒体：付费/广告/被动/视频</span><span className="v tiny">{fmtStreams(m.streamsPaid)} / {fmtStreams(m.streamsAd)} / {fmtStreams(m.streamsProgrammed)} / {fmtStreams(m.streamsVideo)}</span>
+              <span className="k">海外销量 / 收入</span><span className="v">{fmtNum(m.overseasUnits ?? 0)} / {fmtMoney(m.overseasRevenue ?? 0)}</span>
+            </div>
+          </div>
+          <div className="card flat" style={{ padding: 12, gridColumn: '1 / -1' }}>
             <div className="card-title" style={{ fontSize: 15 }}>🗓️ 周度数据记录（全部 {fullHist.length} 周{truncateTable ? ' · 专辑超 100 周：前 20 周 + 后 20 周' : ''}）</div>
             <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-              <table className="plain">
+              <table className="plain weekly-table">
                 <thead><tr><th>周</th><th className="right">销量</th><th className="right">流媒</th><th className="right">听众(M)</th><th className="right">名次</th><th className="right">点数</th><th className="right">收入</th><th className="right">利润</th></tr></thead>
                 <tbody>
                   {tableItems.map((it, i) => it.kind === 'gap' ? (
@@ -817,19 +866,40 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               </table>
             </div>
           </div>
-          <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 15 }}>📊 本周指标拆解</div>
-            {m.breakdown && m.breakdown.length > 0 ? m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 6 }}><div className="row between small"><span><b>{b.label}</b></span><span className="mono">{fmtNum(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} /></div>) : <div className="tiny muted">暂无拆解数据。</div>}
-            <div className="kv" style={{ marginTop: 8 }}>
-              <span className="k">本周销量（实 / 数 / 等效）</span><span className="v">{fmtNum(m.units)} · {fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}{m.chartUnits != null ? ` / ${fmtNum(m.chartUnits)}` : ''}</span>
-              <span className="k">流媒体：付费/广告/被动/视频</span><span className="v tiny">{fmtStreams(m.streamsPaid)} / {fmtStreams(m.streamsAd)} / {fmtStreams(m.streamsProgrammed)} / {fmtStreams(m.streamsVideo)}</span>
-              <span className="k">海外销量 / 收入</span><span className="v">{fmtNum(m.overseasUnits ?? 0)} / {fmtMoney(m.overseasRevenue ?? 0)}</span>
+          <div className="card flat" style={{ padding: 12, gridColumn: '1 / -1' }}>
+            <div className="card-title" style={{ fontSize: 15 }}>🌍 本周海外地区拆分 · 全球累计销量 <span className="more">美国本土 + 全部海外地区；所有作品均显示「所有地区合计」</span></div>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="plain weekly-table">
+                <thead><tr><th>地区</th><th className="right">周销量</th><th className="right">周收入</th><th className="right">总销量</th><th className="right">总收入</th></tr></thead>
+                <tbody>
+                  <tr className="sum-row">
+                    <td><b>🇺🇸 美国本土</b> <span className="tiny muted">· 美国榜 / RIAA 口径</span></td>
+                    <td className="right mono">{fmtNum(m.units ?? 0)}</td>
+                    <td className="right mono">{fmtMoney(usWeekRev)}</td>
+                    <td className="right mono b">{fmtNum(rel.totalUnits ?? 0)}</td>
+                    <td className="right mono">{fmtMoney(usCumRev)}</td>
+                  </tr>
+                  {ovRegionRows.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.flag} {r.name} <span className="tiny muted">· 海外已发行</span></td>
+                      <td className="right mono">{fmtNum(r.units)}</td>
+                      <td className="right mono">{fmtMoney(r.revenue)}</td>
+                      <td className="right mono b">{fmtNum(rel.regionCumUnits?.[r.id] ?? 0)}</td>
+                      <td className="right mono">{fmtMoney(rel.regionCumRevenue?.[r.id] ?? 0)}</td>
+                    </tr>
+                  ))}
+                  {ovRegionRows.length === 0 && <tr><td colSpan={5} className="center tiny muted">尚未在海外地区发行或暂无海外销量；下方仍统计美国本土与所有地区合计。</td></tr>}
+                  <tr className="total-row grand-total-row">
+                    <td><b>🌍 所有地区合计（含美国）</b> <span className="tiny muted">· 全球累计销量 / 总收入</span></td>
+                    <td className="right mono b">{fmtNum((m.units ?? 0) + ovWeekUnits)}</td>
+                    <td className="right mono b">{fmtMoney(m.revenue ?? 0)}</td>
+                    <td className="right mono b">{fmtNum(allCumUnits)}</td>
+                    <td className="right mono b">{fmtMoney(rel.totalRevenue ?? 0)}</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </div>
-          <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 15 }}>🌍 本周海外地区拆分</div>
-            {m.regions && m.regions.length > 0 ? <table className="plain"><thead><tr><th>地区</th><th className="right">周销量</th><th className="right">周收入</th><th className="right">总销量</th><th className="right">总收入</th></tr></thead><tbody>{m.regions.map((r) => <tr key={r.id}><td>{r.flag} {r.name}</td><td className="right mono">{fmtNum(r.units)}</td><td className="right mono">{fmtMoney(r.revenue)}</td><td className="right mono">{fmtNum(rel.regionCumUnits?.[r.id] ?? 0)}</td><td className="right mono">{fmtMoney(rel.regionCumRevenue?.[r.id] ?? 0)}</td></tr>)}</tbody></table> : <div className="tiny muted">暂无海外数据。</div>}
-            <div className="tiny muted" style={{ marginTop: 6 }}>海外销量不计入美国榜单与 RIAA 认证，只计收入；去「全球市场」可投放地区营销、与当地公司合作或设分公司（日本还有 O 榜与卖气）。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>所有作品（单曲 / 专辑 / 混音专辑 / 影像作品等）都会显示「所有地区合计（含美国）」的全球累计销量：美国口径累计 {fmtNum(rel.totalUnits ?? 0)} + 海外累计 {fmtNum(ovCumUnits)}。海外销量不计入美国榜单与 RIAA 认证，只计收入；去「全球市场」可投放地区营销、与当地公司合作或设分公司（日本还有 O 榜与卖气）。</div>
           </div>
         </div>
         );
@@ -887,7 +957,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <tbody>
                 {rel.formats.map((f) => (
                   <tr key={f}><td>{FORMAT_MAP[f]?.name ?? f}</td><td className="right mono">{fmtMoney(suggested[f] ?? 0, false)}</td><td className="right mono">{fmtMoney(unitCostFor(f, year, certMult), false)}</td>
-                    <td><input className="input" type="number" step="0.5" min="0.5" style={{ width: 90, padding: '4px 8px' }} value={curPrices[f] ?? suggested[f] ?? 1} onChange={(e) => setPriceDraft((p) => ({ ...p, [f]: Math.max(0.5, Number(e.target.value) || 1) }))} /></td></tr>
+                    <td><PriceInput value={curPrices[f] ?? suggested[f] ?? 1} onChange={(v) => setPriceDraft((p) => ({ ...p, [f]: v }))} width={96} /></td></tr>
                 ))}
               </tbody>
             </table>
@@ -1036,7 +1106,7 @@ export function EditionModal({ originalReleaseId, onClose }: { originalReleaseId
             </div>
           );
         })}
-        <div className="notice">特别版本会作为新的专辑条目进入专辑榜并带动原版回温（原版销量与流媒体上涨）；多碟版会自动按总时长折算 2/3/4CD 的实体加价与认证倍数。</div>
+        <div className="notice">特别版本会作为新的专辑条目进入专辑榜并带动原版回温（原版销量与流媒体上涨）；多碟版会自动按总时长折算 2/3/4CD 的实体加价与认证倍数。✨ 豪华版（Deluxe）发行后，可打开豪华版作品页 →「发行与操作 → 再版衍生」，把附加曲目交给合作 DJ 衍生为独立混音单曲（1978+）。</div>
       </div>
     </Modal>
   );

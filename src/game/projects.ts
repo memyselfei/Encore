@@ -7,6 +7,7 @@ import { APPROACH_MAP, APPROACHES, STUDIO_TIERS, THEME_MAP, THEMES } from './con
 import { hasTrait } from './artists';
 import { genAlbumTitle, genSongTitle, NameLang } from './names';
 import { randomCover } from './avatar';
+import { DJ_COLLABS, djById, djFee, type DjCollab } from './djs';
 
 interface ProducerArchetype {
   title: string;
@@ -139,17 +140,25 @@ export interface CreateProjectParams {
   lang?: NameLang;
   variant?: 'live' | 'remix'; // 现场专辑 / 混音专辑（type 传 album）
   remixSourceReleaseIds?: string[]; // 混音专辑可选：指定取材的已发行作品
+  remixSourceKeys?: string[]; // 混音专辑：选中的具体旧作 / 单曲混音版本键
+  djIds?: string[]; // 混音专辑：合作 DJ（可多选，也可只选一位）
+  producerIds?: string[]; // 专辑/EP：合作制作人（可多选）
+  openEnded?: boolean; // 不预设曲目数
+  bundledRemix?: boolean; // 单曲：同时录制 Remix 版
 }
 
 export interface RemixSourceTrack {
+  key: string; // `${releaseId}:${trackId}` 或 `${releaseId}:remix...`
   releaseId: string; releaseTitle: string; releaseYear: number; trackId: string; title: string;
   quality: number; hook: number; genre: GenreId; durationSec: number;
+  isRemix?: boolean; mixLabel?: string;
 }
 
-/** 混音专辑的取材池：艺人所有已发行作品（专辑/EP/单曲）里的旧歌——混音专辑只重混旧作，不写新歌 */
-export function remixSourcePool(s: GameState, artistId: string, releaseIds?: string[]): RemixSourceTrack[] {
+/** 混音专辑的取材池：艺人所有已发行作品（专辑/EP/单曲）里的旧歌 + 单曲已做过的混音版（含预录 Remix / Maxi Remix）——混音专辑只重混旧作，不写新歌 */
+export function remixSourcePool(s: GameState, artistId: string, releaseIds?: string[], keys?: string[]): RemixSourceTrack[] {
   const out: RemixSourceTrack[] = [];
   const seen = new Set<string>();
+  const keySet = keys && keys.length > 0 ? new Set(keys) : null;
   for (const rel of s.releases) {
     if (rel.artistId !== artistId || !rel.launched) continue;
     if (rel.category === 'dvd' || rel.category === 'remix' || rel.editionType || rel.compilation) continue;
@@ -159,17 +168,260 @@ export function remixSourcePool(s: GameState, artistId: string, releaseIds?: str
     for (const tid of rel.trackIds) {
       const t = proj.tracks.find((x) => x.id === tid);
       if (!t) continue;
-      const key = `${rel.title}|${t.title}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ releaseId: rel.id, releaseTitle: rel.title, releaseYear: rel.releaseYear, trackId: t.id, title: t.title, quality: t.quality, hook: t.hook, genre: t.genre ?? proj.genre, durationSec: t.durationSec });
+      const key = `${rel.id}:${tid}`;
+      if (keySet && !keySet.has(key)) continue;
+      const titleKey = `${rel.title}|${t.title}`;
+      if (seen.has(titleKey)) continue;
+      seen.add(titleKey);
+      out.push({ key, releaseId: rel.id, releaseTitle: rel.title, releaseYear: rel.releaseYear, trackId: t.id, title: t.title, quality: t.quality, hook: t.hook, genre: t.genre ?? proj.genre, durationSec: t.durationSec });
+    }
+    if (rel.kind === 'single') {
+      const mainTrack = proj.tracks.find((x) => x.id === rel.trackIds[0]) ?? proj.tracks[0];
+      if (!mainTrack) continue;
+      // 预录 Remix 版（单曲录制时同时录的 Remix 版本）
+      if (proj.bundledRemix) {
+        const key = `${rel.id}:bundle-remix`;
+        if (!keySet || keySet.has(key)) {
+          const br = proj.bundledRemix;
+          const titleKey = `${rel.title}|${br.title}`;
+          if (!seen.has(titleKey)) {
+            seen.add(titleKey);
+            out.push({ key, releaseId: rel.id, releaseTitle: rel.title, releaseYear: rel.releaseYear, trackId: `${mainTrack.id}:bundle-remix`, title: br.title, quality: br.quality, hook: br.hook, genre: br.genre ?? mainTrack.genre ?? proj.genre, durationSec: br.durationSec, isRemix: true, mixLabel: br.remixStyle ?? 'Remix' });
+          }
+        }
+      }
+      // 已发行过的 Maxi Remix / 请人 Remix / Feat. Remix（并入原版的混音版本）
+      const hasMaxi = (rel.versions ?? []).some((v) => v.type === 'remix' || /Maxi Remix|冲榜盘|Remix|Club Mix/.test(v.label ?? ''));
+      const hasSpecialRemix = (rel.specialsUsed && ((rel.specialsUsed as any).remix || (rel.specialsUsed as any).feat_remix));
+      if (hasMaxi || hasSpecialRemix) {
+        const key = `${rel.id}:maxi-remix`;
+        if (!keySet || keySet.has(key)) {
+          const title = `${mainTrack.title} (Maxi Remix)`;
+          const titleKey = `${rel.title}|${title}`;
+          if (!seen.has(titleKey)) {
+            seen.add(titleKey);
+            out.push({ key, releaseId: rel.id, releaseTitle: rel.title, releaseYear: rel.releaseYear, trackId: `${mainTrack.id}:maxi-remix`, title, quality: clamp(mainTrack.quality + 2, 10, 99), hook: clamp(mainTrack.hook + 3, 10, 99), genre: mainTrack.genre ?? proj.genre, durationSec: Math.round(mainTrack.durationSec * 1.3), isRemix: true, mixLabel: 'Maxi Remix' });
+          }
+        }
+      }
     }
   }
   return out.sort((a, b) => (b.hook * 0.55 + b.quality * 0.45) - (a.hook * 0.55 + a.quality * 0.45));
 }
 
+/** 项目实际参与的制作人（主制作人 + 合作制作人） */
+export function projectProducers(s: GameState, project: Pick<Project, 'producerId' | 'producerIds'>): Producer[] {
+  const ids = [project.producerId, ...(project.producerIds ?? [])].filter((v, i, a) => !!v && a.indexOf(v) === i);
+  const list = ids.map((id) => s.producers.find((p) => p.id === id)).filter((p): p is Producer => !!p);
+  if (list.length === 0) { const f = s.producers[0]; if (f) return [f]; }
+  return list;
+}
+
+/** 曲目越多，每周录制成本越高：每多 1 首在基础周成本上 +8% */
+export const TRACK_WEEKLY_COST_STEP = 0.08;
+export function projectTrackCostMult(project: Pick<Project, 'type' | 'tracks'>): number {
+  if (project.type === 'single') return 1;
+  return 1 + Math.max(0, project.tracks.length - 1) * TRACK_WEEKLY_COST_STEP;
+}
+export function projectWeeklyBill(project: Pick<Project, 'type' | 'tracks' | 'weeklyCost'>): number {
+  return Math.round(project.weeklyCost * projectTrackCostMult(project));
+}
+
+/** 单曲企划加录 Remix 版的前期附加费 */
+export function singleBundledRemixCost(s: GameState, producer: Producer): number {
+  return Math.round(1600 * (0.75 + producer.skill * 0.12) * producer.feeMult * dollarScale(s.date.year) / 50) * 50;
+}
+
+export interface FeatCandidate {
+  id: string; name: string; artistId?: string; external: boolean;
+  fee: number; bonusQ: number; bonusH: number; note: string;
+}
+
+const EXTERNAL_FEAT_POOL: { name: string; tier: number; note: string }[] = [
+  { name: 'Maya Sol', tier: 3, note: '流行电台当红女声，副歌辨识度极高' },
+  { name: 'Leo Vance', tier: 3, note: 'R&B 创作才子，声线丝滑、自带流媒体粉丝' },
+  { name: 'Nina Blue', tier: 3, note: '独立摇滚女主唱，乐评人缘极佳' },
+  { name: 'King Rocco', tier: 3, note: '说唱圈话题王，跨圈话题度拉满' },
+  { name: 'Ava Lux', tier: 3, note: '舞曲天后，夜店与电台通吃' },
+  { name: 'Jax Rivers', tier: 3, note: '乡村新星，南方电台的宠儿' },
+  { name: '小野寺凛', tier: 3, note: '亚洲创作歌手，跨市场导流能力强' },
+  { name: 'Theo Hart', tier: 2, note: '另类流行新贵，性价比高' },
+  { name: 'Carmen Sol', tier: 2, note: '拉丁流行歌手，拉美市场号召力强' },
+  { name: 'Dizzy Dee', tier: 2, note: '地下说唱歌手，街头口碑硬' },
+];
+
+/** 可选的 Feat. 合作嘉宾：公司其他艺人 + 外援当红歌手 */
+export function featCandidates(s: GameState, mainArtistId: string): FeatCandidate[] {
+  const out: FeatCandidate[] = [];
+  const scale = dollarScale(s.date.year);
+  for (const a of s.artists) {
+    if (a.id === mainArtistId) continue;
+    if (a.rehab) continue;
+    const fame = clamp(a.fame ?? 40, 5, 100);
+    const bonusQ = 2 + Math.round(fame / 35);
+    const bonusH = 2 + Math.round(fame / 30);
+    const fee = Math.round((3000 + fame * 130) * scale / 50) * 50;
+    out.push({ id: `artist:${a.id}`, name: a.name, artistId: a.id, external: false, fee, bonusQ, bonusH, note: `旗下艺人跨刀，${GENRE_MAP[a.genre]?.name ?? ''}歌手` });
+  }
+  EXTERNAL_FEAT_POOL.forEach((g, i) => {
+    const fee = Math.round((g.tier >= 3 ? 16000 : 7500) * scale / 50) * 50;
+    const bonusQ = g.tier >= 3 ? 4 : 2;
+    const bonusH = g.tier >= 3 ? 5 : 3;
+    out.push({ id: `guest:${i}`, name: g.name, external: true, fee, bonusQ, bonusH, note: g.note });
+  });
+  return out;
+}
+
+/** 给某首歌安排 / 取消 Feat. 嘉宾（仅未发行企划且未打单的曲目可改） */
+export function setTrackFeat(s: GameState, projectId: string, trackId: string, featId: string | null): { ok: boolean; error?: string; message?: string; cost?: number } {
+  const project = s.projects.find((p) => p.id === projectId);
+  if (!project) return { ok: false, error: '找不到企划' };
+  if (project.status === 'abandoned') return { ok: false, error: '企划已放弃' };
+  if (project.releaseId || project.status === 'released') return { ok: false, error: '企划已经发行，不能再修改曲目合作嘉宾' };
+  if (project.type === 'single' && project.tracks[0]?.singleReleaseId) return { ok: false, error: '单曲已经发行，不能再修改合作嘉宾' };
+  const track = project.tracks.find((t) => t.id === trackId);
+  if (!track) return { ok: false, error: '找不到该曲目' };
+  if (track.singleReleaseId) return { ok: false, error: '这首歌已作为单曲发行，不能再修改合作嘉宾' };
+  // 先撤销旧 Feat.
+  if (track.feat) {
+    const old = track.feat;
+    track.quality = Math.round(clamp(track.quality - old.bonusQ, 10, 99));
+    track.hook = Math.round(clamp(track.hook - old.bonusH, 10, 99));
+    delete track.feat;
+  }
+  if (!featId) return { ok: true, message: `已取消《${track.title}》的 Feat. 合作` };
+  const artist = s.artists.find((a) => a.id === project.artistId);
+  const cand = featCandidates(s, project.artistId).find((x) => x.id === featId);
+  if (!cand) return { ok: false, error: '找不到该合作嘉宾' };
+  if (cand.artistId && cand.artistId === project.artistId) return { ok: false, error: '不能和自己 Feat.' };
+  if (s.label.cash < cand.fee) return { ok: false, error: `现金不足：邀请 ${cand.name} Feat. 需要 $${cand.fee.toLocaleString()}` };
+  s.label.cash -= cand.fee; s.label.totalCosts += cand.fee; project.totalCost += cand.fee;
+  track.quality = Math.round(clamp(track.quality + cand.bonusQ, 10, 99));
+  track.hook = Math.round(clamp(track.hook + cand.bonusH, 10, 99));
+  track.feat = { name: cand.name, artistId: cand.artistId, bonusQ: cand.bonusQ, bonusH: cand.bonusH, fee: cand.fee, external: cand.external };
+  track.note = `${track.note ?? ''} 🤝 Feat. ${cand.name}：${cand.note}（质量 +${cand.bonusQ} / 抓耳 +${cand.bonusH}）。`;
+  project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `🤝 《${track.title}》邀请 ${cand.name} 跨刀 Feat.：${cand.note}（花费 $${cand.fee.toLocaleString()}，质量 +${cand.bonusQ} / 抓耳 +${cand.bonusH}）。` });
+  if (project.notes.length > 60) project.notes.shift();
+  if (cand.artistId) {
+    const partner = s.artists.find((a) => a.id === cand.artistId);
+    if (partner) { partner.happiness = clamp(partner.happiness + 1.5, 0, 100); partner.fame = clamp(partner.fame + 0.3, 0, 100); }
+  } else if (artist) {
+    artist.buzz = clamp((artist.buzz ?? 25) + 3, 0, 100);
+  }
+  return { ok: true, cost: cand.fee, message: `《${track.title}》已确定与 ${cand.name} 合唱 Feat.（花费 $${cand.fee.toLocaleString()}：质量 +${cand.bonusQ}、抓耳 +${cand.bonusH}）` };
+}
+
+/** 曲目显示名（含 Feat.） */
+export function trackDisplayTitle(t: { title: string; feat?: { name: string } }): string {
+  return t.feat ? `${t.title} (feat. ${t.feat.name})` : t.title;
+}
+
+/** 自定义曲目名：录制中/待发行/已发行专辑的未打单曲目均可改名（已发单曲会同步更新单曲标题） */
+export function renameProjectTrack(s: GameState, projectId: string, trackId: string, rawTitle: string): { ok: boolean; error?: string; message?: string } {
+  const project = s.projects.find((p) => p.id === projectId);
+  if (!project) return { ok: false, error: '找不到企划' };
+  if (project.status === 'abandoned') return { ok: false, error: '企划已放弃' };
+  const track = project.tracks.find((t) => t.id === trackId);
+  if (!track) return { ok: false, error: '找不到该曲目' };
+  const newTitle = rawTitle.trim().slice(0, 40);
+  if (!newTitle) return { ok: false, error: '曲名不能为空' };
+  if (newTitle === track.title) return { ok: false, error: '新曲名与原名相同' };
+  const dup = project.tracks.some((t) => t.id !== trackId && t.title.trim().toLowerCase() === newTitle.toLowerCase());
+  if (dup) return { ok: false, error: '这张企划里已经有同名曲目了' };
+  const old = track.title;
+  track.title = newTitle;
+  // 已作为单曲发行的曲目：同步更新对应单曲标题（若同时是专辑标题曲也更新专辑标题？保持专辑标题不动，避免打乱榜单历史）
+  const rel = s.releases.find((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === track.id);
+  if (rel) rel.title = newTitle;
+  project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `✏️ 曲目改名：《${old}》→《${newTitle}》。` });
+  if (project.notes.length > 60) project.notes.shift();
+  return { ok: true, message: `曲目已改名为《${newTitle}》` };
+}
+
 export function computeUpfrontCost(s: GameState, producer: Producer, type: ProjectType, ghost: boolean): number {
   return producerFee(s, producer, type) + (ghost ? ghostWriterFee(s, type) : 0);
+}
+
+/** 开放式录制：每周录一首新歌（专辑/EP 可跨曲风、轮换多位制作人；混音专辑按选定旧作/单曲混音与合作 DJ 出 Mix） */
+export function rollOpenEndedTrack(s: GameState, rng: Rng, project: Project, artist: Artist): Track | null {
+  const producers = projectProducers(s, project);
+  const prod = producers[project.tracks.length % Math.max(1, producers.length)] ?? producers[0] ?? fallbackProducer(project);
+  if (project.variant === 'remix') {
+    const pool = remixSourcePool(s, artist.id, project.remixSourceReleaseIds, project.remixSourceKeys);
+    if (pool.length === 0) return null;
+    const djs = (project.djIds ?? []).map((id) => djById(id)).filter((d): d is DjCollab => !!d);
+    const djsUse = djs.length > 0 ? djs : [DJ_COLLABS[0]];
+    const usedTitles = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title), ...project.tracks.map((t) => t.title), ...s.projects.flatMap((p) => p.tracks.map((t) => t.title))]);
+    let src: RemixSourceTrack | null = null;
+    let dj: DjCollab = djsUse[0];
+    let style = '';
+    let title = '';
+    for (let tries = 0; tries < 48; tries++) {
+      const idx = project.tracks.length + tries;
+      const sCandidate = pool[idx % pool.length];
+      const dCandidate = djsUse[(Math.floor(idx / pool.length) + tries) % djsUse.length];
+      const st = dCandidate.styles[(idx + dCandidate.name.length) % dCandidate.styles.length];
+      // 若素材本身已是混音版本（预录 Remix / Maxi Remix），去掉旧后缀再套上新 DJ 的 Mix 名，避免出现重复括号后缀
+      const baseName = sCandidate.isRemix ? sCandidate.title.replace(/\s*[（(][^()（）]*[)）]\s*$/, '') : sCandidate.title;
+      let t = `${baseName} (${dCandidate.name} ${st})`;
+      if (tries >= 40 && usedTitles.has(t)) t = `${baseName} (${dCandidate.name} ${st} ${Math.floor(tries / 8) + 2})`;
+      if (!usedTitles.has(t) || tries >= 40) { src = sCandidate; dj = dCandidate; style = st; title = t; break; }
+    }
+    if (!src) { src = pool[0]; dj = djsUse[0]; style = dj.styles[0]; title = `${src.title.replace(/\s*[（(][^()（）]*[)）]\s*$/, '')} (${dj.name} ${style})`; }
+    const baseMain = trackBase(s, project, artist, prod, src.genre);
+    const djMatch = dj.genres.includes(src.genre) || dj.genres.includes(project.genre);
+    const q = Math.round(clamp(src.quality * 0.7 + baseMain.q * 0.3 + dj.skill * 1.5 * (djMatch ? 1.15 : 0.72) + (src.isRemix ? 2 : 0) + (project.approach === 'experimental' ? 2.5 : 0) + rng.range(-4, 4), 20, 98));
+    const h = Math.round(clamp(src.hook * 0.78 + baseMain.h * 0.22 + dj.skill * 0.8 * (djMatch ? 1.1 : 0.8) + (src.isRemix ? 1 : 0) + rng.range(-3, 3), 20, 98));
+    const tone = ['Club Mix', 'Extended 12" Mix', 'Dance Remix', 'House Remix', 'Groove Mix'].some((x) => style.includes(x.split(' ')[0])) ? '舞池律动强化' : style.includes('Acoustic') || style.includes('Slow') ? '原声/慢板重新编配' : style.includes('Instrumental') ? '纯器乐重编' : style.includes('Dub') ? '回声与低音空间感强化' : '电台更顺耳的结构重排';
+    const mixTitle = title;
+    const track: Track = {
+      id: `tk${s.seq++}`, title: mixTitle, trackNo: project.tracks.length + 1, quality: q, hook: h,
+      durationSec: Math.round(src.durationSec * (style.includes('Extended') || style.includes('12"') || style.includes('Club') ? rng.range(1.25, 1.6) : rng.range(0.82, 1.08))),
+      note: `🎛️ 重混自《${src.releaseTitle}》（${src.releaseYear}）的《${src.title}》${src.isRemix ? '（在已有混音版本上再重混）' : ''}：${dj.name}（${dj.title}）操刀 ${style} · ${tone}${djMatch ? '' : '（DJ 非擅长曲风，重混略显生硬）'}。`,
+      genre: src.genre, producerId: project.producerId, producerName: dj.name, spark: '混音改编', sparkTier: 0,
+      sparkNote: `${style}：${tone}，保留原曲记忆点同时换上新律动。`, addedAbsWeek: s.date.absWeek,
+    };
+    project.tracks.push(track);
+    project.trackCount = project.tracks.length;
+    project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `🎛️ 新完成混音：《${mixTitle}》——${dj.name} 操刀 ${style}（质 ${q} / 钩 ${h}），重混自《${src.releaseTitle}》的《${src.title}》，当前共 ${project.tracks.length} 首。` });
+    if (project.notes.length > 60) project.notes.shift();
+    return track;
+  }
+  const isTitle = project.tracks.length === 0 && project.type !== 'single';
+  let g: GenreId = project.genre;
+  const year = s.date.year;
+  const allowVariety = project.type !== 'single' && project.tracks.length > 0;
+  const varietyChance = project.approach === 'experimental' ? 0.5 : project.approach === 'standard' ? 0.3 : 0.22;
+  if (allowVariety && rng.chance(varietyChance)) {
+    const theme = THEME_MAP[project.theme] ?? THEMES[0];
+    const usedG = new Set(project.tracks.map((t) => t.genre ?? project.genre));
+    const candidates = availableGenres(year).map((x) => x.id).filter((x) => x !== project.genre && !usedG.has(x));
+    if (candidates.length > 0) {
+      const weightFor = (cg: GenreId): number => {
+        const a = artist.affinity[cg] ?? 38;
+        let w = Math.max(0.05, (a - 30) / 55);
+        if (producerMatch(prod, cg)) w += 0.6;
+        if (theme.synergy.includes(cg)) w += 0.35;
+        w += Math.max(0, genreFit(cg, year) - 0.7) * 0.6;
+        return w;
+      };
+      g = rng.weighted(candidates.map((cg) => ({ value: cg, weight: weightFor(cg) })));
+    }
+  }
+  const { track } = rollProjectTrack(s, rng, project, artist, { genre: g, producer: prod, isTitle, title: isTitle ? project.title : undefined });
+  project.tracks.push(track);
+  project.trackCount = project.tracks.length;
+  project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `🎼 新录一曲：《${track.title}》（${GENRE_MAP[g]?.name ?? g} · 制作人 ${prod.name}）——质 ${track.quality} / 钩 ${track.hook}${track.spark ? ` · ${track.spark}` : ''}，当前共 ${project.tracks.length} 首。` });
+  if (project.notes.length > 60) project.notes.shift();
+  return track;
+}
+
+/** 完成开放式录制：玩家随时可点「完成录制」，当前已录曲目即为专辑曲目（不预设数量） */
+export function finishOpenProject(s: GameState, rng: Rng, project: Project, artist: Artist): { ok: boolean; error?: string } {
+  if (project.status !== 'recording') return { ok: false, error: '只有正在录制的企划可以完成录制' };
+  if (project.tracks.length === 0) return { ok: false, error: '还没有录下任何曲目：先等下周录出新歌，或用「收歌/加录」录一首' };
+  finalizeProject(s, project, artist, rng);
+  return { ok: true };
 }
 
 export function createProject(s: GameState, rng: Rng, params: CreateProjectParams): { ok: boolean; error?: string; project?: Project } {
@@ -179,40 +431,74 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
   if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused)) {
     return { ok: false, error: '该艺人已有一个正在录制的企划，请先完成或暂停它。' };
   }
-  const producer = s.producers.find((p) => p.id === params.producerId);
+  const producer = s.producers.find((p) => p.id === params.producerId) ?? s.producers.find((p) => (params.producerIds ?? []).includes(p.id));
   if (!producer) return { ok: false, error: '找不到该制作人' };
   const theme = THEME_MAP[params.theme] ?? THEMES[0];
   const type = params.type;
   const variant = params.variant;
+  const openEnded = !!params.openEnded && type !== 'single';
   if (variant === 'remix' && s.date.year < 1980) return { ok: false, error: '混音专辑（The Remixes）从 1980 年前后才开始出现，当前年份尚早。' };
   let remixPool: RemixSourceTrack[] = [];
   if (variant === 'remix') {
-    remixPool = remixSourcePool(s, artist.id, params.remixSourceReleaseIds);
-    if (remixPool.length < 5) return { ok: false, error: `混音专辑是把艺人已发行的旧歌拿来重混（不是写新歌）：至少需要 5 首已发行曲目，目前只有 ${remixPool.length} 首。先发行专辑或单曲再来做 Remix 吧。` };
+    remixPool = remixSourcePool(s, artist.id, params.remixSourceReleaseIds, params.remixSourceKeys);
+    if (openEnded) {
+      if (remixPool.length < 1) return { ok: false, error: '混音专辑是把旧作（或之前单曲的混音版）拿来重混：目前没有可选素材。先发行单曲/专辑再来做 Remix 吧。' };
+    } else if (remixPool.length < 5) {
+      return { ok: false, error: `混音专辑是把艺人已发行的旧歌拿来重混（不是写新歌）：至少需要 5 首已发行曲目，目前只有 ${remixPool.length} 首。先发行专辑或单曲再来做 Remix 吧。` };
+    }
   }
   if (variant === 'live') return { ok: false, error: '现场专辑必须在演唱会/巡演中录制：先在巡演里选定录制场，等该场演完后在巡演页制作现场专辑（或到日本企划/制作企划发行）。' };
   const genre = params.genre ?? artist.genre;
-  const upfront = computeUpfrontCost(s, producer, type, params.ghostWriter);
+  // 专辑/EP 可多选制作人：主制作人 + 合作制作人；额外制作人收 50% 合作制作费
+  const extraProducers = (params.producerIds ?? [])
+    .map((id) => s.producers.find((p) => p.id === id))
+    .filter((p): p is Producer => !!p && p.id !== producer.id)
+    .filter((p, i, a) => a.findIndex((x) => x.id === p.id) === i);
+  const producerIds = [producer.id, ...extraProducers.map((p) => p.id)];
+  const avgSkill = producerIds.reduce((t, id) => t + (s.producers.find((p) => p.id === id)?.skill ?? producer.skill), 0) / producerIds.length;
+  const coProducerFee = extraProducers.reduce((t, p) => t + Math.round(producerFee(s, p, type) * 0.5 / 100) * 100, 0);
+  const remixAddon = params.bundledRemix && type === 'single' ? singleBundledRemixCost(s, producer) : 0;
+  // 混音专辑：合作 DJ（可多选，也可只选一位；未选则默认一位；前期按每位 DJ 收取混音制作费）
+  let djIds: string[] = [];
+  let djCost = 0;
+  if (variant === 'remix') {
+    djIds = (params.djIds ?? []).filter((id, i, a) => !!djById(id) && a.indexOf(id) === i);
+    if (djIds.length === 0) djIds = [DJ_COLLABS[0].id];
+    if (params.djIds && params.djIds.length > 0) {
+      djCost = djIds.reduce((t, id) => { const d = djById(id); return t + (d ? djFee(s, d) : 0); }, 0);
+    }
+  }
+  const upfront = computeUpfrontCost(s, producer, type, params.ghostWriter) + coProducerFee + remixAddon + djCost;
   if (s.label.cash < upfront) return { ok: false, error: `现金不足：需要支付制作人/预付费 $${upfront.toLocaleString()}。` };
   s.label.cash -= upfront;
   s.label.totalCosts += upfront;
 
   const lang: NameLang = params.lang ?? (/[\u4e00-\u9fff]/.test(s.label.name) || rng.chance(0.12) ? 'zh' : 'en');
-  const usedTitles = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title)]);
+  const usedTitles = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title), ...s.projects.flatMap((p) => p.tracks.map((t) => t.title))]);
   let title = params.title?.trim();
   if (!title) {
     if (variant === 'remix') title = `${genAlbumTitle(rng, { used: usedTitles, lang, artistName: artist.name })} (The Remixes)`;
     else title = type === 'single' ? genSongTitle(rng, { used: usedTitles, lang, genre }) : genAlbumTitle(rng, { used: usedTitles, lang, artistName: artist.name });
   }
   const maxRemix = Math.min(12, Math.max(5, remixPool.length));
-  const trackCount = type === 'single' ? 1 : variant === 'remix' ? clamp(params.trackCount ?? Math.min(8, remixPool.length), 5, maxRemix) : clamp(params.trackCount ?? defaultTrackCount(type, rng), type === 'ep' ? 3 : 6, type === 'ep' ? 8 : 16);
+  const trackCount = type === 'single' ? 1 : openEnded ? 0 : variant === 'remix' ? clamp(params.trackCount ?? Math.min(8, remixPool.length), 5, maxRemix) : clamp(params.trackCount ?? defaultTrackCount(type, rng), type === 'ep' ? 3 : 6, type === 'ep' ? 8 : 16);
   let weeksTotal = projectWeeks(type, params.approach, artist);
   if (variant) weeksTotal = Math.max(3, Math.round(weeksTotal * 0.75));
-  let weeklyCost = projectWeeklyCost(s, type, params.studioTier, producer.skill, params.approach);
+  let weeklyCost = projectWeeklyCost(s, type, params.studioTier, avgSkill, params.approach);
+  if (extraProducers.length > 0) weeklyCost = Math.round(weeklyCost * (1 + 0.08 * extraProducers.length));
   const explicitPlan = params.explicitPlan ?? 'clean';
   if (explicitPlan === 'both') weeklyCost = Math.round(weeklyCost * 1.12);
   const energyDrain = type === 'single' ? 5 : type === 'ep' ? 8 : 11;
   const autoRelease = params.autoRelease ?? false;
+  const selectedKeys = variant === 'remix'
+    ? (openEnded
+      ? (params.remixSourceKeys && params.remixSourceKeys.length > 0 ? params.remixSourceKeys.filter((k) => remixPool.some((x) => x.key === k)) : remixPool.map((x) => x.key))
+      : Array.from(new Set(remixPool.slice(0, trackCount).map((x) => x.key))))
+    : undefined;
+  const selectedReleaseIds = variant === 'remix'
+    ? Array.from(new Set(remixPool.filter((x) => (selectedKeys ?? []).includes(x.key)).map((x) => x.releaseId)))
+    : undefined;
+  const themeName = variant === 'remix' ? '' : theme.name;
 
   const project: Project = {
     id: `pr${s.seq++}`,
@@ -220,9 +506,14 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
     title,
     type,
     variant,
-    remixSourceReleaseIds: variant === 'remix' ? Array.from(new Set(remixPool.slice(0, trackCount).map((x) => x.releaseId))) : undefined,
+    remixSourceReleaseIds: selectedReleaseIds,
+    remixSourceKeys: variant === 'remix' && openEnded ? selectedKeys : undefined,
+    djIds: variant === 'remix' ? djIds : undefined,
+    producerIds: extraProducers.length > 0 ? producerIds : undefined,
+    openEnded: openEnded || undefined,
+    makeRemix: type === 'single' && !!params.bundledRemix ? true : undefined,
     genre,
-    theme: theme.name,
+    theme: themeName,
     cover: params.cover ?? randomCover(rng),
     status: 'recording',
     createdAbsWeek: s.date.absWeek,
@@ -242,7 +533,7 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
     energyDrain,
     notes: [{
       absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
-      text: `企划启动：${artist.name} 携手制作人 ${producer.name}（${producer.title}），在「${STUDIO_TIERS[clamp(params.studioTier, 0, 2)].name}」开始录制${variant === 'remix' ? '混音专辑（Remix）' : `${theme.holiday ? '节日主题' : `「${theme.name}」主题`}的${type === 'single' ? '单曲' : type === 'ep' ? 'EP' : '专辑'}`}。`,
+      text: `企划启动：${artist.name} 携手制作人 ${producerIds.map((id) => s.producers.find((p) => p.id === id)?.name ?? '').filter(Boolean).join('、')}，在「${STUDIO_TIERS[clamp(params.studioTier, 0, 2)].name}」开始录制${variant === 'remix' ? `混音专辑（Remix · 合作 DJ：${djIds.map((id) => djById(id)?.name ?? '').join('、')}）` : `${theme.holiday ? '节日主题' : `「${theme.name}」主题`}的${type === 'single' ? '单曲' : type === 'ep' ? 'EP' : '专辑'}`}。${openEnded ? '不预设曲目数：录制期间每周录出新歌，曲目越多每周成本越高，录到满意可随时点「完成录制」。' : ''}${type === 'single' && params.bundledRemix ? ' 同时录制 Remix 版。' : ''}`,
     }],
     trackCount,
     tracks: [],
@@ -256,6 +547,8 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
   // 消耗部分灵感（投入创作）
   artist.creativity = clamp(artist.creativity - 12, 0, 100);
   s.projects.push(project);
+  // 开放式录制：开工即录下第一首歌（标题曲/首支 Mix）
+  if (openEnded) rollOpenEndedTrack(s, rng, project, artist);
   return { ok: true, project };
 }
 
@@ -382,7 +675,7 @@ export function rollProjectTrack(s: GameState, rng: Rng, project: Project, artis
   const app = APPROACH_MAP[project.approach] ?? APPROACH_MAP.standard;
   const base = trackBase(s, project, artist, producer, genre);
   const lang: NameLang = /[\u4e00-\u9fff]/.test(project.title) || /[\u4e00-\u9fff]/.test(artist.name) ? 'zh' : 'en';
-  const used = new Set<string>([...s.releases.map((r) => r.title), ...project.tracks.map((t) => t.title)]);
+  const used = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title), ...s.projects.flatMap((p) => p.tracks.map((t) => t.title)), ...project.tracks.map((t) => t.title)]);
   if (project.type === 'single') used.add(project.title);
   let q = base.q + rng.gauss() * app.variance * 0.62 + (project.approach === 'experimental' ? rng.range(-8, 9) : 0);
   let h = base.h + rng.gauss() * app.variance * 0.58 + (project.approach === 'experimental' ? rng.range(-6, 7) : 0);
@@ -429,7 +722,11 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   const producer = s.producers.find((p) => p.id === project.producerId);
   const producerSkill = producer?.skill ?? 2;
   const match = producer ? producerMatch(producer, project.genre) : 0;
-  const theme = THEME_MAP[project.theme] ?? THEMES[0];
+  const isRemix = project.variant === 'remix';
+  // 混音专辑不选主题：整体性与曲风判定均不套用主题契合/节日加成
+  const theme: typeof THEMES[number] = isRemix
+    ? ({ ...THEMES[0], name: '', synergy: [] as string[], holiday: false } as typeof THEMES[number])
+    : (THEME_MAP[project.theme] ?? THEMES[0]);
   const app = APPROACH_MAP[project.approach] ?? APPROACH_MAP.standard;
   const synergy = theme.synergy.includes(project.genre) ? 1 : 0;
   const prod = producer ?? fallbackProducer(project);
@@ -444,10 +741,11 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   const baseQuality = baseMain.q;
   const baseHook = baseMain.h;
 
-  // 曲目生成：标题曲用主曲风；其他曲目可在「慢慢攒」中形成不同流派（受艺人亲和度 / 制作人擅长 / 主题 / 年代可用性影响）
-  // 录制期间已通过「收歌/加录」加入的曲目会保留在本张专辑里（作为额外曲目排在后半张）
+  // 开放式录制（不预设曲目数）：曲目在录制期间已逐首录好，这里保留全部已录曲目；
+  // 旧式固定曲目数企划（AI/旧存档/测试）仍按计划曲目数在完成时批量生成。
   const preTracks = [...project.tracks];
-  const tracks: Track[] = [];
+  const open = !!project.openEnded;
+  const tracks: Track[] = open ? [...preTracks] : [];
   project.tracks = tracks;
   const allowVariety = project.type !== 'single' && !project.variant && project.trackCount >= 5;
   const year = s.date.year;
@@ -462,56 +760,63 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   };
   const varietyChance = project.approach === 'experimental' ? 0.6 : project.approach === 'standard' ? 0.36 : 0.28;
   let remixNote = '';
-  if (project.variant === 'remix') {
-    // 混音专辑：只重混艺人已发行的旧作（同一首歌最多做两个不同 Mix；不生成全新歌曲）
-    const srcPool = remixSourcePool(s, artist.id, project.remixSourceReleaseIds);
-    const MIX_STYLES = ['Club Mix', 'Extended Mix', 'Radio Edit', 'Dub Mix', '12" Version', 'Dance Remix', 'House Remix', 'Groove Mix', 'Instrumental', 'Acoustic Remix'];
-    const usedTitle = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title)]);
-    const picks: { src: RemixSourceTrack; style: string }[] = [];
-    const usedCount = new Map<string, number>();
-    let guard = 0;
-    while (picks.length < project.trackCount && srcPool.length > 0 && guard < 80) {
-      guard++;
-      const src = srcPool[picks.length % srcPool.length];
-      const c = usedCount.get(src.trackId) ?? 0;
-      if (c >= 2) continue;
-      usedCount.set(src.trackId, c + 1);
-      const style = MIX_STYLES[(c + picks.length + src.title.length) % MIX_STYLES.length];
-      const t = `${src.title} (${style})`;
-      if (usedTitle.has(t) && picks.length < 40) continue;
-      usedTitle.add(t);
-      picks.push({ src, style });
+  if (open) {
+    if (isRemix) {
+      const relTitles = Array.from(new Set((project.remixSourceReleaseIds ?? []).map((id) => s.releases.find((r) => r.id === id)?.title).filter((x): x is string => !!x)));
+      remixNote = `🎛️ 混音专辑录制完成：共重混 ${tracks.length} 首 Mix${relTitles.length ? `（含 ${relTitles.join('、')}）` : ''}——不是全新写的新歌。`;
     }
-    for (let i = 0; i < picks.length; i++) {
-      const { src, style } = picks[i];
-      const q = Math.round(clamp(src.quality * 0.7 + baseMain.q * 0.3 + producerSkill * 1.4 * (match ? 1.15 : 0.7) + (project.approach === 'experimental' ? 2.5 : 0) + rng.range(-4, 4), 20, 98));
-      const h = Math.round(clamp(src.hook * 0.78 + baseMain.h * 0.22 + producerSkill * 0.7 + rng.range(-3, 3), 20, 98));
-      const g = src.genre;
-      const tone = ['Club Mix', 'Extended Mix', 'Dance Remix', 'House Remix', 'Groove Mix'].includes(style) ? '舞池律动强化' : style === 'Acoustic Remix' ? '原声重新编配' : style === 'Instrumental' ? '纯器乐重编' : '电台更顺耳的结构重排';
-      tracks.push({
-        id: `tk${s.seq++}`, title: `${src.title} (${style})`, trackNo: i + 1, quality: q, hook: h,
-        durationSec: Math.round(src.durationSec * (style === 'Extended Mix' || style === '12" Version' || style === 'Club Mix' ? rng.range(1.25, 1.6) : rng.range(0.82, 1.08))),
-        note: `🎛️ 重混自《${src.releaseTitle}》（${src.releaseYear}）的已发行旧作《${src.title}》：${style} · ${tone}${match ? '' : '（制作人非擅长曲风，重混略显生硬）'}。`,
-        genre: g, producerId: prod.id, producerName: prod.name, spark: '混音改编', sparkTier: 0, sparkNote: `${style} 版本：${tone}，保留原曲记忆点同时换上新律动。`, addedAbsWeek: s.date.absWeek,
-      });
+  } else {
+    if (isRemix) {
+      // 旧式固定曲目数混音专辑：只重混艺人已发行的旧作（含单曲混音版本；同一首歌最多做两个不同 Mix；不生成全新歌曲）
+      const srcPool = remixSourcePool(s, artist.id, project.remixSourceReleaseIds, project.remixSourceKeys);
+      const MIX_STYLES = ['Club Mix', 'Extended Mix', 'Radio Edit', 'Dub Mix', '12" Version', 'Dance Remix', 'House Remix', 'Groove Mix', 'Instrumental', 'Acoustic Remix'];
+      const usedTitle = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title)]);
+      const picks: { src: RemixSourceTrack; style: string }[] = [];
+      const usedCount = new Map<string, number>();
+      let guard = 0;
+      while (picks.length < project.trackCount && srcPool.length > 0 && guard < 80) {
+        guard++;
+        const src = srcPool[picks.length % srcPool.length];
+        const c = usedCount.get(src.trackId) ?? 0;
+        if (c >= 2) continue;
+        usedCount.set(src.trackId, c + 1);
+        const style = MIX_STYLES[(c + picks.length + src.title.length) % MIX_STYLES.length];
+        const t = `${src.title} (${style})`;
+        if (usedTitle.has(t) && picks.length < 40) continue;
+        usedTitle.add(t);
+        picks.push({ src, style });
+      }
+      for (let i = 0; i < picks.length; i++) {
+        const { src, style } = picks[i];
+        const q = Math.round(clamp(src.quality * 0.7 + baseMain.q * 0.3 + producerSkill * 1.4 * (match ? 1.15 : 0.7) + (project.approach === 'experimental' ? 2.5 : 0) + rng.range(-4, 4), 20, 98));
+        const h = Math.round(clamp(src.hook * 0.78 + baseMain.h * 0.22 + producerSkill * 0.7 + rng.range(-3, 3), 20, 98));
+        const g = src.genre;
+        const tone = ['Club Mix', 'Extended Mix', 'Dance Remix', 'House Remix', 'Groove Mix'].includes(style) ? '舞池律动强化' : style === 'Acoustic Remix' ? '原声重新编配' : style === 'Instrumental' ? '纯器乐重编' : '电台更顺耳的结构重排';
+        tracks.push({
+          id: `tk${s.seq++}`, title: `${src.title} (${style})`, trackNo: i + 1, quality: q, hook: h,
+          durationSec: Math.round(src.durationSec * (style === 'Extended Mix' || style === '12" Version' || style === 'Club Mix' ? rng.range(1.25, 1.6) : rng.range(0.82, 1.08))),
+          note: `🎛️ 重混自《${src.releaseTitle}》（${src.releaseYear}）的已发行旧作《${src.title}》：${style} · ${tone}${match ? '' : '（制作人非擅长曲风，重混略显生硬）'}。`,
+          genre: g, producerId: prod.id, producerName: prod.name, spark: '混音改编', sparkTier: 0, sparkNote: `${style} 版本：${tone}，保留原曲记忆点同时换上新律动。`, addedAbsWeek: s.date.absWeek,
+        });
+      }
+      remixNote = `🎛️ 混音专辑录制完成：取材自艺人已发行的 ${new Set(picks.map((x) => x.src.trackId)).size} 首旧作，重混出 ${picks.length} 首 Mix（含 ${picks.map((x) => x.src.releaseTitle).filter((v, i, a) => a.indexOf(v) === i).join('、')}）——不是全新写的新歌。`;
     }
-    remixNote = `🎛️ 混音专辑录制完成：取材自艺人已发行的 ${new Set(picks.map((x) => x.src.trackId)).size} 首旧作，重混出 ${picks.length} 首 Mix（含 ${picks.map((x) => x.src.releaseTitle).filter((v, i, a) => a.indexOf(v) === i).join('、')}）——不是全新写的新歌。`;
-  }
-  for (let i = 0; i < project.trackCount && project.variant !== 'remix'; i++) {
-    const isTitle = i === 0 && project.type !== 'single';
-    let g: GenreId = project.genre;
-    if (allowVariety && !isTitle && candidateGenres.length > 0 && rng.chance(varietyChance)) {
-      const usedG = new Set(tracks.map((t) => t.genre ?? project.genre));
-      const fresh = candidateGenres.filter((cg) => !usedG.has(cg));
-      const pool = fresh.length > 0 ? fresh : candidateGenres;
-      g = rng.weighted(pool.map((cg) => ({ value: cg, weight: weightForGenre(cg) })));
+    for (let i = 0; i < project.trackCount && project.variant !== 'remix'; i++) {
+      const isTitle = i === 0 && project.type !== 'single';
+      let g: GenreId = project.genre;
+      if (allowVariety && !isTitle && candidateGenres.length > 0 && rng.chance(varietyChance)) {
+        const usedG = new Set(tracks.map((t) => t.genre ?? project.genre));
+        const fresh = candidateGenres.filter((cg) => !usedG.has(cg));
+        const pool = fresh.length > 0 ? fresh : candidateGenres;
+        g = rng.weighted(pool.map((cg) => ({ value: cg, weight: weightForGenre(cg) })));
+      }
+      const { track } = rollProjectTrack(s, rng, project, artist, { genre: g, producer: prod, isTitle, title: isTitle ? project.title : undefined });
+      tracks.push(track);
+      if (tracks.length >= 48) break;
     }
-    const { track } = rollProjectTrack(s, rng, project, artist, { genre: g, producer: prod, isTitle, title: isTitle ? project.title : undefined });
-    tracks.push(track);
-    if (tracks.length >= 48) break;
   }
   // 合并录制期间通过「收歌/加录」加入的曲目（保留其自选曲风/制作人/火花），重新编号
-  const allTracks = [...tracks, ...preTracks];
+  const allTracks = open ? tracks : [...tracks, ...preTracks];
   allTracks.forEach((t, i) => { t.trackNo = i + 1; });
   project.tracks = allTracks;
   // 词曲作者加成：高水平/曲风对口的外援词曲作者、写作能力强的公司艺人、创作型歌手本人都会影响成品
@@ -549,16 +854,16 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   const genreNote = distinctGenres.size > 1 ? ` 收录 ${distinctGenres.size} 种曲风（${[...distinctGenres].map((g) => GENRE_MAP[g]?.name ?? g).join('、')}），多面性让不同市场的听众各有所爱。` : '';
   project.notes.push({
     absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
-    text: `录制完成！共 ${allTracks.length} 首曲目${preTracks.length ? `（含录制期间收歌 ${preTracks.length} 首）` : ''}，整体性 ${cohesion}。${extra}${genreNote}`,
+    text: `录制完成！共 ${allTracks.length} 首曲目${!open && preTracks.length ? `（含录制期间收歌 ${preTracks.length} 首）` : ''}，整体性 ${cohesion}。${extra}${genreNote}`,
   });
   if (remixNote) project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: remixNote });
 
   // ---------- 艺人偏好权衡 / 脏标 / 包装依赖度 ----------
-  const exLv = project.explicitPlan ?? 'clean';
-  const hardG = ['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'].includes(project.genre);
-  if (exLv === 'explicit' && hardG) { for (const t of tracks) { t.quality = Math.round(clamp(t.quality + 2, 10, 99)); t.hook = Math.round(clamp(t.hook + 1, 10, 99)); } }
-  if (exLv === 'clean' && hardG) { for (const t of tracks) t.quality = Math.round(clamp(t.quality - 1, 10, 99)); }
-  if (exLv === 'both') { for (const t of tracks) t.hook = Math.round(clamp(t.hook + 1, 10, 99)); }
+  const exLv = isRemix ? 'clean' : (project.explicitPlan ?? 'clean');
+  const hardG = !isRemix && ['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'].includes(project.genre);
+  if (exLv === 'explicit' && hardG) { for (const t of allTracks) { t.quality = Math.round(clamp(t.quality + 2, 10, 99)); t.hook = Math.round(clamp(t.hook + 1, 10, 99)); } }
+  if (exLv === 'clean' && hardG) { for (const t of allTracks) t.quality = Math.round(clamp(t.quality - 1, 10, 99)); }
+  if (exLv === 'both') { for (const t of allTracks) t.hook = Math.round(clamp(t.hook + 1, 10, 99)); }
   const prefThemes = artist.prefs?.themes ?? [];
   const likesTheme = prefThemes.includes(project.theme);
   const likesGenre = (artist.affinity[project.genre] ?? 60) >= 78 || project.genre === artist.genre;
@@ -567,7 +872,7 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   if (project.variant === 'remix') {
     // 混音专辑是重混旧作，不存在「主题创作」的喜欢/抵触——不套用主题偏好加成与扣分
   } else if (likesTheme) {
-    for (const t of tracks) { t.quality = Math.round(clamp(t.quality + 3, 10, 99)); t.hook = Math.round(clamp(t.hook + 2, 10, 99)); }
+    for (const t of allTracks) { t.quality = Math.round(clamp(t.quality + 3, 10, 99)); t.hook = Math.round(clamp(t.hook + 2, 10, 99)); }
     artist.happiness = clamp(artist.happiness + 4, 0, 100); artist.loyalty = clamp(artist.loyalty + 1.5, 0, 100);
     artist.publicRep = clamp((artist.publicRep ?? 55) + 0.4, 0, 100);
     prefNote = `这是${artist.name}真心想做的「${project.theme}」主题：作品质量 +3、抓耳度 +2，艺人快乐与口碑上升（做自己的作品口碑更好，商业爆发未必最猛）。`;
@@ -575,9 +880,9 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
     artist.happiness = clamp(artist.happiness - 3, 0, 100); artist.loyalty = clamp(artist.loyalty - 1, 0, 100);
     prefNote = `${artist.name}对「${project.theme}」主题并不感冒（艺术倾向高），强行安排让 TA 有些抵触：快乐 -3。`;
   }
-  if (likesGenre && project.approach !== 'rush') { for (const t of tracks) t.quality = Math.round(clamp(t.quality + 1, 10, 99)); }
+  if (likesGenre && project.approach !== 'rush') { for (const t of allTracks) t.quality = Math.round(clamp(t.quality + 1, 10, 99)); }
   if (artist.prefs && !artist.prefs.explicitOK && exLv === 'explicit') {
-    artist.happiness = clamp(artist.happiness - 4, 0, 100); for (const t of tracks) t.quality = Math.round(clamp(t.quality - 1, 10, 99));
+    artist.happiness = clamp(artist.happiness - 4, 0, 100); for (const t of allTracks) t.quality = Math.round(clamp(t.quality - 1, 10, 99));
     prefNote += ' TA 对脏标版歌词很抗拒（快乐 -4）。';
   } else if (artist.prefs?.explicitOK && exLv === 'explicit') {
     artist.happiness = clamp(artist.happiness + 1.5, 0, 100);
@@ -592,6 +897,32 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   if (project.ghostWriter) prefNote += ' 依赖枪手写歌推高了包装依赖度，过高时可能被媒体爆料人设造假（露馅丑闻）。';
   if (prefNote) project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `企划复盘：${prefNote}` });
   artist.manufactured = clamp(Math.round(mfg * 10) / 10, 0, 100);
+  // 单曲企划预录 Remix 版：正式曲确定后生成一个独立混音版本（随单曲发行作为 Maxi 版加成，也可作为之后混音专辑的素材）
+  if (project.makeRemix && project.type === 'single' && allTracks[0] && !project.bundledRemix) {
+    const main = allTracks[0];
+    const stylePool = year < 1980 ? ['Radio Edit', 'Extended Version'] : ['Club Mix', 'Extended 12" Mix', 'Dance Remix', 'Radio Edit', 'Dub Mix', 'Groove Mix'];
+    const style = stylePool[(main.title.length + year) % stylePool.length];
+    const br: Track = {
+      id: `tk${s.seq++}`,
+      title: `${main.title} (${style})`,
+      trackNo: 0,
+      quality: Math.round(clamp(main.quality + rng.int(-2, 5), 15, 99)),
+      hook: Math.round(clamp(main.hook + rng.int(1, 6), 15, 99)),
+      durationSec: Math.round(main.durationSec * (style.includes('Extended') || style.includes('Club') ? rng.range(1.2, 1.45) : rng.range(0.95, 1.15))),
+      note: `🎛️ 与正式版同期录制的 ${style}：保留原曲词曲与主唱，强化节奏组与副歌重复段，适合俱乐部/DJ 播放与流媒体循环（发行后：流媒体 +12%（3 周）、热度与电台 momentum 小幅提升）。`,
+      genre: main.genre,
+      producerId: project.producerId,
+      producerName: main.producerName,
+      isRemixVersion: true,
+      remixStyle: style,
+      spark: '预录混音版',
+      sparkTier: 0,
+      sparkNote: `录制单曲时同步完成的 ${style}，可视为这张单曲的 B 面 / Maxi 版第二版本。`,
+      addedAbsWeek: s.date.absWeek,
+    };
+    project.bundledRemix = br;
+    project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `🎛️ 单曲同时录制的 Remix 版《${br.title}》完成：质 ${br.quality} / 钩 ${br.hook}（${style}）。它会随单曲一起发行，并可作为之后混音专辑的取材。` });
+  }
   void baseQuality; void baseHook; void app;
 }
 
@@ -648,11 +979,12 @@ export interface AddTrackResult {
   spark?: SparkResult | null;
 }
 
-/** 加录/收歌一首的成本（单曲级制作费 × 录音棚 × 制作人） */
+/** 加录/收歌一首的成本（单曲级制作费 × 录音棚 × 制作人 × 曲目递增系数：已有曲目越多，再加录一首越贵） */
 export function addTrackCost(s: GameState, project: Project, producer: Producer): number {
   const studio = STUDIO_TIERS[clamp(project.studioTier, 0, 2)] ?? STUDIO_TIERS[0];
   const scale = dollarScale(s.date.year);
-  return Math.round(1700 * studio.costMult * (0.7 + producer.skill * 0.14) * producer.feeMult * scale / 50) * 50;
+  const grow = 1 + Math.max(0, project.tracks.length - 1) * 0.06;
+  return Math.round(1700 * studio.costMult * (0.7 + producer.skill * 0.14) * producer.feeMult * grow * scale / 50) * 50;
 }
 
 /** 已发行的独立单曲中，尚未被收进任何专辑、可收入当前企划的曲目 */
@@ -667,21 +999,19 @@ export function collectableSingles(s: GameState, project: Project): Release[] {
   }).sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek);
 }
 
-function addTrackGuard(s: GameState, project: Project, maxTracks: number): string | null {
+function addTrackGuard(s: GameState, project: Project, _maxTracks?: number): string | null {
   if (project.type === 'single') return '单曲企划只有一首歌；收歌/加录适用于专辑与 EP 企划';
-  if (project.variant) return '现场专辑 / 混音专辑不支持额外收歌';
+  if (project.variant) return '现场专辑 / 混音专辑使用专属录制流程，不支持额外收歌';
   if (project.releaseId) return '专辑已经发行，不能再改动曲目';
   if (project.status !== 'recording' && project.status !== 'finished') return '只有录制中或已完成但尚未发行的企划可以收歌';
-  if (project.tracks.length >= maxTracks) return `${project.type === 'ep' ? 'EP' : '专辑'}最多收录 ${maxTracks} 首歌`;
-  return null;
+  return null; // 不设曲目数上限：想录多少首就录多少首（曲目越多成本越高）
 }
 
 /** 新录一首歌并加入专辑/EP 企划：自选曲风与制作人，不同流派/制作人会产生不同火花 */
 export function addTrackToProject(s: GameState, rng: Rng, projectId: string, opts: AddTrackOpts): AddTrackResult {
   const project = s.projects.find((p) => p.id === projectId);
   if (!project) return { ok: false, error: '找不到企划' };
-  const maxTracks = project.type === 'ep' ? 8 : 16;
-  const guard = addTrackGuard(s, project, maxTracks);
+  const guard = addTrackGuard(s, project);
   if (guard) return { ok: false, error: guard };
   const artist = s.artists.find((a) => a.id === project.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
@@ -696,7 +1026,7 @@ export function addTrackToProject(s: GameState, rng: Rng, projectId: string, opt
   const wasEmpty = project.tracks.length === 0;
   const { track, spark } = rollProjectTrack(s, rng, project, artist, { genre: opts.genre, producer, title: opts.title });
   project.tracks.push(track);
-  if (project.status === 'finished') project.trackCount = project.tracks.length; // 录制中：trackCount 保留为原计划曲目数，收歌作为额外曲目
+  if (project.status === 'finished' || project.openEnded) project.trackCount = project.tracks.length; // 开放录制：曲目数随加录增长；旧固定企划录制中保留计划数
   const isNewGenre = !wasEmpty && !prevGenres.has(opts.genre);
   if (!wasEmpty) {
     project.cohesion = clamp(Math.round((project.cohesion ?? 74) + (spark && spark.tier >= 2 ? 1 : spark && spark.tier === -1 ? -2 : 0) + (isNewGenre ? 1 : 0)), 30, 98);
@@ -715,8 +1045,7 @@ export function addTrackToProject(s: GameState, rng: Rng, projectId: string, opt
 export function collectTrackToProject(s: GameState, projectId: string, releaseId: string): AddTrackResult {
   const project = s.projects.find((p) => p.id === projectId);
   if (!project) return { ok: false, error: '找不到企划' };
-  const maxTracks = project.type === 'ep' ? 8 : 16;
-  const guard = addTrackGuard(s, project, maxTracks);
+  const guard = addTrackGuard(s, project);
   if (guard) return { ok: false, error: guard };
   const srcRel = s.releases.find((r) => r.id === releaseId);
   if (!srcRel || srcRel.kind !== 'single' || !srcRel.launched) return { ok: false, error: '只能收入已经发行的独立单曲' };
@@ -750,7 +1079,7 @@ export function collectTrackToProject(s: GameState, projectId: string, releaseId
     addedAbsWeek: s.date.absWeek,
   };
   project.tracks.push(newTrack);
-  if (project.status === 'finished') project.trackCount = project.tracks.length; // 录制中保留计划曲目数，旧作作为额外曲目
+  if (project.status === 'finished' || project.openEnded) project.trackCount = project.tracks.length; // 开放录制：曲目数随加录增长；旧固定企划录制中保留计划数
   if (project.tracks.length > 1) project.cohesion = clamp(Math.round((project.cohesion ?? 74) - 1), 30, 98);
   project.notes.push({
     absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
@@ -785,7 +1114,7 @@ export function removeTrackToVault(s: GameState, projectId: string, trackId: str
   const g = track.genre ?? project.genre;
   project.tracks.splice(idx, 1);
   project.tracks.forEach((t, i) => { t.trackNo = i + 1; });
-  if (project.status === 'finished') project.trackCount = project.tracks.length;
+  if (project.status === 'finished' || project.openEnded) project.trackCount = project.tracks.length;
   if (project.cohesion != null) project.cohesion = clamp(Math.round(project.cohesion + 1), 30, 98); // 去掉不合拍曲目，整体更紧凑
   s.songVault ??= [];
   const vt: VaultTrack = {
@@ -815,8 +1144,6 @@ export function addVaultTrackToProject(s: GameState, projectId: string, vaultTra
   const project = s.projects.find((p) => p.id === projectId);
   const guard = vaultGuard(s, project);
   if (guard || !project) return { ok: false, error: guard ?? '找不到企划' };
-  const maxTracks = project.type === 'ep' ? 8 : 16;
-  if (project.tracks.length >= maxTracks) return { ok: false, error: `${project.type === 'ep' ? 'EP' : '专辑'}最多收录 ${maxTracks} 首歌` };
   const vault = s.songVault ?? [];
   const vi = vault.findIndex((v) => v.id === vaultTrackId && v.artistId === project.artistId);
   if (vi < 0) return { ok: false, error: '曲库中找不到这首歌（只能收录同一艺人的曲库歌曲）' };
@@ -831,7 +1158,7 @@ export function addVaultTrackToProject(s: GameState, projectId: string, vaultTra
     spark: vt.spark, sparkTier: vt.sparkTier, sparkNote: vt.sparkNote, addedAbsWeek: s.date.absWeek,
   };
   project.tracks.push(track);
-  if (project.status === 'finished') project.trackCount = project.tracks.length;
+  if (project.status === 'finished' || project.openEnded) project.trackCount = project.tracks.length;
   project.notes.push({
     absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
     text: `🗄️ 从曲库收歌：把《${vt.title}》（${GENRE_MAP[vt.genre]?.name ?? vt.genre}，质 ${vt.quality} / 钩 ${vt.hook}）重新收进《${project.title}》（母带重制与排期费 $${cost.toLocaleString()}）。`,

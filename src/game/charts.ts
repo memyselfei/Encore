@@ -267,6 +267,8 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const rel = findReleaseById(s, row.releaseId)!;
       const artist = findArtistById(s, rel.artistId);
       const firstNo1 = row.pos === 1 && rel.peakSingle !== 1;
+      const firstChart = rel.weeksOnChart === 0;
+      const firstTop10 = row.pos <= 10 && !rel.everTop10;
       rel.lastSinglePos = row.pos;
       rel.peakSingle = rel.peakSingle == null ? row.pos : Math.min(rel.peakSingle, row.pos);
       rel.weeksOnChart += 1;
@@ -283,15 +285,17 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
           artist.history.no1Singles += 1;
           s.records.no1Singles.unshift({ releaseId: rel.id, title: rel.title, artist: artist.name, year, week });
           if (s.records.no1Singles.length > 80) s.records.no1Singles.length = 80;
+          s.records.no1SinglesTotal = (s.records.no1SinglesTotal ?? 0) + 1;
           s.label.totalNo1 += 1;
           s.label.fame = clamp(s.label.fame + 1.2, 0, 100);
           news(s, `🏆 《${rel.title}》登顶 Hot 100 冠军！`, 'chart', `${artist.name} 的单曲《${rel.title}》本周登顶 Hot 100，拿下职业生涯又一首冠军单曲！`, 'chart', '👑');
         }
-        if (row.pos <= 10) { /* 每周 Top10 计入累计 */ }
-        applyChartReward(artist, row.pos, 'single', s, rel);
+        if (firstTop10) artist.history.top10Singles = (artist.history.top10Singles ?? 0) + 1;
+        applyChartReward(artist, row.pos, 'single', s, rel, false);
         checkReinventionOnRelease(s, artist, rel, row.pos);
       }
-      updateRecordsForPlayer(s, rel, row.pos, 'single');
+      if (row.pos <= 10) rel.everTop10 = true;
+      updateRecordsForPlayer(s, rel, row.pos, 'single', firstChart, firstTop10);
     }
   }
   for (const row of albums) {
@@ -299,6 +303,8 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const rel = findReleaseById(s, row.releaseId)!;
       const artist = findArtistById(s, rel.artistId);
       const firstNo1 = row.pos === 1 && rel.peakAlbum !== 1;
+      const firstChart = rel.weeksOnChart === 0;
+      const firstTop10 = row.pos <= 10 && !rel.everTop10;
       rel.lastAlbumPos = row.pos;
       rel.peakAlbum = rel.peakAlbum == null ? row.pos : Math.min(rel.peakAlbum, row.pos);
       rel.weeksOnChart += 1;
@@ -313,22 +319,25 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         if (rel.compilation?.kind === 'label') {
           for (const id of rel.compilation.artistIds) {
             const a = findArtistById(s, id);
-            if (a) applyChartReward(a, Math.min(100, row.pos + 30), 'promo', s, rel);
+            if (a) applyChartReward(a, Math.min(100, row.pos + 30), 'promo', s, rel, false);
           }
         } else {
           if (firstNo1) {
             artist.history.no1Singles += 0; // 单曲冠军计数独立
             s.records.no1Albums.unshift({ releaseId: rel.id, title: rel.title, artist: artist.name, year, week });
             if (s.records.no1Albums.length > 80) s.records.no1Albums.length = 80;
+            s.records.no1AlbumsTotal = (s.records.no1AlbumsTotal ?? 0) + 1;
             s.label.totalNo1 += 1;
             s.label.fame = clamp(s.label.fame + 1.5, 0, 100);
             news(s, `💿 《${rel.title}》登顶 Billboard 200 专辑榜冠军！`, 'chart', `${artist.name} 的专辑《${rel.title}》本周拿下 Billboard 200 冠军！`, 'chart', '👑');
           }
-          applyChartReward(artist, row.pos, 'album', s, rel);
+          if (firstTop10) artist.history.top10Albums = (artist.history.top10Albums ?? 0) + 1;
+          applyChartReward(artist, row.pos, 'album', s, rel, false);
           if (!rel.editionType) checkReinventionOnRelease(s, artist, rel, row.pos);
         }
       }
-      updateRecordsForPlayer(s, rel, row.pos, 'album');
+      if (row.pos <= 10) rel.everTop10 = true;
+      updateRecordsForPlayer(s, rel, row.pos, 'album', firstChart, firstTop10);
     }
   }
 
@@ -406,7 +415,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   return { singles, albums };
 }
 
-function applyChartReward(artist: import('./types').Artist, pos: number, kind: 'single' | 'album' | 'promo', s: GameState, rel: Release): void {
+function applyChartReward(artist: import('./types').Artist, pos: number, kind: 'single' | 'album' | 'promo', s: GameState, rel: Release, _countTop10?: boolean): void {
   const art = artist;
   
   const inChart = pos <= 100;
@@ -434,7 +443,6 @@ function applyChartReward(artist: import('./types').Artist, pos: number, kind: '
     // 成绩也会慢慢养口碑与话题
     if (art.publicRep != null) art.publicRep = clamp(art.publicRep + (no1 ? 0.25 : top10 ? 0.08 : 0.01), 0, 100);
     if (art.buzz != null) art.buzz = clamp(art.buzz + (no1 ? 3.5 : top10 ? 1.6 : top40 ? 0.5 : 0) * 0.6, 0, 100);
-    if (top10) art.history.top10Singles = (art.history.top10Singles ?? 0) + 1;
     if (kind === 'single') {
       if (art.history.bestSinglePeak == null || pos < art.history.bestSinglePeak) art.history.bestSinglePeak = pos;
       if (no1) { /* 新晋冠军单曲：只在该单曲首次夺冠时由调用处计数 */ }
@@ -446,17 +454,17 @@ function applyChartReward(artist: import('./types').Artist, pos: number, kind: '
   }
 }
 
-function updateRecordsForPlayer(s: GameState, rel: Release, pos: number, kind: 'single' | 'album'): void {
+function updateRecordsForPlayer(s: GameState, rel: Release, pos: number, kind: 'single' | 'album', firstChart = false, firstTop10 = false): void {
   const rec = s.records;
   if (kind === 'single') {
     if (rec.bestSinglePeak == null || pos < rec.bestSinglePeak) rec.bestSinglePeak = pos;
-    rec.chartedSingles += 1;
-    if (pos <= 10) rec.top10Singles += 1;
+    if (firstChart) rec.chartedSingles += 1; // 按作品去重：同一首歌在榜多周只算 1 首
+    if (firstTop10) rec.top10Singles += 1;
     if (pos === 1) rec.totalNo1WeeksSingles += 1;
   } else {
     if (rec.bestAlbumPeak == null || pos < rec.bestAlbumPeak) rec.bestAlbumPeak = pos;
-    rec.chartedAlbums += 1;
-    if (pos <= 10) rec.top10Albums += 1;
+    if (firstChart) rec.chartedAlbums += 1;
+    if (firstTop10) rec.top10Albums += 1;
     if (pos === 1) rec.totalNo1WeeksAlbums += 1;
   }
   void rel;

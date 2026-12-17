@@ -16,7 +16,7 @@ import { PersonaAppearanceCard } from '../PersonaPanel';
 import { ArtistTrendCard } from '../TrendChart';
 
 const REWORK_COSTS: Record<string, number> = { remix: 6000, feat: 11000, mv: 15000, full: 20000 };
-const REWORK_NAMES: Record<string, string> = { remix: '重混音', feat: '加 Feat. 重录', mv: '重拍 MV', full: '全面返工' };
+const REWORK_NAMES: Record<string, string> = { remix: '💿 Maxi Remix 冲榜盘', feat: '🤝 Feat. 重录', mv: '🎬 重拍 MV', full: '🔁 全面返工' };
 
 export function ArtistEraPage() {
   const store = useStore();
@@ -217,8 +217,8 @@ export function ArtistEraPage() {
           {focusRel && (
             <div className="card flat" style={{ padding: '10px 12px', background: 'var(--card-2)', marginTop: 4 }}>
               <div className="row between wrap" style={{ gap: 6 }}>
-                <b className="small">🛠️ 单曲返工 · 《{focusRel.title}》{focusRel.kind !== 'single' ? '（仅单曲可返工）' : ''}</b>
-                {focusRel.versions && focusRel.versions.length > 0 && <span className="chip">已返工 {focusRel.versions.length} / 3 次</span>}
+                <b className="small">💿 冲榜 Maxi Remix / 单曲返工 · 《{focusRel.title}》{focusRel.kind !== 'single' ? '（仅单曲可操作）' : ''}</b>
+                {focusRel.versions && focusRel.versions.length > 0 && <span className="chip">已追加/返工 {focusRel.versions.length} / 3 次</span>}
               </div>
               {focusRel.kind === 'single' ? (
                 canRework ? (
@@ -226,13 +226,13 @@ export function ArtistEraPage() {
                     <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
                       {(['remix', 'feat', 'mv', 'full'] as const).map((m) => {
                         const cost = Math.round(REWORK_COSTS[m] * scale / 100) * 100;
-                        return <button key={m} className="btn tiny" title={m === 'mv' ? '重拍官方 MV：热度与流媒体大涨，质量/抓耳小幅提升' : m === 'feat' ? '加 Feat. 重录：话题与抓耳提升' : m === 'full' ? '换制作人重编曲重录：质量+5/抓耳+5，成本最高' : '重新混音：质量+2/抓耳+3，便宜快速'} onClick={() => doAct((d) => reworkSingleAction(d, focusRel.id, m))}>{REWORK_NAMES[m]} {fmtMoney(cost)}</button>;
+                        return <button key={m} className={`btn tiny ${m === 'remix' ? 'primary' : ''}`} title={m === 'mv' ? '重拍官方 MV：热度与流媒体大涨，质量/抓耳小幅提升' : m === 'feat' ? '加 Feat. 重录：话题与抓耳提升' : m === 'full' ? '换制作人重编曲重录：质量+5/抓耳+5，成本最高' : '冲榜 Maxi Remix：追加混音版本并做俱乐部/电台冲榜（不算返工）：质量+2/抓耳+3/热度+6，便宜快速'} onClick={() => doAct((d) => reworkSingleAction(d, focusRel.id, m))}>{REWORK_NAMES[m]} {fmtMoney(cost)}</button>;
                       })}
                     </div>
-                    <div className="tiny muted" style={{ marginTop: 6 }}>看了预测/首周觉得不对就直接回炉：额外花钱、消耗精力，提升质量/抓耳并回升热度与电台 momentum，未来两周销量/流媒体加成；成绩全部并入原版（不另开条目）；每单最多 3 次。发行超过 20 周或曲库已售则无法返工。</div>
+                    <div className="tiny muted" style={{ marginTop: 6 }}>💿 <b>Maxi Remix 冲榜盘</b>（1978+）：追加 Extended / Club / Dub / Radio Edit 等混音版本并做俱乐部与电台冲榜，不算返工；🛠️ Feat. 重录（2000+）/ 重拍 MV（1981+）/ 全面返工用于回炉再造。全部操作额外花钱、消耗精力，提升质量/抓耳并回升热度与电台 momentum，未来两周销量/流媒体加成，成绩并入原版；每单追加版本与返工合计最多 3 次，发行超过 20 周或曲库已售则不可操作。</div>
                   </>
                 ) : (
-                  <div className="tiny muted" style={{ marginTop: 4 }}>{focusRel.soldCatalog ? '曲库已出售，无法返工。' : !focusRel.launched ? '尚未发行：请等待推进周后启动发行（发行初期若表现不对可返工）。' : (focusRel.versions?.length ?? 0) >= 3 ? '已返工 3 次，建议止损或发新作。' : '发行已超过 20 周，进入长尾期，返工意义不大。'}</div>
+                  <div className="tiny muted" style={{ marginTop: 4 }}>{focusRel.soldCatalog ? '曲库已出售，无法再做 Maxi Remix / 返工。' : !focusRel.launched ? '尚未发行：请等待推进周后启动发行（发行初期可做 Maxi Remix 冲榜或返工）。' : (focusRel.versions?.length ?? 0) >= 3 ? '已追加/返工 3 次，建议止损或发新作。' : '发行已超过 20 周，进入长尾期，Maxi Remix / 返工意义不大。'}</div>
                 )
               ) : <div className="tiny muted" style={{ marginTop: 4 }}>专辑不支持返工重录；可通过后续单曲/深曲打单、新版本或巡演延长寿命。</div>}
               {focusRel.versions && focusRel.versions.length > 0 && (

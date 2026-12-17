@@ -59,7 +59,7 @@ export function applyCheat(d: GameState, id: string): { ok: boolean; message?: s
       break;
     }
     case 'staff_full': {
-      const allRoles: RoleId[] = ['manager', 'head', 'booking', 'promo', 'production', 'release', 'finance', 'ar', 'supply'];
+      const allRoles: RoleId[] = ['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance', 'ar', 'supply'];
       const missing = allRoles.filter((r) => !d.staff.some((x) => x.role === r && x.enabled));
       for (const role of missing) {
         const cands = generateStaffCandidates(d, rng, 1, [role]);

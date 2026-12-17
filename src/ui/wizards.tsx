@@ -1,11 +1,12 @@
 /* 制作企划向导 & 回归企划（Era Plan）面板 */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Project, ProjectApproach, ProjectType, GenreId, SalesPlan, SpecialId, EraPlan, EraSinglePlan, EraSpecialPlan } from '../game/types';
 import { THEMES, STUDIO_TIERS, APPROACHES, APPROACH_MAP } from '../game/content';
 import { GENRES, GENRE_MAP, genreFit, trendingGenres, availableGenres, genreAvailable } from '../game/genres';
 import { createProjectAction, updateEraPlanAction } from '../game/actions';
-import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, pickLeadTrack, remixSourcePool } from '../game/projects';
+import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost } from '../game/projects';
+import { DJ_COLLABS, djFee } from '../game/djs';
 import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName } from '../game/eras';
 import { randomCover, randomLook } from '../game/avatar';
 import { marketWindScore, marketWindTrend, marketWindTop } from '../game/marketwind';
@@ -13,6 +14,7 @@ import { stateRng } from '../game/rng';
 import { CoverArt, CoverDesigner, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, Avatar } from './components';
 import { createSingleRelease, createAlbumRelease } from '../game/releases';
 import { makeRng } from '../game/rng';
+import { CreditControls, type CreditBase, type CreditDraft, makeDefaultCreditDraft, creditDraftBuyoutFee, creditDraftError, creditDraftPatch } from './CreditPanel';
 
 /* ============================ 制作企划向导 ============================ */
 
@@ -32,8 +34,11 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const [genre, setGenre] = useState<GenreId>(initG(artist));
   const [themeName, setThemeName] = useState<string>(artist?.prefs?.themes[0] ?? THEMES[0].name);
   const [title, setTitle] = useState('');
-  const [trackCount, setTrackCount] = useState(initialVariant === 'live' ? 10 : initialVariant === 'remix' ? 8 : 6);
   const [producerId, setProducerId] = useState<string>(s.producers[0]?.id ?? '');
+  const [extraProducerIds, setExtraProducerIds] = useState<string[]>([]); // 专辑/EP 合作制作人（多选）
+  const [djIds, setDjIds] = useState<string[]>([DJ_COLLABS[0].id]); // 混音专辑合作 DJ（可多选，也可只选一位）
+  const [remixKeys, setRemixKeys] = useState<string[]>([]); // 混音专辑选中的旧作/单曲混音版本
+  const [bundledRemix, setBundledRemix] = useState(false); // 单曲同时录制 Remix 版
   const [studioTier, setStudioTier] = useState(1);
   const [approach, setApproach] = useState<ProjectApproach>('standard');
   const [ghost, setGhost] = useState(false);
@@ -44,17 +49,45 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const producer = s.producers.find((p) => p.id === producerId) ?? s.producers[0];
   const scale = dollarScale(s.date.year);
   const remixPool = useMemo(() => (artist && type === 'remix' ? remixSourcePool(s, artist.id) : []), [s, artistId, type]);
-  const remixMaxTracks = Math.max(5, Math.min(12, remixPool.length));
+  useEffect(() => {
+    // 切到混音专辑/切换艺人时，默认选中全部可用旧作与混音版本（可自行去掉/勾选）
+    if (type === 'remix') setRemixKeys(remixPool.map((x) => x.key));
+  }, [artistId, type, remixPool]);
+  useEffect(() => {
+    // 单曲只能选一位制作人
+    if (type === 'single') setExtraProducerIds([]);
+  }, [type]);
   const projectType: ProjectType = type === 'live' || type === 'remix' ? 'album' : type;
   const isVariant = type === 'live' || type === 'remix';
   const variant: 'live' | 'remix' | undefined = type === 'live' ? 'live' : type === 'remix' ? 'remix' : undefined;
   const typeLabel = type === 'single' ? '单曲' : type === 'ep' ? 'EP' : type === 'live' ? '现场专辑' : type === 'remix' ? '混音专辑' : '专辑';
   const weeksBase = artist ? projectWeeks(projectType, approach, artist) : 0;
   const weeks = isVariant ? Math.max(3, Math.round(weeksBase * 0.75)) : weeksBase;
-  const weeklyCost = (artist && producer ? projectWeeklyCost(s, projectType, studioTier, producer.skill, approach) * (explicitPlan === 'both' ? 1.12 : 1) : 0);
-  const upfront = producer ? computeUpfrontCost(s, producer, projectType, ghost) : 0;
-  const tcMin = type === 'ep' ? 3 : type === 'remix' ? 5 : 6;
-  const tcMax = type === 'ep' ? 8 : type === 'remix' ? remixMaxTracks : 16;
+  const selectedProducerIds = [producerId, ...(type === 'single' ? [] : extraProducerIds.filter((id) => id !== producerId && s.producers.some((p) => p.id === id)))];
+  const selectedProducers = selectedProducerIds.map((id) => s.producers.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p);
+  const avgSkill = selectedProducers.length ? selectedProducers.reduce((t, p) => t + p.skill, 0) / selectedProducers.length : (producer?.skill ?? 2);
+  const coProducerFee = selectedProducers.slice(1).reduce((t, p) => t + Math.round(producerFee(s, p, projectType) * 0.5 / 100) * 100, 0);
+  const selectedDjs = type === 'remix' ? DJ_COLLABS.filter((d) => djIds.includes(d.id)) : [];
+  const djCost = type === 'remix' ? selectedDjs.reduce((t, d) => t + djFee(s, d), 0) : 0;
+  const remixAddon = type === 'single' && bundledRemix && producer ? singleBundledRemixCost(s, producer) : 0;
+  const weeklyCost = (artist && producer ? projectWeeklyCost(s, projectType, studioTier, avgSkill, approach) * (explicitPlan === 'both' ? 1.12 : 1) * (type !== 'single' && extraProducerIds.length > 0 ? 1 + 0.08 * extraProducerIds.filter((id) => id !== producerId).length : 1) : 0);
+  const upfront = (producer ? computeUpfrontCost(s, producer, projectType, ghost) : 0) + coProducerFee + djCost + remixAddon;
+  // r36：词曲署名 / 制作人署名与分账改到制作企划第③步一次决定（启动后锁定）
+  const effectiveGhost = type === 'remix' ? false : ghost;
+  const creditBase: CreditBase = { artistId: artist?.id ?? '', genre, producerId: producer?.id ?? '', type: projectType, ghostWriter: effectiveGhost };
+  const [creditDraft, setCreditDraft] = useState<CreditDraft>(() => makeDefaultCreditDraft(s, creditBase));
+  useEffect(() => {
+    // 仅在切换艺人时重置署名选择；返回上一步改流派/制作人不会清空已选署名
+    setCreditDraft(makeDefaultCreditDraft(s, creditBase));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artistId]);
+  const creditErr = artist && producer ? creditDraftError(s, creditBase, creditDraft) : '';
+  const buyoutFee = artist && producer ? creditDraftBuyoutFee(s, creditBase, creditDraft) : 0;
+  const producerRefund = producer && creditDraft.producerSource !== 'external'
+    ? Math.round(computeUpfrontCost(s, producer, projectType, false) * (creditDraft.producerSource === 'self' ? 0.7 : 0.5)) : 0;
+  const producerLabor = creditDraft.producerSource === 'internal_artist' ? Math.round(1800 * scale) : 0;
+  const netUpfront = upfront - producerRefund + producerLabor + buyoutFee;
+  const netWeekly = creditDraft.producerSource === 'self' ? Math.round(weeklyCost * 0.9) : creditDraft.producerSource === 'internal_artist' ? Math.round(weeklyCost * 0.93) : weeklyCost;
   const estimate = useMemo(() => {
     if (!artist || !producer) return { quality: 0, hook: 0 };
     const th = THEMES.find((t) => t.name === themeName) ?? THEMES[0];
@@ -85,9 +118,15 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
 
   const submit = () => {
     if (!artist || !producer) return;
+    const credit = creditDraftPatch(s, creditBase, creditDraft);
     const res = perform((d) => createProjectAction(d, {
       artistId: artist.id, type: projectType, variant, title: title.trim() || undefined, genre, theme: themeName, cover, producerId: producer.id,
-      studioTier, ghostWriter: type === 'remix' ? false : ghost, approach, trackCount: type === 'single' ? 1 : type === 'remix' ? Math.max(5, Math.min(remixMaxTracks, trackCount)) : trackCount, explicitPlan, autoRelease: false,
+      producerIds: type === 'single' ? undefined : selectedProducerIds,
+      djIds: type === 'remix' ? djIds : undefined,
+      remixSourceKeys: type === 'remix' ? remixKeys : undefined,
+      bundledRemix: type === 'single' ? bundledRemix : undefined,
+      openEnded: type !== 'single',
+      studioTier, ghostWriter: effectiveGhost, approach, trackCount: type === 'single' ? 1 : undefined, explicitPlan: type === 'remix' ? 'clean' : explicitPlan, autoRelease: false, credit,
     }));
     if (reportResult(res)) onClose();
   };
@@ -95,8 +134,8 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   if (artists.length === 0) {
     return <Modal title="开启新企划" onClose={onClose}><div className="empty">还没有签约艺人。请先到「星探与签约」签下艺人。</div></Modal>;
   }
-  const remixBlocked = type === 'remix' && remixPool.length < 5;
-  const canSubmit = !!artist && artist.contract.type !== 'management' && s.label.cash >= upfront && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer && !remixBlocked;
+  const remixBlocked = type === 'remix' && (remixPool.length < 1 || remixKeys.length < 1 || djIds.length < 1);
+  const canSubmit = !!artist && artist.contract.type !== 'management' && s.label.cash >= upfront + buyoutFee && !creditErr && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer && !remixBlocked;
   if (initialVariant === 'live') {
     return (
       <Modal title="🎤 现场专辑要在巡演/演唱会里录制" sub="不能凭空在录音棚里录现场专辑" icon="🎤" size="wide" onClose={onClose}
@@ -108,17 +147,24 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   }
   const themeDef = THEMES.find((t) => t.name === themeName);
   return (
-    <Modal title="🎛️ 开启音乐企划" sub={`第 ${step} / 2 步 · ${typeLabel} · 预算与工期一目了然`} icon="🎛️" size="wide" onClose={onClose}
+    <Modal title="🎛️ 开启音乐企划" sub={`第 ${step} / 3 步 · ${typeLabel} · 预算与工期一目了然`} icon="🎛️" size="wide" onClose={onClose}
       footer={
         <>
-          {step === 2 && <button className="btn ghost" onClick={() => setStep(1)}>← 上一步</button>}
-          <div className="grow small muted">预计前期费用 <b>{fmtMoney(upfront)}</b> · 每周 <b>{fmtMoney(weeklyCost)}</b> · 工期 <b>{weeks} 周</b> · 总投入约 <b>{fmtMoney(upfront + weeklyCost * weeks)}</b></div>
-          {step === 1 ? <button className="btn primary" onClick={() => setStep(2)}>下一步：制作配置 →</button> : <button className="btn primary big" disabled={!canSubmit} onClick={submit}>🎵 启动企划（支付前期 {fmtMoney(upfront)}）</button>}
+          {step > 1 && <button className="btn ghost" onClick={() => setStep(step - 1)}>← 上一步</button>}
+          <div className="grow small muted">
+            {step === 3
+              ? <>分账后前期约 <b>{fmtMoney(netUpfront)}</b> · 每周 <b>{fmtMoney(weeklyCost)}</b> → <b>{fmtMoney(netWeekly)}</b> · 工期 <b>{weeks} 周</b> · 总投入约 <b>{fmtMoney(netUpfront + netWeekly * weeks)}</b>{creditErr ? <span style={{ color: 'var(--danger-text)' }}> · {creditErr}</span> : null}</>
+              : <>预计前期费用 <b>{fmtMoney(upfront)}</b> · 每周 <b>{fmtMoney(weeklyCost)}</b> · 工期 <b>{weeks} 周</b> · 总投入约 <b>{fmtMoney(upfront + weeklyCost * weeks)}</b></>}
+          </div>
+          {step === 1 && <button className="btn primary" onClick={() => setStep(2)}>下一步：制作配置 →</button>}
+          {step === 2 && <button className="btn primary" onClick={() => setStep(3)}>下一步：词曲与署名分账 →</button>}
+          {step === 3 && <button className="btn primary big" disabled={!canSubmit} onClick={submit}>🎵 启动企划（前期约 {fmtMoney(netUpfront)}）</button>}
         </>
       }>
       <div className="wizard-steps">
-        <span className={`wizard-step ${step === 1 ? 'on' : 'done'}`}>① 艺人 / 类型 / 流派 / 主题</span>
-        <span className={`wizard-step ${step === 2 ? 'on' : ''}`}>② 制作人 / 录音棚 / 制作方式 / 脏标 / 封面</span>
+        <span className={`wizard-step ${step === 1 ? 'on' : step > 1 ? 'done' : ''}`}>① 艺人 / 类型 / 流派 / 主题</span>
+        <span className={`wizard-step ${step === 2 ? 'on' : step > 2 ? 'done' : ''}`}>② 制作人 / 录音棚 / 制作方式 / 脏标 / 封面</span>
+        <span className={`wizard-step ${step === 3 ? 'on' : ''}`}>③ 词曲创作 / 制作人署名 / 分账</span>
       </div>
 
       {step === 1 && (
@@ -144,21 +190,31 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
           <div className="grid g2">
             <div>
               <div className="section-label">作品类型</div>
-              <Seg options={[{ value: 'single', label: '🎵 单曲' }, { value: 'ep', label: '💽 EP' }, { value: 'album', label: '💿 专辑' }, ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => { const vt = v as WizType; setType(vt); if (vt === 'ep') setTrackCount(5); else if (vt === 'album') setTrackCount(10); else if (vt === 'remix') setTrackCount(8); }} />
-              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '单曲 1 首：1–2 周完成，发行快，靠打单与特别企划冲 Hot 100。' : type === 'ep' ? 'EP 3–8 首：成本适中，可打 1–2 首单曲，冲专辑榜。' : type === 'remix' ? '混音专辑 5–12 首：把艺人已发行的旧歌拿来重混（不是写新歌），制作周期约 -25%，偏流媒体传播；进专辑榜 / 日本 O 榜，可作为日本连发弹次。' : '专辑 6–16 首：投入大、周期长，可先打先行曲蓄水；单张 CD 容量约 80 分钟，总时长超过 80/160/240 分钟自动分装 2/3/4CD（实体加价、认证×2/×3/×4）。现场专辑不能在这里凭空录制——请在巡演录制场制作。'}</div>
+              <Seg options={[{ value: 'single', label: '🎵 单曲' }, { value: 'ep', label: '💽 EP' }, { value: 'album', label: '💿 专辑' }, ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => setType(v as WizType)} />
+              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '单曲 1 首：1–2 周完成，发行快，靠打单与特别企划冲 Hot 100；录制时可选择是否同时录 Remix 版。' : type === 'remix' ? '混音专辑：不选主题；把艺人已发行的旧作、之前单曲做过的混音版本拿来重混（不是写新歌），并可选择合作 DJ（可多选，也可只选一位）。不预设曲目数：录制期间每周出一首新 Mix，曲目越多每周成本越高，录到满意点「完成录制」；制作周期约 -25%，进专辑榜 / 日本 O 榜。' : `${type === 'ep' ? 'EP' : '专辑'}：不预设曲目数——开工即录第一首，录制期间每周录出新歌，曲目越多每周录制成本越高（每多 1 首 +8% 基础周成本，加录单曲费用也递增）；还可随时「收歌/加录」或收入旧单曲，录到满意点「完成录制」即可发行。单张 CD 约 80 分钟，总时长超过 80/160/240 分钟自动分装 2/3/4CD（实体加价、认证×2/×3/×4）。现场专辑不能在这里凭空录制——请在巡演录制场制作。`}</div>
               {type === 'remix' && (
                 <div className={`notice small`} style={{ marginTop: 6 }}>
-                  {remixBlocked
-                    ? <>🎛️ 混音专辑是把旧歌拿来重混，不是全新专辑：{artist?.name ?? '该艺人'} 目前只有 {remixPool.length} 首已发行曲目，至少需要 5 首。先去发行单曲或专辑吧。</>
-                    : <>🎛️ <b>取材自 {artist?.name} 已发行的旧作（{remixPool.length} 首可选）</b>：{remixPool.slice(0, 6).map((x) => `《${x.title}》`).join('、')}{remixPool.length > 6 ? ' 等' : ''}——制作完成后会变成这些旧歌的 Club Mix / Extended Mix / Remix 等新版本，不写新歌。{s.date.year < 1980 ? '（混音专辑 1980 年起才出现）' : ''}</>
-                  }
-                  {s.date.year < 1980 && <div className="tiny muted">当前 {s.date.year} 年尚早：混音专辑从 1980 年前后才开始出现。</div>}
+                  {s.date.year < 1980
+                    ? <>当前 {s.date.year} 年尚早：混音专辑从 1980 年前后才开始出现。</>
+                    : remixPool.length < 1
+                      ? <>🎛️ {artist?.name ?? '该艺人'} 目前还没有已发行曲目或单曲混音版本可供重混。先去发行单曲或专辑吧。</>
+                      : <>🎛️ <b>选择要重混的旧作 / 单曲混音版本（{remixKeys.length} / {remixPool.length} 已选）</b>：可从下面勾选之前的专辑曲目、已发行单曲，以及该单曲录制时做过的 Remix 版或 Maxi Remix 等混音版本（带 🎛️ 标记）。{remixKeys.length < 1 ? ' 至少选择 1 首素材。' : ''}</>}
                 </div>
               )}
-              {type !== 'single' && (
-                <div className="row" style={{ marginTop: 8, gap: 8 }}><span className="small">曲目数量：</span>
-                  <div className="stepper"><button onClick={() => setTrackCount(Math.max(tcMin, trackCount - 1))}>−</button><span>{trackCount}</span><button onClick={() => setTrackCount(Math.min(tcMax, trackCount + 1))}>＋</button></div>
-                  <span className="tiny muted">约 {Math.round(trackCount * 3.7)} 分钟 · 估算规格 {trackCount * 3.7 > 240 ? '4CD' : trackCount * 3.7 > 160 ? '3CD' : trackCount * 3.7 > 80 ? '2CD' : '1CD（容量 80 分钟）'}</span>
+              {type === 'remix' && remixPool.length > 0 && (
+                <div className="grid g2" style={{ gap: 5, marginTop: 6, maxHeight: 170, overflowY: 'auto', background: 'var(--card-2)', borderRadius: 9, padding: 8 }}>
+                  {remixPool.map((x) => {
+                    const on = remixKeys.includes(x.key);
+                    return (
+                      <label key={x.key} className="check-item" style={{ padding: '3px 6px', background: on ? '#fff5ea' : undefined }}>
+                        <input type="checkbox" checked={on} onChange={() => setRemixKeys((prev) => on ? prev.filter((k) => k !== x.key) : [...prev, x.key])} />
+                        <div className="grow" style={{ minWidth: 0 }}>
+                          <b className="small">{x.isRemix ? '🎛️ ' : ''}{x.title}</b>
+                          <div className="tiny muted">原出自《{x.releaseTitle}》（{x.releaseYear}）· 质 {x.quality} / 钩 {x.hook}{x.isRemix ? ' · 混音版本' : ''}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -178,21 +234,24 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
               </div>
             </div>
           </div>
-          <div>
-            <div className="section-label">主题 {themeDef && <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· {themeDef.desc}</span>}</div>
-            <div className="grid g4" style={{ gap: 7 }}>
-              {THEMES.map((t) => {
-                const liked = artist?.prefs?.themes.includes(t.name);
-                const syn = t.synergy.includes(genre);
-                return (
-                  <button key={t.name} className={`pick-card ${themeName === t.name ? 'sel' : ''}`} style={{ padding: '7px 9px' }} onClick={() => setThemeName(t.name)}>
-                    <div className="pick-title" style={{ fontSize: 12.5 }}>{t.holiday ? '🎄' : syn ? '✨' : '🎵'} {t.name} {liked && <span className="chip red" style={{ fontSize: 10 }}>TA 喜欢</span>}</div>
-                    <div className="pick-desc" style={{ fontSize: 11 }}>{syn ? '与当前流派契合：质量 +4' : '中规中矩'}</div>
-                  </button>
-                );
-              })}
+          {type !== 'remix' && (
+            <div>
+              <div className="section-label">主题 {themeDef && <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· {themeDef.desc}</span>}</div>
+              <div className="grid g4" style={{ gap: 7 }}>
+                {THEMES.map((t) => {
+                  const liked = artist?.prefs?.themes.includes(t.name);
+                  const syn = t.synergy.includes(genre);
+                  return (
+                    <button key={t.name} className={`pick-card ${themeName === t.name ? 'sel' : ''}`} style={{ padding: '7px 9px' }} onClick={() => setThemeName(t.name)}>
+                      <div className="pick-title" style={{ fontSize: 12.5 }}>{t.holiday ? '🎄' : syn ? '✨' : '🎵'} {t.name} {liked && <span className="chip red" style={{ fontSize: 10 }}>TA 喜欢</span>}</div>
+                      <div className="pick-desc" style={{ fontSize: 11 }}>{syn ? '与当前流派契合：质量 +4' : '中规中矩'}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
+          {type === 'remix' && <div className="notice small">🎛️ 混音专辑是重混旧作，不需要选主题（也不会套用主题偏好）；合作 DJ 与取材曲目在选择好艺人后于上方/下一步挑选。</div>}
         </div>
       )}
 
@@ -200,19 +259,50 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
         <div className="col">
           <div className="grid g2">
             <div>
-              <div className="section-label" style={{ marginTop: 0 }}>制作人（当前年份合作费）</div>
-              <div className="col" style={{ gap: 6 }}>
-                {s.producers.map((p) => {
-                  const match = producerMatch(p, genre);
-                  const fee = computeUpfrontCost(s, p, projectType, false);
-                  return (
-                    <button key={p.id} className={`pick-card ${producerId === p.id ? 'sel' : ''}`} style={{ padding: '7px 10px' }} onClick={() => setProducerId(p.id)}>
-                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{p.name} <span className="muted" style={{ fontWeight: 400, fontSize: 11 }}>{p.title}</span></span><Stars n={p.skill} /></div>
-                      <div className="pick-desc" style={{ fontSize: 11 }}>{match ? '🎯 擅长此流派：加成 ×1.3' : '非擅长流派：加成打折'} · 制作费 {fmtMoney(fee)}</div>
-                    </button>
-                  );
-                })}
-              </div>
+              {type === 'remix' ? (
+                <>
+                  <div className="section-label" style={{ marginTop: 0 }}>合作 DJ（可多选，也可只选一位；当前已选 {djIds.length} 位）</div>
+                  <div className="col" style={{ gap: 6, maxHeight: 300, overflowY: 'auto' }}>
+                    {DJ_COLLABS.map((d) => {
+                      const on = djIds.includes(d.id);
+                      return (
+                        <div key={d.id} className={`pick-card ${on ? 'sel' : ''}`} style={{ padding: '7px 10px', cursor: 'pointer' }} onClick={() => setDjIds((prev) => on ? (prev.length > 1 ? prev.filter((x) => x !== d.id) : prev) : [...prev, d.id])}>
+                          <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{on ? '✅ ' : ''}{d.name} <span className="muted" style={{ fontWeight: 400, fontSize: 11 }}>{d.title}</span></span><Stars n={d.skill} /></div>
+                          <div className="pick-desc" style={{ fontSize: 11 }}>擅长：{d.genres.map((g) => GENRE_MAP[g]?.name ?? g).join(' / ')} · 招牌：{d.styles.join(' / ')} · 混音费 {fmtMoney(djFee(s, d))}</div>
+                          <div className="tiny muted" style={{ marginTop: 2 }}>{d.bio}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="tiny muted" style={{ marginTop: 6 }}>🎛️ 可勾选多位 DJ（每位都会负责一部分 Mix、各自收费），也可以只选一位；混音专辑不选主题。署名分账步骤仍按主制作人登记制作署名。</div>
+                </>
+              ) : (
+                <>
+                  <div className="section-label" style={{ marginTop: 0 }}>制作人（当前年份合作费）{type !== 'single' && <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 专辑/EP 可选多位：点击其他制作人加入合作（合作制作费 50%），⭐ 为主制作人</span>}</div>
+                  <div className="col" style={{ gap: 6 }}>
+                    {s.producers.map((p) => {
+                      const match = producerMatch(p, genre);
+                      const fee = computeUpfrontCost(s, p, projectType, false);
+                      const isPrimary = producerId === p.id;
+                      const isExtra = extraProducerIds.includes(p.id);
+                      const selected = isPrimary || (type !== 'single' && isExtra);
+                      return (
+                        <div key={p.id} className={`pick-card ${selected ? 'sel' : ''}`} style={{ padding: '7px 10px', cursor: 'pointer' }} onClick={() => {
+                          if (type === 'single') { setProducerId(p.id); return; }
+                          if (isPrimary) return;
+                          setExtraProducerIds((prev) => prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]);
+                        }}>
+                          <div className="row between">
+                            <span className="pick-title" style={{ fontSize: 12.5 }}>{isPrimary ? '⭐ ' : isExtra ? '✅ ' : ''}{p.name} <span className="muted" style={{ fontWeight: 400, fontSize: 11 }}>{p.title}</span></span>
+                            <span className="row" style={{ gap: 4 }}><Stars n={p.skill} />{type !== 'single' && !isPrimary && <button className="btn tiny ghost" onClick={(e) => { e.stopPropagation(); const old = producerId; setProducerId(p.id); setExtraProducerIds((prev) => Array.from(new Set([old, ...prev.filter((x) => x !== p.id && x !== old)]))); }}>设为主制作人</button>}</span>
+                          </div>
+                          <div className="pick-desc" style={{ fontSize: 11 }}>{match ? '🎯 擅长此流派：加成 ×1.3' : '非擅长流派：加成打折'} · 制作费 {fmtMoney(fee)}{type !== 'single' && !isPrimary ? `（合作制作费 ${fmtMoney(Math.round(producerFee(s, p, projectType) * 0.5 / 100) * 100)}）` : ''}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
             <div>
               <div className="section-label" style={{ marginTop: 0 }}>录音棚</div>
@@ -232,20 +322,32 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
                   </button>
                 ))}
               </div>
-              <div className="section-label">歌词尺度 / 脏标</div>
-              <Seg options={[{ value: 'clean', label: '洁净版 Clean' }, { value: 'explicit', label: '脏标版 Explicit' }, { value: 'both', label: '双版本 Both（成本+12%）' }]} value={explicitPlan} onChange={(v) => setExplicitPlan(v as any)} />
-              <div className="tiny muted" style={{ marginTop: 4 }}>
-                脏标版：电台需求 -22%、YouTube/视频受限，但硬核流派（摇滚/嘻哈/金属/朋克/R&B/垃圾摇滚）销量与口碑加成；洁净版电台友好但硬核流派略掉口碑；双版本成本 +12%、销量 +4%、流媒体 +3%。{artist.prefs && !artist.prefs.explicitOK ? ' ⚠️ 该艺人对脏标较抗拒。' : artist.prefs?.explicitOK ? ' ✅ 该艺人接受脏标。' : ''}
-              </div>
-              {type !== 'remix' ? (
-                <label className="row small" style={{ gap: 8, marginTop: 10, cursor: 'pointer', background: ghost ? 'rgba(238,125,107,.16)' : 'var(--card-2)', padding: '7px 10px', borderRadius: 9 }}>
-                  <input type="checkbox" checked={ghost} onChange={(e) => setGhost(e.target.checked)} />
-                  <span>雇佣枪手代写（{fmtMoney(computeUpfrontCost(s, producer, projectType, true) - computeUpfrontCost(s, producer, projectType, false))}，质量与抓耳度大涨；艺人会不高兴，并累积<b>包装依赖度</b>——过高有露馅丑闻风险）</span>
-                </label>
-              ) : (
-                <div className="notice small" style={{ marginTop: 10 }}>🎛️ 混音专辑不需要枪手代写：它取材自艺人已发行的旧歌。词曲署名（原曲作者）与制作人（重混制作人）可在企划/作品页的「🎼 词曲与制作署名」里调整——先定词曲、再定制作人。</div>
+              {type !== 'remix' && (
+                <>
+                  <div className="section-label">歌词尺度 / 脏标</div>
+                  <Seg options={[{ value: 'clean', label: '洁净版 Clean' }, { value: 'explicit', label: '脏标版 Explicit' }, { value: 'both', label: '双版本 Both（成本+12%）' }]} value={explicitPlan} onChange={(v) => setExplicitPlan(v as any)} />
+                  <div className="tiny muted" style={{ marginTop: 4 }}>
+                    脏标版：电台需求 -22%、YouTube/视频受限，但硬核流派（摇滚/嘻哈/金属/朋克/R&B/垃圾摇滚）销量与口碑加成；洁净版电台友好但硬核流派略掉口碑；双版本成本 +12%、销量 +4%、流媒体 +3%。{artist.prefs && !artist.prefs.explicitOK ? ' ⚠️ 该艺人对脏标较抗拒。' : artist.prefs?.explicitOK ? ' ✅ 该艺人接受脏标。' : ''}
+                  </div>
+                </>
               )}
-              <div className="tiny muted" style={{ marginTop: 6 }}>💡 制作人列表现在有 {s.producers.length} 位（每两年更新一批），可在上方按擅长流派挑选；作品页的「词曲与制作署名」里还能先选词曲作者（本人 / 公司艺人 / 外援词曲作者 {s.songwriters?.length ?? 16} 人）再定制作人，歌手本人可亲自参与任一环节。</div>
+              {type !== 'remix' ? (
+                <>
+                  <label className="row small" style={{ gap: 8, marginTop: 10, cursor: 'pointer', background: ghost ? 'rgba(238,125,107,.16)' : 'var(--card-2)', padding: '7px 10px', borderRadius: 9 }}>
+                    <input type="checkbox" checked={ghost} onChange={(e) => setGhost(e.target.checked)} />
+                    <span>雇佣枪手代写（{fmtMoney(computeUpfrontCost(s, producer, projectType, true) - computeUpfrontCost(s, producer, projectType, false))}，质量与抓耳度大涨；艺人会不高兴，并累积<b>包装依赖度</b>——过高有露馅丑闻风险）</span>
+                  </label>
+                  {type === 'single' && (
+                    <label className="row small" style={{ gap: 8, marginTop: 8, cursor: 'pointer', background: bundledRemix ? 'rgba(47,111,104,.14)' : 'var(--card-2)', padding: '7px 10px', borderRadius: 9 }}>
+                      <input type="checkbox" checked={bundledRemix} onChange={(e) => setBundledRemix(e.target.checked)} />
+                      <span>🎛️ 同时录制 Remix 版（+{fmtMoney(remixAddon)}）：同一个企划里同步录一个 Club Mix / Extended / Dance Remix 等混音版——它和普通单曲一样正常打榜，但随单曲一起发行后带 Remix 版加成（流媒体 3 周 ×1.12、销量 2 周 ×1.06、热度与电台 momentum 提升），之后还可作为混音专辑的取材。</span>
+                    </label>
+                  )}
+                </>
+              ) : (
+                <div className="notice small" style={{ marginTop: 10 }}>🎛️ 混音专辑不需要枪手代写：它取材自艺人已发行的旧作与单曲混音版本，由所选 DJ 重混。下一步「词曲与署名分账」再确定词曲署名（原曲作者）与制作人署名。</div>
+              )}
+              <div className="tiny muted" style={{ marginTop: 6 }}>💡 制作人列表现在有 {s.producers.length} 位（每两年更新一批），可在上方按擅长流派挑选（专辑/EP 可多选）；下一步还能先选词曲作者（本人 / 公司艺人 / 外援词曲作者 {s.songwriters?.length ?? 16} 人）再定分账方案——这些都会在启动企划时一次锁定，歌手本人可亲自参与任一环节。</div>
             </div>
           </div>
           <div className="grid" style={{ gridTemplateColumns: '1fr 250px', gap: 18 }}>
@@ -259,20 +361,45 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
                 <div className="kv">
                   <span className="k">预计质量</span><span className="v">{estimate.quality} / 100</span>
                   <span className="k">预计抓耳度</span><span className="v">{estimate.hook} / 100</span>
-                  <span className="k">工期</span><span className="v">{weeks} 周</span>
-                  <span className="k">前期费用</span><span className="v">{fmtMoney(upfront)}</span>
-                  <span className="k">每周成本</span><span className="v">{fmtMoney(weeklyCost)}</span>
-                  <span className="k">预计总投入</span><span className="v">{fmtMoney(upfront + weeklyCost * weeks)}</span>
+                  <span className="k">工期</span><span className="v">{type === 'single' ? `${weeks} 周` : `基础 ${weeks} 周（开放录制，可继续）`}</span>
+                  <span className="k">前期费用</span><span className="v">{fmtMoney(upfront)}{coProducerFee > 0 ? `（含合作制作 ${fmtMoney(coProducerFee)}）` : ''}{djCost > 0 ? `（含 DJ ${fmtMoney(djCost)}）` : ''}{remixAddon > 0 ? `（含 Remix 版 ${fmtMoney(remixAddon)}）` : ''}</span>
+                  <span className="k">每周基础成本</span><span className="v">{fmtMoney(weeklyCost)}{type !== 'single' ? <span className="tiny muted">（每多 1 首 +8%）</span> : null}</span>
+                  <span className="k">预计总投入</span><span className="v">{fmtMoney(upfront + weeklyCost * weeks * (type === 'single' ? 1 : 1.24))}{type !== 'single' ? <span className="tiny muted">（按约 {weeks + 2} 首估算）</span> : null}</span>
                 </div>
                 <div className="hr-dashed" />
                 {imprintMatch(s, artist) ? <div className="tiny good">✓ 厂牌定位契合：作品质量 +4</div> : <div className="tiny muted">厂牌定位与流派不匹配（无加成）</div>}
-                {(artist.prefs?.themes ?? []).includes(themeName) ? <div className="tiny good">✓ 这是 TA 喜欢的主题：质量 +3、快乐上升</div> : <div className="tiny muted">非 TA 偏好的主题</div>}
+                {type !== 'remix' && ((artist.prefs?.themes ?? []).includes(themeName) ? <div className="tiny good">✓ 这是 TA 喜欢的主题：质量 +3、快乐上升</div> : <div className="tiny muted">非 TA 偏好的主题</div>)}
                 {artist.contract.type === 'management' && <div className="tiny bad">✗ 经纪约没有唱片发行权</div>}
                 {s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && <div className="tiny bad">✗ 该艺人已有正在录制的企划</div>}
                 {s.label.cash < upfront && <div className="tiny bad">✗ 现金不足支付前期费用</div>}
                 {artist.energy < 40 && <div className="tiny" style={{ color: 'var(--warn-text)' }}>⚠️ 艺人当前体力偏低（{Math.round(artist.energy)}），录制期间会消耗体力，注意安排休整。</div>}
                 {ghost && <div className="tiny" style={{ color: 'var(--danger-text)' }}>⚠️ 枪手代写会降低艺人快乐与忠诚，并累积包装依赖度（当前 {Math.round(artist.manufactured ?? 0)}）。</div>}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && artist && producer && (
+        <div className="col">
+          <div className="notice small">
+            🎼 <b>在启动制作前一次敲定词曲与制作署名：</b>① 谁写词曲（歌手本人 / 公司其他艺人供稿 / 外援词曲作者）与合作方式（词曲池分成 / 一次性买断）；② 谁担任制作人（企划合作制作人 / 公司艺人操刀 / 歌手本人制作）与版税点数。<b>企划启动后即锁定，发行后不再提供改署名的入口</b>。高水平或对口的外援词曲作者、写作能力强的公司艺人或创作型歌手会直接加成成品质量与抓耳度；分成与制作人版税从作品发行后的每笔唱片 / 流媒体收入中自动扣除。
+          </div>
+          {creditErr && <div className="notice small" style={{ borderColor: 'rgba(178,58,44,.45)', color: 'var(--danger-text)' }}>⚠️ {creditErr}</div>}
+          <CreditControls s={s} base={creditBase} draft={creditDraft} onChange={setCreditDraft} />
+          <div className="card flat" style={{ padding: '10px 12px' }}>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span className="chip">制作预付 {fmtMoney(upfront)}</span>
+              {producerRefund > 0 && <span className="chip green">制作人返还 −{fmtMoney(producerRefund)}</span>}
+              {producerLabor > 0 && <span className="chip">内部制作劳务 +{fmtMoney(producerLabor)}</span>}
+              {buyoutFee > 0 && <span className="chip gold">词曲买断 +{fmtMoney(buyoutFee)}</span>}
+              <span className="chip blue">启动时实际前期约 {fmtMoney(netUpfront)}</span>
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>
+              {effectiveGhost
+                ? '已开启枪手代写：词曲署名按外援枪手买断 6 折自动记录；你只需在下方确定制作人。'
+                : `词曲加成预估取决于：${creditDraft.writerKind === 'artist' ? `${artist.name} 的写作能力（当前 ${Math.round(artist.stats.writing)}）` : creditDraft.writerKind === 'internal_artist' ? '供稿公司艺人的写作能力与曲风熟悉度' : '外援词曲作者的水平与是否擅长本曲风'}；制作人人选也会影响质量、抓耳度与制作周成本。`}
+              {s.label.cash < upfront + buyoutFee && <span style={{ color: 'var(--danger-text)' }}> 当前现金 ${Math.round(s.label.cash).toLocaleString()} 不足以同时覆盖制作预付与词曲买断。</span>}
             </div>
           </div>
         </div>
@@ -285,7 +412,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
 
 export function EraPlanModal({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const state = useStore((st) => st.state)!;
-  const { perform, toast } = useStore();
+  const { perform, toast, openModal } = useStore();
   const s = state;
   const project = s.projects.find((p) => p.id === projectId);
   const artist = project ? s.artists.find((a) => a.id === project.artistId) : undefined;
@@ -299,9 +426,29 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
   const [spOffset, setSpOffset] = useState(6);
   const [tourOffset, setTourOffset] = useState(10);
   if (!project || !artist) return <Modal title="回归企划" onClose={onClose}><div className="empty">找不到该企划。</div></Modal>;
+  // r36：现场专辑不打单、不排回归企划——直接从录制场整理完成后发行
+  if (project.variant === 'live') {
+    const released = !!project.releaseId;
+    return (
+      <Modal title={`🎤 现场专辑《${project.title}》· 直接发行`} sub="现场专辑不做先行曲打单与回归打单排期，直接从录制场整理完成后发行" icon="🎤" size="wide" onClose={onClose}
+        footer={<><div className="grow small muted">现场专辑进专辑榜 / 日本 O 榜，也可用于日本连发企划；不需要也不应该拆先行曲打单。</div><button className="btn ghost" onClick={onClose}>关闭</button><button className="btn primary" disabled={released} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'album' }); }}>{released ? '已发行' : '🎤 直接筹备发行现场专辑'}</button></>}>
+        <div className="notice small">🎤 这张现场专辑来自巡演录制场，已在制作时完成；发行时直接配置格式、定价、渠道并首发即可，不需要先行曲 / 打单时间表 / 回归企划。发行后可在作品页做常规宣传与特别企划。</div>
+      </Modal>
+    );
+  }
+  // r36：单曲企划直接筹备发行，不走回归企划 / 打单排期，更不会给单曲排「巡演计划」
+  if (project.type === 'single') {
+    const released = !!project.tracks[0]?.singleReleaseId;
+    return (
+      <Modal title={`🎵 单曲《${project.title}》· 直接发行`} sub="单曲不做回归企划、不打单排期、也不设巡演计划——直接筹备单曲发行即可" icon="🎵" size="wide" onClose={onClose}
+        footer={<><div className="grow small muted">回归企划（先行曲 / 后续单曲 / 宣传节点 / 巡演计划）只属于专辑与 EP 周期。</div><button className="btn ghost" onClick={onClose}>关闭</button><button className="btn primary" disabled={released} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: project.tracks[0]?.id }); }}>{released ? '已发行' : '🎵 直接筹备发行单曲'}</button></>}>
+        <div className="notice small">🎵 单曲企划只有 1 首歌：直接配置发行节奏（全面首发 / 电台预热 / 不发售商业单曲）、格式、定价、渠道与海外地区并发行。发行后的特别企划、宣传投放、Maxi Remix 与返工都在作品页「发行与操作」里做；想让艺人开巡演请到「巡演与周边」页按专辑 / Era 周期筹办，单曲企划没有巡演计划。</div>
+      </Modal>
+    );
+  }
   const absWeek = s.date.absWeek;
   const year = s.date.year;
-  const isAlbumType = project.type !== 'single';
+  const isAlbumType = true; // 单曲与现场专辑已在上方直接发行分支返回；此处仅处理专辑 / EP / 混音专辑的回归企划
   const candidates = (project.status === 'finished' || project.status === 'released') ? unsingledTracks(s, project) : project.tracks;
   const tracksList = candidates.length ? candidates : project.tracks;
   const specialsAvail = availableSpecials(year);
@@ -329,7 +476,7 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
   const removeSpecial = (id: string) => save({ ...plan, specials: plan.specials.filter((x) => x.id !== id) });
 
   const timeline = [
-    ...(isAlbumType && plan.albumTargetAbsWeek != null ? [{ abs: plan.albumTargetAbsWeek, label: `💿 专辑《${project.title}》发行`, done: !!plan.albumDone, tone: 'album' }] : []),
+    ...(isAlbumType && plan.albumTargetAbsWeek != null ? [{ abs: plan.albumTargetAbsWeek, label: `💿 专辑《${project.title}》发行`, done: !!plan.albumDone, tone: 'album', note: plan.albumNote }] : []),
     ...plan.singles.map((x) => ({ abs: x.targetAbsWeek, label: `🎵 单曲《${project.tracks.find((t) => t.id === x.trackId)?.title ?? '?'}》发行（${x.salesPlan === 'wide' ? '全面首发' : x.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${x.limited ? ' · 限量控货' : ''}）`, done: !!x.done, failed: !!x.cancelled, note: x.resultNote })),
     ...plan.specials.map((x) => ({ abs: x.targetAbsWeek, label: `✨ 宣传节点：${specialsAvail.find((z) => z.id === x.specialId)?.name ?? x.specialId}`, done: !!x.done, failed: !!x.failed, note: x.resultNote })),
     ...(plan.tourPlan ? [{ abs: plan.tourPlan.targetAbsWeek, label: '🎫 启动巡演计划', done: !!plan.tourPlan.done, note: plan.tourPlan.note }] : []),
@@ -345,8 +492,8 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
               <div className="row wrap">
                 <span className="small">目标：</span>
                 <div className="stepper"><button onClick={() => setAlbumOffset(Math.max(1, albumOffset - 1))}>−</button><span>{albumOffset} 周后</span><button onClick={() => setAlbumOffset(Math.min(104, albumOffset + 1))}>＋</button></div>
-                <button className="btn small primary" onClick={() => save({ ...plan, albumTargetAbsWeek: absWeek + albumOffset, albumDone: false })}>{plan.albumTargetAbsWeek != null ? '更新发行日' : '排定发行日'}</button>
-                {plan.albumTargetAbsWeek != null && <button className="btn small ghost" onClick={() => save({ ...plan, albumTargetAbsWeek: null, albumDone: false })}>取消</button>}
+                <button className="btn small primary" onClick={() => save({ ...plan, albumTargetAbsWeek: absWeek + albumOffset, albumDone: false, albumNote: undefined })}>{plan.albumTargetAbsWeek != null ? '更新发行日' : '排定发行日'}</button>
+                {plan.albumTargetAbsWeek != null && <button className="btn small ghost" onClick={() => save({ ...plan, albumTargetAbsWeek: null, albumDone: false, albumNote: undefined })}>取消</button>}
               </div>
               <div className="tiny muted" style={{ marginTop: 6 }}>当前状态：{plan.albumTargetAbsWeek == null ? '未排定（可随时在「发行与打单」手动发行）' : plan.albumDone ? '已执行（已完成发行）' : `计划于 ${Math.max(0, plan.albumTargetAbsWeek - absWeek)} 周后发行；到期时企划需已完成，否则自动顺延`}。发行时会自动沿用默认格式/渠道（托管下自动配置）。</div>
             </div>
@@ -397,7 +544,7 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
               <button className="btn small" onClick={() => save({ ...plan, tourPlan: { targetAbsWeek: absWeek + tourOffset, done: false } })}>排定巡演启动</button>
               {plan.tourPlan && <button className="btn small ghost" onClick={() => save({ ...plan, tourPlan: null })}>取消巡演节点</button>}
             </div>
-            <div className="tiny muted" style={{ marginTop: 4 }}>巡演节点到期时，如经纪人/托管自动巡演开启，会为艺人筹办一轮合适规格的巡演；否则仅提示。</div>
+            <div className="tiny muted" style={{ marginTop: 4 }}>巡演节点到期时，需开启「巡演与周边总监」权责（在岗或托管代管）与「自动巡演」开关，才会由巡演与周边总监为艺人筹办一轮合适规格的巡演；否则仅在时间轴提示原因，可手动到「巡演与周边」筹办。</div>
           </div>
         </div>
         <div className="col">

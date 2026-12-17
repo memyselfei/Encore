@@ -79,10 +79,12 @@ export interface PressingCapInput { formatId: FormatId; units: number; revenue: 
 /** 在 releases.ts 周结算里对实体销量套用库存上限：缺货部分转为欠货/流失，并等比缩减实体单位、收入与成本 */
 export function pressingCap(release: Release, formats: PressingCapInput[], physicalUnits: number): { physicalUnits: number; salesDelta: number; mfgDelta: number; ratio: number } {
   const press = release.pressing;
-  if (!press || physicalUnits <= 0) return { physicalUnits, salesDelta: 0, mfgDelta: 0, ratio: 1 };
-  const desired = physicalUnits; // 受库存限制前的真实需求
+  if (!press) return { physicalUnits, salesDelta: 0, mfgDelta: 0, ratio: 1 };
+  const desired = Math.max(0, physicalUnits); // 受库存限制前的真实需求
+  // 即使本周实体需求为 0 也要更新需求 EMA（此前 0 需求时直接 return 导致 EMA 永不衰减，AI 会一直给滞销作品补货）
   press.lastDemand = Math.round(desired);
   press.demandEMA = Math.round(clamp((press.demandEMA && press.demandEMA > 0 ? press.demandEMA : desired) * 0.55 + desired * 0.45, 0, 5_000_000));
+  if (desired <= 0) return { physicalUnits, salesDelta: 0, mfgDelta: 0, ratio: 1 };
   const soldRaw = Math.min(desired, Math.max(0, press.stock));
   const shortfall = desired - soldRaw;
   // 浮点误差容差：缺口不足 1 张视为卖罄，不记为缺货周
@@ -115,9 +117,9 @@ export function productionQueueWeeks(s: GameState, press: { pendingQty?: number 
   return Math.max(1, Math.ceil(pending / Math.max(1, mfgWeeklyCapacity(s))));
 }
 
-/** 当前周需求估计（EMA 与上周真实需求取大） */
+/** 当前周需求估计（EMA 与上周真实需求取大；不再拿首批量的固定比例兜底，避免滞销作品手动追单也被建议大批量） */
 export function demandEstimate(press: { demandEMA?: number; lastDemand?: number; initialStock?: number }): number {
-  return Math.max(press.demandEMA ?? 0, press.lastDemand ?? 0, (press.initialStock ?? 0) * 0.22, 50);
+  return Math.max(press.demandEMA ?? 0, press.lastDemand ?? 0, 50);
 }
 
 /** 按倍数估算追单量（UI 与手动追单共用）：倍数 × 当前周需求 EMA */
@@ -259,31 +261,39 @@ export function processPressing(s: GameState, rng: Rng): void {
       if (press.backorder < 5) press.backorder = 0;
     }
     // 自动补货：AI 库存管家 / 供应链总监按「周需求 EMA × 补货倍数」目标水位自动排产（只收开机排产费）
-    if (age <= 140 && (rel.heat > 1 || (press.backorder ?? 0) > 0 || (press.demandEMA ?? 0) > 50)) {
-      const ema = Math.max(press.demandEMA ?? 0, (press.lastDemand ?? 0) * 0.8);
-      if (ema > 0.5) {
-        const mult = clampReorderMult(press.reorderMult) ?? defaultReorderMult(rel);
-        const minTarget = Math.max(250, (press.initialStock ?? 0) * 0.2);
-        const target = Math.max(ema * mult, minTarget);
-        const pipeline = press.stock + (press.pendingQty ?? 0);
-        // 不在工厂已排满时继续堆单：在途量最多保留约 2 周全球产能，避免每周重复下小批次、白付开机费
-        const pendingRoom = Math.max(0, capacity * 2 - (press.pendingQty ?? 0));
-        if (pipeline < target * 0.92 && pendingRoom >= 100) {
-          const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, 500_000);
-          const fee = mfgSetupFee(s);
-          if (s.label.cash >= fee) {
-            s.label.cash -= fee; s.label.totalCosts += fee; rel.totalCost += fee;
-            press.pendingQty = (press.pendingQty ?? 0) + qty;
-            press.totalOrdered += qty;
-            press.backorderWeeks = productionQueueWeeks(s, press);
-            const weeks = press.backorderWeeks;
-            const lastOrder = press.lastAutoOrderAbsWeek ?? -99;
-            if (absWeek - lastOrder >= 3) {
-              press.lastAutoOrderAbsWeek = absWeek;
-              news(s, `🏭 ${managerLabel}自动补货：《${rel.title}》排产 ${qty.toLocaleString()} 张`, 'info', `需求约 ${Math.round(ema).toLocaleString()} 张/周，按 ×${mult.toFixed(1)} 倍补货水位目标 ${Math.round(target).toLocaleString()} 张（当前库存 ${press.stock.toLocaleString()} + 在途 ${press.pendingQty.toLocaleString()}）；按当前工厂周产能 ${capacity.toLocaleString()} 张/周预计 ${weeks} 周内交付（开机排产费 $${fee.toLocaleString()}）。`, 'player', '🏭');
-            }
+    // r36：若销量已经走弱 / 进入长尾（周需求 EMA 跌破长尾门槛，或热度/近期需求塌缩），停止自动补货——卖完现有库存即可，不再压新货
+    const ema = press.demandEMA ?? 0;
+    const lastDemand = press.lastDemand ?? 0;
+    const longTailFloor = Math.max(20, (press.initialStock ?? 0) * 0.003); // 首批量的 0.3%，最低 20 张/周
+    const stillSelling = age <= 140 && rel.heat > 0.8 && ema >= longTailFloor && lastDemand >= longTailFloor * 0.3;
+    if (stillSelling) {
+      if (press.autoReorderStopped) press.autoReorderStopped = false;
+      const mult = clampReorderMult(press.reorderMult) ?? defaultReorderMult(rel);
+      // 目标水位只按真实周需求计算：不再用 initialStock × 20% 兜底，避免弱尾部作品被硬补一大批库存
+      const target = ema * mult;
+      const pipeline = press.stock + (press.pendingQty ?? 0);
+      // 不在工厂已排满时继续堆单：在途量最多保留约 2 周全球产能，避免每周重复下小批次、白付开机费
+      const pendingRoom = Math.max(0, capacity * 2 - (press.pendingQty ?? 0));
+      if (pipeline < target * 0.92 && pendingRoom >= 100) {
+        const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, 500_000);
+        const fee = mfgSetupFee(s);
+        if (s.label.cash >= fee) {
+          s.label.cash -= fee; s.label.totalCosts += fee; rel.totalCost += fee;
+          press.pendingQty = (press.pendingQty ?? 0) + qty;
+          press.totalOrdered += qty;
+          press.backorderWeeks = productionQueueWeeks(s, press);
+          const weeks = press.backorderWeeks;
+          const lastOrder = press.lastAutoOrderAbsWeek ?? -99;
+          if (absWeek - lastOrder >= 3) {
+            press.lastAutoOrderAbsWeek = absWeek;
+            news(s, `🏭 ${managerLabel}自动补货：《${rel.title}》排产 ${qty.toLocaleString()} 张`, 'info', `需求约 ${Math.round(ema).toLocaleString()} 张/周，按 ×${mult.toFixed(1)} 倍补货水位目标 ${Math.round(target).toLocaleString()} 张（当前库存 ${press.stock.toLocaleString()} + 在途 ${press.pendingQty.toLocaleString()}）；按当前工厂周产能 ${capacity.toLocaleString()} 张/周预计 ${weeks} 周内交付（开机排产费 $${fee.toLocaleString()}）。`, 'player', '🏭');
           }
         }
+      }
+    } else if (!press.autoReorderStopped && age >= 1) {
+      press.autoReorderStopped = true;
+      if (age >= 2 || (press.stock > 0 || (press.pendingQty ?? 0) > 0)) {
+        news(s, `📉 《${rel.title}》销量走弱：停止自动补货`, 'info', `本周需求约 ${Math.round(lastDemand).toLocaleString()} 张/周、EMA 约 ${Math.round(ema).toLocaleString()} 张/周（动销门槛 ${Math.round(longTailFloor).toLocaleString()} 张/周）。${managerLabel} 不再为这张作品安排新的补货批次：现有库存 ${press.stock.toLocaleString()} 张卖完即止${(press.pendingQty ?? 0) > 0 ? `（已排产的 ${press.pendingQty.toLocaleString()} 张仍会交付）` : ''}；如日后热度回升或你想赌一把，可随时手动追加急单。`, 'player', '📉');
       }
     }
     // 长期滞销积压提醒（每张作品只在积压严重时提醒一次）

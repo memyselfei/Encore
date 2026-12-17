@@ -4,7 +4,7 @@
  */
 import type { GameState } from './types';
 import { dollarScale } from './eras';
-import { news } from './releases';
+import { news, companyLifetimeUnits } from './releases';
 
 export interface DistributorDef {
   id: string; name: string; icon: string; desc: string; share: number; physicalDemand: number;
@@ -65,7 +65,7 @@ export function signChannelDeal(d: GameState, kind: ChannelKind, id: string): { 
     const def = DISTRIBUTORS.find((x) => x.id === id);
     if (!def) return { ok: false, error: '找不到该经销商' };
     if (year < def.from) return { ok: false, error: `「${def.name}」从 ${def.from} 年起才可签约` };
-    if ((d.label.totalUnits ?? 0) < def.minUnits) return { ok: false, error: `累计销量不足：签约「${def.name}」需要 ${def.minUnits.toLocaleString()} 张` };
+    if (companyLifetimeUnits(d) < def.minUnits) return { ok: false, error: `累计销量不足：签约「${def.name}」需要公司历史累计销量达到 ${def.minUnits.toLocaleString()} 张（当前 ${Math.floor(companyLifetimeUnits(d)).toLocaleString()}）` };
     const cost = Math.round(def.upfrontBase * scale);
     if (d.label.cash < cost) return { ok: false, error: `现金不足：签约金 $${cost.toLocaleString()}` };
     d.label.cash -= cost; d.label.totalCosts += cost;

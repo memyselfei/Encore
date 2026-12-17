@@ -7,7 +7,7 @@ import { addFans, hasTrait } from './artists';
 import { effectiveStats } from './conditions';
 import { findArtistById, news, applyStreamBoost, findReleaseById } from './releases';
 import { isArtistTouring } from './tours';
-import { roleEnabled } from './roles';
+import { roleEnabled, roleStaff } from './roles';
 
 /* ------------------------------- 周边 Merch ------------------------------- */
 
@@ -87,11 +87,51 @@ export function createMerchLine(s: GameState, params: { artistId: string; produc
   return { ok: true, line };
 }
 
+/** 巡演与周边总监：自动周边运营——为开启自动方针的全约 / 经纪约艺人定期上新畅销周边（按死忠盘估算备货，避免压货）
+ *  没有巡演与周边总监在岗（且未开启托管）时不自动上新，由老板亲自在「巡演与周边」页手动上架。 */
+export function autoMerchPass(s: GameState, rng: Rng): void {
+  if (!roleEnabled(s, 'live')) return;
+  const staff = roleStaff(s, 'live');
+  const skill = staff?.skill ?? 1;
+  if (s.merch.filter((m) => m.weeksLeft > 0 && m.sold < m.stock).length >= 6) return;
+  for (const artist of s.artists) {
+    if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') continue;
+    if (artist.rehab || artist.fame < 8) continue;
+    if (artist.policy === 'manual' || artist.policy === 'recover') continue;
+    const last = artist.cooldowns?.['autoMerchAbs'];
+    if (last != null && s.date.absWeek - last < 8) continue;
+    // 该艺人已有健康在售产品线（剩 >2 周且未接近售罄）时不重复上新
+    if (s.merch.some((m) => m.artistId === artist.id && m.weeksLeft > 2 && m.sold < m.stock && m.sold / Math.max(1, m.sold + m.stock) < 0.8)) continue;
+    const year = s.date.year;
+    const touring = isArtistTouring(s, artist);
+    const cands = MERCH_PRODUCTS.filter((p) => canRunMerch(artist, year, p).ok);
+    if (cands.length === 0) continue;
+    const score = (p: MerchProductDef) => p.appeal * p.price2020 * (touring && (p.id === 'tee' || p.id === 'poster') ? 1.5 : 1) * (p.id === 'photocard' && year >= 2015 ? 1.25 : 1);
+    const picked = cands.slice().sort((a, b) => score(b) - score(a))[0];
+    const price = suggestedMerchPrice(s, artist, picked);
+    const diehard = Math.max(0, artist.diehardFans ?? 0);
+    const casual = Math.max(0, artist.fans - diehard);
+    // 预估 6 周可卖量（贴合首周新鲜度 1.35 与 0.84 衰减）
+    const weekly = diehard * 0.011 * picked.appeal + casual * 0.00045;
+    const sixWeek = weekly * (touring ? 1.85 : 1) * (1 + (skill - 1) * 0.04) * 4.9;
+    const stock = clamp(Math.round(Math.max(200, Math.min(sixWeek * 0.9, diehard * 0.08 + 300)) / 50) * 50, 100, 60000);
+    const upfront = Math.round(stock * merchUnitCost(s, picked));
+    if (s.label.cash < upfront + 6000) continue;
+    const res = createMerchLine(s, { artistId: artist.id, productId: picked.id, price, stock, limited: false });
+    if (res.ok) {
+      artist.cooldowns = { ...(artist.cooldowns ?? {}), autoMerchAbs: s.date.absWeek };
+      if (staff) news(s, `🛍️ 巡演与周边总监 ${staff.name} 为 ${artist.name} 安排周边上新：《${res.line?.name ?? picked.name}》`, 'info', `按当前死忠盘与${touring ? '巡演热度' : '近期人气'}预估约 6 周销量，备货 ${stock.toLocaleString()} 件、定价 $${price}（建议价）；每星周边销量 +4%，滞销积压风险由总监按保守备货控制。`, 'staff', picked.icon);
+    }
+    void rng;
+  }
+}
+
 /** 每周周边结算：销量由死忠粉、路人盘、话题度、巡演、节日季、限量稀缺性与定价弹性决定 */
 export function processMerch(s: GameState, rng: Rng, report: FinanceReport): void {
   const year = s.date.year;
   const week = s.date.week;
   const absWeek = s.date.absWeek;
+  const liveMult = 1 + (roleStaff(s, 'live')?.skill ?? 0) * 0.04; // 巡演与周边总监：每星周边销量 +4%
   for (const line of s.merch) {
     if (line.weeksLeft <= 0 || line.sold >= line.stock) continue;
     const artist = findArtistById(s, line.artistId);
@@ -113,7 +153,7 @@ export function processMerch(s: GameState, rng: Rng, report: FinanceReport): voi
     const baseDemand = diehard * 0.011 * product.appeal + casual * 0.00045;
     const cap = line.limited ? Math.max(120, Math.round(diehard * 0.035)) : Infinity;
     const mdPct = (s.storeDiscounts ?? []).find((x) => (x.scope === 'merch' || x.scope === 'bundle') && x.weeksLeft > 0)?.pct ?? 0;
-    let units = Math.round(baseDemand * decay * fresh * touring * holiday * buzzF * fanRepF * limitedF * priceF * (1 + (mdPct / 100) * 1.6) * rng.range(0.86, 1.14));
+    let units = Math.round(baseDemand * decay * fresh * touring * holiday * buzzF * fanRepF * limitedF * priceF * (1 + (mdPct / 100) * 1.6) * liveMult * rng.range(0.86, 1.14));
     if (Number.isFinite(cap)) units = Math.min(units, cap);
     units = clamp(units, 0, line.stock - line.sold);
     const revenue = units * line.price * share * (1 - mdPct / 100);

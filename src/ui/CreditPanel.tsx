@@ -1,171 +1,243 @@
-/* 词曲 / 制作人 署名与分账编辑器（r29：先定词曲创作，再定制作人；歌手本人、公司艺人、外援词曲作者与外援制作人均可自由选择） */
-import React, { useMemo, useState } from 'react';
-import { useStore, reportResult } from '../store';
-import { PRODUCER_SOURCES, WRITER_KINDS, creditSummary, ensureProjectCredit, buyoutFeeFor, writerBuyoutFee, inferWriterKind, ensureSongwriters } from '../game/credits';
-import { setProjectCreditAction } from '../game/actions';
+/* 词曲 / 制作人 署名与分账选择器（r36：放进「制作企划」第③步，启动制作前一次决定；启动后不可再改）
+ * 两步顺序：① 词曲创作（歌手本人 / 公司其他艺人 / 外援词曲作者；词曲池分成或一次性买断）→ ② 制作人（企划合作制作人 / 公司艺人操刀 / 歌手本人制作；版税点数）。 */
+import React, { useMemo } from 'react';
+import type { CreditDeal, GameState, GenreId, Project, ProjectType } from '../game/types';
+import { PRODUCER_SOURCES, WRITER_KINDS, writerBuyoutFee, ensureSongwriters, type CreditPatch } from '../game/credits';
 import { GENRE_MAP } from '../game/genres';
-import { fmtMoney } from './components';
-import { Stars } from './components';
+import { Stars, fmtMoney } from './components';
 
-export function CreditEditor({ projectId }: { projectId: string }) {
-  const { state, perform } = useStore();
-  const s = state!;
-  const project = s.projects.find((p) => p.id === projectId);
-  const cur = project ? (project.credit ?? ensureProjectCredit(s, project)) : null;
-  const curKind = cur ? inferWriterKind(cur) : 'artist';
-  const artist = project ? (s.artists.find((a) => a.id === project.artistId) ?? s.alumni.find((a) => a.id === project.artistId)) : undefined;
-  const roster = useMemo(() => ensureSongwriters(s), [s]);
-  const otherArtists = useMemo(() => (project ? s.artists.filter((a) => a.id !== project.artistId) : []), [s, project]);
-  const extWriters = roster;
-  const defaultExt = (project ? roster.find((w) => w.genres.includes(project.genre)) : undefined) ?? roster[0];
+export interface CreditBase {
+  artistId: string;
+  genre: GenreId;
+  producerId: string;
+  type: ProjectType;
+  ghostWriter: boolean;
+}
 
-  const [writerKind, setWriterKind] = useState<NonNullable<typeof curKind>>(curKind);
-  const [writerTouched, setWriterTouched] = useState(false);
-  const [internalWriterId, setInternalWriterId] = useState<string>(cur?.writerKind === 'internal_artist' ? (cur.writerId ?? otherArtists[0]?.id ?? '') : (otherArtists[0]?.id ?? ''));
-  const [extWriterId, setExtWriterId] = useState<string>(cur?.writerKind === 'external_writer' && roster.some((w) => w.id === cur.writerId) ? (cur.writerId ?? '') : (defaultExt?.id ?? ''));
-  const [writerDeal, setWriterDeal] = useState<'pool_share' | 'buyout'>(cur?.writerSource === 'buyout' ? 'buyout' : 'pool_share');
-  const [share, setShare] = useState(Math.round((cur?.writerSource === 'pool_share' ? (cur?.writerShare ?? 1) : 1) * 100));
-  const [src, setSrc] = useState(cur?.producerSource ?? 'external');
-  const [points, setPoints] = useState(cur?.producerSource === 'self' ? 0 : (cur?.producerPoints ?? 0));
-  const [internalId, setInternalId] = useState(cur?.internalArtistId ?? otherArtists[0]?.id ?? '');
+export interface CreditDraft {
+  writerKind: NonNullable<CreditDeal['writerKind']>;
+  internalWriterId: string;
+  extWriterId: string;
+  writerDeal: 'pool_share' | 'buyout';
+  share: number;                    // 词曲池分成百分比 10–100
+  producerSource: CreditDeal['producerSource'];
+  producerPoints: number;           // 制作人版税点数 0–8
+  internalArtistId: string;
+}
 
-  if (!project || !cur) return null;
-  const rel = s.releases.find((r) => r.id === project.releaseId);
-  const locked = !!rel?.launched;
-  const producer = s.producers.find((p) => p.id === project.producerId);
-  const selInternalWriter = otherArtists.find((a) => a.id === internalWriterId);
-  const selExtWriter = roster.find((w) => w.id === extWriterId) ?? defaultExt;
-  const genreName = GENRE_MAP[project.genre]?.name ?? project.genre;
+function otherArtistsOf(s: GameState, base: CreditBase) {
+  return s.artists.filter((a) => a.id !== base.artistId);
+}
 
-  // 词曲买断费（与服务端公式保持一致）
-  const buyoutFee = (() => {
-    if (writerKind === 'internal_artist') return writerBuyoutFee(s, project, 'internal_artist', 2, false, 1);
-    if (writerKind === 'external_writer' && selExtWriter) {
-      const match = selExtWriter.genres.includes(project.genre);
-      return writerBuyoutFee(s, project, 'external_writer', selExtWriter.skill, match, selExtWriter.feeMult);
+/** 新企划默认署名：歌手本人写词（词曲池分成 100%）→ 企划选定的外援制作人（预付制、0 点版税，可在下一步调整） */
+export function makeDefaultCreditDraft(s: GameState, base: CreditBase): CreditDraft {
+  const roster = ensureSongwriters(s);
+  const others = otherArtistsOf(s, base);
+  const defExt = roster.find((w) => w.genres.includes(base.genre)) ?? roster[0];
+  return {
+    writerKind: 'artist',
+    internalWriterId: others[0]?.id ?? '',
+    extWriterId: defExt?.id ?? '',
+    writerDeal: 'pool_share',
+    share: 100,
+    producerSource: 'external',
+    producerPoints: 0,
+    internalArtistId: others[0]?.id ?? '',
+  };
+}
+
+/** 词曲一次性买断费（与游戏引擎 writerBuyoutFee 同一公式；歌手本人 / 分成 / 枪手代写时为 0） */
+export function creditDraftBuyoutFee(s: GameState, base: CreditBase, draft: CreditDraft): number {
+  if (base.ghostWriter || draft.writerKind === 'artist' || draft.writerDeal !== 'buyout') return 0;
+  const project = { type: base.type } as Project;
+  if (draft.writerKind === 'internal_artist') return writerBuyoutFee(s, project, 'internal_artist', 2, false, 1);
+  const roster = ensureSongwriters(s);
+  const w = roster.find((x) => x.id === draft.extWriterId);
+  if (!w) return 0;
+  const match = w.genres.includes(base.genre);
+  return writerBuyoutFee(s, project, 'external_writer', w.skill, match, w.feeMult);
+}
+
+/** 启动前校验署名选择是否合法（不合法时禁用启动按钮并显示原因） */
+export function creditDraftError(s: GameState, base: CreditBase, draft: CreditDraft): string {
+  if (!s.artists.some((a) => a.id === base.artistId)) return '找不到艺人';
+  if (!s.producers.some((p) => p.id === base.producerId)) return '找不到制作人';
+  const others = otherArtistsOf(s, base);
+  if (!base.ghostWriter) {
+    if (draft.writerKind === 'internal_artist') {
+      const w = others.find((a) => a.id === draft.internalWriterId);
+      if (!w) return '公司目前没有其他签约艺人可供稿：请让歌手本人创作、选外援词曲作者，或把供稿人改为公司艺人。';
+    } else if (draft.writerKind === 'external_writer') {
+      const roster = ensureSongwriters(s);
+      if (!roster.some((x) => x.id === draft.extWriterId)) return '找不到该外援词曲作者（名录可能已刷新，请重新选择）';
     }
-    return buyoutFeeFor(s, project.type);
-  })();
+  }
+  if (draft.producerSource === 'internal_artist') {
+    const internal = others.find((a) => a.id === draft.internalArtistId);
+    if (!internal) return '公司目前没有其他签约艺人可操刀制作：请让歌手本人制作，或使用企划合作制作人。';
+    if (s.projects.some((p) => p.artistId === internal.id && p.status === 'recording')) return `${internal.name} 自己正在录制企划，分身乏术，无法兼任本作制作人。`;
+    if (internal.energy < 25) return `${internal.name} 体力不足（${Math.round(internal.energy)}），无法再兼顾制作。`;
+  }
+  return '';
+}
 
-  const apply = () => {
-    const legacyBuyout = cur.writerKind == null && cur.writerSource === 'buyout';
-    const writerId = writerKind === 'artist' ? artist?.id : writerKind === 'internal_artist' ? internalWriterId : (!writerTouched && legacyBuyout && writerKind === 'external_writer' ? undefined : extWriterId);
-    const patch: any = {
-      writerKind, writerId,
-      writerSource: writerKind === 'artist' ? 'pool_share' : writerDeal,
-      writerShare: share / 100,
-      producerSource: src,
-      producerPoints: src === 'self' ? 0 : points,
-      internalArtistId: src === 'internal_artist' ? internalId : undefined,
-    };
-    reportResult(perform((d) => setProjectCreditAction(d, project.id, patch) as any));
+/** 把界面选择转成 setProjectCredit 的 patch；保持默认（歌手本人 100% 分成 + 外援制作人 0 点）时返回 undefined（走引擎默认署名，不产生多余日志） */
+export function creditDraftPatch(s: GameState, base: CreditBase, draft: CreditDraft): CreditPatch | undefined {
+  const artist = s.artists.find((a) => a.id === base.artistId);
+  const producerFields: CreditPatch = {
+    producerSource: draft.producerSource,
+    producerPoints: draft.producerSource === 'self' ? 0 : draft.producerPoints,
+    internalArtistId: draft.producerSource === 'internal_artist' ? draft.internalArtistId : undefined,
+  };
+  if (base.ghostWriter) {
+    // 枪手代写：词曲署名由引擎默认（外援词曲作者买断 6 折）处理，这里只处理制作人选择
+    if (draft.producerSource === 'external' && draft.producerPoints === 0) return undefined;
+    return producerFields;
+  }
+  const writerDefault = draft.writerKind === 'artist' && draft.share === 100;
+  const producerDefault = draft.producerSource === 'external' && draft.producerPoints === 0;
+  if (writerDefault && producerDefault) return undefined;
+  if (writerDefault) return producerFields;
+  const writerId = draft.writerKind === 'artist' ? (artist?.id ?? base.artistId)
+    : draft.writerKind === 'internal_artist' ? draft.internalWriterId : draft.extWriterId;
+  return {
+    ...producerFields,
+    writerKind: draft.writerKind,
+    writerId,
+    writerSource: draft.writerKind === 'artist' ? 'pool_share' : draft.writerDeal,
+    writerShare: draft.writerKind === 'artist' || draft.writerDeal === 'pool_share' ? draft.share / 100 : 0,
+  };
+}
+
+/** 受控的词曲 / 制作人署名选择器（制作企划第③步使用） */
+export function CreditControls({ s, base, draft, onChange }: { s: GameState; base: CreditBase; draft: CreditDraft; onChange: (d: CreditDraft) => void }) {
+  const roster = useMemo(() => ensureSongwriters(s), [s]);
+  const others = otherArtistsOf(s, base);
+  const artist = s.artists.find((a) => a.id === base.artistId);
+  const producer = s.producers.find((p) => p.id === base.producerId);
+  const defaultExt = roster.find((w) => w.genres.includes(base.genre)) ?? roster[0];
+  const extId = roster.some((w) => w.id === draft.extWriterId) ? draft.extWriterId : (defaultExt?.id ?? '');
+  const internalWId = others.some((a) => a.id === draft.internalWriterId) ? draft.internalWriterId : (others[0]?.id ?? '');
+  const internalPId = others.some((a) => a.id === draft.internalArtistId) ? draft.internalArtistId : (others[0]?.id ?? '');
+  const selInternalWriter = others.find((a) => a.id === internalWId);
+  const selExtWriter = roster.find((w) => w.id === extId) ?? defaultExt;
+  const genreName = GENRE_MAP[base.genre]?.name ?? base.genre;
+  const buyoutFee = creditDraftBuyoutFee(s, base, { ...draft, extWriterId: extId });
+  const upd = (patch: Partial<CreditDraft>) => onChange({ ...draft, ...patch });
+
+  const pickWriterKind = (k: CreditDraft['writerKind']) => {
+    if (k === 'artist') upd({ writerKind: k, writerDeal: 'pool_share' });
+    else if (k === 'internal_artist') upd({ writerKind: k, internalWriterId: internalWId });
+    else upd({ writerKind: k, extWriterId: extId });
+  };
+  const pickProducerSource = (p: CreditDraft['producerSource']) => {
+    let pts = draft.producerPoints;
+    if (p === 'self') pts = 0;
+    else if ((p === 'internal_artist' && (draft.producerSource === 'self' || pts === 0)) || (p === 'external' && draft.producerSource === 'self' && pts === 0)) pts = 2;
+    upd({ producerSource: p, producerPoints: pts, internalArtistId: internalPId });
   };
 
   return (
-    <div style={{ marginTop: 8, padding: '10px 12px', background: 'var(--card-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
-      <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-        <span className="small b">🎼 词曲与制作署名 · 分账</span>
-        <span className="chip" style={{ whiteSpace: 'normal', height: 'auto', padding: '2px 8px' }}>{creditSummary(s, project)}</span>
-      </div>
-      {locked ? (
-        <div className="tiny muted" style={{ marginTop: 4 }}>作品已正式发行，词曲/制作署名与分账锁定。{cur.producerSource === 'external' && (cur.producerPoints ?? 0) > 0 ? ` 制作人每笔唱片收入分走 ${cur.producerPoints}%。` : ''}{cur.writerSource === 'pool_share' ? ` 词曲作者持续分走词曲池（10%）的 ${Math.round((cur.writerShare ?? 1) * 100)}%。` : ' 词曲版权已买断归公司。'}</div>
+    <div style={{ marginTop: 2, padding: '10px 12px', background: 'var(--card-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
+      {base.ghostWriter ? (
+        <div style={{ padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+            <span className="small b">① 词曲创作 · 枪手代写</span>
+            <span className="chip gold">已开启枪手代写</span>
+          </div>
+          <div className="tiny muted" style={{ marginTop: 4 }}>词曲由外援词曲作者代写并一次性买断（买断费已按 6 折计入前期制作费），署名自动记为枪手作者，无需在此另选词曲合作方式。若不想由枪手代写，请返回上一步取消勾选。</div>
+        </div>
       ) : (
-        <>
-          {/* ① 词曲创作 */}
-          <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
-            <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-              <span className="small b" style={{ minWidth: 92 }}>① 词曲创作</span>
-              {WRITER_KINDS.map((w) => <button key={w.id} className={`opt-btn ${writerKind === w.id ? 'sel' : ''}`} title={w.desc} onClick={() => { setWriterKind(w.id); setWriterTouched(true); if (w.id === 'artist') setWriterDeal('pool_share'); }}>{w.icon} {w.name}</button>)}
-            </div>
-            <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
-              {writerKind === 'artist' && (
-                <span className="small">{artist?.name ?? '艺人'} 亲自写词作曲（写作 {Math.round(artist?.stats.writing ?? 0)} · 创作型歌手质量/抓耳加成）</span>
-              )}
-              {writerKind === 'internal_artist' && (
-                otherArtists.length === 0 ? <span className="tiny muted">公司目前没有其他签约艺人可供稿——可以选「外援词曲作者」（名录 {extWriters.length} 人）或让歌手本人创作。</span> : (
-                  <>
-                    <span className="small">供稿艺人</span>
-                    <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 260 }} value={internalWriterId} onChange={(e) => { setInternalWriterId(e.target.value); setWriterTouched(true); }}>
-                      {otherArtists.map((a) => <option key={a.id} value={a.id}>{a.name}（写作 {Math.round(a.stats.writing)} · {a.genre === project.genre ? '主攻同曲风' : (a.affinity[project.genre] ?? 55) >= 62 ? '熟悉此曲风' : '跨曲风供稿'}）</option>)}
-                    </select>
-                    {selInternalWriter && <span className="tiny muted">写作水平约 {Math.min(5, Math.max(1, Math.round(selInternalWriter.stats.writing / 20)))}/5</span>}
-                  </>
-                )
-              )}
-              {writerKind === 'external_writer' && (
-                <>
-                  <span className="small">外援词曲作者（{extWriters.length} 人）</span>
-                  <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 300 }} value={extWriterId} onChange={(e) => { setExtWriterId(e.target.value); setWriterTouched(true); }}>
-                    {extWriters.map((w) => { const mt = w.genres.includes(project.genre); return <option key={w.id} value={w.id}>{w.name} · {w.title} · 水平 {w.skill}/5{mt ? ` · 擅长${genreName}` : ''}</option>; })}
-                  </select>
-                  {selExtWriter && <span className="row" style={{ gap: 4 }}><Stars n={selExtWriter.skill} /><span className={`chip ${selExtWriter.genres.includes(project.genre) ? 'green' : ''}`} style={{ fontSize: 10 }}>{selExtWriter.genres.includes(project.genre) ? `擅长${genreName}` : `非擅长${genreName}`}</span></span>}
-                </>
-              )}
-            </div>
-            {selExtWriter && writerKind === 'external_writer' && <div className="tiny muted" style={{ marginTop: 3 }}>{selExtWriter.bio} 擅长：{selExtWriter.genres.map((g) => GENRE_MAP[g]?.name ?? g).join(' / ')}</div>}
-            {writerKind !== 'artist' && (
-              <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
-                <span className="small b">词曲合作方式</span>
-                <button className={`opt-btn ${writerDeal === 'pool_share' ? 'sel' : ''}`} title="词曲作者持续分走词曲池（10%）的约定比例" onClick={() => setWriterDeal('pool_share')}>📜 词曲池分成</button>
-                <button className={`opt-btn ${writerDeal === 'buyout' ? 'sel' : ''}`} title="一次性买断版权，之后词曲池全归公司" onClick={() => setWriterDeal('buyout')}>💼 一次性买断（{fmtMoney(buyoutFee)}）</button>
-                {writerDeal === 'pool_share' && (
-                  <span className="row" style={{ gap: 4, alignItems: 'center' }}>
-                    <span className="small">池分成</span>
-                    <div className="stepper"><button onClick={() => setShare(Math.max(10, share - 10))}>−</button><span>{share}%</span><button onClick={() => setShare(Math.min(100, share + 10))}>＋</button></div>
-                  </span>
-                )}
-              </div>
+        <div style={{ padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+            <span className="small b" style={{ minWidth: 92 }}>① 词曲创作</span>
+            {WRITER_KINDS.map((w) => <button type="button" key={w.id} className={`opt-btn ${draft.writerKind === w.id ? 'sel' : ''}`} title={w.desc} onClick={() => pickWriterKind(w.id)}>{w.icon} {w.name}</button>)}
+          </div>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+            {draft.writerKind === 'artist' && (
+              <span className="small">{artist?.name ?? '艺人'} 亲自写词作曲（写作 {Math.round(artist?.stats.writing ?? 0)} · 创作型歌手质量/抓耳加成）</span>
             )}
-            {writerKind === 'artist' && (
-              <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
-                <span className="small b">词曲合作方式</span>
-                <span className="chip">📜 歌手本人创作 · 词曲池分成（10% 版权池中归艺人）</span>
+            {draft.writerKind === 'internal_artist' && (
+              others.length === 0 ? <span className="tiny muted">公司目前没有其他签约艺人可供稿——可以选「外援词曲作者」（名录 {roster.length} 人）或让歌手本人创作。</span> : (
+                <>
+                  <span className="small">供稿艺人</span>
+                  <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 260 }} value={internalWId} onChange={(e) => upd({ internalWriterId: e.target.value })}>
+                    {others.map((a) => <option key={a.id} value={a.id}>{a.name}（写作 {Math.round(a.stats.writing)} · {a.genre === base.genre ? '主攻同曲风' : (a.affinity[base.genre] ?? 55) >= 62 ? '熟悉此曲风' : '跨曲风供稿'}）</option>)}
+                  </select>
+                  {selInternalWriter && <span className="tiny muted">写作水平约 {Math.min(5, Math.max(1, Math.round(selInternalWriter.stats.writing / 20)))}/5</span>}
+                </>
+              )
+            )}
+            {draft.writerKind === 'external_writer' && (
+              <>
+                <span className="small">外援词曲作者（{roster.length} 人）</span>
+                <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 300 }} value={extId} onChange={(e) => upd({ extWriterId: e.target.value })}>
+                  {roster.map((w) => { const mt = w.genres.includes(base.genre); return <option key={w.id} value={w.id}>{w.name} · {w.title} · 水平 {w.skill}/5{mt ? ` · 擅长${genreName}` : ''}</option>; })}
+                </select>
+                {selExtWriter && <span className="row" style={{ gap: 4 }}><Stars n={selExtWriter.skill} /><span className={`chip ${selExtWriter.genres.includes(base.genre) ? 'green' : ''}`} style={{ fontSize: 10 }}>{selExtWriter.genres.includes(base.genre) ? `擅长${genreName}` : `非擅长${genreName}`}</span></span>}
+              </>
+            )}
+          </div>
+          {selExtWriter && draft.writerKind === 'external_writer' && <div className="tiny muted" style={{ marginTop: 3 }}>{selExtWriter.bio} 擅长：{selExtWriter.genres.map((g) => GENRE_MAP[g]?.name ?? g).join(' / ')}</div>}
+          {draft.writerKind !== 'artist' && (
+            <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+              <span className="small b">词曲合作方式</span>
+              <button type="button" className={`opt-btn ${draft.writerDeal === 'pool_share' ? 'sel' : ''}`} title="词曲作者持续分走词曲池（10%）的约定比例" onClick={() => upd({ writerDeal: 'pool_share' })}>📜 词曲池分成</button>
+              <button type="button" className={`opt-btn ${draft.writerDeal === 'buyout' ? 'sel' : ''}`} title="一次性买断版权，之后词曲池全归公司" onClick={() => upd({ writerDeal: 'buyout' })}>💼 一次性买断（{fmtMoney(buyoutFee)}）</button>
+              {draft.writerDeal === 'pool_share' && (
                 <span className="row" style={{ gap: 4, alignItems: 'center' }}>
                   <span className="small">池分成</span>
-                  <div className="stepper"><button onClick={() => setShare(Math.max(10, share - 10))}>−</button><span>{share}%</span><button onClick={() => setShare(Math.min(100, share + 10))}>＋</button></div>
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* ② 制作人 */}
-          <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
-            <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-              <span className="small b" style={{ minWidth: 92 }}>② 制作人</span>
-              {PRODUCER_SOURCES.map((p) => <button key={p.id} className={`opt-btn ${src === p.id ? 'sel' : ''}`} title={p.desc} onClick={() => { setSrc(p.id); if (p.id === 'self') setPoints(0); else if (src === 'self' && points === 0) setPoints(p.id === 'internal_artist' ? 2 : Math.max(0, cur.producerPoints ?? 2)); }}>{p.icon} {p.name}</button>)}
-              {src !== 'self' && (
-                <span className="row" style={{ gap: 4, alignItems: 'center' }}>
-                  <span className="small">版税点数</span>
-                  <div className="stepper"><button onClick={() => setPoints(Math.max(0, points - 1))}>−</button><span>{points} 点</span><button onClick={() => setPoints(Math.min(8, points + 1))}>＋</button></div>
+                  <div className="stepper"><button type="button" onClick={() => upd({ share: Math.max(10, draft.share - 10) })}>−</button><span>{draft.share}%</span><button type="button" onClick={() => upd({ share: Math.min(100, draft.share + 10) })}>＋</button></div>
                 </span>
               )}
             </div>
+          )}
+          {draft.writerKind === 'artist' && (
             <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
-              {src === 'external' && <span className="small">企划合作制作人：<b>{producer?.name ?? cur.producerName}</b>（{producer?.title ?? '外援制作人'} · {producer?.genres?.map((g) => GENRE_MAP[g]?.name ?? g).join(' / ') || '全能'} · 擅长{genreName}：{producer?.genres?.includes(project.genre) ? '✓' : '×'}）</span>}
-              {src === 'internal_artist' && (
-                otherArtists.length === 0 ? <span className="tiny muted">公司目前没有其他签约艺人——可以让歌手本人亲自制作，或使用外援制作人。</span> : (
-                  <>
-                    <span className="small">操刀艺人</span>
-                    <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 280 }} value={internalId} onChange={(e) => setInternalId(e.target.value)}>
-                      {otherArtists.map((a) => {
-                        const busy = s.projects.some((p) => p.artistId === a.id && p.status === 'recording' && p.id !== project.id);
-                        return <option key={a.id} value={a.id} disabled={busy || a.energy < 25}>{a.name}（体力 {Math.round(a.energy)} · 快乐 {Math.round(a.happiness)} · 忠诚 {Math.round(a.loyalty)}）{busy ? ' · 录制中' : ''}</option>;
-                      })}
-                    </select>
-                    <span className="tiny muted">返还 50% 预付外包制作费 · 支付内部劳务 · 操刀艺人快乐/忠诚/制作履历提升</span>
-                  </>
-                )
-              )}
-              {src === 'self' && <span className="small">{artist?.name ?? '艺人'} 亲自担任制作人：返还 70% 预付外包制作费、无制作人版税点数；快乐/忠诚提升、压力略增。可与上方的词曲选择自由组合。</span>}
+              <span className="small b">词曲合作方式</span>
+              <span className="chip">📜 歌手本人创作 · 词曲池分成（10% 版权池中归艺人）</span>
+              <span className="row" style={{ gap: 4, alignItems: 'center' }}>
+                <span className="small">池分成</span>
+                <div className="stepper"><button type="button" onClick={() => upd({ share: Math.max(10, draft.share - 10) })}>−</button><span>{draft.share}%</span><button type="button" onClick={() => upd({ share: Math.min(100, draft.share + 10) })}>＋</button></div>
+              </span>
             </div>
-          </div>
-
-          <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 8 }}>
-            <button className="btn small primary" onClick={apply}>✓ 应用署名与分账方案</button>
-            <span className="tiny muted">顺序：先定词曲（谁写歌、买断或分成）→ 再定制作人（谁制作、版税点数）。歌手本人可只写歌、只制作，或两者都亲自参与（自写自制）。分账从作品发行后的每笔唱片/流媒体收入中自动扣除。</span>
-          </div>
-        </>
+          )}
+        </div>
       )}
+
+      {/* ② 制作人 */}
+      <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
+        <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+          <span className="small b" style={{ minWidth: 92 }}>② 制作人</span>
+          {PRODUCER_SOURCES.map((p) => (
+            <button type="button" key={p.id} className={`opt-btn ${draft.producerSource === p.id ? 'sel' : ''}`} title={p.desc} disabled={p.id === 'internal_artist' && others.length === 0} onClick={() => pickProducerSource(p.id)}>{p.icon} {p.name}</button>
+          ))}
+          {draft.producerSource !== 'self' && (
+            <span className="row" style={{ gap: 4, alignItems: 'center' }}>
+              <span className="small">版税点数</span>
+              <div className="stepper"><button type="button" onClick={() => upd({ producerPoints: Math.max(0, draft.producerPoints - 1) })}>−</button><span>{draft.producerPoints} 点</span><button type="button" onClick={() => upd({ producerPoints: Math.min(8, draft.producerPoints + 1) })}>＋</button></div>
+            </span>
+          )}
+        </div>
+        <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+          {draft.producerSource === 'external' && <span className="small">企划合作制作人：<b>{producer?.name ?? '—'}</b>（{producer?.title ?? '外援制作人'} · {producer?.genres?.map((g) => GENRE_MAP[g]?.name ?? g).join(' / ') || '全能'} · 擅长{genreName}：{producer?.genres?.includes(base.genre) ? '✓' : '×'}）</span>}
+          {draft.producerSource === 'internal_artist' && (
+            others.length === 0 ? <span className="tiny muted">公司目前没有其他签约艺人——可以让歌手本人亲自制作，或使用外援制作人。</span> : (
+              <>
+                <span className="small">操刀艺人</span>
+                <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 280 }} value={internalPId} onChange={(e) => upd({ internalArtistId: e.target.value })}>
+                  {others.map((a) => {
+                    const busy = s.projects.some((p) => p.artistId === a.id && p.status === 'recording');
+                    return <option key={a.id} value={a.id} disabled={busy || a.energy < 25}>{a.name}（体力 {Math.round(a.energy)} · 快乐 {Math.round(a.happiness)} · 忠诚 {Math.round(a.loyalty)}）{busy ? ' · 录制中' : ''}</option>;
+                  })}
+                </select>
+                <span className="tiny muted">返还 50% 预付外包制作费 · 支付内部劳务 · 操刀艺人快乐/忠诚/制作履历提升</span>
+              </>
+            )
+          )}
+          {draft.producerSource === 'self' && <span className="small">{artist?.name ?? '艺人'} 亲自担任制作人：返还 70% 预付外包制作费、无制作人版税点数；快乐/忠诚提升、压力略增。可与上方的词曲选择自由组合。</span>}
+        </div>
+      </div>
     </div>
   );
 }

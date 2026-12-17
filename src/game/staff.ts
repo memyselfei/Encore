@@ -25,13 +25,14 @@ function staffBio(role: RoleId, skill: number, style: string, specialty?: GenreI
   const grade = skill >= 5 ? '业内传奇级' : skill === 4 ? '一线资深' : skill === 3 ? '经验丰富' : skill === 2 ? '踏实肯干' : '初出茅庐';
   if (role === 'manager') return `${stars} ${grade}经纪人，带人风格「${style}」${specialty ? `，尤其懂${GENRES.find((g) => g.id === specialty)?.name}艺人` : ''}。名下最多同时带 3 个艺人/组合。`;
   if (role === 'head') return `${stars} ${grade}厂牌主理人，经营理念「${style}」，擅长把厂牌定位转化为作品口碑与销量。`;
+  if (role === 'live') return `${stars} ${grade}巡演与周边总监，操盘过无数体育馆与体育场巡演，既懂现场票房也懂粉丝周边生意。`;
   return `${stars} ${grade}${ROLE_MAP[role]?.title ?? '员工'}，${rng ? '在圈内摸爬滚打多年' : '经验丰富'}，能力随星级提升。`;
 }
 
 /** 生成职员候选人（5 星制，星级越高能力越强、薪资与签约金越高） */
 export function generateStaffCandidates(s: GameState, rng: Rng, count = 4, forcedRoles?: RoleId[]): StaffCandidate[] {
   const year = s.date.year;
-  const roles: RoleId[] = ['manager', 'head', 'booking', 'promo', 'production', 'release', 'finance'];
+  const roles: RoleId[] = ['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance'];
   const out: StaffCandidate[] = [];
   for (let i = 0; i < count; i++) {
     const role = forcedRoles?.[i] ?? rng.weighted(roles.map((r) => ({ value: r, weight: r === 'head' ? (s.imprints.length > 1 ? 1.2 : 0.6) : r === 'manager' ? 1.5 : 1 })));

@@ -11,10 +11,10 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addTrackToProject, addVaultTrackToProject, collectTrackToProject, createProject, defaultTrackCount, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addTrackToProject, addVaultTrackToProject, collectTrackToProject, createProject, defaultTrackCount, finishOpenProject, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
-  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createEditionRelease, createSingleRelease,
+  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
   findArtistById, findProjectById, findReleaseById, news, type ReleaseConfig,
 } from './releases';
 import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
@@ -73,7 +73,7 @@ export function setAutomation(d: GameState, patch: Partial<AutomationSettings>):
 export function setMasterAutopilot(d: GameState, on: boolean): void {
   d.automation.masterAutopilot = on;
   if (on) {
-    d.automation.managerEnabled = true; d.automation.bookingEnabled = true; d.automation.promoEnabled = true; d.automation.productionEnabled = true;
+    d.automation.managerEnabled = true; d.automation.bookingEnabled = true; d.automation.liveEnabled = true; d.automation.promoEnabled = true; d.automation.productionEnabled = true;
     d.automation.releaseEnabled = true; d.automation.financeEnabled = true; d.automation.autoFollowUps = true; d.automation.autoTour = true; d.automation.eraAutoMode = true;
     for (const a of d.artists) { if (a.policy === 'manual') a.policy = 'balanced'; a.autoProduce = true; }
     for (const r of d.releases) if (r.launched && !r.soldCatalog) r.campaign.auto = true;
@@ -277,15 +277,26 @@ export function renewArtistAction(d: GameState, artistId: string, mode: 'accept'
 
 /* ------------------------------- 制作与发行 ------------------------------- */
 
-export function createProjectAction(d: GameState, params: CreateProjectParams): ActionResult & { projectId?: string } {
+export function createProjectAction(d: GameState, params: CreateProjectParams & { credit?: CreditPatch }): ActionResult & { projectId?: string } {
   const rng = stateRng(d);
   const artist = d.artists.find((a) => a.id === params.artistId);
   if (!artist) return fail('找不到艺人');
   const res = createProject(d, rng, params);
   if (!res.ok || !res.project) return fail(res.error ?? '创建企划失败');
   const p = res.project;
-  news(d, `🎵 ${artist.name} 启动新企划《${p.title}》`, 'info', `${p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑'}企划《${p.title}》开始录制：${GENRE_MAP[p.genre].name} · ${p.theme}主题，预计 ${p.weeksTotal} 周完成，每周成本约 $${p.weeklyCost.toLocaleString()}。`, 'player', '🎵');
-  return { ok: true, message: `《${p.title}》企划已启动！`, projectId: p.id };
+  // r36：词曲 / 制作人署名与分账在「制作企划」启动时一次确定（旧接口不传 credit 时保持默认署名，由引擎惰性生成）
+  let creditNote = '';
+  if (params.credit) {
+    const cr = setProjectCredit(d, p.id, params.credit);
+    if (!cr.ok) {
+      creditNote = `（署名分账未生效：${cr.error}；已按默认署名：歌手本人写词 · 外援制作人预付制执行）`;
+      news(d, `⚠️ 《${p.title}》署名分账未能应用`, 'bad', `${cr.error}。已回退为默认署名：歌手本人写词 · 外援制作人预付制。`, 'player', '🎼');
+    }
+  }
+  const kindLabel = p.variant === 'remix' ? '混音专辑' : p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑';
+  const themeNote = p.variant === 'remix' ? `合作 DJ ${(p.djIds ?? []).length} 位` : `「${p.theme}」主题`;
+  news(d, `🎵 ${artist.name} 启动新企划《${p.title}》`, 'info', `${kindLabel}企划《${p.title}》开始录制：${GENRE_MAP[p.genre].name} · ${themeNote}，${p.openEnded ? `开放式录制（不预设曲目数，开工已录 ${p.tracks.length} 首，录到满意随时可完成；每周基础成本约 $${p.weeklyCost.toLocaleString()}，曲目越多越高）` : `预计 ${p.weeksTotal} 周完成，每周成本约 $${p.weeklyCost.toLocaleString()}`}${p.producerIds && p.producerIds.length > 1 ? `，合作制作人 ${p.producerIds.length} 位` : ''}${p.makeRemix ? '，并同时录制 Remix 版' : ''}。。${creditNote}`, 'player', '🎵');
+  return { ok: true, message: `《${p.title}》企划已启动！${creditNote}`, projectId: p.id };
 }
 
 export function abandonProjectAction(d: GameState, projectId: string): ActionResult {
@@ -294,6 +305,46 @@ export function abandonProjectAction(d: GameState, projectId: string): ActionRes
   p.status = 'abandoned';
   p.notes.push({ absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, text: '企划被老板叫停，所有前期投入打了水漂。' });
   return ok('企划已放弃。');
+}
+
+/** 完成开放式录制：当前已录曲目即为专辑曲目（不预设曲目数，玩家决定何时收工） */
+export function finishProjectAction(d: GameState, projectId: string): ActionResult {
+  const p = findProjectById(d, projectId);
+  if (!p || p.status !== 'recording') return fail('只有正在录制的企划可以完成录制');
+  const artist = findArtistById(d, p.artistId);
+  if (!artist) return fail('找不到艺人');
+  const rng = stateRng(d);
+  const res = finishOpenProject(d, rng, p, artist);
+  if (!res.ok) return fail(res.error ?? '完成录制失败');
+  const q = p.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, p.tracks.length);
+  const h = p.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, p.tracks.length);
+  const typeName = p.type === 'ep' ? 'EP' : p.variant === 'remix' ? '混音专辑' : '专辑';
+  news(d, `🎉 ${artist.name} 的${typeName}《${p.title}》完成录制（${p.tracks.length} 首）`, 'good', `共 ${p.tracks.length} 首曲目（不预设曲目数），平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，整体性 ${p.cohesion}。可先精修母带，再筹备发行或制定回归企划。`, 'player', '🎧');
+  p.autoStage = undefined; p.autoMarkerAbsWeek = undefined;
+  return ok(`《${p.title}》录制完成：共 ${p.tracks.length} 首曲目，整体性 ${p.cohesion}。可以精修母带或筹备发行了。`);
+}
+
+/** 自定义曲目名 */
+export function renameTrackAction(d: GameState, projectId: string, trackId: string, title: string): ActionResult {
+  const res = renameProjectTrack(d, projectId, trackId, title);
+  return res.ok ? ok(res.message ?? '曲目已改名') : fail(res.error ?? '改名失败');
+}
+
+/** 为某首歌选择 / 取消 Feat. 嘉宾 */
+export function setTrackFeatAction(d: GameState, projectId: string, trackId: string, featId: string | null): ActionResult & { cost?: number } {
+  const res = setTrackFeat(d, projectId, trackId, featId);
+  if (!res.ok) return fail(res.error ?? '设置 Feat. 失败');
+  return { ok: true, message: res.message, cost: res.cost };
+}
+
+/** 豪华版衍生混音单曲 */
+export function deluxeRemixSingleAction(d: GameState, deluxeReleaseId: string, bonusIndex?: number): ActionResult & { releaseId?: string } {
+  const rng = stateRng(d);
+  const res = createDeluxeRemixSingle(d, rng, deluxeReleaseId, bonusIndex);
+  if (!res.ok || !res.release) return fail(res.error ?? '衍生混音单曲失败');
+  const artist = findArtistById(d, res.release.artistId);
+  news(d, `💿 ${artist?.name ?? ''} 豪华版衍生混音单曲《${res.release.title}》即将发行`, 'info', `${res.message}。混音单曲以独立单曲身份进入 Hot 100 与各地区单曲榜，享有首周热度/流媒体加成。`, 'player', '💿');
+  return { ok: true, message: res.message ?? '混音单曲已定档下周发行', releaseId: res.release.id };
 }
 
 export function masterProjectAction(d: GameState, projectId: string): ActionResult {
@@ -546,7 +597,7 @@ export function refreshStaffCandidatesAction(d: GameState, focusRole?: RoleId): 
   const cost = Math.round(400 * dollarScale(d.date.year));
   d.label.cash -= cost; d.label.totalCosts += cost;
   const rng = stateRng(d);
-  const list = generateStaffCandidates(d, rng, 4, focusRole ? [focusRole, ...(['manager', 'head', 'booking', 'promo', 'production', 'release', 'finance'].filter((r) => r !== focusRole) as RoleId[]).slice(0, 3)] : undefined);
+  const list = generateStaffCandidates(d, rng, 4, focusRole ? [focusRole, ...(['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance'].filter((r) => r !== focusRole) as RoleId[]).slice(0, 3)] : undefined);
   d.staffCandidates = list;
   return ok(`人才市场已刷新（花费 $${cost.toLocaleString()}）。`);
 }
@@ -568,7 +619,7 @@ export function hireStaffAction(d: GameState, candidateId: string): ActionResult
 }
 
 function roleTitle(role: RoleId): string {
-  return { manager: '经纪人', head: '厂牌主理人', booking: '商务经纪总监', promo: '宣传与电台总监', production: '制作与企划总监', release: '发行与企划总监', finance: '财务总监（CFO）', ar: 'A&R / 选秀总监', supply: '渠道与供应链总监' }[role] ?? role;
+  return { manager: '经纪人', head: '厂牌主理人', booking: '商务经纪总监', live: '巡演与周边总监', promo: '宣传与电台总监', production: '制作与企划总监', release: '发行与企划总监', finance: '财务总监（CFO）', ar: 'A&R / 选秀总监', supply: '渠道与供应链总监' }[role] ?? role;
 }
 
 export function fireStaffAction(d: GameState, staffId: string): ActionResult {
@@ -851,23 +902,24 @@ export function resolveEventChoiceAction(d: GameState, eventId: string, choiceId
 export { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionName, topTastes, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, projectWeeklyCost, PARTNER_DEF, BRANCH_DEF, regionPartnerCost, regionBranchCost, regionBranchWeeklyCost, japanBaiqiOf, projectWeeks, defaultTrackCount, producerFee, canRunMerch, MERCH_MAP, canSellCatalog, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, eraForYear, APPROACHES, THEMES, STUDIO_TIERS, salaryFor, feeFor, staffSlotsUsed };
 
 
-/** 单曲返工（重混音/加 Feat./重拍 MV/全面返工）：看单曲表现不对直接回炉，成本增加，全部成绩并入原版 */
+/** 冲榜 Maxi Remix（追加混音版本打进俱乐部/电台/榜单，不算返工）与单曲返工（Feat. 2000+ / 重拍 MV 1981+ / 全面返工）：全部成绩并入原版 */
 export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix' | 'feat' | 'mv' | 'full' = 'full'): ActionResult {
   const rel = findReleaseById(d, releaseId);
-  if (!rel || rel.kind !== 'single') return fail('只有单曲可以返工');
-  if (!rel.launched) return fail('作品尚未发行，无法返工');
-  if (rel.soldCatalog) return fail('曲库已出售，无法返工');
+  if (!rel || rel.kind !== 'single') return fail('只有单曲可以做 Maxi Remix / 返工');
+  if (!rel.launched) return fail('作品尚未发行，无法做 Maxi Remix / 返工');
+  if (rel.soldCatalog) return fail('曲库已出售，无法再做 Maxi Remix / 返工');
   const artist = d.artists.find((a) => a.id === rel.artistId);
   if (!artist) return fail('找不到艺人');
-  if (mode === 'remix' && d.date.year < 1978) return fail('重混音 Remix 从 1978 年前后才开始流行（当前年份尚早）');
-  if (mode === 'feat' && d.date.year < 2000) return fail('找人 Feat. 是 2000 年代（00s）才流行起来的玩法（2000 年起可用）');
+  if (mode === 'remix' && d.date.year < 1978) return fail('Maxi Remix 冲榜盘（追加混音版本）从 1978 年前后才开始流行（当前年份尚早）');
+  if (mode === 'feat' && d.date.year < 2000) return fail('找人 Feat. 重录是 2000 年代（00s）才流行起来的玩法（2000 年起可用）');
   if (mode === 'mv' && d.date.year < 1981) return fail('重拍 MV 要等音乐录影带时代（1981 年起）');
   const age = d.date.absWeek - rel.releaseAbsWeek;
-  if (age > 20) return fail('发行超过 20 周的单曲已进入长尾，返工意义不大（建议改发新作）');
-  if ((rel.versions?.length ?? 0) >= 3) return fail('这张单曲已经返工 3 次，再改也难救（建议止损或发新作）');
+  if (age > 20) return fail('发行超过 20 周的单曲已进入长尾，再做 Maxi Remix / 返工意义不大（建议改发新作）');
+  if ((rel.versions?.length ?? 0) >= 3) return fail('这张单曲已经追加/返工 3 个版本，再改也难救（建议止损或发新作）');
   const scale = dollarScale(d.date.year);
+  const isMaxi = mode === 'remix';
   const cfg = {
-    remix: { name: '重混音', base: 6000, q: 2, h: 3, heat: 6, radio: 0.04, buzz: 4, sales: 1.1, stream: 1.12, note: '重新混音与母带处理' },
+    remix: { name: 'Maxi Remix 冲榜盘', base: 6000, q: 2, h: 3, heat: 6, radio: 0.04, buzz: 4, sales: 1.1, stream: 1.12, note: '追加 Extended / Club / Dub / Radio Edit 等混音版本并做俱乐部与电台冲榜推广' },
     feat: { name: '加 Feat. 重录', base: 11000, q: 3, h: 4, heat: 9, radio: 0.06, buzz: 9, sales: 1.16, stream: 1.15, note: '邀请合作歌手加入新版本' },
     mv: { name: '重拍 MV', base: 15000, q: 1, h: 1, heat: 12, radio: 0.02, buzz: 7, sales: 1.1, stream: 1.25, note: '重新拍摄官方 MV 并投放视频平台' },
     full: { name: '全面返工', base: 20000, q: 5, h: 5, heat: 10, radio: 0.07, buzz: 7, sales: 1.22, stream: 1.14, note: '换制作人重编曲、重录并重做宣传物料' },
@@ -881,7 +933,7 @@ export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix
   if (track) {
     track.quality = Math.round(clamp(track.quality + cfg.q, 10, 99));
     track.hook = Math.round(clamp(track.hook + cfg.h, 10, 99));
-    track.note = `${track.note ?? ''}（${cfg.name}返工）`;
+    track.note = `${track.note ?? ''}（${isMaxi ? 'Maxi Remix 冲榜版' : `${cfg.name}返工`}）`;
   }
   rel.heat = clamp(rel.heat + cfg.heat, 0, 100);
   rel.radioMomentum = clamp(rel.radioMomentum + cfg.radio, 0, 1.25);
@@ -891,9 +943,13 @@ export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix
   if (artist.promoCycle && artist.promoCycle.anchorReleaseId === rel.id) artist.promoCycle.freshness = clamp(artist.promoCycle.freshness + 22, 0, 100);
   else if (artist.promoCycle) artist.promoCycle.freshness = clamp(artist.promoCycle.freshness + 10, 0, 100);
   const boosted = rel.salesBoost && (rel.salesBoost.weeksLeft ?? 0) > 0;
-  rel.salesBoost = { weeksLeft: 2, mult: Math.max(boosted ? rel.salesBoost?.mult ?? 1 : 1, cfg.sales), label: `${cfg.name}返工热度` };
+  rel.salesBoost = { weeksLeft: 2, mult: Math.max(boosted ? rel.salesBoost?.mult ?? 1 : 1, cfg.sales), label: isMaxi ? 'Maxi Remix 冲榜热度' : `${cfg.name}返工热度` };
   rel.viralBoost = { weeksLeft: 2, streamMult: Math.max(rel.viralBoost ? rel.viralBoost.streamMult : 1, cfg.stream), heatBoost: Math.max(rel.viralBoost ? rel.viralBoost.heatBoost : 0, 2), label: cfg.name };
-  rel.versions = [...(rel.versions ?? []), { absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, type: mode, label: `${cfg.name}（并入原版）`, cost, note: `质量 +${cfg.q} · 抓耳 +${cfg.h} · ${cfg.note}` }];
+  rel.versions = [...(rel.versions ?? []), { absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, type: mode, label: isMaxi ? 'Maxi Remix 冲榜盘（并入原版）' : `${cfg.name}（并入原版）`, cost, note: `质量 +${cfg.q} · 抓耳 +${cfg.h} · ${cfg.note}` }];
+  if (isMaxi) {
+    news(d, `💿 ${artist.name}《${rel.title}》Maxi Remix 冲榜盘上线（并入原版）`, 'info', `公司追加投入 $${cost.toLocaleString()} 为单曲制作并发行 Maxi Remix 冲榜盘：${cfg.note}，曲目质量 +${cfg.q}、抓耳 +${cfg.h}，热度 +${cfg.heat}、电台 momentum 回升，未来两周销量与流媒体获得冲榜加成；Maxi Remix 不算返工，所有成绩继续计入原版。`, 'player', '💿');
+    return ok(`《${rel.title}》已发行 Maxi Remix 冲榜盘（花费 $${cost.toLocaleString()}）：追加混音版本，质量 +${cfg.q}、抓耳 +${cfg.h}，热度 +${cfg.heat}，未来两周获得冲榜加成！`);
+  }
   news(d, `🛠️ ${artist.name}《${rel.title}》${cfg.name}上线（并入原版）`, 'info', `公司追加投入 $${cost.toLocaleString()} 对单曲进行${cfg.name}：${cfg.note}，曲目质量 +${cfg.q}、抓耳 +${cfg.h}，热度与电台 momentum 回升，未来两周销量与流媒体获得返工加成；所有成绩继续计入原版。`, 'player', '🛠️');
   return ok(`《${rel.title}》已完成${cfg.name}（花费 $${cost.toLocaleString()}）：质量 +${cfg.q}、抓耳 +${cfg.h}，热度 +${cfg.heat}，未来两周获得返工加成！`);
 }

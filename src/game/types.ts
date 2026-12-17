@@ -70,7 +70,7 @@ export type FormatId =
 
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'sandbox';
 
-export type RoleId = 'manager' | 'head' | 'booking' | 'promo' | 'production' | 'release' | 'finance' | 'ar' | 'supply';
+export type RoleId = 'manager' | 'head' | 'booking' | 'live' | 'promo' | 'production' | 'release' | 'finance' | 'ar' | 'supply';
 export type DivisionId = 'management' | 'label' | 'corporate';
 
 /* ------------------------------- 经纪业务 ------------------------------- */
@@ -342,6 +342,7 @@ export interface ArtistCareer {
   albumsReleased: number;
   no1Singles: number;
   top10Singles: number;
+  top10Albums?: number;
   bestSinglePeak: number | null;
   bestAlbumPeak: number | null;
   awards: number;
@@ -381,6 +382,7 @@ export interface Tour {
   supportArtistId?: string; // 同厂牌暖场新人
   supportName?: string;
   regions: string[]; // 包含的海外地区（美国本土始终包含）
+  venuePlan?: { regionId: string; venue: string; shows: number }[]; // 玩家自选场馆排期（地区 → 现实场馆 → 场次，可同场馆连开多场）
   cities: string[];
   venues?: string[]; // 每场演出的现实场馆（“城市·场馆名”）
   createdAbsWeek: number;
@@ -460,6 +462,7 @@ export interface TourParams {
   rehearsalWeeks: number;
   startDelayWeeks?: number; // 预约：多少周后开始排练/开跑（0=立即）
   regions?: string[]; // 海外巡演地区（region id 列表，可空 = 仅美国）
+  venuePlan?: { regionId: string; venue: string; shows: number }[]; // r36：自选场馆排期；每个地区使用当地场馆库，可同一场馆多场
   name?: string;
   vocalMode?: TourVocalMode; // 演出姿态（默认 live）
   sponsor?: TourSponsor | null; // 巡演赞助商
@@ -512,6 +515,9 @@ export interface Track {
   sparkNote?: string;      // 火花说明
   fromReleaseId?: string;  // 收录自已发行的独立单曲
   addedAbsWeek?: number;   // 加入企划的周（慢慢攒歌）
+  feat?: { name: string; artistId?: string; bonusQ: number; bonusH: number; fee: number; external?: boolean }; // 合唱/Feat 嘉宾
+  isRemixVersion?: boolean; // 预录 Remix 版（随单曲发行或作为混音专辑素材）
+  remixStyle?: string;
 }
 
 export interface ProjectNote {
@@ -621,6 +627,12 @@ export interface Project {
   recordedShowIndex?: number; // 现场专辑：录制的场次序号
   venue?: string;          // 现场专辑：录制场馆
   remixSourceReleaseIds?: string[]; // 混音专辑：取材的已发行专辑/单曲（只重混旧歌，不写新歌）
+  remixSourceKeys?: string[]; // 混音专辑：具体选中的旧作曲目 / 单曲混音版本键（releaseId:trackId 或 releaseId:remix）
+  djIds?: string[]; // 混音专辑：合作 DJ（可多选，也可只选一位）
+  producerIds?: string[]; // 专辑/EP：合作制作人（可多选；producerId 为主制作人）
+  openEnded?: boolean; // 不预设曲目数：录制期间每周录新歌，曲目越多周成本越高，由玩家决定何时完成
+  bundledRemix?: Track; // 单曲企划同时录制的 Remix 版
+  makeRemix?: boolean; // 单曲企划：同时录制 Remix 版
   plannedMvs?: PlannedMv[]; // 预拍 MV 计划
 }
 
@@ -658,6 +670,7 @@ export interface EraTourPlan {
 export interface EraPlan {
   albumTargetAbsWeek?: number | null; // 计划专辑发行周（前置：企划需完成）
   albumDone?: boolean;
+  albumNote?: string; // 回归企划执行结果短讯（专辑发行日单独记录）
   singles: EraSinglePlan[];
   specials: EraSpecialPlan[];
   tourPlan?: EraTourPlan | null;
@@ -801,6 +814,7 @@ export interface PressingState {
   lastAutoOrderAbsWeek?: number; // 上次自动补货下单周（用于新闻节流）
   reorderMult?: number;       // 自动补货倍数：目标库存 = 周需求 EMA × 该倍数（玩家可自定义）
   deliversThisWeek?: number;  // 本周实际交付入库量（UI 展示）
+  autoReorderStopped?: boolean; // 销量走弱/进入长尾：自动补货已停止，卖完现有库存即可
 }
 
 /** 单曲 MV 路线：歌词版先导（吊胃口期待值）→ 正式 MV 压后（期待值兑现或反噬） */
@@ -1003,6 +1017,9 @@ export interface Release {
   albumSingleIds?: string[];
   // 标记：专辑首发时是否已经纳入排行榜统计（内部用）
   launched: boolean;
+  everTop10?: boolean; // 单曲/专辑是否曾进过 Top 10（用于艺人/厂牌纪录按作品去重计数）
+  bundledRemixInfo?: { title: string; style: string; quality: number; hook: number; durationSec: number; djName?: string }; // 单曲预录 Remix 版
+  deluxeRemixSingles?: string[]; // 豪华版已衍生出的混音单曲发行 id
 }
 
 /* --------------------------------- 榜单 --------------------------------- */
@@ -1215,6 +1232,7 @@ export interface AutomationSettings {
   masterAutopilot: boolean; // 一键托管
   managerEnabled: boolean;  // 经纪：艺人日常排期与照料
   bookingEnabled: boolean;  // 经纪：商务通告/代言自动接洽
+  liveEnabled: boolean;     // 经纪：巡演与周边总监（自动巡演 + 周边上新/补货）
   promoEnabled: boolean;    // 唱片：宣传主管自动维护投放
   productionEnabled: boolean; // 唱片：制作主管自动立项
   releaseEnabled: boolean;  // 唱片：发行主管自动排期
@@ -1225,7 +1243,7 @@ export interface AutomationSettings {
   autoFollowUps: boolean;   // 唱片：专辑后自动打后续单曲
   defaultProducePlan: 'single' | 'ep' | 'album';
   bookingMinWeeklyFee: number; // 自动接洽的最低周报酬门槛
-  autoTour: boolean; // 经纪人/商务经纪自动安排巡演
+  autoTour: boolean; // 巡演与周边总监自动安排巡演（需开启巡演与周边权责或托管）
   eraAutoMode: boolean; // 回归企划执行器：自动执行排期（打单/宣传节点/巡演）
 }
 
@@ -1440,6 +1458,8 @@ export interface YearSummary {
 export interface PlayerRecords {
   no1Singles: { releaseId: string; title: string; artist: string; year: number; week: number }[];
   no1Albums: { releaseId: string; title: string; artist: string; year: number; week: number }[];
+  no1SinglesTotal?: number; // 累计冠军单曲总数（no1Singles 仅保留最近 80 条展示用）
+  no1AlbumsTotal?: number;
   bestSinglePeak: number | null;
   bestAlbumPeak: number | null;
   awards: { year: number; name: string; detail: string }[];

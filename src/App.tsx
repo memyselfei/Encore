@@ -133,7 +133,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r35</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r37</div>
       </div>
     </div>
   );
@@ -410,7 +410,7 @@ export default function App() {
             <div className="modal-head"><span style={{ fontSize: 24 }}>💀</span><div><h3>公司宣告破产</h3><div className="sub">{state.gameOver.year} 年 · 第 {state.gameOver.week} 周</div></div></div>
             <div className="modal-body">
               <p>{state.gameOver.reason}</p>
-              <p className="muted small">你曾把公司带到厂牌声望 {Math.round(state.label.fame)}、累计冠军单曲 {state.records.no1Singles.length} 首、累计总收入 {fmtMoney(state.label.totalRevenue)}。</p>
+              <p className="muted small">你曾把公司带到厂牌声望 {Math.round(state.label.fame)}、累计冠军单曲 {state.records.no1SinglesTotal ?? state.records.no1Singles.length} 首、累计总收入 {fmtMoney(state.label.totalRevenue)}。</p>
               <button className="btn primary block" onClick={() => void useStore.getState().quitToMenu()}>返回主菜单重新开始</button>
             </div>
           </div>

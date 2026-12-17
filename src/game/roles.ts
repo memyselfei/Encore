@@ -8,6 +8,7 @@ export function roleEnabled(s: GameState, role: RoleId): boolean {
   switch (role) {
     case 'manager': flag = a.managerEnabled; break;
     case 'booking': flag = a.bookingEnabled; break;
+    case 'live': flag = a.liveEnabled; break;
     case 'promo': flag = a.promoEnabled; break;
     case 'production': flag = a.productionEnabled; break;
     case 'release': flag = a.releaseEnabled; break;

@@ -106,7 +106,7 @@ export function ChartsPage() {
       <div className="tabs">
         {([
           ['single', `🎵 ${era.singleChartName} 单曲`], ['album', `💿 ${era.albumChartName} 专辑`], ['region', '🌐 多市场榜单'],
-          ['live', '📊 实时年榜'], ['year', '📅 年榜'], ['decade', '🗓️ 十年榜'], ['alltime', '🏛️ 历史总榜'], ['records', '🏅 我的纪录'],
+          ['live', '📊 实时年榜'], ['year', '📅 年榜'], ['decade', '🗓️ 十年榜'], ...(Object.keys(s.allTimeSingles ?? {}).length > 0 ? [['alltime', '🏛️ 历史总榜']] : []), ['records', '🏅 我的纪录'],
         ] as [Tab, string][]).map(([id, label]) => <button key={id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}
       </div>
 
@@ -900,16 +900,19 @@ function AllTimeCharts() {
     return arr;
   }, [s]);
   const [q, setQ] = useState('');
-  const filtered = list.filter((e) => !q || e.title.toLowerCase().includes(q.toLowerCase()) || e.artist.toLowerCase().includes(q.toLowerCase())).slice(0, 100);
+  // 历史总榜只展示前 100 名；搜索也在前 100 名内筛选，不会把 100 名开外的作品翻出来
+  const top100 = list.slice(0, 100);
+  const filtered = top100.filter((e) => !q || e.title.toLowerCase().includes(q.toLowerCase()) || e.artist.toLowerCase().includes(q.toLowerCase()));
+  if (list.length === 0) return null; // 没有作品入榜时不显示历史总榜
   return (
     <div className="col" style={{ gap: 12 }}>
-      <div className="notice">🏛️ <b>历史总榜（{eraForYear(s.date.year).singleChartName} 口径 · 1958 年起）</b>：每周点数按年代加权累计，跨越时代比较每首歌的历史地位（越早期的作品权重越高）。共 {list.length} 首入榜。</div>
+      <div className="notice">🏛️ <b>历史总榜（{eraForYear(s.date.year).singleChartName} 口径 · 1958 年起）</b>：每周点数按年代加权累计，跨越时代比较每首歌的历史地位（越早期的作品权重越高）。共 {list.length} 首入榜，本榜仅展示前 100 名。</div>
       <div className="card">
         <div className="row between wrap" style={{ marginBottom: 8 }}>
           <div className="card-title" style={{ margin: 0 }}>🏛️ 历史总榜 Top 100</div>
-          <input className="input small" placeholder="搜索歌名 / 艺人…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
+          <input className="input small" placeholder="在前 100 名内搜索歌名 / 艺人…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
         </div>
-        {filtered.length ? <AccumTable list={filtered as any} showYear /> : <div className="empty">1958 年后才有历史总榜；或还没有歌曲入榜。</div>}
+        {filtered.length ? <AccumTable list={filtered as any} showYear /> : <div className="empty">前 100 名里没有匹配的歌曲。</div>}
       </div>
     </div>
   );
@@ -931,10 +934,10 @@ function RecordsView() {
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="grid g4">
-        <div className="kpi"><div className="k">冠军单曲</div><div className="v">{r.no1Singles.length} 首</div><div className="s">累计夺冠 {r.totalNo1WeeksSingles} 周</div></div>
-        <div className="kpi"><div className="k">冠军专辑</div><div className="v">{r.no1Albums.length} 张</div><div className="s">累计夺冠 {r.totalNo1WeeksAlbums} 周</div></div>
-        <div className="kpi"><div className="k">最佳单曲 / 专辑名次</div><div className="v">{r.bestSinglePeak ? `#${r.bestSinglePeak}` : '—'} / {r.bestAlbumPeak ? `#${r.bestAlbumPeak}` : '—'}</div><div className="s">Top10 单曲 {r.top10Singles} · 专辑 {r.top10Albums}</div></div>
-        <div className="kpi"><div className="k">在榜作品</div><div className="v">{r.chartedSingles} / {r.chartedAlbums}</div><div className="s">单曲 / 专辑</div></div>
+        <div className="kpi"><div className="k">冠军单曲</div><div className="v">{r.no1SinglesTotal ?? r.no1Singles.length} 首</div><div className="s">累计夺冠 {r.totalNo1WeeksSingles} 周</div></div>
+        <div className="kpi"><div className="k">冠军专辑</div><div className="v">{r.no1AlbumsTotal ?? r.no1Albums.length} 张</div><div className="s">累计夺冠 {r.totalNo1WeeksAlbums} 周</div></div>
+        <div className="kpi"><div className="k">最佳单曲 / 专辑名次</div><div className="v">{r.bestSinglePeak ? `#${r.bestSinglePeak}` : '—'} / {r.bestAlbumPeak ? `#${r.bestAlbumPeak}` : '—'}</div><div className="s">曾进 Top 10：单曲 {r.top10Singles} 首 · 专辑 {r.top10Albums} 张</div></div>
+        <div className="kpi"><div className="k">上榜作品（累计）</div><div className="v">{r.chartedSingles} / {r.chartedAlbums}</div><div className="s">单曲 / 专辑 · 按作品去重，在榜多周只算 1 首</div></div>
       </div>
       <div className="grid g2">
         <div className="card">

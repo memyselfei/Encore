@@ -85,7 +85,7 @@ export function releaseOfficialMv(d: GameState, rng: Rng, releaseId: string, mvT
   if (!rel || rel.kind !== 'single') return { ok: false, error: '只有单曲可以发行正式 MV' };
   if (!rel.launched) return { ok: false, error: '作品尚未正式发行' };
   const plan: MvPlan = rel.mvPlan ?? (rel.mvPlan = {});
-  if (plan.officialReleased) return { ok: false, error: '正式 MV 已经上线过（返工重拍 MV 请用「单曲返工」）' };
+  if (plan.officialReleased) return { ok: false, error: '正式 MV 已经上线过（重拍 MV 请用「Maxi Remix / 返工」）' };
   const tier = clamp(Math.round(mvTier), 1, 4) as 1 | 2 | 3 | 4;
   const td = mvTierDef(tier);
   const artist = findArtistById(d, rel.artistId);

@@ -10,6 +10,7 @@ import { GENRES } from './genres';
 import type { WorldAgg } from './releases';
 import { BASE_TASTE, BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, bumpRegionPop, regionDef, regionPopOf, regionScale, regionTaste } from './global';
 import { getVenuePool } from './venues';
+import { roleStaff } from './roles';
 
 export interface TourTierDef {
   id: TourTier;
@@ -227,6 +228,9 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   const base = computeTourDemand(s, artist);
   const stageStats = effectiveStats(artist);
   const cmod = conditionMods(artist);
+  const liveSkill = roleStaff(s, 'live')?.skill ?? 0;
+  const liveFillMult = 1 + liveSkill * 0.02; // 巡演与周边总监：每星上座/票房 +2%
+  const liveMerchMult = 1 + liveSkill * 0.04; // 每星巡演周边销量 +4%
   const price = Math.max(1, params.ticketPrice);
   const priceFactor = clamp(Math.pow(suggested / price, 0.7), 0.35, 1.5);
   const tooCheap = price < suggested * 0.62;
@@ -271,7 +275,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
     void wk; void yearOffset;
     const momentum = 1 + (w === 0 ? 0 : (ratingRoll - 68) / 100 * 0.55) + (clamp(artist.buzz ?? 25, 0, 100) - 30) / 650;
     const priceF = clamp(Math.pow(suggested / price, 0.7) * (1 - w * 0.008 * (price > suggested ? 0.6 : 1)), 0.3, 1.5);
-    const fill = clamp(base * def.tierFit * priceF * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * tourWorldMult * oversatBase * purposeFillF * (1 - 0.028 * w) * clamp(1 + overseasTourFactor * 0.5, 0.85, 2.4), 0.03, 1.05);
+    const fill = clamp(base * def.tierFit * priceF * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * tourWorldMult * oversatBase * purposeFillF * (1 - 0.028 * w) * clamp(1 + overseasTourFactor * 0.5, 0.85, 2.4) * liveFillMult, 0.03, 1.05);
     fillSum += fill;
     const cancelled = (energy < 16 && w > 0) ? (dThis >= 2 ? 1 : 0) : 0;
     const showDates = dThis - cancelled;
@@ -279,7 +283,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
     attTotal += att;
     const merchPerHead = 6.5 * scale * (1 + 0.25 * (params.productionLevel - 1)) * (params.tier === 'club' || params.tier === 'theater' ? 1.2 : 0.95);
     const ticketRev = att * price;
-    const merchRev = att * merchPerHead * 0.45;
+    const merchRev = att * merchPerHead * 0.45 * liveMerchMult;
     const fullCost = dThis * def.prodCostBase * prodCostMult(params.productionLevel) * scale + dThis * 850 * scale + (params.supportAct === 'star' ? dThis * 3200 * scale : 0);
     const cost = fullCost * 0.3; // 公司仅承担约 30% 的制作与营销支持，其余成本由巡演票房列支
     ticketT += ticketRev; merchT += merchRev; grossT += ticketRev + merchRev; costT += cost;
@@ -319,9 +323,24 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
   const def = TOUR_TIERS[params.tier];
   const purpose: TourPurpose = params.purpose ?? 'era';
   if (purpose === 'farewell' && !(artist.age >= 42 || artist.fame >= 55)) return { ok: false, error: '隐退 Farewell 巡演需要艺人年满 42 岁或知名度 ≥ 55（传奇级谢幕）' };
+  // r36：玩家自选场馆排期（地区 → 当地现实场馆 → 场次；同一场馆可连开多场）
+  const customVenuePlan = (params.venuePlan ?? [])
+    .map((p) => ({ regionId: p.regionId, venue: p.venue, shows: Math.max(0, Math.round(p.shows)) }))
+    .filter((p) => p.shows > 0);
+  let planDates = 0;
+  if (customVenuePlan.length > 0) {
+    const allowedRegions = new Set(['us', ...(params.regions ?? [])]);
+    for (const p of customVenuePlan) {
+      if (!allowedRegions.has(p.regionId)) return { ok: false, error: '场馆排期中包含未选择为巡演地区的地区' };
+      if (!getVenuePool(p.regionId, params.tier).includes(p.venue)) return { ok: false, error: `场馆「${p.venue}」不在该地区/规格的现实场馆库中` };
+      if (p.shows > 12) return { ok: false, error: `单个场馆最多连开 12 场（${p.venue} 安排了 ${p.shows} 场）` };
+      planDates += p.shows;
+    }
+    if (planDates < def.minDates || planDates > def.maxDates) return { ok: false, error: `场馆排期共 ${planDates} 场，需在 ${def.minDates}–${def.maxDates} 场之间` };
+  }
   const fc = forecastTour(s, artist, params);
   if (!fc.ok) return { ok: false, error: fc.error };
-  const dates = clamp(Math.round(params.totalDates), def.minDates, def.maxDates);
+  const dates = customVenuePlan.length > 0 ? planDates : clamp(Math.round(params.totalDates), def.minDates, def.maxDates);
   const totalWeeks = Math.ceil(dates / def.showsPerWeek);
   // 选择同厂牌暖场新人
   let supportArtistId: string | undefined;
@@ -333,22 +352,26 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
     supportArtistId = pick.id; supportName = pick.name;
   }
   const year = s.date.year;
-  // 现实场馆：美国场馆为主，选中的海外地区按市场规模/口味/欢迎度权重加入当地真实场馆
-  const pooled: string[] = [];
-  const usPool = getVenuePool('us', params.tier);
-  for (let i = 0; i < 6; i++) pooled.push(...usPool);
-  for (const rid of params.regions ?? []) {
-    const f = computeOverseasTourFactor(artist, [rid], year, s);
-    const weight = clamp(Math.round(1 + f * 3), 1, 6);
-    const poolR = getVenuePool(rid, params.tier);
-    for (let i = 0; i < weight; i++) pooled.push(...poolR);
-  }
+  // 现实场馆：有自选场馆排期时严格按玩家排期（同场馆可多场）；否则沿用自动挑选（自动排期也遵循不连续重复，长巡演才会循环场馆）
   const venues: string[] = [];
-  let guard = 0;
-  while (venues.length < dates) {
-    const batch = rng.shuffle(pooled);
-    for (const v of batch) { if (venues.length >= dates) break; if (venues.length < 4 || !venues.slice(-3).includes(v)) venues.push(v); }
-    guard += 1; if (guard > 40) { while (venues.length < dates) venues.push(rng.pick(usPool)); }
+  if (customVenuePlan.length > 0) {
+    for (const p of customVenuePlan) for (let i = 0; i < p.shows; i++) venues.push(p.venue);
+  } else {
+    const pooled: string[] = [];
+    const usPool = getVenuePool('us', params.tier);
+    for (let i = 0; i < 6; i++) pooled.push(...usPool);
+    for (const rid of params.regions ?? []) {
+      const f = computeOverseasTourFactor(artist, [rid], year, s);
+      const weight = clamp(Math.round(1 + f * 3), 1, 6);
+      const poolR = getVenuePool(rid, params.tier);
+      for (let i = 0; i < weight; i++) pooled.push(...poolR);
+    }
+    let guard = 0;
+    while (venues.length < dates) {
+      const batch = rng.shuffle(pooled);
+      for (const v of batch) { if (venues.length >= dates) break; if (venues.length < 4 || !venues.slice(-3).includes(v)) venues.push(v); }
+      guard += 1; if (guard > 40) { while (venues.length < dates) venues.push(rng.pick(usPool)); }
+    }
   }
   const cities: string[] = [];
   for (const v of venues) { const c = v.split('·')[0]; if (!cities.includes(c)) cities.push(c); }
@@ -360,12 +383,16 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
     rehearsalWeeks: clamp(params.rehearsalWeeks, 0, 3), rehearsalLeft: clamp(params.rehearsalWeeks, 0, 3),
     ticketPrice: Math.max(1, params.ticketPrice), suggestedPrice: fc.suggestedPrice, productionLevel: params.productionLevel,
     supportAct: params.supportAct, supportArtistId, supportName, regions: params.regions ?? [],
+    venuePlan: customVenuePlan.length > 0 ? customVenuePlan : undefined,
     cities, venues, createdAbsWeek: s.date.absWeek, createdYear: year, startAbsWeek,
     totalAttendance: 0, totalCapacity: def.capacity * dates, totalGross: 0, totalCost: 0, companyRevenue: 0, companyProfit: 0,
     ratingSum: 0, ratingCount: 0, avgRating: 0, lastRating: 0, cancelledShows: 0, weeklyLog: [], demandBase: computeTourDemand(s, artist),
     tourMultBase: 1,
     vocalMode: params.vocalMode ?? 'live', liveRep: 62, showLogs: [], sponsor: tourSponsorById(params.sponsor?.id, year), ticketHistory: [{ absWeek: s.date.absWeek, price: Math.max(1, params.ticketPrice) }],
-    purpose, recorded: params.recordedShowIndex != null, recordedShowIndex: params.recordedShowIndex, dvdTier: params.dvdTier ?? 2,
+    purpose,
+    recorded: params.recordedShowIndex != null,
+    recordedShowIndex: params.recordedShowIndex != null ? clamp(Math.round(params.recordedShowIndex), 0, dates - 1) : undefined,
+    dvdTier: params.recordedShowIndex != null ? clamp(Math.round(params.dvdTier ?? 2), 1, 3) : (params.dvdTier ?? 2),
   };
   if (tour.sponsor) {
     s.label.cash += tour.sponsor.upfront; s.label.totalRevenue += tour.sponsor.upfront; tour.companyRevenue += tour.sponsor.upfront; tour.companyProfit += tour.sponsor.upfront;
@@ -376,7 +403,7 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
   if (tour.rehearsalLeft <= 0) tour.status = 'active';
   const regionNames = (tour.regions ?? []).map((id) => regionDef(id)?.name ?? id);
   news(s, `🎤 ${artist.name} 宣布「${tour.name}」${(params.startDelayWeeks ?? 0) > 0 ? `（${params.startDelayWeeks} 周后启动）` : ''}`, 'info',
-    `共 ${dates} 场，覆盖 ${cities.slice(0, 4).join('、')}${cities.length > 4 ? ' 等城市' : ''}${regionNames.length ? `，并增设海外站：${regionNames.join('、')}` : ''}；首站 ${venues[0]}；票价 $${tour.ticketPrice}，预计 ${totalWeeks} 周。${supportName ? `同厂牌新人 ${supportName} 将担任暖场嘉宾。` : ''}${tour.purpose === 'farewell' ? '这将是 TA 的告别巡演——收官后正式隐退。' : tour.purpose === 'independent' ? '独立巡演：小成本、低压、低关注。' : ''}演出姿态：${VOCAL_MODES[tour.vocalMode ?? 'live'].name}。${tour.sponsor ? `赞助商「${tour.sponsor.name}」签约，预付 $${tour.sponsor.upfront.toLocaleString()}。` : ''}`, 'player', '🎫');
+    `共 ${dates} 场，覆盖 ${cities.slice(0, 4).join('、')}${cities.length > 4 ? ' 等城市' : ''}${regionNames.length ? `，并增设海外站：${regionNames.join('、')}` : ''}；首站 ${venues[0]}；票价 $${tour.ticketPrice}，预计 ${totalWeeks} 周。${supportName ? `同厂牌新人 ${supportName} 将担任暖场嘉宾。` : ''}${tour.purpose === 'farewell' ? '这将是 TA 的告别巡演——收官后正式隐退。' : tour.purpose === 'independent' ? '独立巡演：小成本、低压、低关注。' : ''}演出姿态：${VOCAL_MODES[tour.vocalMode ?? 'live'].name}。${tour.recorded ? `已预定第 ${(tour.recordedShowIndex ?? 0) + 1} 场（${venues[tour.recordedShowIndex ?? 0]}）为现场录像 / 现场专辑录制场。` : ''}${tour.sponsor ? `赞助商「${tour.sponsor.name}」签约，预付 $${tour.sponsor.upfront.toLocaleString()}。` : ''}`, 'player', '🎫');
   void rng;
   return { ok: true, tour };
 }
@@ -446,12 +473,15 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const seasonMult = ww >= 46 || ww <= 52 ? 1.07 : ww <= 2 ? 0.96 : ww >= 18 && ww <= 34 ? 1.03 : 1;
     const w = tour.weeksDone;
     const repNow = tour.liveRep ?? 64;
+    const liveSkill = roleStaff(s, 'live')?.skill ?? 0;
+    const liveFillMult = 1 + liveSkill * 0.02;
+    const liveMerchMult = 1 + liveSkill * 0.04;
     const momentum = 1 + (repNow - 68) / 100 * 0.55 + (clamp(artist.buzz ?? 25, 0, 100) - 30) / 650;
-    const fill = clamp(tour.demandBase * def.tierFit * priceFactor * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * worldTour * purposeFill * (1 + (tourDiscPct / 100) * 1.6) * (1 - 0.028 * w) * clamp(1 + overseasTourFactor2 * 0.5, 0.85, 2.4), 0.03, 1.05);
+    const fill = clamp(tour.demandBase * def.tierFit * priceFactor * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * worldTour * purposeFill * (1 + (tourDiscPct / 100) * 1.6) * (1 - 0.028 * w) * clamp(1 + overseasTourFactor2 * 0.5, 0.85, 2.4) * liveFillMult, 0.03, 1.05);
     const attendance = def.capacity * fill * showDates;
     const merchPerHead = 6.5 * scale * (1 + 0.25 * (tour.productionLevel - 1)) * (tour.tier === 'club' || tour.tier === 'theater' ? 1.2 : 0.95);
     const ticketRev = attendance * price * (1 - tourDiscPct / 100);
-    const merchRev = attendance * merchPerHead * 0.45;
+    const merchRev = attendance * merchPerHead * 0.45 * liveMerchMult;
     const gross = ticketRev + merchRev;
 
     // 现场评分

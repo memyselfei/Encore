@@ -6,7 +6,7 @@ import type { Release, Tour } from '../game/types';
 import { DVD_TIERS, DVD_EXTRAS, VIDEO_WORK_TYPES, mvTierDef } from '../game/releaseextras';
 import { MV_TIERS, MV_STYLES } from '../game/mvdata';
 import {
-  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, anniversaryReleaseAction, releaseRemixAlbumAction, releaseVideoWorkAction, releaseTourDvdAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction,
+  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, anniversaryReleaseAction, releaseRemixAlbumAction, releaseVideoWorkAction, releaseTourDvdAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction, deluxeRemixSingleAction,
 } from '../game/actions';
 import { mfgUnitCostMult, mfgDef, mfgRegionCapacities, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgSetupFee, MFG_REGIONS } from '../game/companyplus';
 import { demandEstimate, orderQtyForMult, productionQueueWeeks } from '../game/pressing';
@@ -16,10 +16,9 @@ import { CHART_TOOLS, chartToolAvailable, chartToolUses } from '../game/charttoo
 import { dollarScale } from '../game/eras';
 import { GENRE_MAP } from '../game/genres';
 import { Tabs, fmtMoney, fmtNum } from './components';
-import { CreditEditor } from './CreditPanel';
 
 export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCover: () => void }) {
-  const { state, perform } = useStore();
+  const { state, perform, toast } = useStore();
   const s = state!;
   const [mvTier, setMvTier] = useState(2);
   const [mvStyle, setMvStyle] = useState(MV_STYLES[0]);
@@ -49,7 +48,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
     ...(rel.pressing || !rel.launched ? [{ id: 'pressing', label: '🏭 实体制造与库存' }] : [{ id: 'pressing', label: '🏭 实体制造与库存' }]),
     ...(rel.review ? [{ id: 'review', label: '📝 乐评生态' }] : []),
     { id: 'tools', label: '🎯 冲榜工具' },
-    ...(isSingle ? [{ id: 'rework', label: '🛠️ 单曲返工' }] : [{ id: 'edition', label: '💿 再版衍生' }]),
+    ...(isSingle ? [{ id: 'rework', label: '💿 Maxi Remix / 返工' }] : [{ id: 'edition', label: '💿 再版衍生' }]),
     ...(artist ? [{ id: 'video', label: '📀 影像 DVD' }] : []),
   ];
   const curSub = subTabs.some((t) => t.id === sub) ? sub : subTabs[0].id;
@@ -85,8 +84,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
 
   return (
     <div className="card" style={{ marginBottom: 14 }}>
-      <div className="card-title">🛠️ 作品运营与发行后操作 {isRemix && <span className="chip gold">混音专辑 · 独立品类 · 进专辑榜</span>}</div>
-      {rel.projectId && proj && <CreditEditor projectId={rel.projectId} />}
+      <div className="card-title">🛠️ 作品运营与发行后操作 {isRemix && <span className="chip gold">混音专辑 · 独立品类 · 进专辑榜</span>} <span className="more">制作时确定的词曲 / 制作署名与分账已锁定，详见作品概览</span></div>
       <Tabs value={curSub} onChange={setSub} tabs={subTabs} />
       {isRemix && (
         <div className="notice small" style={{ marginBottom: 8 }}>
@@ -128,7 +126,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                 </>
               )}
               {rel.launched && plan?.officialReleased && (
-                <div className="tiny muted">MV 路线已走完：{plan.style} · 质量 {plan.officialQuality} 分 · 点击约 {fmtNum(plan.views ?? 0)}。想重拍 MV 可用「单曲返工」并回原版。</div>
+                <div className="tiny muted">MV 路线已走完：{plan.style} · 质量 {plan.officialQuality} 分 · 点击约 {fmtNum(plan.views ?? 0)}。想重拍 MV 可用「Maxi Remix / 返工」并回原版。</div>
               )}
               {!rel.launched && <div className="tiny muted">作品正式发行后才能发行 MV。</div>}
             </>
@@ -233,6 +231,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                 <span className="chip">累计下单 {fmtNum(pr.totalOrdered)}</span>
                 <span className="chip">需求 EMA ≈ {fmtNum(ema)} 张/周</span>
                 <span className="chip blue">自动补货倍数 ×{mult.toFixed(1)}</span>
+                {rel.launched && pr.autoReorderStopped && <span className="chip red">📉 自动补货已停止（销量走弱 · 卖完现有库存即可）</span>}
                 {pr.clearance && <span className="chip red">清仓特卖中 · 剩 {pr.clearanceWeeksLeft} 周</span>}
               </>)}
             </div>
@@ -256,7 +255,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                   {[1.5, 2, 2.6, 3, 4, 6].map((v) => <button key={v} className={`opt-btn ${Math.abs(mult - v) < 0.05 ? 'sel' : ''}`} title={`目标库存 = 周需求 EMA × ${v}（按周自动排产补货）`} onClick={() => act((d) => setPressingPlanAction(d, rel.id, { reorderMult: v }))}>×{v}</button>)}
                   <input className="input small" type="number" min={0.5} max={12} step={0.5} style={{ width: 70, padding: '3px 6px' }} placeholder="自定义" value={customMult} onChange={(e) => setCustomMult(e.target.value)} />
                   <button className="btn tiny" disabled={!customMult || !(Number(customMult) > 0)} onClick={() => { act((d) => setPressingPlanAction(d, rel.id, { reorderMult: Number(customMult) })); setCustomMult(''); }}>应用倍数</button>
-                  <span className="tiny muted">{manager} 每周按「周需求 EMA × 倍数」自动排队补产（当前目标 ≈ {fmtNum(Math.max(ema * mult, pr.initialStock * 0.2))} 张），无需手动盯库存；多个作品按在途量比例公平分享全球产能。</span>
+                  <span className="tiny muted">{pr.autoReorderStopped ? `📉 销量已走弱（需求 EMA ≈ ${fmtNum(pr.demandEMA ?? 0)} 张/周，低于动销门槛 ≈ ${fmtNum(Math.max(20, pr.initialStock * 0.003))} 张/周）：${manager} 已停止自动补货，现有库存卖完即止；日后热度回升会自动恢复，也可手动追加急单。` : `${manager} 每周按「周需求 EMA × 倍数」自动排队补产（当前目标 ≈ ${fmtNum(ema * mult)} 张）；销量走弱时会自动停止补货，卖完现有库存即可。多个作品按在途量比例公平分享全球产能。`}</span>
                 </div>
                 <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginBottom: 6 }}>
                   <span className="small b">📦 追加急单</span>
@@ -324,29 +323,45 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
         </div>
       )}
 
-      {/* ============================ 🛠️ 单曲返工 ============================ */}
+      {/* ============================ 💿 冲榜 Maxi Remix 与单曲返工 ============================ */}
       {curSub === 'rework' && isSingle && (() => {
         const year = s.date.year;
         const ageW = s.date.absWeek - rel.releaseAbsWeek;
         const usedCount = rel.versions?.length ?? 0;
-        const defs = [
-          { mode: 'remix' as const, icon: '🎛️', name: '重混音 Remix', base: 6000, from: 1978, desc: '重新混音与母带处理：质量 +2、抓耳 +3、热度 +6，未来 2 周销量 ×1.10 / 流媒体 ×1.12' },
+        const maxi = { mode: 'remix' as const, icon: '💿', name: 'Maxi Remix 冲榜盘', base: 6000, from: 1978, desc: '发行多版本 Maxi Remix 单曲（Extended / Club / Dub / Radio Edit 等混音版本）+ 俱乐部与电台冲榜推广：质量 +2、抓耳 +3、热度 +6，未来 2 周销量 ×1.10 / 流媒体 ×1.12。属于冲榜 Maxi Remix，不算返工。' };
+        const reworks = [
           { mode: 'feat' as const, icon: '🤝', name: '找人 Feat. 重录', base: 11000, from: 2000, desc: '00s 流行玩法：邀请当红歌手加入新版本——质量 +3、抓耳 +4、热度 +9、话题 +9，未来 2 周销量 ×1.16 / 流媒体 ×1.15' },
           { mode: 'mv' as const, icon: '🎬', name: '重拍 MV', base: 15000, from: 1981, desc: '重新拍摄官方 MV 并投放视频平台：热度 +12、话题 +7，未来 2 周销量 ×1.10 / 流媒体 ×1.25' },
           { mode: 'full' as const, icon: '🔁', name: '全面返工', base: 20000, from: 1950, desc: '换制作人重编曲、重录并重做宣传物料：质量 +5、抓耳 +5、热度 +10、电台 momentum +0.07，销量 ×1.22 / 流媒体 ×1.14' },
         ];
+        const maxiCost = Math.round(maxi.base * scale / 100) * 100;
+        const maxiEraOk = year >= maxi.from;
+        const maxiDisabled = !rel.launched || rel.soldCatalog || ageW > 20 || usedCount >= 3 || !maxiEraOk || s.label.cash < maxiCost;
+        const maxiReason = !maxiEraOk ? '需 1978 年起（Maxi Remix 单曲年代）' : ageW > 20 ? '已过 20 周冲榜 / 返工期' : usedCount >= 3 ? '追加版本与返工合计已满 3 次' : !rel.launched ? '发行后才能制作' : s.label.cash < maxiCost ? '现金不足' : '';
         return (
           <div style={{ marginBottom: 12 }}>
-            <div className="section-label" style={{ marginTop: 0 }}>🛠️ 单曲返工（Remix / Feat. / 重拍 MV / 全面返工 · 全部成绩并入原版）</div>
+            <div className="section-label" style={{ marginTop: 0 }}>💿 冲榜 Maxi Remix（追加混音版本打进俱乐部 / 电台 / 榜单 · 不算返工）</div>
             <div className="row wrap" style={{ gap: 5, marginBottom: 6 }}>
-              <span className="chip">已发行 {ageW} 周（超过 20 周进入长尾不可返工）</span>
-              <span className="chip">已返工 {usedCount} / 3 次</span>
-              <span className="chip blue">Remix 1978+</span>
+              <span className="chip">已发行 {ageW} 周（超过 20 周进入长尾不可操作）</span>
+              <span className="chip">已追加 Maxi / 返工版本 {usedCount} / 3 次</span>
+              <span className="chip blue">Maxi Remix 1978+</span>
+            </div>
+            <div className="special-card" style={{ marginBottom: 10 }}>
+              <div className="sp-head"><span>{maxi.icon}</span><span>{maxi.name}</span><span className="chip gold" style={{ marginLeft: 'auto' }}>{fmtMoney(maxiCost)}</span></div>
+              <div className="sp-desc">{maxi.desc}</div>
+              <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+                <button className="btn small primary" disabled={maxiDisabled} title={maxiReason} onClick={() => { if (confirm(`为《${rel.title}》制作并发行「Maxi Remix 冲榜盘」（${fmtMoney(maxiCost)}）？将追加混音版本并计入冲榜加成，成绩并入原版。`)) act((dd) => reworkSingleAction(dd, rel.id, 'remix')); }}>💿 制作并发行 Maxi Remix（{fmtMoney(maxiCost)}）</button>
+                {maxiReason && <span className="tiny muted">{maxiReason}</span>}
+              </div>
+            </div>
+
+            <div className="section-label">🛠️ 单曲返工（Feat. 重录 / 重拍 MV / 全面返工 · 全部成绩并入原版）</div>
+            <div className="row wrap" style={{ gap: 5, marginBottom: 6 }}>
               <span className="chip blue">Feat. 2000+</span>
               <span className="chip blue">重拍 MV 1981+</span>
             </div>
             <div className="grid g2" style={{ gap: 8 }}>
-              {defs.map((d) => {
+              {reworks.map((d) => {
                 const cost = Math.round(d.base * scale / 100) * 100;
                 const eraOk = year >= d.from;
                 const disabled = !rel.launched || rel.soldCatalog || ageW > 20 || usedCount >= 3 || !eraOk || s.label.cash < cost;
@@ -365,11 +380,11 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
             </div>
             {(rel.versions ?? []).length > 0 && (
               <div className="row wrap" style={{ gap: 4, marginTop: 8 }}>
-                <span className="tiny muted">返工记录：</span>
+                <span className="tiny muted">版本记录：</span>
                 {(rel.versions ?? []).map((v, i) => <span key={i} className="chip" title={v.note}>{v.year}·W{v.week} {v.label}</span>)}
               </div>
             )}
-            <div className="tiny muted" style={{ marginTop: 6 }}>单曲返工直接改原版曲目质量、抓耳、热度，并加入原版版本谱系；每次返工消耗艺人少量体力与 4 点压力。00 年代（2000 年起）可找当红歌手 Feat. 重录；Remix 自 1978 年起可用。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>Maxi Remix 是追加混音版本并做俱乐部 / 电台冲榜的 Maxi 单曲（1978+，不算推倒重来的返工）；Feat. 重录（2000+）、重拍 MV（1981+）与全面返工用于回炉再造。每次操作消耗艺人少量体力与 4 点压力；追加版本与返工合计最多 3 次，发行超过 20 周或曲库已售则不可操作。</div>
           </div>
         );
       })()}
@@ -387,6 +402,35 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
           {rel.bonusTracks && rel.bonusTracks.length > 0 && (
             <div className="tiny muted" style={{ marginTop: 6 }}>附赠曲目（{rel.bonusTracks.length} 首）：{rel.bonusTracks.slice(-6).map((b) => b.title).join('、')}</div>
           )}
+          {rel.editionType === 'deluxe' && (
+            <div className="card flat" style={{ padding: 10, marginTop: 10 }}>
+              <div className="card-title" style={{ fontSize: 14 }}>🎛️ 豪华版专属 · 制作混音单曲 <span className="more">从豪华版附加曲目衍生独立混音单曲（1978+，每首附加曲目可衍生一次，定档下周发行）</span></div>
+              {!rel.launched ? <div className="tiny muted">豪华版正式发行后才能从中衍生混音单曲（下次推进周上架）。</div> : (() => {
+                const used = rel.deluxeRemixSingles ?? [];
+                const tracks = rel.bonusTracks ?? [];
+                if (tracks.length === 0) return <div className="tiny muted">这张豪华版没有附加曲目。</div>;
+                return (
+                  <div className="col" style={{ gap: 6 }}>
+                    {tracks.map((b, i) => {
+                      const done = used.length > i;
+                      return (
+                        <div key={i} className="row between" style={{ gap: 8 }}>
+                          <div className="grow small"><b>《{b.title}》</b> <span className="tiny muted">附加曲目 · 约 {Math.floor(b.durationSec / 60)}:{String(b.durationSec % 60).padStart(2, '0')}</span></div>
+                          <button className="btn tiny primary" disabled={done || s.date.year < 1978 || s.label.cash < 3000 * scale} onClick={() => { const res = perform((d) => deluxeRemixSingleAction(d, rel.id, i) as any); if (res && res.ok !== false) { toast(res.message ?? '混音单曲已定档', 'good'); if (res.releaseId) useStore.getState().openWork(res.releaseId); } else toast((res && res.error) || '衍生失败', 'bad'); }}>{done ? '✅ 已衍生混音单曲' : s.date.year < 1978 ? '1978 年起可用' : '🎛️ 衍生混音单曲'}</button>
+                        </div>
+                      );
+                    })}
+                    <div className="tiny muted">混音单曲由合作 DJ 操刀（Club Mix / Extended / Dance Remix 等），作为独立单曲进入 Hot 100 与各地区单曲榜，带首周热度与流媒体加成。</div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+          {(() => {
+            const deluxeChildren = s.releases.filter((r) => r.originalReleaseId === rel.id && r.editionType === 'deluxe');
+            if (deluxeChildren.length === 0) return null;
+            return <div className="tiny muted" style={{ marginTop: 6 }}>已推出的豪华版：{deluxeChildren.map((c) => <button key={c.id} className="btn tiny ghost" style={{ marginLeft: 4 }} onClick={() => useStore.getState().openWork(c.id)}>打开《{c.title}》→ 可制作混音单曲</button>)}</div>;
+          })()}
           <div className="tiny muted" style={{ marginTop: 6 }}>混音专辑自 1980 年起出现（且只重混已发行的旧作——也可以到「制作企划 → 开启新企划 → 混音专辑」把多张旧专辑/单曲的热门曲目拿来重混成整张 Remix 专辑）。</div>
         </div>
       )}
@@ -464,8 +508,27 @@ export function TourDvdButton({ tour }: { tour: Tour }) {
   const [tier, setTier] = useState(tour.dvdTier ?? 2);
   const [extras, setExtras] = useState<string[]>([]);
   const [title, setTitle] = useState('');
+  const logs = tour.showLogs ?? [];
+  const [pickIdx, setPickIdx] = useState<number>(tour.recordedShowIndex ?? (logs.length ? logs[logs.length - 1].dateIndex : 0));
   if (tour.dvdReleased) return <span className="chip green">📀 已衍生现场 DVD</span>;
-  if (!tour.recorded) return <span className="chip">未选录制场（无法衍生 DVD）</span>;
+  if (!tour.recorded) {
+    if (!open) return <button className="btn tiny" onClick={() => setOpen(true)} title="巡演已收官但尚未选录制场：从已演场次里补选一场作为现场 DVD 录制场（也可先补选，再制作）">📀 选择录制场并衍生 DVD</button>;
+    if (logs.length === 0) return <span className="chip">没有逐场记录（可能全部取消），无法衍生 DVD</span>;
+    return (
+      <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+        <span className="small b">补选录制场</span>
+        <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 330 }} value={pickIdx} onChange={(e) => setPickIdx(Number(e.target.value))}>
+          {logs.slice().sort((a, b) => b.dateIndex - a.dateIndex).map((g) => <option key={g.dateIndex} value={g.dateIndex}>第 {g.dateIndex + 1} 场 · {g.venue ?? '—'} · 评分 {g.rating} · 上座 {Math.round(g.capacityFill * 100)}%{g.incident ? ' · ⚠️翻车' : ''}</option>)}
+        </select>
+        <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={tier} onChange={(e) => setTier(Number(e.target.value))}>
+          {DVD_TIERS.map((t) => <option key={t.tier} value={t.tier}>影像档位 {t.tier} · {t.name}</option>)}
+        </select>
+        <button className="btn tiny primary" onClick={() => { reportResult(perform((d) => tourRecordShowAction(d, tour.id, pickIdx, tier) as any)); }}>✓ 选定录制场</button>
+        <button className="btn tiny ghost" onClick={() => setOpen(false)}>取消</button>
+        <span className="tiny muted">选定后下方会出现「衍生现场 DVD」制作选项</span>
+      </div>
+    );
+  }
   if (!open) return <button className="btn tiny" onClick={() => setOpen(true)}>📀 衍生现场 DVD</button>;
   const scale = dollarScale(s.date.year);
   const artist = s.artists.find((a) => a.id === tour.artistId) ?? s.alumni.find((a) => a.id === tour.artistId);
@@ -480,7 +543,7 @@ export function TourDvdButton({ tour }: { tour: Tour }) {
       {DVD_EXTRAS.slice(0, 3).map((e) => <button key={e.id} className={`opt-btn ${extras.includes(e.id) ? 'sel' : ''}`} style={{ fontSize: 11 }} onClick={() => toggle(e.id)}>＋{e.name}</button>)}
       <input className="input small" style={{ width: 150, padding: '3px 6px' }} placeholder="DVD 标题（可选）" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} />
       <button className="btn tiny primary" onClick={() => {
-        if (!confirm(`由录制场衍生现场 DVD《${title || `${tour.name} Live`}》（${fmtMoney(cost)}）？`)) return;
+        if (!confirm(`由第 ${(tour.recordedShowIndex ?? 0) + 1} 场录制场衍生现场 DVD《${title || `${tour.name} Live`}》（${fmtMoney(cost)}）？制作完成后下周自动发行并进入各市场影像榜。`)) return;
         const res = perform((d) => releaseTourDvdAction(d, tour.id, { title: title || undefined, tier, extras }) as any);
         reportResult(res);
         if (res && res.ok !== false) setOpen(false);

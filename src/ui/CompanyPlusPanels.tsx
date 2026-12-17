@@ -8,6 +8,7 @@ import { dollarScale } from '../game/eras';
 import { roleStaff } from '../game/roles';
 import { GENRE_MAP } from '../game/genres';
 import { Avatar, Bar, fmtMoney, fmtNum } from './components';
+import { companyLifetimeUnits } from '../game/releases';
 
 export function ManufacturingPanel() {
   const { state, perform } = useStore();
@@ -27,7 +28,7 @@ export function ManufacturingPanel() {
           <div className="kpi"><div className="k">当前制造体量</div><div className="v" style={{ fontSize: 18 }}>Lv.{cur.level} {cur.name}</div><div className="s">{cur.desc}</div></div>
           <div className="kpi"><div className="k">全球每周实体产能</div><div className="v">{fmtNum(mfgWeeklyCapacity(s))} 张/周</div><div className="s">月产约 {fmtNum(mfgMonthlyCapacity(s))} 张（{supply ? `供应链总监 ${supply.name} ★${supply.skill} 协调 +${supply.skill * 4}%` : '雇佣供应链总监每星 +4%'}）</div></div>
           <div className="kpi"><div className="k">实体代工单价倍率</div><div className="v">×{mfgUnitCostMult(s).toFixed(3)}</div><div className="s">等级 ×{cur.unitCostMult.toFixed(2)}{supply ? ` · 供应链总监再降 ${(supply.skill * 1.5).toFixed(1)}%` : ' · 雇佣供应链总监可再降单价'}</div></div>
-          <div className="kpi"><div className="k">每批次开机 / 排产费</div><div className="v">{fmtMoney(mfgSetupFee(s))}</div><div className="s">首批与每次补货批次各收一次；累计销量 {fmtNum(s.label.totalUnits ?? 0)} 决定升级门槛</div></div>
+          <div className="kpi"><div className="k">每批次开机 / 排产费</div><div className="v">{fmtMoney(mfgSetupFee(s))}</div><div className="s">首批与每次补货批次各收一次；公司历史累计销量 {fmtNum(companyLifetimeUnits(s))} 决定升级门槛</div></div>
         </div>
 
         <div className="section-label">🌐 当前 Lv.{cur.level} 各厂区周产能（张/周 · 所有实体品类共用）</div>
@@ -62,7 +63,7 @@ export function ManufacturingPanel() {
           {MFG_LEVELS.map((lv) => {
             const unlocked = lv.level <= cur.level;
             const isNext = lv.level === cur.level + 1;
-            const unitsOk = (s.label.totalUnits ?? 0) >= lv.minUnits;
+            const unitsOk = companyLifetimeUnits(s) >= lv.minUnits;
             const cost = Math.round(lv.upgradeCostBase * dollarScale(s.date.year));
             return (
               <div key={lv.level} className="row wrap between" style={{ gap: 8, background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px', opacity: lv.level > cur.level + 1 ? 0.55 : 1 }}>
@@ -72,7 +73,7 @@ export function ManufacturingPanel() {
                 </div>
                 {isNext && (
                   <button className="btn small primary" disabled={!unitsOk || s.label.cash < cost} onClick={() => { if (confirm(`投入 ${fmtMoney(cost)} 升级全球制造网络为「${lv.name}」？升级后全球周产能 ${fmtNum(Math.round(totalCap(lv) * (1 + (supply?.skill ?? 0) * 0.04)))} 张（美国 ${fmtNum(Math.round(lv.capacity.us * (1 + (supply?.skill ?? 0) * 0.04)))} / 英国 ${fmtNum(Math.round(lv.capacity.uk * (1 + (supply?.skill ?? 0) * 0.04)))} 张/周），单价 ×${lv.unitCostMult}。`)) act((d) => upgradeManufacturingAction(d)); }}>
-                    {unitsOk ? `签约升级（${fmtMoney(cost)}）` : `销量不足（差 ${fmtNum(lv.minUnits - (s.label.totalUnits ?? 0))}）`}
+                    {unitsOk ? `签约升级（${fmtMoney(cost)}）` : `销量不足（差 ${fmtNum(Math.max(0, lv.minUnits - companyLifetimeUnits(s)))}）`}
                   </button>
                 )}
               </div>
@@ -226,7 +227,7 @@ export function ChannelDealPanel() {
         <div className="card-title">🚚 实体经销商（影响全部实体格式：黑胶 / CD / 卡带 / 实体单曲 / DVD；净收入 = 实体需求 × (1 − 抽成)）</div>
         <div className="col" style={{ gap: 6 }}>
           {DISTRIBUTORS.map((d) => {
-            const on = curD.id === d.id; const cost = Math.round(d.upfrontBase * scale); const unitsOk = (s.label.totalUnits ?? 0) >= d.minUnits;
+            const on = curD.id === d.id; const cost = Math.round(d.upfrontBase * scale); const unitsOk = companyLifetimeUnits(s) >= d.minUnits;
             const eraOk = year >= d.from;
             const net = distributorNetMult(d);
             const gainPct = Math.round((net / SELF_NET_MULT - 1) * 100);

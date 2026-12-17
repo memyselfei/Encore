@@ -84,7 +84,7 @@ export function DashboardPage() {
           <span className="hero-chip">📈 上周净额 <b className={rep && rep.net >= 0 ? '' : 'bad'}>{rep ? `${rep.net >= 0 ? '+' : '-'}${fmtMoney(Math.abs(rep.net))}` : '—'}</b></span>
           <span className="hero-chip">🎤 旗下艺人 <b>{s.artists.length}</b></span>
           <span className="hero-chip">👥 总粉丝 <b>{fmtFans(totalFans)}</b></span>
-          <span className="hero-chip">🏆 累计冠单 <b>{s.records.no1Singles.length}</b> · 冠专 <b>{s.records.no1Albums.length}</b></span>
+          <span className="hero-chip">🏆 累计冠单 <b>{s.records.no1SinglesTotal ?? s.records.no1Singles.length}</b> · 冠专 <b>{s.records.no1AlbumsTotal ?? s.records.no1Albums.length}</b></span>
         </div>
       </div>
 

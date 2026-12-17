@@ -5,7 +5,7 @@ import { dollarScale } from './eras';
 import { GENRES, availableGenres } from './genres';
 import { genBandName, genPersonName } from './names';
 import { randomLook } from './avatar';
-import { news } from './releases';
+import { news, companyLifetimeUnits } from './releases';
 import { roleStaff } from './roles';
 
 /* ------------------------------- 全球制造网络 + 体量议价（r29 现实校准） -------------------------------
@@ -89,7 +89,8 @@ export function upgradeManufacturing(d: GameState): { ok: boolean; error?: strin
   const cur = mfgDef(d);
   const next = MFG_LEVELS[cur.level + 1];
   if (!next) return { ok: false, error: '已经是最高体量等级（全球供应链巨头）' };
-  if ((d.label.totalUnits ?? 0) < next.minUnits) return { ok: false, error: `累计销量不足：升级「${next.name}」需要公司历史累计销量达到 ${next.minUnits.toLocaleString()} 张（当前 ${Math.floor(d.label.totalUnits ?? 0).toLocaleString()}）` };
+  const lifeUnits = companyLifetimeUnits(d);
+  if (lifeUnits < next.minUnits) return { ok: false, error: `累计销量不足：升级「${next.name}」需要公司历史累计销量达到 ${next.minUnits.toLocaleString()} 张（当前 ${Math.floor(lifeUnits).toLocaleString()}）` };
   const cost = Math.round(next.upgradeCostBase * dollarScale(d.date.year));
   if (d.label.cash < cost) return { ok: false, error: `现金不足：升级需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;

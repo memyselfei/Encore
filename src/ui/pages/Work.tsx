@@ -14,6 +14,7 @@ import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Mod
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel } from '../WorkExtras';
 import { mvTierDef } from '../../game/mvdata';
+import { creditSummary } from '../../game/credits';
 
 function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
   return <div className="kpi"><div className="k">{k}</div><div className={`v ${tone ?? ''}`}>{v}</div>{s && <div className="s">{s}</div>}</div>;
@@ -56,6 +57,8 @@ export function WorkPage() {
   const fmt = fmtNum;
   const albumCard = !isSingle ? albumScorecard(s, rel) : null;
   const singleCard = isSingle ? singleScorecard(s, rel) : null;
+  const creditProj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  const creditText = creditProj ? (creditProj.credit ? creditSummary(s, creditProj) : '歌手本人写歌（词曲池分成 100%）→ 企划合作制作人预付制（0 点版税）') : '';
 
   return (
     <div>
@@ -87,6 +90,7 @@ export function WorkPage() {
               <span className="artist-name" style={{ fontSize: 24 }}>{rel.title}</span>
               <span className={`chip ${isSingle ? 'red' : 'blue'}`}>{label}</span>
               {rel.explicitLevel && rel.explicitLevel !== 'clean' && <span className="chip dark">{rel.explicitLevel === 'explicit' ? '脏标 Explicit' : '双版本 Clean+Explicit'}</span>}
+              {rel.bundledRemixInfo && <span className="chip purple">🎛️ 含预录 Remix 版（{rel.bundledRemixInfo.style}）</span>}
               {rel.isHoliday && <span className="chip red">🎄 节日作品</span>}
               {rel.soldCatalog && <span className="chip dark">曲库已出售</span>}
               {rel.recurrent && <span className="chip">Recurrent · 长尾在榜</span>}
@@ -98,8 +102,10 @@ export function WorkPage() {
               <span className="chip">厂牌：{s.imprints.find((i) => i.id === artist?.imprintId)?.name ?? s.label.name}</span>
               <span className="chip gold">🏅 {cert.label}</span>
             </div>
+            {rel.bundledRemixInfo && <div className="tiny muted" style={{ marginTop: 4 }}>🎛️ 预录 Remix 版《{rel.bundledRemixInfo.title}》随本单曲发行：质 {rel.bundledRemixInfo.quality} / 钩 {rel.bundledRemixInfo.hook} · 流媒体 3 周 ×1.12、销量 2 周 ×1.06、热度与电台 momentum 提升。</div>}
             {rel.review && <div className="small muted" style={{ marginTop: 6 }}>“{rel.review.quote}” — {rel.review.outlet} · 媒体 {rel.review.mediaScore} 分 / 用户 {rel.review.userScore.toFixed(1)}</div>}
             {parent && <div className="tiny muted" style={{ marginTop: 4 }}>本作是《{parent.title}》的特别版本（版本记录并入原版页）：<span className="link" onClick={() => useStore.getState().openWork(parent.id)}>前往原版 →</span></div>}
+            {creditText && <div className="tiny muted" style={{ marginTop: 4 }}>🎼 <b>制作时已确定的署名与分账：</b>{creditText}</div>}
           </div>
           <div className="col" style={{ minWidth: 200, gap: 6 }}>
             <div className="notice small" style={{ padding: '8px 10px' }}>
@@ -224,45 +230,19 @@ export function WorkPage() {
           });
           return (
             <>
-              {(tracks.length > 0 || last8.length > 0) && (
-                <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr', gap: 14, marginBottom: 14 }}>
-                  {tracks.length > 0 && (
-                    <div className="card">
-                      <div className="card-title">🎵 曲目列表 <span className="more">{tracks.length} 首 · {new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre)).size} 种曲风 · 总时长约 {Math.round(tracks.reduce((t, x) => t + x.durationSec, 0) / 60)} 分钟</span></div>
-                      <div className="tracklist-grid">
-                        {tracks.map((t) => {
-                          const stars = Math.max(1, Math.min(5, Math.round(t.quality / 20)));
-                          const tg = trackGenreOf(proj, t);
-                          return (
-                            <div key={t.id} className="tracklist-row">
-                              <span className="tracklist-no">{t.trackNo}</span>
-                              <div className="grow" style={{ minWidth: 0 }}>
-                                <div className="row wrap" style={{ gap: 5 }}><b className="small">{t.title}</b>{t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}{t.singleReleaseId && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>已打单</span>}{tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}{t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}</div>
-                                <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
-                              </div>
-                              <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
-                              <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
-                            </div>
-                          );
-                        })}
+              {last8.length > 0 && (
+                <div className="card" style={{ marginBottom: 14 }}>
+                  <div className="card-title">📊 最近 {last8.length} 周销量 <span className="more">合计 {fmtNum(last8.reduce((t, h) => t + h.units, 0))}{tracks.length > 0 ? ` · 曲目 ${tracks.length} 首（完整曲目见「发行与操作」）` : ''}</span></div>
+                  <div className="sales-bars" style={{ height: 150 }}>
+                    {last8.map((h, i) => (
+                      <div key={i} className="sales-bar-col" title={`${h.year}·W${h.week}：销量 ${fmtNum(h.units)}${(h.clubUnits ?? 0) > 0 ? `（含唱片俱乐部 ${fmtNum(h.clubUnits ?? 0)} 张）` : ''} · 名次 ${h.singlePos ? '#' + h.singlePos : h.albumPos ? '#' + h.albumPos : 'OUT'}`}>
+                        <span className="sales-bar-val">{compactN(h.units)}</span>
+                        <div className="sales-bar-track"><div className="sales-bar-fill" style={{ height: `${Math.max(4, (h.units / maxU) * 100)}%` }} /></div>
+                        <span className="sales-bar-label">W{h.week}</span>
                       </div>
-                    </div>
-                  )}
-                  {last8.length > 0 && (
-                    <div className="card">
-                      <div className="card-title">📊 最近 {last8.length} 周销量 <span className="more">合计 {fmtNum(last8.reduce((t, h) => t + h.units, 0))}</span></div>
-                      <div className="sales-bars" style={{ height: 160 }}>
-                        {last8.map((h, i) => (
-                          <div key={i} className="sales-bar-col" title={`${h.year}·W${h.week}：销量 ${fmtNum(h.units)}${(h.clubUnits ?? 0) > 0 ? `（含唱片俱乐部 ${fmtNum(h.clubUnits ?? 0)} 张）` : ''} · 名次 ${h.singlePos ? '#' + h.singlePos : h.albumPos ? '#' + h.albumPos : 'OUT'}`}>
-                            <span className="sales-bar-val">{compactN(h.units)}</span>
-                            <div className="sales-bar-track"><div className="sales-bar-fill" style={{ height: `${Math.max(4, (h.units / maxU) * 100)}%` }} /></div>
-                            <span className="sales-bar-label">W{h.week}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="tiny muted" style={{ marginTop: 6 }}>柱高 = 当周销量；悬停可看具体周次、销量与名次。完整每周点数与财务见「走势与数据」。</div>
-                    </div>
-                  )}
+                    ))}
+                  </div>
+                  <div className="tiny muted" style={{ marginTop: 6 }}>柱高 = 当周销量；悬停可看具体周次、销量与名次。完整每周点数与财务见「走势与数据」。</div>
                 </div>
               )}
               <div className="card" style={{ marginBottom: 14 }}>
@@ -293,6 +273,13 @@ export function WorkPage() {
                           )}
                         </tr>
                       ))}
+                      <tr className="total-row">
+                        <td><b>🌍 所有地区合计</b> <span className="tiny muted">· 美国 + 全部海外地区</span></td>
+                        <td className="right mono b">{fmtNum(m.units + regRows.reduce((t, r) => t + (r.released ? r.units : 0), 0))}</td>
+                        <td className="right mono b">{fmtNum(rel.totalUnits + regRows.reduce((t, r) => t + (r.released ? r.cumUnits : 0), 0))}</td>
+                        <td className="right mono b">{fmtMoney(rel.totalRevenue)}</td>
+                        <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">美国榜</span></td>
+                      </tr>
                     </tbody>
                   </table>
                 </div>
@@ -505,6 +492,35 @@ export function WorkPage() {
 
       <WorkExtrasPanel rel={rel} onEditCover={() => { setCoverEdit(true); }} />
 
+      {(() => {
+        const proj = s.projects.find((p) => p.id === rel.projectId);
+        const tracks = proj?.tracks ?? [];
+        if (tracks.length === 0) return null;
+        return (
+          <div className="card">
+            <div className="card-title">🎵 曲目列表 <span className="more">{tracks.length} 首 · {new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre)).size} 种曲风 · 总时长约 {Math.round(tracks.reduce((t, x) => t + x.durationSec, 0) / 60)} 分钟{proj?.bundledRemix ? ` · 含预录 Remix 版《${proj.bundledRemix.title}》` : ''}</span></div>
+            <div className="tracklist-grid">
+              {tracks.map((t) => {
+                const stars = Math.max(1, Math.min(5, Math.round(t.quality / 20)));
+                const tg = trackGenreOf(proj, t);
+                return (
+                  <div key={t.id} className="tracklist-row">
+                    <span className="tracklist-no">{t.trackNo}</span>
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="row wrap" style={{ gap: 5 }}><b className="small">{t.title}</b>{t.feat && <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🤝 Feat. {t.feat.name}</span>}{t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}{t.singleReleaseId && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>已打单</span>}{tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}{t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}</div>
+                      <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
+                    </div>
+                    <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
+                    <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {proj?.bundledRemix && <div className="notice small" style={{ marginTop: 8 }}>🎛️ 预录 Remix 版《{proj.bundledRemix.title}》· 质 {proj.bundledRemix.quality} / 钩 {proj.bundledRemix.hook} · 随单曲发行（流媒体 3 周 ×1.12、销量 2 周 ×1.06），也可作为混音专辑的取材。</div>}
+          </div>
+        );
+      })()}
+
       {/* 版本谱系 */}
       <div className="card">
         <div className="card-title">🧬 版本谱系 <span className="more">重制版（Remaster）与纪念版（弃曲+混音）并入原版，不单独开榜单项</span></div>
@@ -525,7 +541,7 @@ export function WorkPage() {
             <button className="btn tiny" onClick={() => useStore.getState().openWork(c.id)}>打开 →</button>
           </div>
         ))}
-        <div className="tiny muted" style={{ marginTop: 6 }}>说明：返工（重混音/加 Feat./重拍 MV/全面返工）已并入原版记录；重制版 Remaster 与纪念版（弃曲+混音）的设计同样并入原版版本谱系，将在后续更新接入制作/周年节点。</div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>说明：冲榜 Maxi Remix（追加混音版本，不算返工）与返工（加 Feat./重拍 MV/全面返工）均已并入原版记录；重制版 Remaster 与纪念版（弃曲+混音）的设计同样并入原版版本谱系。</div>
       </div>
       </>)}
       {weeklyOpen && <WeeklyDetailModal rel={rel} artistName={artist?.name ?? ''} onClose={() => setWeeklyOpen(false)} />}

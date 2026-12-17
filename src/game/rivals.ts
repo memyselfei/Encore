@@ -25,7 +25,7 @@ const LABEL_SEEDS: RivalLabelSeed[] = [
 ];
 
 const TIER_STRENGTH: Record<number, [number, number]> = {
-  0: [0.3, 0.52], 1: [0.46, 0.72], 2: [0.64, 0.9], 3: [0.82, 1.1],
+  0: [0.34, 0.58], 1: [0.52, 0.8], 2: [0.72, 1.0], 3: [0.92, 1.24],
 };
 
 export function findRivalRelease(s: GameState, kind: 'single' | 'album', id: string): RivalRelease | undefined {
@@ -99,9 +99,9 @@ export function makeRivalRelease(
   const gf = genreFit(artist.genre, s.date.year);
   const [lo, hi] = TIER_STRENGTH[artist.tier];
   let strength = rng.range(lo, hi) * (0.86 + 0.14 * gf) * (0.92 + label.prestige / 380);
-  if (kind === 'album') strength *= 0.9;
+  if (kind === 'album') strength *= 0.98; // 对手专辑不再额外打折：大厂牌年度大片照样能压过玩家
   if (opts.holidayClassic) strength = rng.range(0.88, 1.08);
-  strength = clamp(strength, 0.24, 1.2);
+  strength = clamp(strength, 0.26, 1.3);
 
   const peakWeek = kind === 'album' ? rng.int(0, 3) : rng.int(1, 6);
   const hot = strength > 0.78;
@@ -195,7 +195,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   const refScale = refPointScale(year);
   // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算，
   // 不再直接用含电台/流媒体的综合点数乘 0.8（那样 1984 年冠军专辑会被高估到 40 万张、2024 年高估到 40 万消费量）
-  const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.45, 0.18, 0.7);
+  const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.85, 0.22, 0.84);
   const labelPrestige = (labelId: string) => s.rivals.labels.find((l) => l.id === labelId)?.prestige ?? 55;
   const singleUsed = new Set<string>(s.rivals.activeSingles.map((r) => r.title));
   const albumUsed = new Set<string>(s.rivals.activeAlbums.map((r) => r.title));
@@ -206,7 +206,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 1.1) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
       // 刷新作品时长的流派趋势（保持静态）
-      r.points = computeRivalPoints(r, year, week, refScale * (0.94 + labelPrestige(r.labelId) / 600) * 0.78);
+      r.points = computeRivalPoints(r, year, week, refScale * (0.94 + labelPrestige(r.labelId) / 600) * 0.92);
     } else {
       r.points = refScale * 0.4 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
     }
@@ -260,7 +260,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     const rel = makeRivalRelease(s, rng, 'single');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.05);
-    rel.points = computeRivalPoints(rel, year, week, refScale * (0.94 + labelPrestige(rel.labelId) / 600) * 0.78);
+    rel.points = computeRivalPoints(rel, year, week, refScale * (0.94 + labelPrestige(rel.labelId) / 600) * 0.92);
     s.rivals.activeSingles.push(rel);
     newSingles.push(rel);
   }

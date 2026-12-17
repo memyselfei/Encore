@@ -16,8 +16,8 @@ import {
   addCondition, conditionMods, driftMembers, effectiveStats, hasCondition, removeCondition, TREATMENT_MAP, weeklyConditions,
 } from './conditions';
 import {
-  computeUpfrontCost, createProject, defaultTrackCount, estimateQuality, finalizeProject, imprintMatch, imprintNameOf, makeProducers, pickLeadTrack,
-  producerFee, projectWeeks, unsingledTracks, type CreateProjectParams,
+  computeUpfrontCost, createProject, defaultTrackCount, estimateQuality, finalizeProject, finishOpenProject, imprintMatch, imprintNameOf, makeProducers, pickLeadTrack,
+  producerFee, projectWeeklyBill, projectWeeks, rollOpenEndedTrack, unsingledTracks, type CreateProjectParams,
 } from './projects';
 import { makeSongwriters, ensureSongwriters } from './credits';
 import {
@@ -54,7 +54,7 @@ import { AGENT_STYLES, BOSS_AGENT_CAP, agentOf, feeFor, generateStaffCandidates,
 import { roleEnabled, roleStaff } from './roles';
 import { createTour, defaultTourParams, forecastTour, isArtistTouring, processTours, suggestedTicketPrice, TOUR_TIERS, tourTierAvailable, canCompanyTour } from './tours';
 import { processArtistTraining } from './training';
-import { applySyncOffer, catalogValue, createMerchLine, generateSyncOffers, MERCH_MAP, merchShareFor, processMerch, sellCatalog } from './extras';
+import { applySyncOffer, autoMerchPass, catalogValue, createMerchLine, generateSyncOffers, MERCH_MAP, merchShareFor, processMerch, sellCatalog } from './extras';
 import { randomCover, randomLook } from './avatar';
 import { genAlbumTitle, genBandName, genCreatorName, genPersonName, genRadioStation, genSongTitle, genStaffName } from './names';
 
@@ -117,7 +117,7 @@ export function newGame(opts: NewGameOptions): GameState {
     rivals: { labels: [], artists: [], activeSingles: [], activeAlbums: [], season: 0 },
     reviews: [], news: [], pendingEvents: [], resolvedEvents: [], worldMods: [],
     automation: {
-      masterAutopilot: false, managerEnabled: true, bookingEnabled: true, promoEnabled: true, productionEnabled: true, releaseEnabled: true, financeEnabled: true,
+      masterAutopilot: false, managerEnabled: true, bookingEnabled: true, liveEnabled: true, promoEnabled: true, productionEnabled: true, releaseEnabled: true, financeEnabled: true,
       weeklyPromoBudget: Math.round(20000 * scale0), autoProduceBudget: Math.round(60000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
       bookingMinWeeklyFee: Math.round(2400 * scale0), autoTour: false, eraAutoMode: true,
     },
@@ -216,11 +216,83 @@ function forecastTourSafe(artist: Artist, tier: keyof typeof TOUR_TIERS, year: n
   return { fill: clamp(base * def.tierFit, 0.03, 1.05) };
 }
 
+/** 巡演与周边总监：每周自动巡演——为开启自动方针、条件合适的全约 / 经纪约艺人挑合适档期与规格筹办一轮预期盈利的巡演（每周最多启动一轮） */
+function autoTourPass(s: GameState, rng: Rng): void {
+  if (!s.automation.autoTour || !roleEnabled(s, 'live')) return;
+  const year = s.date.year;
+  for (const artist of s.artists) {
+    if (!canCompanyTour(artist) || artist.rehab) continue;
+    if (artist.policy === 'manual' || artist.policy === 'recover') continue;
+    if (artist.tourId || isTouringNow(s, artist)) continue;
+    if (artist.energy < 42 || artist.stress > 78) continue;
+    if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused)) continue;
+    if (s.projects.some((p) => p.artistId === artist.id && p.eraPlan?.tourPlan && !p.eraPlan.tourPlan.done)) continue;
+    const lastEnd = artist.cooldowns?.['lastTourEndAbs'];
+    if (lastEnd != null && s.date.absWeek - lastEnd < 78) continue;
+    const tier = pickAutoTourTier(artist, year);
+    if (!tourTierAvailable(tier, year, artist).ok) continue;
+    const params = defaultTourParams(s, artist, tier);
+    params.rehearsalWeeks = 1; params.supportAct = 'none';
+    const fc = forecastTour(s, artist, params);
+    if (!fc.ok || fc.fillAvg < 0.5 || fc.companyProfit <= 0) continue;
+    const res = createTour(s, rng, params);
+    if (res.ok) {
+      const live = roleStaff(s, 'live');
+      if (live) news(s, `🎫 巡演与周边总监 ${live.name} 为 ${artist.name} 排定「${res.tour?.name}」`, 'info', `根据 ${artist.name} 当前知名度、死忠盘与状态，选定「${TOUR_TIERS[tier].name}」${res.tour?.totalDates} 场（预计平均上座 ${(fc.fillAvg * 100).toFixed(0)}%、公司净利约 $${Math.round(fc.companyProfit).toLocaleString()}），排练 1 周后开跑。`, 'staff', '🎫');
+      break; // 每周最多自动启动一轮巡演
+    }
+  }
+}
+
 /** 在每周推进时执行回归企划排期：专辑发行日、单曲打单时间表、重点宣传节点、巡演启动 */
 /** 修复旧存档：已完成且已经有发行记录（专辑 releaseId / 单曲 singleReleaseId）的企划统一标记为 released，避免一直卡在「待发行」 */
 export function healStuckProjects(s: GameState): void {
   for (const p of s.projects) {
     if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
+  }
+  // 旧存档修复：此前公司累计销量 label.totalUnits 从未随作品销量累加（保持 0），导致制造升级 / 渠道门槛永远无法达成；按作品累计销量回填
+  let lifeUnits = 0;
+  for (const r of s.releases ?? []) lifeUnits += r.totalUnits ?? 0;
+  if ((s.label.totalUnits ?? 0) < lifeUnits) s.label.totalUnits = lifeUnits;
+  // 旧存档补齐「巡演与周边总监」权责开关（默认开启；空缺且未托管时仍需玩家手动操办）
+  if (s.automation && s.automation.liveEnabled == null) s.automation.liveEnabled = true;
+  // 旧存档修复：榜单纪录按作品去重（此前 chartedSingles / chartedAlbums / top10 每周在榜都会重复累加，导致「在榜作品」远多于实际发行过的作品）
+  {
+    const rec = s.records;
+    let cs = 0, ca = 0, ts10 = 0, ta10 = 0, ns = 0, na = 0;
+    let bestS: number | null = rec.bestSinglePeak, bestA: number | null = rec.bestAlbumPeak;
+    const artistTop10S = new Map<string, number>();
+    const artistTop10A = new Map<string, number>();
+    for (const r of s.releases ?? []) {
+      if (!r.launched) continue;
+      const charted = (r.weeksOnChart ?? 0) > 0 || (r.kind === 'single' ? r.peakSingle != null : r.peakAlbum != null);
+      if (!charted) continue;
+      if (r.kind === 'single') {
+        const pk = r.peakSingle ?? 999;
+        cs += 1;
+        if (pk <= 10) { ts10 += 1; r.everTop10 = true; artistTop10S.set(r.artistId, (artistTop10S.get(r.artistId) ?? 0) + 1); }
+        if (pk === 1) ns += 1;
+        if (bestS == null || pk < bestS) bestS = pk;
+      } else {
+        const pk = r.peakAlbum ?? 999;
+        ca += 1;
+        if (pk <= 10) { ta10 += 1; r.everTop10 = true; if (r.compilation?.kind !== 'label' && !r.editionType) artistTop10A.set(r.artistId, (artistTop10A.get(r.artistId) ?? 0) + 1); }
+        if (pk === 1 && r.compilation?.kind !== 'label') na += 1;
+        if (bestA == null || pk < bestA) bestA = pk;
+      }
+    }
+    rec.chartedSingles = cs;
+    rec.chartedAlbums = ca;
+    rec.top10Singles = ts10;
+    rec.top10Albums = ta10;
+    rec.bestSinglePeak = bestS;
+    rec.bestAlbumPeak = bestA;
+    rec.no1SinglesTotal = Math.max(rec.no1SinglesTotal ?? 0, rec.no1Singles?.length ?? 0, ns);
+    rec.no1AlbumsTotal = Math.max(rec.no1AlbumsTotal ?? 0, rec.no1Albums?.length ?? 0, na);
+    for (const a of s.artists ?? []) {
+      a.history.top10Singles = artistTop10S.get(a.id) ?? 0;
+      a.history.top10Albums = artistTop10A.get(a.id) ?? 0;
+    }
   }
 }
 
@@ -231,26 +303,34 @@ export function executeEraPlans(s: GameState, rng: Rng): void {
   }
   for (const project of s.projects) {
     if (project.status === 'abandoned') continue;
+    if (project.type === 'single') {
+      // 单曲企划不走回归企划/打单排期，也没有巡演计划；清理旧存档里遗留的单曲回归排期
+      if (project.eraPlan) project.eraPlan = undefined;
+      continue;
+    }
     const plan = project.eraPlan;
     if (!plan) continue;
     const artist = findArtistById(s, project.artistId);
     const artistActive = artist && s.artists.includes(artist);
     // 1) 专辑发行日
-    if (plan.albumTargetAbsWeek != null && !plan.albumDone && project.type !== 'single' && absWeek >= plan.albumTargetAbsWeek) {
+    if (plan.albumTargetAbsWeek != null && !plan.albumDone && absWeek >= plan.albumTargetAbsWeek) {
       if (!project.releaseId) {
         if (project.status === 'finished' && artistActive && !artist!.rehab) {
           const res = createAlbumRelease(s, rng, project.id, { campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist!, projectGenres(project), s.date.year) });
           if (res.ok) {
             plan.albumDone = true;
+            plan.albumNote = `已按期发行专辑《${project.title}》`;
             news(s, `📅 按回归企划：《${project.title}》专辑正式发行`, 'good', `回归企划执行器按期推出《${project.title}》专辑，打单期与宣传节点将围绕它展开。`, 'player', '💿');
           } else {
             plan.albumDone = true;
+            plan.albumNote = `未能按期发行：${res.error ?? '发行失败'}`;
             news(s, `⚠️ 回归企划：《${project.title}》未能按期发行`, 'bad', res.error ?? '发行失败', 'player', '⚠️');
           }
         } else {
           plan.albumTargetAbsWeek = absWeek + 1; // 项目未完成/艺人休养中：自动顺延一周
+          plan.albumNote = project.status !== 'finished' && project.status !== 'released' ? '企划尚未完成，发行日自动顺延一周' : '艺人休养中，发行日自动顺延一周';
         }
-      } else plan.albumDone = true;
+      } else { plan.albumDone = true; plan.albumNote = plan.albumNote ?? '专辑已发行'; }
     }
     // 2) 单曲打单时间表
     for (const sp of plan.singles ?? []) {
@@ -260,12 +340,12 @@ export function executeEraPlans(s: GameState, rng: Rng): void {
       if (!track) { sp.cancelled = true; sp.resultNote = '曲目不存在'; continue; }
       if (track.singleReleaseId) { sp.cancelled = true; sp.resultNote = '该曲目已经发行过单曲'; continue; }
       const albumOut = !!project.releaseId;
-      const role = project.type === 'single' ? 'standalone' : albumOut ? 'promo' : 'pre';
+      const role = albumOut ? 'promo' : 'pre';
       if (role === 'pre' && project.preSinglesReleased >= 3) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = '先行曲已满 3 首，等待专辑发行'; continue; }
       const res = createSingleRelease(s, rng, project.id, sp.trackId, { salesPlan: sp.salesPlan, limited: sp.limited, campaignAuto: true, overseasRegions: sp.overseasRegions ?? suggestOverseasRegions(s, artist!, [trackGenreOf(project, track)], s.date.year) });
       if (res.ok) {
         sp.done = true;
-        sp.resultNote = `已作为${role === 'pre' ? '先行单曲' : role === 'promo' ? '后续单曲' : '单曲'}发行`;
+        sp.resultNote = `已作为${role === 'pre' ? '先行单曲' : '后续单曲'}发行`;
         news(s, `📅 按回归企划：${role === 'pre' ? '先行单曲' : role === 'promo' ? '后续单曲' : '单曲'}《${track.title}》发行`, 'good', `回归企划执行器按期推出《${track.title}》，发行节奏：${sp.salesPlan === 'wide' ? '全面首发' : sp.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${sp.limited && sp.salesPlan !== 'withheld' ? ' · 限量控货' : ''}。`, 'player', '🎵');
       } else {
         sp.resultNote = res.error; sp.targetAbsWeek = absWeek + 1;
@@ -288,9 +368,14 @@ export function executeEraPlans(s: GameState, rng: Rng): void {
       else if ((res.error ?? '').includes('冷却') || (res.error ?? '').includes('现金') || (res.error ?? '').includes('不足')) { spc.targetAbsWeek = absWeek + 1; spc.resultNote = res.error; }
       else { spc.failed = true; spc.resultNote = res.error; }
     }
-    // 4) 巡演计划（到周自动筹办）
+    // 4) 巡演计划（到周自动筹办；需开启自动巡演 + 巡演与周边总监在岗或托管代管）
     if (plan.tourPlan && !plan.tourPlan.done && absWeek >= plan.tourPlan.targetAbsWeek) {
-      if (!artistActive) { plan.tourPlan.done = true; plan.tourPlan.note = '艺人已离队'; }
+      const liveOn = !!s.automation.autoTour && roleEnabled(s, 'live');
+      if (!liveOn) {
+        plan.tourPlan.note = !s.automation.autoTour
+          ? '自动巡演已关闭：请手动筹办或开启「自动巡演」权责'
+          : '无人负责巡演：需雇佣巡演与周边总监（或开启一键托管），或手动筹办本轮巡演';
+      } else if (!artistActive) { plan.tourPlan.done = true; plan.tourPlan.note = '艺人已离队'; }
       else if (artist!.tourId) { plan.tourPlan.done = true; plan.tourPlan.note = '该艺人已有巡演在身，跳过'; }
       else if (artist!.rehab) { plan.tourPlan.targetAbsWeek = absWeek + 2; plan.tourPlan.note = '艺人休养中，巡演自动顺延'; }
       else {
@@ -868,6 +953,8 @@ export function advanceWeek(state: GameState): GameState {
   autoRenewOrPrompt(s, rng);
   autoReleasePass(s, rng);
   autoProducePass(s, rng);
+  autoTourPass(s, rng);
+  autoMerchPass(s, rng);
   autoPromoPass(s, ctx);
 
   // 3) 生成广播电台收购邀约（如到期）
@@ -1023,8 +1110,8 @@ export function advanceWeek(state: GameState): GameState {
       continue;
     }
     project.paused = false;
-    const cost = Math.round(project.weeklyCost * (1 - financeDisc));
-    s.label.cash -= 0;
+    // 曲目越多每周录制成本越高（旧固定曲目数企划录制期间曲目尚未生成，仍按基础周成本）
+    const cost = Math.round(projectWeeklyBill(project) * (1 - financeDisc));
     project.totalCost += cost;
     report.costTotal += cost; report.production += cost; report.divisions.label.costs += cost;
     const cmod = conditionMods(artist);
@@ -1035,15 +1122,29 @@ export function advanceWeek(state: GameState): GameState {
     project.weeksLeft = Math.max(0, Math.ceil(project.weeksTotal - (project.progress / 100) * project.weeksTotal));
     artist.energy = clamp(artist.energy - project.energyDrain * 0.45, 0, 100);
     artist.stress = clamp(artist.stress + 1.5, 0, 100);
-    // 制作日志
-    if (rng.chance(0.8) && project.notes.length < 26) project.notes.push({ absWeek, year, week, text: studioNote(artist, project, artist.energy, rng) });
-    if (project.progress >= 100) {
-      finalizeProject(s, project, artist, rng);
-      const q = project.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, project.tracks.length);
-      const h = project.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, project.tracks.length);
-      const typeName = project.type === 'single' ? '单曲' : project.type === 'ep' ? 'EP' : '专辑';
-      news(s, `🎉 ${artist.name} 的${typeName}《${project.title}》录制完成！`, 'good', `共 ${project.tracks.length} 首曲目，平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，企划整体性 ${project.cohesion}。${project.autoRelease && roleEnabled(s, 'release') ? '发行主管将按计划安排发行。' : '前往「制作」页面筹备发行，或为其制定回归企划。'}`, 'player', '🎧');
-      project.autoStage = undefined; project.autoMarkerAbsWeek = undefined;
+    if (project.openEnded) {
+      // 开放式录制：不预设曲目数，每周录出一首新歌；基础周期（进度 100%）后仍可继续录，录到满意由玩家点「完成录制」
+      rollOpenEndedTrack(s, rng, project, artist);
+      if (project.progress >= 100 && project.autoRelease && roleEnabled(s, 'release')) {
+        const fres = finishOpenProject(s, rng, project, artist);
+        if (fres.ok) {
+          const q = project.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, project.tracks.length);
+          const h = project.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, project.tracks.length);
+          news(s, `🎉 ${artist.name} 的《${project.title}》录制完成！`, 'good', `共 ${project.tracks.length} 首曲目（不预设曲目数），平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，企划整体性 ${project.cohesion}。发行主管将按计划安排发行。`, 'player', '🎧');
+          project.autoStage = undefined; project.autoMarkerAbsWeek = undefined;
+        }
+      }
+    } else {
+      // 制作日志
+      if (rng.chance(0.8) && project.notes.length < 26) project.notes.push({ absWeek, year, week, text: studioNote(artist, project, artist.energy, rng) });
+      if (project.progress >= 100) {
+        finalizeProject(s, project, artist, rng);
+        const q = project.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, project.tracks.length);
+        const h = project.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, project.tracks.length);
+        const typeName = project.type === 'single' ? '单曲' : project.type === 'ep' ? 'EP' : '专辑';
+        news(s, `🎉 ${artist.name} 的${typeName}《${project.title}》录制完成！`, 'good', `共 ${project.tracks.length} 首曲目，平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，企划整体性 ${project.cohesion}。${project.autoRelease && roleEnabled(s, 'release') ? '发行主管将按计划安排发行。' : '前往「制作」页面筹备发行，或为其制定回归企划。'}`, 'player', '🎧');
+        project.autoStage = undefined; project.autoMarkerAbsWeek = undefined;
+      }
     }
   }
 

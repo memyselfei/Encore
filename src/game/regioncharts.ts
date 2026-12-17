@@ -257,6 +257,13 @@ function usMainCandidates(s: GameState, kind: 'single' | 'album'): RawEntry[] {
 }
 
 function playerWeeklyUnits(s: GameState, rel: Release, market: string, absWeek: number): number {
+  // 美国本土：regionWeekly.units 只存海外地区（computeOverseas 不回填 us），此前导致美国 VHS/DVD 影像榜永远查不到玩家销量、现场 DVD 与 MV 合集等无法上榜
+  if (market === 'us') {
+    if (rel.lastMetricsAbsWeek === absWeek && rel.metrics) return Math.max(0, rel.metrics.units ?? 0);
+    const h = [...(rel.history ?? [])].reverse().find((x) => x.absWeek === absWeek);
+    if (h) return Math.max(0, h.units ?? 0);
+    return 0;
+  }
   if (rel.regionWeekly?.absWeek === absWeek) return rel.regionWeekly.units?.[market] ?? 0;
   // 影像作品：若没有海外分地区周数据，退而用最近一周的周销量
   if (isDvdRelease(rel) && rel.history.length) {

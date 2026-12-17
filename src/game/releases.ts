@@ -20,6 +20,7 @@ import { ensureProjectCredit } from './credits';
 import { applyPlannedMvsOnLaunch } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
 import { genLocalReviews } from './revieweco';
+import { DJ_COLLABS, djFee } from './djs';
 import { channelMults } from './channeldeals';
 import { pressingCap, initFirstPressing, initPlannedPressing, hasPhysicalStockFormats, clampReorderMult } from './pressing';
 import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
@@ -584,8 +585,10 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const singlePlanned = normalizePlannedMvs({ ...project, tracks: [track] } as Project, cfg);
   const singleMvCost = plannedMvsCost(s, singlePlanned);
   if (singleMvCost > 0 && s.label.cash < singleMvCost) return { ok: false, error: `现金不足：预拍 MV 需要 $${singleMvCost.toLocaleString()}` };
+  const br = project.type === 'single' && project.bundledRemix ? project.bundledRemix : undefined;
+  const relTitle = (track as any).feat ? `${track.title} (feat. ${(track as any).feat.name})` : track.title;
   const rel = baseRelease(s, 'single', {
-    artistId: artist.id, projectId: project.id, trackIds: [track.id], title: track.title, genre: track.genre ?? project.genre,
+    artistId: artist.id, projectId: project.id, trackIds: [track.id], title: relTitle, genre: track.genre ?? project.genre,
     formats, prices, streaming, salesPlan, onSale, limited: salesPlan === 'wide' ? !!cfg.limited : false,
     suspended: false, cover, isHoliday, singleRole, certMult,
     explicitLevel: cfg.explicitLevel ?? project.explicitPlan ?? 'clean',
@@ -593,7 +596,15 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
     webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
     crossPromo: undefined,
+    bundledRemixInfo: br ? { title: br.title, style: br.remixStyle ?? 'Remix', quality: br.quality, hook: br.hook, durationSec: br.durationSec, djName: br.producerName } : undefined,
   });
+  if (br) {
+    // 预录 Remix 版随单曲一起发行：Maxi 单曲式加成（流媒体 3 周、销量 2 周、热度与电台 momentum 小幅提升）
+    rel.heat = clamp(rel.heat + 4, 0, 100);
+    rel.radioMomentum = clamp(rel.radioMomentum + 0.05, 0, 1.25);
+    rel.viralBoost = { weeksLeft: 3, streamMult: 1.12, heatBoost: 2, label: '含预录 Remix 版' };
+    rel.salesBoost = { weeksLeft: 2, mult: 1.06, label: '含预录 Remix 版' };
+  }
   applyPressingPlan(s, rel, cfg);
   applyPlannedMvsConfig(s, rel, singlePlanned, singleMvCost);
   if (singleRole === 'pre') project.preSinglesReleased += 1;
@@ -733,6 +744,74 @@ export function createEditionRelease(s: GameState, rng: Rng, originalId: string,
   return { ok: true, release: rel };
 }
 
+/** 豪华版衍生混音单曲：从豪华版附加曲目/原曲里挑一首交给合作 DJ 做成独立混音单曲发行（1978+） */
+export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId: string, bonusIndex?: number): { ok: boolean; error?: string; release?: Release; message?: string } {
+  const deluxe = s.releases.find((r) => r.id === deluxeReleaseId);
+  if (!deluxe) return { ok: false, error: '找不到该豪华版' };
+  if (deluxe.editionType !== 'deluxe' || deluxe.category === 'dvd') return { ok: false, error: '只有豪华版（Deluxe）可以衍生混音单曲' };
+  if (!deluxe.launched) return { ok: false, error: '豪华版尚未正式发行，发行后才能从中衍生混音单曲' };
+  if (s.date.year < 1978) return { ok: false, error: '混音单曲（12 寸 Maxi / Club Mix）从 1978 年前后才开始流行，当前年份尚早' };
+  const project = findProjectById(s, deluxe.projectId);
+  const artist = findArtistById(s, deluxe.artistId);
+  if (!project || !artist) return { ok: false, error: '找不到原企划或艺人' };
+  const bonus = deluxe.bonusTracks ?? [];
+  const used = deluxe.deluxeRemixSingles ?? [];
+  const maxN = Math.max(1, bonus.length);
+  if (used.length >= maxN) return { ok: false, error: '这张豪华版的曲目已经全部衍生过混音单曲了' };
+  const idx = bonusIndex != null && bonusIndex >= 0 && bonusIndex < bonus.length ? bonusIndex : used.length % maxN;
+  const bonusTrack = bonus[idx];
+  const srcTrack = bonusTrack ? project.tracks.find((t) => t.title === bonusTrack.title) : project.tracks[idx % Math.max(1, project.tracks.length)];
+  const sourceTitle = bonusTrack?.title ?? srcTrack?.title ?? project.tracks[0]?.title ?? deluxe.title;
+  const baseQ = srcTrack?.quality ?? 72;
+  const baseH = srcTrack?.hook ?? 72;
+  const dj = DJ_COLLABS[(s.date.absWeek + idx + sourceTitle.length) % DJ_COLLABS.length];
+  const style = dj.styles[(idx + s.date.absWeek + sourceTitle.length) % dj.styles.length];
+  const scale = dollarScale(s.date.year);
+  const cost = Math.round((djFee(s, dj) + 3200 * scale) / 50) * 50;
+  if (s.label.cash < cost) return { ok: false, error: `现金不足：制作混音单曲需要 $${cost.toLocaleString()}` };
+  const djMatch = dj.genres.includes(deluxe.genre) || dj.genres.includes(project.genre);
+  const q = Math.round(clamp(baseQ * 0.84 + dj.skill * 2.2 * (djMatch ? 1.15 : 0.7) + rng.range(-3, 4), 20, 98));
+  const h = Math.round(clamp(baseH * 0.84 + dj.skill * 1.7 * (djMatch ? 1.12 : 0.75) + rng.range(-2, 4), 20, 98));
+  s.label.cash -= cost; s.label.totalCosts += cost;
+  const title = `${sourceTitle} (${dj.name} ${style})`;
+  const track: Track = {
+    id: `tk${s.seq++}`, title, trackNo: 1, quality: q, hook: h,
+    durationSec: Math.round((bonusTrack?.durationSec ?? srcTrack?.durationSec ?? 210) * (style.includes('Extended') || style.includes('12"') || style.includes('Club') ? rng.range(1.25, 1.55) : rng.range(0.9, 1.1))),
+    note: `🎛️ 豪华版《${deluxe.title}》衍生混音单曲：由 ${dj.name}（${dj.title}）操刀 ${style}，重混自《${sourceTitle}》${djMatch ? '' : '（DJ 非擅长曲风）'}。`,
+    genre: deluxe.genre, producerId: s.producers[0]?.id ?? '', producerName: dj.name, spark: '豪华版混音单曲', sparkTier: 0,
+    sparkNote: `豪华版附加曲目的独立混音版本：${style}，${dj.name} 招牌律动。`, isRemixVersion: true, remixStyle: style, addedAbsWeek: s.date.absWeek,
+  };
+  const newProj: Project = {
+    id: `pr${s.seq++}`, artistId: artist.id, title, type: 'single', genre: deluxe.genre, theme: '',
+    cover: { ...deluxe.cover, palette: (deluxe.cover.palette + 4) % 16 }, status: 'finished',
+    createdAbsWeek: s.date.absWeek, createdYear: s.date.year, weeksTotal: 0, weeksLeft: 0, progress: 100,
+    producerId: s.producers[0]?.id ?? '', studioTier: 0, ghostWriter: false, approach: 'standard',
+    explicitPlan: deluxe.explicitLevel ?? 'clean', cohesion: undefined, funnel: 0, weeklyCost: 0, totalCost: cost, energyDrain: 0,
+    notes: [{ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `🎛️ 从豪华版《${deluxe.title}》的《${sourceTitle}》衍生出混音单曲《${title}》（${dj.name} ${style}，制作费 $${cost.toLocaleString()}）。` }],
+    trackCount: 1, tracks: [track], finishedAbsWeek: s.date.absWeek, mastered: true, preHype: 8,
+    autoRelease: false, preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
+  };
+  s.projects.push(newProj);
+  const year = s.date.year;
+  const formats = defaultFormats(s, 'single', year);
+  const rel = baseRelease(s, 'single', {
+    artistId: artist.id, projectId: newProj.id, trackIds: [track.id], title, genre: deluxe.genre,
+    formats, prices: defaultPricesForFormats(formats, year, 1), streaming: year >= 2013, salesPlan: 'wide', onSale: true,
+    cover: newProj.cover, isHoliday: false, singleRole: 'standalone', certMult: 1,
+    explicitLevel: deluxe.explicitLevel ?? 'clean', overseasRegions: deluxe.overseasRegions,
+    campaign: { auto: true, levels: {} },
+  });
+  rel.heat = clamp(rel.heat + 8, 0, 100);
+  rel.radioMomentum = clamp(rel.radioMomentum + 0.12, 0, 1.25);
+  rel.viralBoost = { weeksLeft: 3, streamMult: 1.18, heatBoost: 3, label: '豪华版混音单曲' };
+  rel.salesBoost = { weeksLeft: 2, mult: 1.08, label: '豪华版混音单曲' };
+  track.singleReleaseId = rel.id;
+  newProj.releaseId = rel.id;
+  deluxe.deluxeRemixSingles = [...used, rel.id];
+  s.releases.push(rel);
+  return { ok: true, release: rel, message: `已从豪华版《${deluxe.title}》衍生混音单曲《${title}》（${dj.name} ${style}，花费 $${cost.toLocaleString()}），定档下周发行` };
+}
+
 /* ------------------------------- 精选集 / 厂牌合集 ------------------------------- */
 
 export interface CompilationTrackChoice {
@@ -776,7 +855,19 @@ export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boo
   const artist = s.artists.find((a) => a.id === artistId);
   if (!artist) return { ok: false, reason: '找不到艺人' };
   if (artist.contract.type === 'management') return { ok: false, reason: '经纪约艺人没有唱片发行权' };
-  const tracks = [...releasedTracksForArtist(s, artistId), ...vaultTracksForArtist(s, artistId)];
+  // 精选集曲目池按歌名去重：旧存档里不同企划可能随机出同名曲目（或曲库曲与已发曲同名），精选集不应出现两首同名歌
+  const rawPool = [...releasedTracksForArtist(s, artistId), ...vaultTracksForArtist(s, artistId)];
+  const byTitle = new Map<string, CompilationTrackChoice>();
+  for (const t of rawPool) {
+    const key = t.title.trim().toLowerCase();
+    const prev = byTitle.get(key);
+    if (!prev) { byTitle.set(key, t); continue; }
+    // 同名时保留更有代表性的一首：上过榜（peak 更高）优先，其次已发行（非曲库）优先，再次质量更高
+    const prevScore = (prev.peak != null ? 1000 - prev.peak : 0) + (prev.fromVault ? 0 : 50) + prev.quality * 0.01;
+    const curScore = (t.peak != null ? 1000 - t.peak : 0) + (t.fromVault ? 0 : 50) + t.quality * 0.01;
+    if (curScore > prevScore) byTitle.set(key, t);
+  }
+  const tracks = Array.from(byTitle.values());
   if (tracks.length < 8) return { ok: false, reason: `已发行与曲库可用曲目不足 8 首（目前 ${tracks.length} 首），还不能出精选集` };
   const last = s.releases.find((r) => r.artistId === artistId && r.compilation?.kind === 'greatest');
   if (last && s.date.absWeek - last.releaseAbsWeek < 260) return { ok: false, reason: `距离上一张精选集《${last.title}》不足 5 年（还需 ${Math.ceil((260 - (s.date.absWeek - last.releaseAbsWeek)) / 52)} 年）` };
@@ -791,8 +882,16 @@ export function canCreateLabelComp(s: GameState): { ok: boolean; reason?: string
   const lastArtist = last ? findArtistById(s, last.artistId) : undefined;
   if (last && s.date.absWeek - last.releaseAbsWeek < 104) return { ok: false, reason: `厂牌合集每两年最多发行一张（距离上一张《${last.title}》还需 ${Math.ceil((104 - (s.date.absWeek - last.releaseAbsWeek)) / 52 * 12)} 个月）` };
   void lastArtist;
+  const allRaw: CompilationTrackChoice[] = [];
+  for (const a of withTracks) allRaw.push(...releasedTracksForArtist(s, a.id), ...vaultTracksForArtist(s, a.id));
+  // 厂牌合集：同一艺人的同名曲只保留一首（避免旧存档随机同名曲重复出现在合辑池）
+  const seenKey = new Set<string>();
   const all: CompilationTrackChoice[] = [];
-  for (const a of withTracks) all.push(...releasedTracksForArtist(s, a.id), ...vaultTracksForArtist(s, a.id));
+  for (const t of allRaw) {
+    const key = `${t.artistId}:${t.title.trim().toLowerCase()}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key); all.push(t);
+  }
   const scale = dollarScale(s.date.year);
   return { ok: true, cost: Math.round(14000 * scale / 500) * 500, tracks: all };
 }
@@ -998,6 +1097,13 @@ function albumSinglePromoLift(s: GameState, album: Release, absWeek: number): nu
   let lift = scores[0] * 0.3;
   for (let i = 1; i < Math.min(4, scores.length); i++) lift += scores[i] * (i === 1 ? 0.13 : i === 2 ? 0.07 : 0.04);
   return clamp(lift, 0, 0.48);
+}
+
+/** 公司历史累计销量：取 label.totalUnits 与全部作品累计实销之和的较大值（兼容旧存档此前 label.totalUnits 未累加的情况） */
+export function companyLifetimeUnits(s: GameState): number {
+  let sum = 0;
+  for (const r of s.releases ?? []) sum += r.totalUnits ?? 0;
+  return Math.max(s.label?.totalUnits ?? 0, sum);
 }
 
 export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx): void {
@@ -1552,6 +1658,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   release.totalCost += metrics.manufacturingCost + metrics.promoCost;
   release.totalRoyalties += royaltyCost;
   release.totalUnits += metrics.units;
+  // 公司历史累计销量（用于制造网络升级 / 渠道合约门槛）：与作品累计销量同步累加，修复此前从未写入导致门槛永远显示 0 的问题
+  s.label.totalUnits = (s.label.totalUnits ?? 0) + metrics.units;
   release.totalStreams += metrics.streamsTotal;
   release.totalVideoStreams = (release.totalVideoStreams ?? 0) + metrics.streamsVideo;
   release.totalAirplay = (release.totalAirplay ?? 0) + metrics.airplay;

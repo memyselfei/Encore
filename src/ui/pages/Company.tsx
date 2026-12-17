@@ -7,7 +7,7 @@ import { officeDef, rentFor, upgradeCostFor, staffSlotsUsed, feeFor, BOSS_AGENT_
 import { dollarScale } from '../../game/eras';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
-  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy,
+  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
   sellCatalogAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction,
 } from '../../game/actions';
 import { acquisitionTargets } from '../../game/acquisition';
@@ -220,8 +220,8 @@ function OfficeTab() {
             { label: '厂牌声望达到 16（可创立子厂牌）', done: s.label.fame >= 16 },
             { label: '签下 3 组艺人', done: s.artists.length >= 3 || s.alumni.length + s.artists.length >= 3 },
             { label: '发行第一张作品', done: s.releases.some((r) => r.launched) },
-            { label: '拿到首支冠军单曲', done: s.records.no1Singles.length > 0 },
-            { label: '拿到首张冠军专辑', done: s.records.no1Albums.length > 0 },
+            { label: '拿到首支冠军单曲', done: (s.records.no1SinglesTotal ?? s.records.no1Singles.length) > 0 },
+            { label: '拿到首张冠军专辑', done: (s.records.no1AlbumsTotal ?? s.records.no1Albums.length) > 0 },
             { label: '累计获得 10 首 Top 10 单曲', done: s.records.top10Singles >= 10 },
             { label: '公司现金突破 $1,000,000', done: s.label.cash >= 1_000_000 },
             { label: '升级到「唱片大厦」或更高办公室', done: s.officeLevel >= 3 },
@@ -235,7 +235,7 @@ function OfficeTab() {
           <div className="kv">
             <span className="k">累计总收入 / 总成本</span><span className="v">{fmtMoney(s.label.totalRevenue)} / {fmtMoney(s.label.totalCosts)}</span>
             <span className="k">历史总销量</span><span className="v">{fmtNum(s.label.totalUnits)}</span>
-            <span className="k">累计冠军单曲 / 专辑</span><span className="v">{s.records.no1Singles.length} 首 / {s.records.no1Albums.length} 张</span>
+            <span className="k">累计冠军单曲 / 专辑</span><span className="v">{s.records.no1SinglesTotal ?? s.records.no1Singles.length} 首 / {s.records.no1AlbumsTotal ?? s.records.no1Albums.length} 张</span>
             <span className="k">获奖总数</span><span className="v">{s.records.awards.length} 项</span>
           </div>
         </div>
@@ -347,7 +347,31 @@ function StaffTab() {
               <div className="grow">
                 <div className="row wrap" style={{ gap: 6 }}><b>{m.name}</b><span className="chip">{rd.icon} {rd.title}</span><Stars n={m.skill} size={11} /><span className="chip gold">{fmtMoney(m.salary, false)} / 周</span>{m.trait && <span className="chip purple">{m.trait}</span>}{m.specialtyGenre && <span className="chip">擅长 {GENRE_MAP[m.specialtyGenre]?.name}</span>}{m.style && <span className="chip">{m.style}</span>}</div>
                 <div className="tiny muted">{m.bio}</div>
-                {m.role === 'manager' && <div className="tiny muted">名下艺人：{(m.assignedArtistIds ?? []).map((id) => s.artists.find((a) => a.id === id)?.name).filter(Boolean).join('、') || '暂无'}（容量 {m.assignedArtistIds?.length ?? 0}/3）</div>}
+                {m.role === 'manager' && (() => {
+                  const assigned = (m.assignedArtistIds ?? []).map((id) => s.artists.find((a) => a.id === id)).filter(Boolean) as typeof s.artists;
+                  const cap = m.capacity ?? 3;
+                  const full = assigned.length >= cap;
+                  return (
+                    <div style={{ marginTop: 5 }}>
+                      <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+                        <span className="tiny muted">名下艺人（{assigned.length}/{cap}）：</span>
+                        {assigned.length === 0 && <span className="tiny muted">暂未分配——在右侧选择艺人即可让 TA 带人</span>}
+                        {assigned.map((a) => <span key={a.id} className="chip">{a.name}</span>)}
+                      </div>
+                      <div className="row wrap" style={{ gap: 5, alignItems: 'center', marginTop: 4 }}>
+                        <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 280 }} value="" disabled={full || !m.enabled} onChange={(e) => { const aid = e.target.value; if (!aid) return; reportResult(perform((d) => assignAgent(d, aid, m.id))); }}>
+                          <option value="">{full ? '已满 3 组' : !m.enabled ? '员工已停用' : '＋ 分配一位艺人和 TA 绑定…'}</option>
+                          {s.artists.map((a) => {
+                            const cur = a.agentId === m.id;
+                            const other = a.agentId && !cur ? s.staff.find((x) => x.id === a.agentId)?.name : null;
+                            return <option key={a.id} value={a.id} disabled={cur}>{a.name}{cur ? '（已绑定）' : other ? `（现由 ${other} 负责，将转给 TA）` : '（现由老板直管）'}</option>;
+                          })}
+                        </select>
+                        <span className="tiny muted">分配后 TA 会按艺人方针照料日常、情绪/健康事件与续约（需开启经纪人权责/托管）；在「旗下艺人 → 艺人档案 → 概览与经营 → 经纪人 / 厂牌」也可改。</span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
               <label className="row small" style={{ gap: 4, cursor: 'pointer' }}><input type="checkbox" checked={m.enabled} onChange={(e) => perform((d) => toggleStaffEnabled(d, m.id, e.target.checked))} /> 启用</label>
               <button className="btn small ghost" onClick={() => { if (confirm(`确定解雇 ${m.name} 吗？将支付 2 周薪资作为遣散费。`)) reportResult(perform((d) => fireStaffAction(d, m.id))); }}>解雇</button>
@@ -524,7 +548,7 @@ function AutoTab() {
   const scale = dollarScale(s.date.year);
   const set = (patch: Partial<typeof a>) => perform((d) => setAutomation(d, patch as any));
   const roles = ROLES.filter((r) => r.id !== 'head');
-  const onCount = [a.managerEnabled, a.bookingEnabled, a.promoEnabled, a.productionEnabled, a.releaseEnabled, a.financeEnabled].filter(Boolean).length;
+  const onCount = [a.managerEnabled, a.bookingEnabled, a.liveEnabled, a.promoEnabled, a.productionEnabled, a.releaseEnabled, a.financeEnabled].filter(Boolean).length;
   const budget = a.weeklyPromoBudget;
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -540,17 +564,18 @@ function AutoTab() {
 
       <div className="grid g2">
         <div className="card">
-          <div className="card-title">权责开关（已开启 {onCount} / 6）· 有对应主管在岗时由主管执行，空缺时可托管代管</div>
+          <div className="card-title">权责开关（已开启 {onCount} / 7）· 有对应主管在岗时由主管执行，空缺时可托管代管</div>
           {[
             ['managerEnabled', '🧑‍💼 经纪人：艺人日常排期与身心照料', '按艺人方针自动安排休整 / 创作 / 排练 / 宣传，化解情绪与健康类事件，降低压力累积。'],
-            ['bookingEnabled', '🤵 商务经纪：自动接洽商务通告', '按最低周报酬门槛自动筛选并接下报酬达标的商务通告（仅全合约/经纪约艺人）；开启自动巡演时安排巡演。'],
+            ['bookingEnabled', '🤵 商务经纪：自动接洽商务通告', '按最低周报酬门槛自动筛选并接下报酬达标的商务通告（仅全合约/经纪约艺人）。'],
+            ['liveEnabled', '🎫 巡演与周边总监：自动巡演与周边运营', '巡演：配合下方「自动巡演」开关，按艺人知名度、粉丝盘与状态挑合适规格场馆筹办巡演；周边：按艺人人气与合约自动上新 / 补货畅销品类。在岗主管每星提升巡演上座约 +2%、周边销量约 +4%。'],
             ['promoEnabled', '📣 宣传主管：自动维护渠道投放', '在每周宣传预算上限内自动维护各渠道投放强度，按年代与打单阶段切换主攻阵地，收尾停投避免无效烧钱。'],
             ['productionEnabled', '🎚️ 规划经理人（制作主管）：为艺人自动立项', '为开启「自动企划」的艺人自动启动新企划：所有支出都是公司的钱，但经理人只拿到每张企划的一笔预算，必须在预算内精打细算挑制作人/录音棚组合——超预算就不开新企划。'],
             ['releaseEnabled', '📅 发行主管：自动排期与长线打单', '为完成的项目自动筹备发行；专辑先打先行曲、择机发专辑、持续打后续单曲；1999–2012 自动采用电台预热择机上架。'],
             ['financeEnabled', '🧮 财务总监：成本优化与现金流预警', '启用财务总监后所有运营与制作/制造成本按技能打折；没有 CFO 时此项仅作提示。'],
           ].map(([k, title, desc]) => {
             const key = k as keyof typeof a;
-            const hasStaff = s.staff.some((x) => x.enabled && ({ managerEnabled: 'manager', bookingEnabled: 'booking', promoEnabled: 'promo', productionEnabled: 'production', releaseEnabled: 'release', financeEnabled: 'finance' } as any)[k as string] === x.role);
+            const hasStaff = s.staff.some((x) => x.enabled && ({ managerEnabled: 'manager', bookingEnabled: 'booking', liveEnabled: 'live', promoEnabled: 'promo', productionEnabled: 'production', releaseEnabled: 'release', financeEnabled: 'finance' } as any)[k as string] === x.role);
             return (
               <div key={k} className="list-row" style={{ alignItems: 'flex-start', opacity: a.masterAutopilot ? 0.85 : 1 }}>
                 <label className="row" style={{ gap: 8, cursor: 'pointer', marginTop: 2 }}><input type="checkbox" checked={!!a[key as keyof typeof a] as any} onChange={(e) => set({ [key]: e.target.checked } as any)} /></label>
@@ -567,7 +592,7 @@ function AutoTab() {
               ['autoRenew', '合约到期自动续约（经纪/主管）', '开启后到期合约在条件允许时自动续约，避免艺人流失。'],
               ['autoFollowUps', '专辑后续单曲长线打单（发行主管）', '专辑发行后自动持续打后续单曲，一张专辑可打 1–2 年。'],
               ['eraAutoMode', '回归企划执行器', '开启后按艺人/企划的回归企划时间表到周自动执行专辑发行日、打单排期、宣传节点与巡演计划。'],
-              ['autoTour', '经纪人/商务经纪自动安排巡演', '艺人知名度与状态合适时自动筹办巡演；回归企划的巡演节点也依赖此开关。'],
+              ['autoTour', '🎫 巡演与周边总监自动安排巡演', '艺人知名度、粉丝盘与状态合适时自动筹办巡演（需上方「巡演与周边」权责开启，空缺时可托管代管）；回归企划的巡演节点也依赖此开关与权责开关。'],
             ].map(([k, title, desc]) => (
               <label key={k} className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'flex-start' }}>
                 <input type="checkbox" checked={!!(a as any)[k]} onChange={(e) => set({ [k]: e.target.checked } as any)} />
@@ -626,7 +651,7 @@ function AutoTab() {
         </div>
       </div>
       <div className="notice">
-        🤖 <b>托管说明</b>：一键托管会强制开启经纪人、商务、宣传、制作、发行、财务、自动续约、后续单曲、回归企划执行器与自动巡演，并把手动方针的艺人改为「均衡发展 + 自动企划」。关闭一键托管不会重置各权责开关，可自由组合（例如只开制作与发行自动排期，宣传与通告亲自操盘）。游戏性上，手动操盘（定制企划、精准投放、特别企划与营销活动、巡演与周边）总能比全托管打得更高。
+        🤖 <b>托管说明</b>：一键托管会强制开启经纪人、商务、巡演与周边、宣传、制作、发行、财务、自动续约、后续单曲、回归企划执行器与自动巡演，并把手动方针的艺人改为「均衡发展 + 自动企划」。关闭一键托管不会重置各权责开关，可自由组合（例如只开制作与发行自动排期，宣传与通告亲自操盘）。游戏性上，手动操盘（定制企划、精准投放、特别企划与营销活动、巡演与周边）总能比全托管打得更高。
       </div>
     </div>
   );

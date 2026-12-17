@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 1.2MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r35**（68 首原创配乐每首时长随机化：1:55–3:15、互不相同，不再固定同一长度；r34 独立页面窗口系统与 r33 的 40 个音效、18 幅年代画卷、启动页/场景插画继续保留），网页资源已同步进 `ios/App/App/public/`）：
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.35.0 (35)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r37**（专辑不预设曲目数 + 曲目越多成本越高、多制作人、混音专辑不选主题/可选单曲混音/多 DJ 合作、单曲预录 Remix 版与豪华版衍生混音单曲、曲目改名与 Feat.、作品概览去整张曲目列表、榜单纪录按作品去重、历史总榜仅前 100、对手加强，以及 r36 的制作时定署名、Maxi Remix、逐场馆巡演排期/录制场、现场 DVD、影像榜、制造升级、补货即停、渠道与全地区累计销量等修复；r35 随机时长 68 首原创配乐与 r34 独立页面窗口继续保留），网页资源已同步进 `ios/App/App/public/`）：
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.37.0 (37)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
