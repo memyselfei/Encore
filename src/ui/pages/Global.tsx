@@ -44,7 +44,7 @@ export function GlobalPage() {
       <div className="page-head">
         <div>
           <h2>🌍 全球市场</h2>
-          <div className="sub">七大市场规则图鉴、听众口味、当地合作/分公司、日本 O 榜 / 韩国 Circle 等地区榜，以及 37 种真实商战打法与「档期正面对撞」；多市场榜单见「榜单中心 → 🌐 多市场榜单」</div>
+          <div className="sub">七大市场规则图鉴、听众口味、当地合作/分公司、日本 O 榜 / 韩国 Circle 等地区榜，以及 44 种真实商战打法与「档期正面对撞」；多市场榜单见「榜单中心 → 🌐 多市场榜单」</div>
         </div>
         <div className="grow" />
         <div className="seg">

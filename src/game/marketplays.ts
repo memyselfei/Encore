@@ -7,7 +7,7 @@
 import type { Artist, GameState, GenreId, Release, RivalRelease } from './types';
 import { clamp, stateRng, type Rng } from './rng';
 import { dollarScale } from './eras';
-import { applySalesBoost, applyStreamBoost, news } from './releases';
+import { applySalesBoost, applyStreamBoost, createSingleRelease, news } from './releases';
 import { addFans } from './artists';
 import { hasPhysicalFormat, japanBaiqiOf } from './regioncharts';
 import { bumpRegionPop, regionTaste, REGIONS } from './global';
@@ -55,7 +55,7 @@ export const MARKET_RULES: MarketRuleProfile[] = [
   {
     id: 'us', name: '美国', flag: '🇺🇸', tagline: '全球最大的英语唱片市场：电台、流媒体、巡演与实体收藏四条腿走路，规则每一次改动都重塑行业。',
     chart: 'Hot 100 将电台、数字销量与流媒体按年代公式折算；Billboard 200 计入纯销 + TEA 10:1 + SEA（2014 起；2018 调整权重、2024 纳入官方 MV 流媒体、2026 单曲榜再改折算）。榜单以 Nielsen/SoundScan 条形码实销（1991 起）为基础。',
-    formulas: '电台是唯一计入 Hot 100 的市场：乡村/ Americana 在乡村电台长销慢热，说唱/陷阱主要吃美国本土，青少年偶像不讨电台 DJ 喜欢。Hot 100 与 Billboard 200 均按真实消费折算，不认“纯粉丝囤货”的无限版本。',
+    formulas: '电台是唯一计入 Hot 100 的市场：乡村/ Americana 在乡村电台长销慢热，说唱/陷阱主要吃美国本土，青少年偶像不讨电台 DJ 喜欢。Hot 100 与 Billboard 200 均按真实消费折算，不认“纯粉丝囤货”的无限版本。ATRL 2025-12 帖确认：2026-01-17 起 Billboard 200 消费单位 = 1,000 付费 / 2,500 广告或视频流（此前 1,250/3,750），Hot 100 付费:广告流权重比从 1:3 收窄到 1:2.5；社区担忧“流媒体更重后纯销专辑更快暴跌、圣诞/精选更占便宜”。',
     buying: '1970s 黑胶/卡带 → 1980s 卡带+MTV → 1991 SoundScan 后 CD 黄金期（1999 峰值）→ 2000s 数字下载/iTunes → 2010s 流媒体 + 彩胶复兴 → 2020s 流媒体主导、黑胶与多版本实体成为超级粉丝收藏品。',
     taste: '美国是潮流策源地：摇滚、R&B/灵魂、嘻哈、乡村、流行轮番主导；00s R&B/嘻哈鼎盛，10s 流媒体与乡村回流，20s 拉丁/雷鬼与乡村持续走强。乡村有独立且忠诚的电台/卖场体系；嘻哈在流媒体和城市电台强。',
     promo: '① 电台格式集中投放（Top 40 / Country / Urban / Rock / AC / AAA）是核心，但付费换播（payola）违法；② 电视现场首秀（SNL、深夜秀、颁奖礼）；③ 电影/广告/游戏同步与原声带；④ 流媒体歌单/TikTok 挑战；⑤ 巡演与周边；⑥ 实体零售独家（Target/Walmart/独立店彩胶）。',
@@ -86,7 +86,7 @@ export const MARKET_RULES: MarketRuleProfile[] = [
       { label: '2000s', text: '电视选秀（Pop Idol/X Factor）与下载崛起；单曲榜日益首周化；Top of the Pops 2006 停播。' },
       { label: '2010s–2020s', text: '2014 音频流计入单曲榜、ACR 启用；彩胶复兴、Record Store Day；圣诞冠军成社交媒体年度事件（LadBaby 2018–2022 五连冠）。' },
     ],
-    community: 'ATRL Charts & Sales 的 UK Charts 周贴与 Base 讨论：数据党会逐周追踪“专辑榜前两首热单被中立化”如何影响专辑走势、ACR 触发后的名次骤降、以及圣诞冠军赔率；Reddit r/popheads《Everything you need to know about the UK Charts》科普帖、r/LetsTalkMusic 圣诞冠军讨论、Official Charts 官方榜单战回顾（Blur vs Oasis 销售 559k vs 550k 累计）、whynow 对 1995 年战役的复盘。',
+    community: 'ATRL Charts & Sales 的 UK Charts 周贴与 Base 讨论：数据党会逐周追踪“专辑榜前两首热单被中立化”如何影响专辑走势、ACR 触发后的名次骤降、以及圣诞冠军赔率；例如 Lady Gaga《MAYHEM》17 周离开英国专辑榜时，粉丝直接指出“UK 榜不计前两首热单，一首 Bruno 合作热单撑不起整张专辑”，另一帖则总结“One or two songs doing heavy lifting do not a successful album make”。Reddit r/popheads《Everything you need to know about the UK Charts》科普帖、r/LetsTalkMusic 圣诞冠军讨论、Official Charts 官方榜单战回顾（Blur vs Oasis 销售 559k vs 550k 累计）、whynow 对 1995 年战役的复盘。',
   },
   {
     id: 'europe', name: '欧洲大陆', flag: '🇪🇺', tagline: '不是一个单一市场：多语言、多电视体系、音乐节与欧视大赛把“本地化”变成核心能力。',
@@ -225,6 +225,12 @@ export const MARKET_RESEARCH_SOURCES: { label: string; url: string; note: string
   { label: 'ATRL：同日狙击/多版本牵制对手讨论（Taylor/Olivia）', url: 'https://atrl.net/forums/topic/536281-fantano-on-taylorolivia-shes-taking-a-nicki-minaj-approach-to-the-new-generation/', note: '同日发片/突然加推版本抢对手注意力' },
   { label: 'Official UK Album Chart Rules（2023）：前两首热单中立化', url: 'https://www.officialcharts.com/sites/default/files/legacy_images/media/663227/official-uk-album-chart-rules-january-2023.pdf', note: 'Top 2 streamed tracks neutralised to average of next 14' },
   { label: 'Billboard：2025 新规与 2026 流媒体权重调整', url: 'https://www.billboard.com/pro/billboard-charts-add-more-weight-on-demand-streaming-2026/', note: '2026 流媒体折算权重上调，更多消费量来自点播流媒体' },
+  { label: 'ATRL：Billboard changes the Hot 100 and B200 formula（2026 新折算逐条解读）', url: 'https://atrl.net/forums/topic/521382-billboard-changes-the-hot-100-and-b200-formula-gives-more-weight-to-streaming/', note: '2026-01-17 起 B200 消费单位 = 1,000 付费 / 2,500 广告或视频流；Hot 100 付费:广告比由 1:3 收窄至 1:2.5；社区争论“流媒体更重后纯销专辑更快暴跌、圣诞/精选更占便宜”' },
+  { label: 'ATRL：UK chart rule of excluding top 2 streamed songs（粉丝数据党实录）', url: 'https://atrl.net/forums/topic/509556-what-do-you-think-of-uks-chart-rule-of-excluding-top-2-streamed-songs-from-an-album/', note: '“One or two songs doing heavy lifting do not a successful album make”；前两首热单被排除，迫使专辑靠 3 首以上曲目深度' },
+  { label: 'ATRL：Lady Gaga MAYHEM 17 周离开英国专辑榜', url: 'https://atrl.net/forums/topic/509548-lady-gagas-mayhem-departs-the-uk-albums-charts-after-only-17-weeks/', note: '粉丝以“UK 榜不计前两首热单”解释专辑走势：一首 Bruno 合作热单撑不起英国专辑榜' },
+  { label: 'ATRL：Should Billboard ban variants?（第 2 页数据党盘点）', url: 'https://atrl.net/forums/topic/516280-should-billboard-ban-variants/page/2/', note: 'The Weeknd 80+、Gaga 23、Billie 20、Olivia 22 个版本；“2–3 个版本刚好，超过就是制造 FOMO”；24 小时限时版连发 57 次被批不道德' },
+  { label: 'ATRL：The rules are changing, what is your fave\'s SPV?（SPV 公式与讨论）', url: 'https://atrl.net/forums/topic/500604-the-rules-are-changing-what-is-your-faves-spv/', note: 'SPV = 总销量 ÷ 版本数；100 万张 ÷ 10 版本 = 10 万；标准版 + 豪华版算 2 个版本；结论：版本越少 SPV 越高' },
+  { label: 'ATRL：The ULTIMATE Diva Rate: Japan Edition（第 10 页：First Love 与 DISTANCE）', url: 'https://atrl.net/forums/topic/511188-the-ultimate-diva-rate-japan-edition/page/10/', note: '宇多田《First Love》原定单曲停在三单，因歌迷呼声在专辑后补发同名曲大爆；DISTANCE vs A BEST 25 年后仍被讨论' },
 ];
 
 /* ---------------------------------- 商战手段定义 ---------------------------------- */
@@ -246,6 +252,8 @@ export interface MarketPlayDef {
   pendingOnly?: boolean;
   maxAgeWeeks?: number;
   cooldownWeeks?: number; // 公司级冷却（同一打法两次之间的最小周数）
+  repeatable?: boolean;   // 同一作品可重复使用（r41：专辑后追加单曲最多 3 次，每次费用 +35%）
+  maxUses?: number;
   summary: string;
   effect: string;
   example: string;
@@ -575,7 +583,71 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     example: '1995 英国 Blur《Country House》对 Oasis《Roll With It》同周发行，双方都成国民话题；2001 日本滨崎步《A BEST》对宇多田光《Distance》同日对撞，两作首周均破 287 万、累计均破 429 万——对撞把市场蛋糕做大了。',
     caution: '需在待发行或上线首周内启动；会显著增强对手，若实力差距过大可能沦为陪跑（落败仍有一定长尾）。公司级冷却 4 周。',
   },
+
+  /* ---------- r41 追加：二轮论坛/ATRL 深度调研落地 ---------- */
+  {
+    id: 'jp_kohaku', market: 'japan', name: 'NHK 红白歌会出场', icon: '🎍', fromYear: 1953, costBase: 18000,
+    kinds: ['single', 'album'], maxAgeWeeks: 8, cooldownWeeks: 36,
+    summary: '争取登上 NHK 除夕国民节目《红白歌会》：当年热门歌手/曲目在年末压轴露脸，带动年初唱片与巡演号召力。',
+    effect: '日本实销 ×1.35（4 周）、流媒体 ×1.20（4 周）、热度 +14、日本卖气 +8、公众口碑 +2、粉圈口碑 +1.5、粉丝 +2.5%。',
+    example: '《NHK 红白歌会》1953 年开播，是日本除夕夜全民节目；能出场意味着“今年红过”，对年初实体销售、精选长卖与巡演抽票号召力都是强背书。',
+    caution: '每年第 34 周后的年末选拔期才能启动；公司冷却 36 周；作品需在年内保持热度（发行 8 周内或待发行）。',
+  },
+  {
+    id: 'uk_album_depth', market: 'uk', name: '专辑深度战：多首曲目同步打单', icon: '📀', fromYear: 1970, costBase: 12000,
+    kinds: ['album'], maxAgeWeeks: 12,
+    summary: '针对英国专辑榜把流媒体最高的前 2 首歌“中立化”的规则：不靠一首超级热单硬扛整张专辑，而是让 3 首以上曲目同时进电台/流媒体/单曲榜，用专辑整体深度取胜。',
+    effect: '英国实销 ×1.28（4 周）、流媒体 ×1.18（4 周）、专辑销量 boost ×1.08（2 周）、热度 +8、粉圈口碑 +1。',
+    example: 'ATRL 的 UK 榜讨论帖里，粉丝与数据党指出：英国专辑榜不把前两首热单的全额流媒体算进专辑，所以“一发屋单曲”撑不起专辑榜，愿意持续打多首单曲的艺人反而更占优——“One or two songs doing heavy lifting do not a successful album make”。',
+    caution: '仅限发行 12 周内的非精选/非特别版专辑，且同一企划此前已有至少 2 首已上线单曲（连同本作形成 3 首以上曲目深度）。',
+  },
+  {
+    id: 'us_festival_headline', market: 'us', name: '美国音乐节压轴（Coachella / Lollapalooza / Bonnaroo）', icon: '🎡', fromYear: 1999, costBase: 22000,
+    kinds: ['single', 'album'], minFame: 35, maxAgeWeeks: 4, cooldownWeeks: 10,
+    summary: '登上 Coachella、Lollapalooza、Bonnaroo 等美国大型音乐节压轴/主舞台，靠现场直播、乐评口碑与社媒切片把新作推成文化事件。',
+    effect: '全球流媒体 ×1.28（3 周）、销量 boost ×1.15（3 周）、热度 +14、话题 +10、粉丝 +3%、死忠 +2%。',
+    example: '1999 年 Coachella 创办后，美国音乐节成为新专辑/新形象的首秀场：压轴舞台的直播与短视频切片能带来数周流媒体与实体长尾；对另类/独立/嘻哈/EDM/流行都有效。',
+    caution: '需要艺人知名度 ≥35；公司冷却 10 周；发行 4 周内或待发行。',
+  },
+  {
+    id: 'us_d2c_exclusive', market: 'us', name: '官网 D2C 独家预售（签名 / 限量编号 / 官网直营）', icon: '🛒', fromYear: 2004, costBase: 9000,
+    kinds: ['album'], requiresPhysical: true, maxAgeWeeks: 4, cooldownWeeks: 6,
+    summary: '在官网直营店推出签名版、限量编号版与官网独家预售，吃死忠粉溢价；2025 年后按 Billboard 新规操作（D2C 数字专辑须兑换且最低 $7.99、限 4 个 D2C 独家数字版、首周中途不得加推）。',
+    effect: '开启官网直营 webStore、签名版 signedEdition 与限量编号 limitedEdition 三项配置：销量 boost ×1.20（2 周）、粉圈口碑 +2、死忠 +5%、热度 +6。',
+    example: '2000 年代官网 D2C 与签名限量版成为死忠粉抢购阵地；2025 年 Billboard 新规打击“首周中途突然加推 D2C 独家数字版”后，合规的实体签名/限量编号与提前开放的官网预售反而更受重视。',
+    caution: '需要带实体格式的专辑；若三项 D2C 配置都已开启则无需重复使用；公司冷却 6 周。',
+  },
+  {
+    id: 'latam_portuguese_version', market: 'latam', name: '巴西葡语版（葡萄牙语重录 / 本地封面）', icon: '🇧🇷', fromYear: 1970, costBase: 11000,
+    kinds: ['single', 'album'], maxAgeWeeks: 4,
+    genres: ['latin', 'reggaeton', 'pop', 'rock', 'folk', 'reggae', 'soul', 'funk', 'disco', 'edm', 'hiphop', 'rnb'],
+    summary: '拉美不是单一市场：巴西讲葡萄牙语且占拉美人口/流媒体大盘极大。为巴西重录葡语版、换本地封面并主攻巴西电台/流媒体/电视。',
+    effect: '拉美实销 ×1.28（4 周）、流媒体 ×1.25（4 周）、拉美欢迎度 +2、热度 +6、粉圈口碑 +1。',
+    example: 'Orphiq 拉美市场指南与行业报告都强调：墨西哥讲西语、巴西讲葡语、加勒比偏好雷鬼顿——把拉美当“一个西语市场”会错失巴西；葡语重录/本地化是打进巴西的标准动作。',
+    caution: '适合拉丁/雷鬼顿/流行/摇滚/民谣/雷鬼/R&B 等；发行 4 周内或待发行。',
+  },
+  {
+    id: 'global_album_cut', market: 'global', name: '专辑后追加单曲 / 粉丝呼声曲', icon: '🎯', fromYear: 1960, costBase: 9000,
+    kinds: ['album'], maxAgeWeeks: 26, cooldownWeeks: 2, repeatable: true, maxUses: 3,
+    summary: '专辑发行后根据市场与歌迷反馈，从尚未打单的曲目里挑出 hook+质量最高的一首追加发行单曲：可接棒表现不佳的主打（Havana 式临阵换主打），也可延续专辑生命周期（宇多田《First Love》发片后应歌迷呼声补发同名曲）。',
+    effect: '立即从该专辑未打单曲目中选出最优曲目，生成一张待发行单曲：新单曲热度 +20、销量 boost ×1.12（2 周）、流媒体 ×1.30（2 周）；专辑热度 +8、销量 boost ×1.10（3 周）。',
+    example: 'ATRL 的“promotional strategy that changed”帖里，Camila Cabello 原定推《Inside Out》，看到《Havana》先爆红后临阵改推《Havana》成为全球热单；ATRL 日本女歌手 rate 也提到宇多田《First Love》原定单曲停在两首，因歌迷呼声在专辑后补发同名曲而大爆。',
+    caution: '目标为正式发行 26 周内的非精选/非特别版专辑，且企划里仍有未作为单曲发行过的曲目；公司冷却 2 周。',
+  },
+  {
+    id: 'global_rsd_vinyl', market: 'global', name: 'Record Store Day 独立店彩胶限定', icon: '💽', fromYear: 2008, costBase: 8000,
+    kinds: ['single', 'album'], requiresPhysical: true, maxAgeWeeks: 4, cooldownWeeks: 4,
+    summary: '为 Record Store Day 制作独立唱片店限定的彩胶/7 寸单曲（编号、独立店独家 B 面或特殊包装），把实体收藏文化与独立店客流变成首周销量。',
+    effect: '销量 boost ×1.12（2 周）、英国/欧洲/澳新实销 ×1.12（2 周）、粉圈口碑 +1.5、热度 +6。',
+    example: 'Record Store Day 2007 年从美国独立店发起、2008 年扩展到英国等地；限量彩胶与独立店独家成为流媒体时代实体复兴与超级粉丝收藏的重要节日，也是 ATRL 讨论“多版本/Vinyl variants”时少数被普遍认可的实体玩法。',
+    caution: '需要实体格式；非精选/非特别版；公司冷却 4 周。',
+  },
 ];
+
+/** 版本类打法：组合/重复使用可能触发「版本通胀（SPV 过低）」争议（来自 ATRL 多版本讨论） */
+export const VARIANT_PLAY_IDS = new Set<string>([
+  'jp_multi_edition', 'kr_photocard', 'uk_physical_formats', 'us_vinyl_variants', 'us_fan_pack', 'us_d2c_exclusive', 'global_rsd_vinyl',
+]);
 
 export const MARKET_PLAY_MAP: Record<string, MarketPlayDef> = Object.fromEntries(MARKET_PLAYS.map((p) => [p.id, p]));
 
@@ -593,6 +665,7 @@ export interface MarketPlayHistory {
   cost: number;
   summary: string;
   outcome?: string;
+  variantBacklash?: boolean; // r41：是否触发版本通胀/SPV 过低争议
 }
 
 export interface MarketMatchup {
@@ -699,6 +772,19 @@ function extraRequirement(s: GameState, rel: Release, artist: Artist, def: Marke
   if (def.id === 'uk_physical_formats' && (rel.regionEditions?.uk?.coverVariants ?? 1) >= 3) return '本作已经配置过英国三格式实体';
   if (def.id === 'jp_best_of_showdown' && !hasPhysicalFormat(rel)) return '精选正撞需要带日本实体版（CD 等）的精选集，才能在 Oricon 引爆';
   if (def.id === 'uk_christmas_number_one' && !(s.date.week >= 40 || rel.isHoliday)) return '圣诞冠军冲刺需在每年第 40 周后启动（或发行节日主题单曲）';
+  if (def.id === 'jp_kohaku' && s.date.week < 34) return '红白歌会出场只能在每年第 34 周后的年末选拔期启动';
+  if (def.id === 'us_d2c_exclusive' && rel.webStore && rel.signedEdition && rel.limitedEdition) return '本作已开启全部官网 D2C 配置（直营/签名/限量），无需重复使用';
+  if (def.id === 'uk_album_depth') {
+    const priorSingles = s.releases.filter((r) => r.kind === 'single' && r.projectId === rel.projectId && r.launched && r.id !== rel.id).length;
+    if (priorSingles < 2) return `需要同一专辑企划已有至少 2 首已上线单曲（当前 ${priorSingles} 首）：英国专辑榜会中立化前两首热单，必须靠 3 首以上曲目深度打榜`;
+  }
+  if (def.id === 'global_album_cut') {
+    if (!rel.launched) return '需要专辑正式发行后，才能根据市场与歌迷反馈追加单曲';
+    const project = s.projects.find((p) => p.id === rel.projectId);
+    if (!project || !project.tracks.length) return '找不到这张专辑的企划曲目';
+    const unsingled = project.tracks.filter((t) => !t.singleReleaseId && !s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === t.id));
+    if (!unsingled.length) return '这张专辑的所有曲目都已经作为单曲发行过，没有可追加的曲目';
+  }
   if (def.id === 'global_head_to_head' || def.id === 'jp_best_of_showdown') {
     const cands = duelOpponentCandidates(s, rel.kind === 'single' ? 'single' : 'album', 1);
     if (!cands.length) return '当前没有合适的对手新作可对撞（等待对手发片周）';
@@ -722,28 +808,33 @@ export interface MarketPlayStatus {
   cost: number;
   cooldownLeft: number;
   usedBefore: boolean;
+  uses: number;
 }
 
 export function marketPlayStatus(s: GameState, rel: Release, def: MarketPlayDef): MarketPlayStatus {
   const year = s.date.year;
-  const cost = marketPlayCost(def, year);
   const st = ensureMarketPlays(s);
   const cd = playCooldownLeft(s, def);
-  const key = `${rel.id}:${def.id}`;
-  const usedBefore = !!st.used[key];
-  const fail = (reason: string): MarketPlayStatus => ({ ok: false, reason, cost, cooldownLeft: cd, usedBefore });
+  // 可重复打法（r41：专辑后追加单曲最多 3 次）：按已用次数递增费用；其余打法同一作品限一次
+  const repeatUses = def.repeatable ? st.history.filter((h) => h.releaseId === rel.id && h.playId === def.id).length : 0;
+  const priorUses = def.repeatable ? repeatUses : (st.used[`${rel.id}:${def.id}`] ? 1 : 0);
+  const maxUses = def.repeatable ? (def.maxUses ?? 3) : 1;
+  const baseCost = marketPlayCost(def, year);
+  const cost = def.repeatable && priorUses > 0 ? Math.round(baseCost * (1 + priorUses * 0.35) / 100) * 100 : baseCost;
+  const usedBefore = priorUses >= maxUses;
+  const fail = (reason: string): MarketPlayStatus => ({ ok: false, reason, cost, cooldownLeft: cd, usedBefore, uses: priorUses });
   if (def.market !== 'global' && rel.compilation?.kind === 'label') return fail('厂牌合辑请使用合辑发行策略');
   if (s.date.year < def.fromYear) return fail(`${def.fromYear} 年才出现该打法`);
   if (def.toYear && s.date.year > def.toYear) return fail(`${def.toYear} 年后该打法已式微`);
   if (rel.soldCatalog) return fail('曲库已出售，无法再投入宣传');
   const artist = s.artists.find((a) => a.id === rel.artistId);
   if (!artist) return fail('找不到旗下艺人（艺人已离开公司）');
-  if (usedBefore) return fail('本作品已经使用过该打法');
+  if (priorUses >= maxUses) return fail(def.repeatable ? `本作品已追加 ${maxUses} 首单曲（达到上限）` : '本作品已经使用过该打法');
   if (cd > 0) return fail(`公司冷却中（还需 ${cd} 周）`);
   const extra = extraRequirement(s, rel, artist, def);
   if (extra) return fail(extra);
   if (s.label.cash < cost) return fail(`现金不足（需要 $${cost.toLocaleString()}，当前 $${Math.floor(s.label.cash).toLocaleString()}）`);
-  return { ok: true, cost, cooldownLeft: 0, usedBefore };
+  return { ok: true, cost, cooldownLeft: 0, usedBefore, uses: priorUses };
 }
 
 /* ---------------------------------- 执行打法 ---------------------------------- */
@@ -1253,9 +1344,100 @@ function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, d
       news(s, `⚔️ 档期正面对撞开战：${artist.name}${title} 硬碰 ${oppArtist}《${opp.title}》！`, 'good', `两大厂牌把发片日定在同一周，广告牌、电台与社交网络隔空互呛——媒体把这场对决做成全民话题：销量 boost ×1.20（2 周）+ 六大海外市场实销 ×1.15（2 周）、热度 +12，对手声势同步增强 10%。${rel.launched ? '本周榜单已结算对决结果。' : '将于作品发行当周按榜单结算，无论胜负都有对撞红利。'}`, 'player', '⚔️');
       return { message: `档期对撞启动！对手：${oppArtist}《${opp.title}》。销量 ×1.20 + 六海外市场 ×1.15（2 周）；${rel.launched ? '已按本周榜单结算。' : '发行当周结算结果。'}`, outcome: `对撞 ${oppArtist}《${opp.title}》` };
     }
+    /* ---------- r41 追加 ---------- */
+    case 'jp_kohaku': {
+      addRegionBoost(rel, 'japan', 'NHK 红白歌会出场', 1.35, 4, 1.20);
+      rel.heat = clamp(rel.heat + 14, 0, 100);
+      artist.japanBaiqi = clamp(japanBaiqiOf(artist) + 8, 0, 100);
+      artist.publicRep = clamp((artist.publicRep ?? 55) + 2, 0, 100);
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1.5, 0, 100);
+      addFans(artist, 1.025, 0.02, 0.002);
+      news(s, `🎍 ${artist.name} 获邀登上 NHK 红白歌会！`, 'good', `${title} 成为今年红白歌会的出场曲目：除夕夜全国直播让日本年初实体与流媒体一起升温（日本实销 ×1.35、流媒体 ×1.20，4 周），热度 +14、卖气 +8、公众口碑 +2、粉圈口碑 +1.5、粉丝 +2.5%。`, 'player', '🎍');
+      return { message: `红白歌会出场生效：日本实销 ×1.35、流媒体 ×1.20（4 周），热度 +14、卖气 +8、口碑与粉丝上升。`, outcome: '红白歌会出场' };
+    }
+    case 'uk_album_depth': {
+      addRegionBoost(rel, 'uk', '英国专辑深度战', 1.28, 4, 1.18);
+      applySalesBoost(rel, { weeks: 2, mult: 1.08, label: '专辑深度战' });
+      rel.heat = clamp(rel.heat + 8, 0, 100);
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1, 0, 100);
+      news(s, `🇬🇧 ${artist.name}${title} 英国专辑深度战：3 首以上曲目同步打单`, 'good', `针对英国专辑榜“前 2 首热单被中立化”的规则，团队把专辑里 3 首以上曲目同步送进电台、流媒体歌单与单曲宣传，用整体深度而非一首热单撑榜：英国实销 ×1.28、流媒体 ×1.18（4 周），专辑销量 boost ×1.08（2 周）、热度 +8、粉圈口碑 +1。`, 'player', '📀');
+      return { message: `英国专辑深度战生效：英国实销 ×1.28、流媒体 ×1.18（4 周），专辑 boost ×1.08、热度 +8。`, outcome: '专辑深度战' };
+    }
+    case 'us_festival_headline': {
+      applyStreamBoost(rel, { weeks: 3, mult: 1.28, heatBoost: 2, label: '美国音乐节压轴' });
+      applySalesBoost(rel, { weeks: 3, mult: 1.15, label: '美国音乐节压轴' });
+      rel.heat = clamp(rel.heat + 14, 0, 100);
+      artist.buzz = clamp((artist.buzz ?? 25) + 10, 0, 100);
+      addFans(artist, 1.03, 0.02, 0.002);
+      for (const rid of ['uk', 'europe', 'anz']) addRegionBoost(rel, rid, '美国音乐节压轴·海外转播', 1.06, 3, 1.12);
+      news(s, `🎡 ${artist.name} 压轴美国音乐节（Coachella / Lollapalooza / Bonnaroo 级）`, 'good', `${title} 的主舞台压轴演出在直播与短视频平台刷屏：全球流媒体 ×1.28、销量 boost ×1.15（3 周），热度 +14、话题 +10、粉丝 +3%、死忠 +2%；英国/欧洲/澳新转播再添 3 周外溢加成。`, 'player', '🎡');
+      return { message: `美国音乐节压轴生效：全球流媒体 ×1.28、销量 ×1.15（3 周），热度 +14、话题 +10，海外转播加成 3 周。`, outcome: '美国音乐节压轴' };
+    }
+    case 'us_d2c_exclusive': {
+      rel.webStore = true; rel.signedEdition = true; rel.limitedEdition = true;
+      applySalesBoost(rel, { weeks: 2, mult: 1.20, label: '官网 D2C 独家预售' });
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 2, 0, 100);
+      addFans(artist, 1.01, 0.05, 0.001);
+      rel.heat = clamp(rel.heat + 6, 0, 100);
+      news(s, `🛒 ${artist.name}${title} 官网 D2C 独家预售：签名版 + 限量编号版`, 'good', `官网直营 webStore、签名版 signedEdition、限量编号 limitedEdition 三项配置全部开启：销量 boost ×1.20（2 周）、粉圈口碑 +2、死忠 +5%、热度 +6。按 2025 Billboard 新规：D2C 数字专辑须兑换且最低 $7.99、同一专辑最多 4 个 D2C 独家数字版、首周中途不得加推；本作只做提前开放的实体签名/限量与官网预售，合规冲首周。`, 'player', '🛒');
+      return { message: `官网 D2C 独家预售生效：销量 boost ×1.20（2 周）、粉圈口碑 +2、死忠 +5%，并开启官网直营/签名/限量三项配置。`, outcome: '官网 D2C 独家' };
+    }
+    case 'latam_portuguese_version': {
+      addRegionBoost(rel, 'latam', '巴西葡语版', 1.28, 4, 1.25);
+      bumpRegionPop(artist, 'latam', 2);
+      rel.heat = clamp(rel.heat + 6, 0, 100);
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1, 0, 100);
+      news(s, `🇧🇷 ${artist.name}${title} 推出巴西葡语版`, 'good', `针对巴西市场重录葡萄牙语版、换上本地封面并主攻巴西电台/流媒体/电视：拉美实销 ×1.28、流媒体 ×1.25（4 周），拉美欢迎度 +2、热度 +6、粉圈口碑 +1。巴西不是西语市场——把拉美当成一个市场的厂牌会漏掉这里最大的流媒体盘之一。`, 'player', '🇧🇷');
+      return { message: `巴西葡语版生效：拉美实销 ×1.28、流媒体 ×1.25（4 周），拉美欢迎度 +2。`, outcome: '巴西葡语版' };
+    }
+    case 'global_album_cut': {
+      const project = s.projects.find((p) => p.id === rel.projectId);
+      if (!project) return { message: '找不到专辑企划，无法追加单曲' };
+      const unsingled = project.tracks.filter((t) => !t.singleReleaseId && !s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === t.id));
+      if (!unsingled.length) return { message: '没有可追加的未打单曲目' };
+      const best = [...unsingled].sort((a, b) => (b.hook + b.quality) - (a.hook + a.quality))[0];
+      const res = createSingleRelease(s, rng, project.id, best.id, { salesPlan: 'wide', campaignAuto: true });
+      if (!res.ok || !res.release) return { message: `追加单曲失败：${res.error ?? '未知原因'}` };
+      const nr = res.release;
+      nr.heat = Math.max(nr.heat, 20);
+      applySalesBoost(nr, { weeks: 2, mult: 1.12, label: '专辑后追加单曲' });
+      applyStreamBoost(nr, { weeks: 2, mult: 1.30, heatBoost: 0, label: '专辑后追加单曲' });
+      rel.heat = clamp(rel.heat + 8, 0, 100);
+      applySalesBoost(rel, { weeks: 3, mult: 1.10, label: '追加单曲反哺专辑' });
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.8, 0, 100);
+      news(s, `🎯 ${artist.name} 从《${rel.title}》追加单曲《${nr.title}》`, 'good', `团队根据市场与歌迷反馈，从专辑未打单曲目中选出 hook/质量最高的《${nr.title}》追加发行单曲：新单曲待发行，自带热度 20、销量 boost ×1.12（2 周）、流媒体 ×1.30（2 周）；专辑《${rel.title}》热度 +8、销量 boost ×1.10（3 周）。Havana 式临阵换主打 / First Love 式歌迷呼声曲，都可以这样接棒。`, 'player', '🎯');
+      return { message: `追加单曲《${nr.title}》已排入下周发行：热度 20、销量 ×1.12、流媒体 ×1.30（2 周）；专辑热度 +8、销量 ×1.10（3 周）。`, outcome: `追加单曲《${nr.title}》` };
+    }
+    case 'global_rsd_vinyl': {
+      applySalesBoost(rel, { weeks: 2, mult: 1.12, label: 'Record Store Day 独立店彩胶' });
+      for (const rid of ['uk', 'europe', 'anz']) addRegionBoost(rel, rid, 'Record Store Day 独立店彩胶', 1.12, 2, 1.08);
+      artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1.5, 0, 100);
+      rel.heat = clamp(rel.heat + 6, 0, 100);
+      news(s, `💽 ${artist.name}${title} 推出 Record Store Day 独立店彩胶限定`, 'good', `为独立唱片店日制作限量编号彩胶/7 寸（独立店独家 B 面与特殊包装），全球独立店同步发售：销量 boost ×1.12（2 周）、英国/欧洲/澳新实销 ×1.12（2 周）、粉圈口碑 +1.5、热度 +6。`, 'player', '💽');
+      return { message: `Record Store Day 独立店彩胶生效：销量 ×1.12（2 周）、英国/欧洲/澳新实销 ×1.12（2 周）、粉圈口碑 +1.5。`, outcome: 'Record Store Day 彩胶' };
+    }
     default:
       return { message: '该打法暂未实现（请反馈）' };
   }
+}
+
+/** 版本通胀（SPV 过低）检查：来自 ATRL 多版本讨论——同一作品第 2 种版本类打法，或同一艺人 26 周内第 3 种版本（含豪华/特别版）会引发争议 */
+function variantBacklashCheck(s: GameState, rel: Release, artist: Artist, def: MarketPlayDef): { priorRelease: number; artistVariants: number; detail: string } | null {
+  if (!VARIANT_PLAY_IDS.has(def.id)) return null;
+  const st = ensureMarketPlays(s);
+  const cutoff = s.date.absWeek - 26;
+  let priorRelease = 0, priorArtist = 0;
+  for (const h of st.history) {
+    if (!VARIANT_PLAY_IDS.has(h.playId)) continue;
+    if (h.releaseId === rel.id) priorRelease++;
+    if (h.artistId === artist.id && h.absWeek >= cutoff) priorArtist++;
+  }
+  // 标准版 + 豪华/现场/纪念版在 SPV 讨论里也算 2 个版本：该艺人近 26 周内的已发行特别版本也计入版本数
+  const recentEditions = s.releases.filter((r) => r.artistId === artist.id && !!r.editionType && r.launched && s.date.absWeek - r.releaseAbsWeek <= 26).length;
+  const artistVariants = priorArtist + recentEditions;
+  if (priorRelease >= 1) return { priorRelease, artistVariants: artistVariants + 1, detail: `同一作品叠加 ${priorRelease + 1} 种版本类打法` };
+  if (artistVariants >= 2) return { priorRelease, artistVariants: artistVariants + 1, detail: `26 周内该艺人已推出 ${artistVariants + 1} 种版本（含特别版本）` };
+  return null;
 }
 
 /** 玩家操作入口：启动一项市场打法 */
@@ -1268,21 +1450,32 @@ export function applyMarketPlay(d: GameState, releaseId: string, playId: string)
   const status = marketPlayStatus(d, rel, def);
   if (!status.ok) return { ok: false, error: status.reason ?? '当前无法使用该打法' };
   const artist = d.artists.find((a) => a.id === rel.artistId)!;
-  // 成本
+  // 成本（可重复打法按次数递增）
   const cost = status.cost;
   d.label.cash -= cost;
   d.label.totalCosts += cost;
   rel.totalCost += cost;
-  st.used[`${rel.id}:${def.id}`] = { absWeek: d.date.absWeek };
+  const usedKey = def.repeatable ? `${rel.id}:${def.id}#${status.uses + 1}` : `${rel.id}:${def.id}`;
+  st.used[usedKey] = { absWeek: d.date.absWeek };
   if (def.cooldownWeeks) st.cooldowns[def.id] = d.date.absWeek + def.cooldownWeeks;
   const rng = stateRng(d);
   const out = applyPlayEffect(d, rng, rel, artist, def);
-  const summary = out.message || `${def.name} 已启动`;
-  st.used[`${rel.id}:${def.id}`].outcome = out.outcome;
+  let summary = out.message || `${def.name} 已启动`;
+  let outcome = out.outcome;
+  // r41：版本通胀（SPV 过低）争议——在效果结算后追加口碑反噬与新闻
+  const vb = variantBacklashCheck(d, rel, artist, def);
+  if (vb) {
+    artist.fandomRep = clamp((artist.fandomRep ?? 55) - 2, 0, 100);
+    artist.publicRep = clamp((artist.publicRep ?? 55) - 1.5, 0, 100);
+    news(d, `📊 版本通胀争议：${artist.name} 被批“SPV 过低”`, 'info', `${vb.detail}——数据党与歌迷开始用 Sales Per Variant（每版本销量 = 总销量 ÷ 版本数）审视实际需求，批评“靠堆版本冲榜”。粉圈口碑 -2、公众口碑 -1.5。`, 'player', '📊');
+    summary += '（⚠️ 版本通胀 / SPV 过低争议：同一作品多版本或 26 周内版本过多，粉圈口碑 -2、公众口碑 -1.5）';
+    outcome = `${outcome ?? def.name} · 版本通胀争议`;
+  }
+  st.used[usedKey].outcome = outcome;
   st.history.push({
     absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, playId: def.id,
     releaseId: rel.id, title: rel.title, artistId: artist.id, artistName: artist.name,
-    cost, summary, outcome: out.outcome,
+    cost, summary, outcome, variantBacklash: !!vb,
   });
   if (st.history.length > 100) st.history.splice(0, st.history.length - 100);
   if (st.matchups.length > 36) st.matchups.splice(0, st.matchups.length - 36);

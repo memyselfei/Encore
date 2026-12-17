@@ -439,17 +439,25 @@ function trySpecialEtc() {
 /* ---------------- 市场打法与档期对撞（r40）：37 种打法在数十年中全部实际启动，含发行前/首周窗口与对撞结算 ---------------- */
 function tryMarketPlays() {
   const abs = d.date.absWeek;
-  const liveRels = (d.releases as any[]).filter((r) => {
+  // 不预先只保留上线 2 周内：r41 的英国专辑深度战（12 周）、红白（8 周）、追加单曲（26 周）等窗口更长，按各打法 maxAgeWeeks 过滤
+  const allRels = (d.releases as any[]).filter((r) => {
     if (r.soldCatalog || r.category === 'dvd' || r.editionType) return false;
     if (!d.artists.some((a: any) => a.id === r.artistId)) return false;
-    if (r.launched) return r.weeksSinceRelease <= 2;
-    const launchAbs = r.scheduledLaunchAbsWeek ?? (abs + 1);
-    return launchAbs <= abs + 2 && launchAbs >= abs;
+    return true;
   });
   for (const def of MARKET_PLAYS as any[]) {
     const key = 'play:' + def.id;
-    if (covered(key)) continue;
-    let cands = liveRels.filter((r) => {
+    // 「专辑后追加单曲」可重复使用：在「英国专辑深度战」尚未覆盖时，允许持续追加到同一张专辑直到凑够 2 首后续单曲（长线联动验证）
+    const isCut = def.id === 'global_album_cut';
+    const needDepthSetup = isCut && !covered('play:uk_album_depth');
+    if (covered(key) && !needDepthSetup) continue;
+    let cands = allRels.filter((r) => {
+      if (r.launched) {
+        if (r.weeksSinceRelease > (def.maxAgeWeeks ?? 2)) return false;
+      } else {
+        const launchAbs = r.scheduledLaunchAbsWeek ?? (abs + 1);
+        if (!(launchAbs <= abs + 2 && launchAbs >= abs)) return false;
+      }
       if (def.kinds && !def.kinds.includes(r.kind)) return false;
       if (def.requiresPhysical && !hasPhysicalFormat(r as any)) return false;
       if (def.compilationOnly) { if (r.compilation?.kind !== 'greatest') return false; }
@@ -460,7 +468,7 @@ function tryMarketPlays() {
       return true;
     });
     if (!cands.length) continue;
-    if (!throttle(key, 3)) continue;
+    if (!throttle(key, isCut ? 1 : 3)) continue;
     // 轮换选择可用的候选，避免总挑到同一张已用过/条件不满足的作品
     const rel = cands.find((r) => marketPlayStatus(d, r, def).ok) ?? pickRot(key, cands);
     if (!rel) continue;
