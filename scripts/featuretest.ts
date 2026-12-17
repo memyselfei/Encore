@@ -77,7 +77,8 @@ check('Billboard 200 满 200 张', lastA.length === 200, { n: lastA.length });
 const seqOk = (rows: typeof lastS) => rows.every((r, i) => r.pos === i + 1 && (i === 0 || rows[i - 1].points >= r.points)) && new Set(rows.map((r) => r.id)).size === rows.length;
 check('单曲榜名次/点数/ID 单调唯一', seqOk(lastS));
 check('专辑榜名次/点数/ID 单调唯一', seqOk(lastA));
-check('榜单包含虚构补位条目', lastS.some((r) => r.labelId === 'FILLER') && lastA.some((r) => r.labelId === 'FILLER'));
+// r30：对手作品池扩大后 Hot 100 / Billboard 200 尾部由真实对手作品填满（虚构补位只在候选不足时兜底）
+check('榜单尾部为真实作品（不依赖虚构补位）', lastS.length === 100 && lastA.length === 200 && lastS[99]?.labelId !== 'FILLER' && lastA[199]?.labelId !== 'FILLER', { s100: lastS[99]?.title, a200: lastA[199]?.title });
 const refs = listUSWeeks(wrap);
 const archived = refs.find((r) => r.archived);
 if (archived) {

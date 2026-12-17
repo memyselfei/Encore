@@ -134,7 +134,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'saves' }); onNavigate?.(); }}>💾 存档 / 读档</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r29</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r30</div>
       </div>
     </div>
   );

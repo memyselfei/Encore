@@ -2,7 +2,7 @@
 import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan } from './types';
 import { Rng, clamp, evalCurve, round } from './rng';
 import { GENRES, genreFit } from './genres';
-import { refPointScale, genreFitLabel } from './eras';
+import { refPointScale, refsFor, genreFitLabel } from './eras';
 import { holidaySeasonStrengthFor } from './season';
 import { randomCover, randomLook } from './avatar';
 import { genAlbumTitle, genArtistName, genPersonName, genSongTitle } from './names';
@@ -165,14 +165,15 @@ export function initRivals(s: GameState, rng: Rng): void {
     const n = 5 + rng.int(0, 2);
     for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 8));
   }
-  // 初始在榜单曲：70 首处于不同生命阶段
-  for (let i = 0; i < 68; i++) {
-    const rel = makeRivalRelease(s, rng, 'single', { age: rng.int(0, 15) });
+  // 初始在榜作品池：要撑满 Hot 100 与 Billboard 200 的真实尾部（#200 不是 1 张，而是数千张量级），
+  // 所以对手在榜单曲 ~94 首、在榜专辑 ~190 张，处于不同生命阶段，之后每周持续补新作。
+  for (let i = 0; i < 108; i++) {
+    const rel = makeRivalRelease(s, rng, 'single', { age: rng.int(0, 17) });
     rel.noise = rng.range(0.93, 1.07);
     s.rivals.activeSingles.push(rel);
   }
-  for (let i = 0; i < 42; i++) {
-    const rel = makeRivalRelease(s, rng, 'album', { age: rng.int(0, 22) });
+  for (let i = 0; i < 206; i++) {
+    const rel = makeRivalRelease(s, rng, 'album', { age: rng.int(0, 24) });
     rel.noise = rng.range(0.93, 1.07);
     s.rivals.activeAlbums.push(rel);
   }
@@ -192,6 +193,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   const year = s.date.year;
   const week = s.date.week;
   const refScale = refPointScale(year);
+  // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算，
+  // 不再直接用含电台/流媒体的综合点数乘 0.8（那样 1984 年冠军专辑会被高估到 40 万张、2024 年高估到 40 万消费量）
+  const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.45, 0.18, 0.7);
   const labelPrestige = (labelId: string) => s.rivals.labels.find((l) => l.id === labelId)?.prestige ?? 55;
   const singleUsed = new Set<string>(s.rivals.activeSingles.map((r) => r.title));
   const albumUsed = new Set<string>(s.rivals.activeAlbums.map((r) => r.title));
@@ -211,7 +215,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     if (r.ended) { r.points = 8; continue; }
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 609 / 540) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
-      r.points = computeRivalPoints(r, year, week, refScale * (0.94 + labelPrestige(r.labelId) / 600) * 0.8);
+      r.points = computeRivalPoints(r, year, week, refScale * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
+      // 流媒体时代专辑长尾极厚：老专辑靠流媒体仍能排在榜尾（第 200 名也是上万消费量），给尾部一个平台期地板
+      if (year >= 2013) r.points = Math.max(r.points, refsFor(year).album * 0.15);
     } else {
       r.points = refScale * 0.42 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
     }
@@ -225,7 +231,8 @@ export function refreshRivals(s: GameState, rng: Rng): void {
         if (r.age > 400) r.ended = false; // 节日经典永存（仅当季上榜）
         continue;
       }
-      if (r.age >= r.peakWeek + r.decayTau * 4.6 + 2) { r.ended = true; r.points = 0; }
+      // 尾部寿命：在榜末位仍保有约 1–3 千张/份量级的点数（不会出现「第 200 名只卖 1 张」）
+      if (r.age >= r.peakWeek + r.decayTau * 3.8 + 2) { r.ended = true; r.points = 0; }
     }
     // 清理太多已结束作品（保留最近有 run 的）
     const ended = arr.filter((r) => r.ended && !r.isHoliday);
@@ -242,12 +249,14 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   // 3) 生成新作
   const activeSingles = () => s.rivals.activeSingles.filter((r) => !r.ended).length;
   const activeAlbums = () => s.rivals.activeAlbums.filter((r) => !r.ended).length;
-  const targetSingles = year >= 2020 ? 92 : 86;
-  const targetAlbums = year >= 2020 ? 52 : 46;
+  // 候选池略大于榜位（100/200）：每周末位会被挤出主榜并结束，留出余量后尾部仍由真实对手作品构成
+  // Recurrent 规则会定期让一批 20+ 周的对手单曲同时下榜；候选池留足余量，保证 Hot 100 不靠虚构补位填尾
+  const targetSingles = 140;
+  const targetAlbums = 208;
 
   let newSingles: RivalRelease[] = [];
   let guard = 0;
-  while (activeSingles() < targetSingles && guard++ < 14) {
+  while (activeSingles() < targetSingles && guard++ < 44) {
     const rel = makeRivalRelease(s, rng, 'single');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.05);
@@ -255,13 +264,18 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     s.rivals.activeSingles.push(rel);
     newSingles.push(rel);
   }
-  guard = 4;
-  while (activeAlbums() < targetAlbums - 2 && guard-- > 4) {
+  // 对手新专辑持续补货：行业每周都有新专辑发行，维持活跃在榜专辑池（此前 guard 逻辑写错导致新专辑永远不会生成，
+  // 对手专辑池逐年枯竭 → 榜首点数跌到几千、玩家随便一张旧专辑都能长期霸榜，严重失真）
+  let newAlbums: RivalRelease[] = [];
+  guard = 0;
+  while (activeAlbums() < targetAlbums && guard++ < 16) {
     const rel = makeRivalRelease(s, rng, 'album');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.055);
-    rel.points = computeRivalPoints(rel, year, week, refScale * (0.94 + labelPrestige(rel.labelId) / 600) * 0.8);
+    rel.points = computeRivalPoints(rel, year, week, refScale * (0.94 + labelPrestige(rel.labelId) / 600) * albumFactor);
+    if (year >= 2013) rel.points = Math.max(rel.points, refsFor(year).album * 0.15);
     s.rivals.activeAlbums.push(rel);
+    newAlbums.push(rel);
   }
 
   // 4) 节日经典：每年秋末确保对手拥有足够的节日名曲
@@ -292,5 +306,5 @@ export function refreshRivals(s: GameState, rng: Rng): void {
       news(s, `🎙️ ${label?.short ?? '对手厂牌'} 推出 ${artist?.name ?? '神秘歌手'} 新单《${rel.title}》`, 'info', `${label?.name ?? ''} 旗下${artist?.tier === 3 ? '巨星' : '当红'}艺人 ${artist?.name ?? ''} 发布全新单曲《${rel.title}》，来势汹汹。`, 'rival', '📻');
     }
   }
-  void singleUsed; void albumUsed; void newSingles;
+  void singleUsed; void albumUsed; void newSingles; void newAlbums;
 }

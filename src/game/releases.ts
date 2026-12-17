@@ -1061,7 +1061,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const banned = (artist.radioBanWeeks ?? 0) > 0;
   const slowburn = hasTrait(artist, 'slowburn');
   const lastPos = isAlbum ? release.lastAlbumPos : release.lastSinglePos;
-  const chartBoost = lastPos == null ? 1 : lastPos === 1 ? 1.3 : lastPos <= 5 ? 1.2 : lastPos <= 10 ? 1.14 : lastPos <= 20 ? 1.07 : lastPos <= 40 ? 1.03 : 1;
+  const chartBoost = lastPos == null ? 1 : lastPos === 1 ? 1.16 : lastPos <= 5 ? 1.11 : lastPos <= 10 ? 1.07 : lastPos <= 20 ? 1.04 : lastPos <= 40 ? 1.02 : 1;
   const inCycle = !!artist.promoCycle && (artist.promoCycle.anchorReleaseId === release.id || (artist.promoCycle.kind === 'album' && (artist.promoCycle.projectId === release.projectId || (comp?.kind === 'greatest' && artist.promoCycle.projectId === comp.artistIds[0]))));
   const genreSeason = isHoliday ? (1 + 4.0 * Math.pow(season, 1.15)) : (week >= 46 ? 1 + (week - 45) * 0.018 : week <= 2 ? 0.95 : 1);
 
@@ -1195,10 +1195,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const appealIdx = clamp((0.42 * albumHook + 0.58 * albumQuality) / 72, 0.2, 1.65);
     const qualityIdx = clamp(albumQuality / 64, 0.3, 1.6);
     // 流媒体时代专辑磨榜：好专辑衰减更慢（深曲长尾，逆跌回榜）；Remaster/纪念版并入原版后永久获得长尾加成
-    const eraLegs = year >= 2013 ? 0.011 : 0.003;
-    const qualityLegs = clamp((albumQuality - 58) / 100, 0, 0.42) * (year >= 2013 ? 0.034 : 0.012);
+    // 专辑衰减：流媒体时代（2013+）有长尾磨榜；流媒体之前专辑是典型的前置爆发——首周/早期见顶，随后每周约 -8% 左右衰减，
+    // 普通专辑半年左右基本跌出主榜，只有少数高质量经典能靠口碑慢磨（质量加成最高约 +1.3%/周）。
+    const eraLegs = year >= 2013 ? 0.011 : 0;
+    const qualityLegs = clamp((albumQuality - 58) / 100, 0, 0.42) * (year >= 2013 ? 0.034 : 0.03);
     const mergedLegs = (release.versions ?? []).some((v) => v.type === 'remaster' || v.type === 'anniversary') ? 0.008 : 0;
-    const decay = isHoliday ? 1 : Math.pow(0.955 + eraLegs + qualityLegs + mergedLegs + (countryFamily ? 0.006 : 0), Math.min(wk, 260)) * (wk > 2 && year >= 2013 && albumQuality >= 76 && release.category !== 'dvd' ? 1.05 : 1);
+    const decayBase = year >= 2013 ? 0.955 : 0.916;
+    const decay = isHoliday ? 1 : Math.pow(decayBase + eraLegs + qualityLegs + mergedLegs + (countryFamily ? 0.006 : 0), Math.min(wk, 260)) * (wk > 2 && year >= 2013 && albumQuality >= 76 && release.category !== 'dvd' ? 1.05 : 1);
     // 电台 momentum（专辑）
     let target = 0.1 + 0.2 * fameIdx + 0.16 * (release.heat / 100) + cEff.radioPromo + 0.03 * ownedRadio + (inCycle ? 0.03 : 0)
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0007 + (touringNow ? 0.02 : 0) + (statusRadio - 1) * 0.2 + (explicitLv === 'explicit' ? -0.03 : 0)
@@ -1593,10 +1596,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
   // 热度演化（使用上周榜单名次；名次由 charts 步骤回写）
   if (!isHoliday || season > 0.01) {
-    const chartGain = lastPos == null ? 0 : lastPos === 1 ? 12 : lastPos <= 5 ? 8 : lastPos <= 10 ? 6 : lastPos <= 20 ? 3 : lastPos <= 40 ? 1.2 : 0.2;
-    const radioGain = clamp(release.radioMomentum, 0, 1.2) * (year < 2013 ? 2.1 : 0.95);
-    const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.02 : 0) + (hasTrait(artist, 'slowburn') ? 0.01 : 0) + (countryFamily ? 0.03 : 0), 0.7, 0.94);
-    let newHeat = release.heat * retention + cEff.heatGain + chartGain + radioGain + (release.viralBoost?.heatBoost ?? 0) + (inCycle ? 1.6 : 0) + platformDiscovery * 10 + ((artist.buzz ?? 20) - 20) * 0.012 - (fatigueVal > 65 ? 0.6 : 0);
+    // 热度不是永动机：榜单名次只提供有限的热度回流（此前 #1 每周 +12 热度，配合 0.82+ 留存率把热度锁死在 100，
+    // 一旦登顶就永远不掉，新人专辑也能霸榜一年）；同时发行 6 周后新作效应消退、热度留存率逐步下降。
+    const chartGain = lastPos == null ? 0 : lastPos === 1 ? 4 : lastPos <= 5 ? 2.6 : lastPos <= 10 ? 1.8 : lastPos <= 20 ? 0.9 : lastPos <= 40 ? 0.3 : 0;
+    const radioGain = clamp(release.radioMomentum, 0, 1.2) * (year < 2013 ? 1.7 : 0.85);
+    const ageHeatFade = Math.min(0.11, Math.max(0, wk - 6) * 0.0028);
+    const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.015 : 0) + (hasTrait(artist, 'slowburn') ? 0.01 : 0) + (countryFamily ? 0.03 : 0) - ageHeatFade, 0.6, 0.94);
+    let newHeat = release.heat * retention + cEff.heatGain + chartGain + radioGain + (release.viralBoost?.heatBoost ?? 0) + (inCycle ? 0.9 : 0) + platformDiscovery * 10 + ((artist.buzz ?? 20) - 20) * 0.012 - (fatigueVal > 65 ? 0.6 : 0);
     if (wk === 0 && rev && rev.mediaScore >= 78) newHeat += 3;
     if (release.reissueGlow) newHeat += 5;
     release.heat = clamp(newHeat, 0, 100);

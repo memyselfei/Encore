@@ -25,7 +25,10 @@ function rowLabel(s: GameState, release: Release, artistName: string, artistId?:
 }
 
 function metricsForRivalSingle(r: RivalRelease, year: number) {
-  const d = deriveMetricsFromPoints(r.points, year, r.isHoliday ? { ...r.skew, airplay: r.skew.airplay * 0.9, streams: r.skew.streams * 1.15, video: r.skew.video * 1.2 } : r.skew);
+  // 现实里 Hot 100 的销量随名次下滑比电台快得多：对手单曲的销量权重减半、电台权重略升，
+  // 避免把冠军单曲显示成一发行就卖 20–26 万张（现实 80 年代冠军单曲周销约 8–15 万张）
+  const baseSkew = { ...r.skew, sales: r.skew.sales * 0.55, airplay: r.skew.airplay * 1.05 };
+  const d = deriveMetricsFromPoints(r.points, year, r.isHoliday ? { ...baseSkew, airplay: baseSkew.airplay * 0.9, streams: baseSkew.streams * 1.15, video: baseSkew.video * 1.2 } : baseSkew);
   const m = emptyMetrics();
   m.units = d.units;
   m.airplay = d.airplay;

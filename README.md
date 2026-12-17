@@ -149,10 +149,16 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.29.0 (29)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r28 `dist` 已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.30.0 (30)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r28 `dist` 已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`xcode-27` 运行器，Node 24 + Xcode 27 满足 Capacitor 9）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或继续用 PWA 版。
+
+## 2026-12-17 r30：热度/霸榜/榜单尾部现实修复
+- **修复对手新专辑永不生成的 bug（`rivals.ts`）**：此前 `guard = 4; while (activeAlbums() < target && guard-- > 4)` 条件恒为假，新专辑从不补充，对手专辑池逐年枯竭——榜首点数从 40 万跌到几千，玩家一张普通新人专辑都能长期霸榜。现在每周持续补新作（活跃专辑池 ~208、单曲池 ~140），Billboard 200 头尾均为真实对手量级：1984 冠军约 25–35 万张/周、第 200 名约 2 千张；2024 冠军消费量约 15–20 万、第 200 名约 1.5–2 万（流媒体长尾地板）；Hot 100 冠军单曲销量显示回归 8–15 万张级（对手单曲销量权重减半、电台权重略升）。
+- **热度不再永动**：榜单回流热度大幅调低（#1 每周 +12 → +4，其余按名次依次调低），发行 6 周后留存率逐周下降（新作效应消退），并削弱了榜单名次对下周销量的固定加成（#1 ×1.3 → ×1.16）；热度随作品老化自然回落，不会「越老越热」。
+- **专辑衰减回归现实**：流媒体前专辑典型前置爆发（质量 70 左右每周约 -8% 衰减，高质量经典最高约 -7%/周），半年左右滑出主榜；流媒体时代（2013+）保留长尾磨榜。新人专辑不再能靠热度自嗨登顶或长期霸榜——普通新人专辑峰值约在 #140–150、一年内自然淡出；一线艺人专辑可高位竞争但不会锁死冠军一整年。
+- 新增回归 `scripts/r30test.ts`（新人专辑不登顶且衰减、一线专辑冠军周数受限、热度 40 周回落、对手池持续补新作、榜单头尾真实量级）；`featuretest` 更新为校验榜单尾部真实作品。
 
 ## 2026-12-17 r29：全球制造网络与提前攒货、现实销量量级、词曲→制作人、MV 与曲库、现场/混音专辑重做
 - **现实销量校准**：玩家专辑公式大幅提升（专辑是唱片公司收入主力：1984 年头部艺人首周可达 30 万张级、Billboard 200 冠军级；单曲保持较克制）；本地乐坛 7 大市场榜首量级按现实曲线校准（1975 英国/欧洲/日本冠军专辑不再是几千张；1995 日本 Oricon 冠军专辑几十万张级；2020s K-Pop 专辑百万级），并随年代平滑变化。
