@@ -6,6 +6,7 @@ import { GENRE_MAP, trendingGenres } from '../../game/genres';
 import { dismissOnboarding } from '../../game/actions';
 import { CoverArt, StatusBadge, fmtMoney, fmtFans, fmtNum, Sparkline, KPI, CoverArt as Cover } from '../components';
 import { statusOf } from '../../game/status';
+import { playSfx } from '../../audio';
 
 export function DashboardPage() {
   const { state, setPage, openModal, perform, openArtistEra } = useStore();
@@ -67,8 +68,12 @@ export function DashboardPage() {
   for (const r of s.releases) if (!r.launched && r.releaseAbsWeek >= s.date.absWeek && r.releaseAbsWeek <= s.date.absWeek + 12) upcoming.push({ abs: r.releaseAbsWeek, icon: '📀', text: `《${r.title}》即将发行` });
   upcoming.sort((a, b) => a.abs - b.abs);
 
+  const eraDecade = Math.max(1950, Math.min(2020, Math.floor(year / 10) * 10));
   return (
     <div>
+      <div className="dash-era-art" style={{ backgroundImage: `url(./art/era_${eraDecade}.png)` }} title={`${eraDecade}s 年代画卷 · 点击打开音乐播放器与画集`} onClick={() => { playSfx('camera'); openModal({ type: 'music', tab: 'art' }); }}>
+        <div className="dash-era-art-cap"><span className="chip gold">{eraDecade}s 年代画卷</span> <b>{era.name}</b> <span className="tiny">· {era.tagline}</span></div>
+      </div>
       <div className="hero" style={{ background: `linear-gradient(128deg, ${era.theme.heroFrom} 0%, ${era.theme.heroTo} 100%)` }}>
         <svg className="hero-deco" viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#fff" strokeWidth="2" /><circle cx="100" cy="100" r="70" fill="none" stroke="#fff" strokeWidth="1.4" /><circle cx="100" cy="100" r="46" fill="none" stroke="#fff" strokeWidth="1.2" /><circle cx="100" cy="100" r="20" fill="#fff" opacity=".45" /></svg>
         <div className="hero-top">🎼 {s.date.year} 年 · 第 {s.date.week} 周 · {era.name} <span style={{ opacity: .7 }}>| {era.tagline}</span></div>

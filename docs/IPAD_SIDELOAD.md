@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 1.2MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r32**（合约预设与文本清理：移除真实艺人代称），网页资源已同步进 `ios/App/App/public/`）：
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.32.0 (28)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r33**（68 首原创 OST + 40 个音效 + 18 幅年代画卷 + 启动页/场景插画，Windows 版约 2GB），网页资源已同步进 `ios/App/App/public/`）：
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.33.0 (33)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -53,3 +53,4 @@ Apple 的 iOS 应用必须用 macOS + Xcode 的 iOS SDK 编译。Windows 上没�
 - **签名成功但安装失败**：确认 iPad 已开启开发者模式、iPadOS 版本足够（≥15，mini 7 出厂即 18+）、数据线连接正常；Sideloadly 里可勾选「Use Anisette」或换 USB 口重试。
 - **打开后白屏**：先确认 `npm run ios:copy` 已把 `dist/` 复制进 `ios/App/App/public/`；CI 日志里 `cap sync ios` 应显示复制成功。若手动在 Mac 用 Xcode，先在电脑执行 `npm run build:ipad && npx cap sync ios`。
 - **联网 AI 封面无法用**：游戏本体完全离线；只有「🌐 联网生成封面封面」需要网络（Pollinations 接口），失败会自动回退本地智能适配。
+- **关于 r33 原创配乐（约 1.7GB WAV）**：68 首无损配乐体积很大，**不提交进 Git 仓库**（`.gitignore` 忽略 `public/audio/`，避免 GitHub 仓库/推送限制与 Actions 云端构建过重）。因此 **GitHub Actions 云端构建出的 IPA 默认只含 18 幅画卷与全部玩法，不含 WAV 配乐**（音乐播放器会提示「当前构建未包含音频文件」，其他功能不受影响）。完整配乐包含在 Windows 版 `release/Encore-win32-x64/resources/dist/audio/` 与本地 `public/audio/` 中；若要在本机 Xcode 构建带完整配乐的 IPA：先在本机运行 `python scripts/gen-audio.py` 生成 WAV，再 `npm run ios:copy`（Node 24 `cap copy ios`）后打开 Xcode 编译（IPA 会超过 1.5GB，免费 Apple ID 侧载可能耗时较长）。

@@ -1,5 +1,5 @@
 /* 应用主框架：主菜单 / 侧边导航 / 顶栏 / 页面路由 / 弹窗 / 年度总结与时代切换 */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useStore, reportResult, type PageId } from './store';
 import { MainMenu } from './ui/Menu';
 import { Modal, fmtMoney, NewsList } from './ui/components';
@@ -20,6 +20,7 @@ import { WorkPage } from './ui/pages/Work';
 import { JapanPage } from './ui/pages/Japan';
 import { RivalsPage } from './ui/pages/Rivals';
 import { GameModals } from './ui/modals';
+import { useAudio, TRACK_BY_ID, eraBgmGenre, primeAudioUnlock, playSfx } from './audio';
 
 const NAV: { id: PageId; label: string; icon: string; sepBefore?: string }[] = [
   { id: 'dashboard', label: '总览工作台', icon: '🏠' },
@@ -60,7 +61,11 @@ function VinylIcon({ color }: { color?: string }) {
 function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: 'light' | 'dark'; onToggleTheme: () => void }) {
   const { state, advance, advanceAuto } = useStore();
   const [autoN, setAutoN] = useState(4);
+  const auPlaying = useAudio((s) => s.playing);
+  const auTrackId = useAudio((s) => s.trackId);
+  const auMuted = useAudio((s) => s.muted);
   if (!state) return null;
+  const curTrack = TRACK_BY_ID[auTrackId];
   const era = eraForYear(state.date.year);
   const rep = state.finance.lastWeek;
   const pending = state.pendingEvents.length;
@@ -81,6 +86,11 @@ function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: '
         <span className="m2">厂牌声望 · 艺人 {state.artists.length} 组</span>
       </div>
       <div className="top-spacer" />
+      <button className={`music-pill ${auPlaying ? 'on' : ''} ${auMuted ? 'muted' : ''}`} onClick={() => useStore.getState().openModal({ type: 'music' })} title={`原创 OST：${curTrack?.title ?? ''}（${curTrack?.genreName ?? ''}）· 点击打开音乐播放器与年代画集`}>
+        <span className="mp-note">♫</span>
+        {auPlaying ? <span className="eq-mini"><i /><i /><i /></span> : <span className="mp-note" style={{ opacity: .5 }}>♪</span>}
+        <span className="mp-title">{auMuted ? '已静音' : (curTrack?.title ?? '原创 OST')}</span>
+      </button>
       <button className="btn small ghost theme-toggle" onClick={onToggleTheme} title={theme === 'dark' ? '切换到浅色主题' : '切换到夜间模式'}>{theme === 'dark' ? '☀️' : '🌙'}<span className="theme-label">{theme === 'dark' ? '浅色' : '夜间'}</span></button>
       {pending > 0 && (
         <button className="btn small" style={{ background: '#f6dcd4', borderColor: 'rgba(178,58,44,.4)', color: '#9c3620' }} onClick={() => useStore.getState().setPage('inbox')}>
@@ -88,11 +98,11 @@ function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: '
         </button>
       )}
       <div className="adv-group">
-        <button className="btn primary" onClick={advance} title="推进一周（空格键）">▶ 推进 1 周</button>
+        <button className="btn primary" onClick={() => { playSfx('week_tick'); advance(); }} title="推进一周（空格键）">▶ 推进 1 周</button>
         <select className="btn-auto-select" value={autoN} onChange={(e) => setAutoN(Number(e.target.value))} title="连续推进直到事件/年终/换时代自动停下">
           {AUTO_OPTS.map((o) => <option key={o.n} value={o.n}>连续推进 {o.label}</option>)}
         </select>
-        <button className="btn teal" onClick={() => advanceAuto(autoN)}>⏩ 执行</button>
+        <button className="btn teal" onClick={() => { playSfx('week_tick'); advanceAuto(autoN); }}>⏩ 执行</button>
       </div>
     </div>
   );
@@ -132,9 +142,10 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'cheats' }); onNavigate?.(); }}>🧪 作弊模式</button>
         <button className="side-btn" onClick={onToggleTheme}>{theme === 'dark' ? '☀️ 切换浅色主题' : '🌙 切换夜间模式'}</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'saves' }); onNavigate?.(); }}>💾 存档 / 读档</button>
+        <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r32</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-17 · r33</div>
       </div>
     </div>
   );
@@ -274,21 +285,87 @@ function MobileTabBar({ onMore }: { onMore: () => void }) {
   );
 }
 
+/** 开场启动页（每次会话首次进入显示一次；点击任意处或按任意键进入并解锁音频） */
+function SplashGate({ onEnter }: { onEnter: () => void }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') onEnter(); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [onEnter]);
+  return (
+    <div className="splash-gate" style={{ backgroundImage: 'url(./art/splash.png)' }} onClick={onEnter} role="button" aria-label="点击任意处进入金曲年代">
+      <div className="splash-shade" />
+      <div className="splash-content">
+        <div className="splash-kicker">RECORD LABEL SIMULATION · 1950 — 未来</div>
+        <h1 className="splash-title">金曲年代 <em>ENCORE</em></h1>
+        <div className="splash-tag">从一间小车库开始，经营属于你的唱片与经纪帝国</div>
+        <div className="splash-load"><i /></div>
+        <div className="splash-note">原创 68 首曲风配乐 · 18 幅年代画卷 · 40 个音效 正在就绪</div>
+        <div className="splash-enter">点击任意处开始 · 建议开启声音 🎧</div>
+      </div>
+      <div className="splash-foot">金曲年代 ENCORE · 原创配乐与画卷均为程序合成 · 本地单机</div>
+    </div>
+  );
+}
+
 export default function App() {
-  const { screen, state, modal, toasts, dismissToast, perform, boot } = useStore();
+  const { screen, state, modal, toasts, dismissToast, perform, boot, page, activeReleaseId, activeArtistId } = useStore();
   const [seenSummary, setSeenSummary] = useState<number | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [splash, setSplash] = useState<boolean>(() => { try { return sessionStorage.getItem('encore-splash-done') !== '1'; } catch { return true; } });
+  const dismissSplash = () => { setSplash(false); try { sessionStorage.setItem('encore-splash-done', '1'); } catch { /* ignore */ } useAudio.getState().unlock(); if (useStore.getState().screen !== 'menu') playSfx('whoosh'); };
   const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return localStorage.getItem('encore-theme') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; } });
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('encore-theme', theme); } catch { /* ignore */ } }, [theme]);
 
   useEffect(() => { void boot(); }, []);
+  useEffect(() => { primeAudioUnlock(); }, []);
+  // 全局界面点击音效（按钮 / 选项卡 / 标签页 / 导航等）
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      const el = t?.closest?.('button, .pick-card, .opt-btn, .tab, .nav-item, .side-btn, .save-slot, .swatch, .ost-track, .art-card') as HTMLElement | null;
+      if (!el) return;
+      if ((el as HTMLButtonElement).disabled) return;
+      playSfx('click');
+    };
+    window.addEventListener('click', onClick);
+    return () => window.removeEventListener('click', onClick);
+  }, []);
+  // 按场景自动切换曲风配乐（主菜单/年代 → 作品/艺人/企划/谈判对象曲风）
+  const bgmCtxRef = useRef<string>('');
+  useEffect(() => {
+    let g = 'pop';
+    if (screen === 'game' && state) {
+      g = eraBgmGenre(state.date.year);
+      if (page === 'work' && activeReleaseId) { const r = state.releases.find((x) => x.id === activeReleaseId); if (r) g = r.genre; }
+      else if (page === 'artistEra' && activeArtistId) { const a = state.artists.find((x) => x.id === activeArtistId) ?? state.alumni.find((x) => x.id === activeArtistId); if (a) g = a.genre; }
+      else if (modal?.type === 'negotiate') { const c = state.scoutPool.find((x) => x.id === modal.candidateId); if (c) g = c.artist.genre; }
+      else if (modal?.type === 'newProject' || modal?.type === 'releaseWizard') { const pid = (modal as any).projectId; const p = pid ? state.projects.find((x) => x.id === pid) : undefined; if (p) g = p.genre; }
+      else if (modal?.type === 'artist') { const a = state.artists.find((x) => x.id === modal.artistId) ?? state.alumni.find((x) => x.id === modal.artistId); if (a) g = a.genre; }
+    }
+    if (bgmCtxRef.current !== g) { bgmCtxRef.current = g; useAudio.getState().setGenre(g); }
+  }, [screen, page, activeReleaseId, activeArtistId, modal, state?.date.year]);
+  // 登顶 Hot 100 / Billboard 200 时播放冠军号角
+  const lastAbsRef = useRef<number>(-1);
+  useEffect(() => {
+    if (screen !== 'game' || !state) return;
+    const aw = state.date.absWeek;
+    if (lastAbsRef.current === aw) return;
+    const prev = lastAbsRef.current; lastAbsRef.current = aw;
+    if (prev < 0) return;
+    const t1s = state.charts.lastSingles[0]; const t1a = state.charts.lastAlbums[0];
+    if (t1s?.isPlayer && t1s?.pos === 1) playSfx('no1_fanfare');
+    else if (t1a?.isPlayer && t1a?.pos === 1) playSfx('no1_fanfare');
+  }, [screen, state?.date.absWeek]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (document.querySelector('.splash-gate')) return;
       if (e.code === 'Space' && useStore.getState().screen === 'game' && !useStore.getState().modal) {
         e.preventDefault();
+        playSfx('week_tick');
         useStore.getState().advance();
       }
     };
@@ -296,9 +373,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  if (screen === 'menu' || !state) return <><MainMenu /><Toasts toasts={toasts} dismiss={dismissToast} /></>;
+  if (screen === 'menu' || !state) return <><MainMenu />{splash && <SplashGate onEnter={dismissSplash} />}<Toasts toasts={toasts} dismiss={dismissToast} /></>;
 
   const era = eraForYear(state.date.year);
+  const decadeArt = Math.max(1950, Math.min(2020, Math.floor(state.date.year / 10) * 10));
+  const pageArt = page === 'dashboard' ? `era_${decadeArt}` : page === 'studio' ? 'studio' : page === 'charts' || page === 'work' ? 'charts' : page === 'roster' || page === 'artistEra' ? 'stage' : page === 'scout' ? 'radio' : page === 'tours' ? 'tour' : page === 'global' || page === 'japan' ? 'global' : page === 'rivals' ? 'rivals' : 'office';
   const unseenYear = state.summaries.reduce((mx, s) => Math.max(mx, s.year), -1) > (state.lastSeenSummaryYear ?? state.startYear - 1)
     ? Math.max(...state.summaries.map((s) => s.year))
     : null;
@@ -320,7 +399,7 @@ export default function App() {
       {drawerOpen && <div className="drawer-mask" onClick={() => setDrawerOpen(false)} />}
       <div className="main">
         <TopBar onMenu={() => setDrawerOpen(true)} theme={theme} onToggleTheme={toggleTheme} />
-        <div className="content" id="main-content">
+        <div className="content content-art" id="main-content" style={{ ['--page-art' as any]: `url(./art/${pageArt}.png)` }}>
           <PageRouter />
         </div>
         <MobileTabBar onMore={() => setDrawerOpen(true)} />
@@ -340,6 +419,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {splash && <SplashGate onEnter={dismissSplash} />}
       <Toasts toasts={toasts} dismiss={dismissToast} />
     </div>
   );

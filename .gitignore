@@ -5,3 +5,5 @@ build-ios/
 *.log
 .DS_Store
 Thumbs.db
+public/audio/
+scripts/.*.bundle.mjs

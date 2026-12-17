@@ -19,6 +19,7 @@ import { HelpModal } from './Menu';
 import { exportSaveFile, importSaveFile, isElectron, SLOT_LABELS } from '../save';
 import { BODY_TYPES, HEIGHTS, MAKEUPS, AGE_FEELS, ETHNICITIES } from '../game/artistplus';
 import { CheatModal } from './CheatModal';
+import { MusicModal } from './MusicModal';
 
 export function GameModals() {
   const { modal, closeModal, openModal } = useStore();
@@ -36,6 +37,7 @@ export function GameModals() {
     case 'help': return <HelpModal onClose={closeModal} section={modal.section} />;
     case 'saves': return <SavesModal onClose={closeModal} />;
     case 'cheats': return <CheatModal onClose={closeModal} />;
+    case 'music': return <MusicModal initialTab={modal.tab} onClose={closeModal} />;
     default: return null;
   }
 }

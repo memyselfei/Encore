@@ -148,6 +148,11 @@ function createWindow() {
   const devUrl = process.env.ENCORE_DEV_URL;
   if (devUrl) {
     mainWindow.loadURL(devUrl);
+  } else if (app.isPackaged) {
+    // 打包态：优先加载 resources/dist（普通文件夹，原创配乐/画卷不塞进 asar），兼容旧版 asar 内 dist
+    const loose = path.join(process.resourcesPath, 'dist', 'index.html');
+    if (fs.existsSync(loose)) mainWindow.loadFile(loose);
+    else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   } else {
     mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }

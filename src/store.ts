@@ -22,6 +22,7 @@ export type ModalState =
   | { type: 'saves' }
   | { type: 'cheats' }
   | { type: 'imprintCreate' }
+  | { type: 'music'; tab?: 'ost' | 'art' }
   | null;
 
 export interface Toast {

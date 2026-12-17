@@ -6,6 +6,8 @@ import { DIFFICULTY_DEFS, type DifficultyKey } from '../game/content';
 import { ERAS, eraForYear, formulaSummaryText, albumRuleNoteFor } from '../game/eras';
 import { COMPANY_COLORS } from '../game/sim';
 import { fmtMoney, Modal } from './components';
+import { MusicModal } from './MusicModal';
+import { useAudio } from '../audio';
 
 const YEAR_PRESETS = [1950, 1958, 1964, 1970, 1977, 1982, 1991, 1999, 2005, 2013, 2020];
 
@@ -14,6 +16,7 @@ export function MainMenu() {
   const [showNew, setShowNew] = useState(false);
   const [showLoad, setShowLoad] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showMusic, setShowMusic] = useState(false);
   const [name, setName] = useState('月光唱片');
   const [color, setColor] = useState(COMPANY_COLORS[0]);
   const [year, setYear] = useState(1965);
@@ -31,7 +34,7 @@ export function MainMenu() {
 
   return (
     <>
-    <div className="menu-screen">
+    <div className="menu-screen" style={{ backgroundImage: `linear-gradient(180deg, rgba(13,10,8,.76) 0%, rgba(15,11,8,.82) 42%, rgba(12,9,7,.94) 100%), url(./art/menu_bg.png)`, backgroundSize: 'auto, cover', backgroundPosition: 'center top', backgroundRepeat: 'no-repeat' }}>
       <div className="menu-hero">
         <div>
           <div className="menu-kicker">RECORD LABEL SIMULATION · 1950 — 未来</div>
@@ -53,6 +56,7 @@ export function MainMenu() {
             {auto && <button className="btn primary big menu-act-span" onClick={() => void continueGame()}>▶ 继续游戏 <span style={{ opacity: .75, fontWeight: 400, fontSize: 12 }}>{auto.companyName} · {auto.year} 年第 {auto.week} 周</span></button>}
             <button className="btn gold big" style={{ background: 'linear-gradient(180deg,#d6a23a,#a8761e)', borderColor: '#7a5310' }} onClick={() => setShowNew(true)}>＋ 创立新公司</button>
             <button className="btn dark big" onClick={() => setShowLoad(true)}>📂 读取存档 / 导入</button>
+            <button className="btn ghost big menu-act-span" style={{ color: '#ffd9a0', borderColor: 'rgba(255,217,160,.34)', background: 'rgba(20,14,10,.45)' }} onClick={() => { useAudio.getState().unlock(); setShowMusic(true); }}>🎵 原创 OST · 音乐播放器与年代画集</button>
             <button className="btn ghost big menu-act-span" style={{ color: '#f6ecd8', borderColor: 'rgba(246,236,216,.25)' }} onClick={() => setShowHelp(true)}>📖 玩法指南与榜单规则</button>
           </div>
         </div>
@@ -161,6 +165,7 @@ export function MainMenu() {
         </Modal>
       )}
       {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+      {showMusic && <MusicModal onClose={() => setShowMusic(false)} />}
     </>
   );
 }
