@@ -359,7 +359,7 @@ body { overscroll-behavior: none; }
 .menu-screen { min-height: 100vh; min-height: 100dvh; }
 
 /* 大平板横屏（1100–1180）：略收窄侧栏，给内容更多空间 */
-@media (max-width: 1180px) and (min-width: 1100px) {
+@media (max-width: 1180px) and (min-width: 1141px) {
   .app { grid-template-columns: 204px minmax(0, 1fr); }
   .topbar { padding: 0 16px; gap: 10px; }
   .content { padding: 18px 16px 64px; }
@@ -367,7 +367,7 @@ body { overscroll-behavior: none; }
 }
 
 /* 平板竖屏 / iPad 横屏 1024 / 手机：隐藏固定侧栏 → 抽屉 + 底部标签栏 */
-@media (max-width: 1099px) {
+@media (max-width: 1140px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 276px; max-width: 82vw; z-index: 90; transform: translateX(-106%); transition: transform .22s ease; padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(14px + env(safe-area-inset-bottom)); box-shadow: 8px 0 30px rgba(0,0,0,.35); }
   .app.drawer-open .sidebar { transform: none; }
@@ -709,7 +709,7 @@ html[data-theme="dark"] .rival-label-card.sel { box-shadow: 0 0 0 2px rgba(214, 
 .save-slot .b { font-size: 13px; }
 .menu-panel .quick-list { font-size: 12.5px; line-height: 1.68; color: rgba(246,236,216,.8); display: flex; flex-direction: column; gap: 4px; }
 .menu-foot { text-align: center; color: rgba(246,236,216,.36); font-size: 11px; letter-spacing: .4px; padding: 2px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
-@media (max-width: 1099px) {
+@media (max-width: 1140px) {
   .menu-hero { grid-template-columns: 1fr; padding: calc(24px + env(safe-area-inset-top, 0px)) 22px 14px; gap: 14px; }
   .vinyl-hero { display: none; }
   .menu-title { font-size: clamp(38px, 6.4vw, 56px); }
@@ -741,7 +741,7 @@ html[data-theme="dark"] .rival-label-card.sel { box-shadow: 0 0 0 2px rgba(214, 
 .modal-body > * { min-width: 0; max-width: 100%; }
 .modal .input, .modal select.input, .modal textarea.input { max-width: 100%; box-sizing: border-box; }
 html[data-theme="dark"] .modal .input, html[data-theme="dark"] .modal select.input, html[data-theme="dark"] .modal textarea.input { background: #2a241f; color: var(--ink); }
-@media (max-width: 1099px) {
+@media (max-width: 1140px) {
   .modal-body { overflow-x: hidden; }
   .modal .grid, .modal .row, .modal .col { min-width: 0; }
   .modal .pick-card { width: 100%; }
@@ -756,3 +756,45 @@ html[data-theme="dark"] .modal .input, html[data-theme="dark"] .modal select.inp
 .label-color-preview { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; color: #fff8ea; font-size: 12px; font-weight: 700; letter-spacing: .3px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.16), inset 0 0 0 1px rgba(255,255,255,.18); }
 .top-label-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--line-2); }
 .save-dot { width: 9px; height: 9px; border-radius: 99px; flex: none; box-shadow: 0 0 0 2px rgba(246,236,216,.16); }
+
+
+/* ============================== iPad mini 7 专属适配（8.3 英寸 · 竖屏 744×1133 / 横屏 1133×744 CSS px） ============================== */
+/* 横屏 1133 宽也使用「抽屉侧栏 + 底部标签栏」触屏布局（原 1099 断点会让 1133 误入桌面侧栏），并压紧顶栏高度 */
+@media (orientation: landscape) and (max-width: 1180px) and (max-height: 800px) {
+  .topbar { min-height: calc(52px + env(safe-area-inset-top, 0px)); padding-top: calc(6px + env(safe-area-inset-top, 0px)); padding-bottom: 6px; gap: 6px 8px; }
+  .topbar .top-date .d2 { display: none; }
+  .topbar .money-pill { padding: 4px 8px; }
+  .topbar .adv-group { gap: 5px; }
+  .topbar .adv-group .btn.primary { padding: 7px 12px; }
+  .content { padding-top: 12px; }
+  .mobile-tabbar { padding-top: 3px; }
+  .mtab { min-height: 46px; }
+  .page-head h2 { font-size: 21px; }
+}
+/* iPad mini 7 横屏主菜单：双列主视觉 + 双列面板，充分利用 8.3 寸横向空间并可纵向滚动 */
+@media (orientation: landscape) and (min-width: 1000px) and (max-width: 1180px) and (max-height: 800px) {
+  .menu-hero { grid-template-columns: 1.25fr .75fr; padding: 18px 28px 12px; gap: 18px; }
+  .vinyl-hero { display: grid; min-height: 220px; }
+  .vinyl-hero::before { width: min(320px, 30vw); }
+  .vinyl-disc { width: min(228px, 22vw); }
+  .menu-title { font-size: clamp(34px, 4.6vw, 48px); margin: 6px 0 6px; }
+  .menu-tag { font-size: 13px; line-height: 1.6; }
+  .menu-feats { gap: 5px 14px; margin-top: 10px; }
+  .menu-feat { font-size: 12px; }
+  .menu-actions { margin-top: 12px; gap: 8px; }
+  .menu-actions .btn { padding: 9px 14px; font-size: 13.5px; }
+  .menu-panels { padding: 0 28px 18px; gap: 12px; grid-template-columns: 1.05fr .95fr; }
+  .menu-panel { padding: 12px 14px; }
+}
+/* iPad mini 7 竖屏 744×1133：内容左右留白、卡片与弹窗内边距按 8.3 寸微调 */
+@media (orientation: portrait) and (min-width: 700px) and (max-width: 800px) and (min-height: 1000px) {
+  .content { padding-left: calc(14px + env(safe-area-inset-left, 0px)); padding-right: calc(14px + env(safe-area-inset-right, 0px)); }
+  .card { padding: 13px 14px; }
+  .modal-head { padding-left: 16px; padding-right: 16px; }
+  .modal-body { padding: 14px 16px 18px; }
+  .modal-foot { padding-left: 16px; padding-right: 16px; }
+  .menu-hero { padding-left: 24px; padding-right: 24px; padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
+  .menu-panels { padding-left: 24px; padding-right: 24px; }
+  .menu-title { font-size: clamp(40px, 7.2vw, 54px); }
+  .mobile-tabbar { padding-bottom: calc(3px + env(safe-area-inset-bottom, 0px)); }
+}
