@@ -150,10 +150,20 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.37.0 (37)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r37 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.38.0 (38)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r38 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`xcode-27` 运行器，Node 24 + Xcode 27 满足 Capacitor 9）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或继续用 PWA 版。
+
+## 2026-12-18 r38：对照现实音乐产业规则校准与最终稳定（2025 Recurrent 新规、捆绑截止、旧重复入口清理、豪华版混音索引/标题修复）
+- **对照公开音乐产业规则校准**：核对 RIAA（150 次官方流媒体 = 1 首单曲单位；1500 次专辑曲目流媒体 / 10 首单曲下载 = 1 张专辑单位）、Billboard Hot 100 分档 Recurrent、2020 年 10 月 Billboard 取消周边/门票捆绑计入榜单、360 合约与经纪/周边分成、制作人 points 与词曲版权分成、流媒体平台单次分成梯度、巡演/周边场地抽成（已内化在巡演周边 45% 净收入系数）等。**落地调整**：① `recurrentRuleFor` 自 2025 起启用 Billboard 四档新规（在榜满 20 周低于 #50、满 26 周低于 #25、满 52 周低于 #10、满 78 周低于 #5 转出；乡村家族仍享更晚门槛）；1999–2024 保留原两档规则。② 「巡演门票捆绑专辑」截止年改为 2020，多版本捆绑文案注明 2020 后仅保留多封面/多版本单列可购版本、不再强制周边套装捆绑。
+- **删除重复/过时的旧入口**：`WorkExtras` 再版衍生面板移除旧的「基于本专辑做混音专辑」快捷按钮（会绕过新混音专辑向导的主题/DJ/单曲混音素材且复用原 projectId），统一引导到「制作企划 → 开启新企划 → 混音专辑」；移除与「特别版本」面板重复的「纪念版并入原版」旧按钮，Remaster 仍并入原版，豪华版 / 现场版 / 周年纪念版统一走「✨ 豪华版 / 现场版 / 周年纪念版」特别版本面板（定档下周发行）。`Work.tsx` 版本谱系与说明文案同步更新。
+- **修复豪华版混音单曲索引错位**：新增 `Release.deluxeRemixIndexes`，按所点附加曲目记录索引与释放 id；可任选任意一首附加曲目衍生混音单曲，同一首不能重复，UI 的 ✅ 状态按索引精确显示（旧存档按已有顺序兼容回退）。
+- **修复预录 Remix 版标题不同步**：单曲主曲改名或增删 Feat. 时 `syncBundledRemixTitle` 同步更新 `Project.bundledRemix.title` 与发行时的 `bundledRemixInfo.title`。
+- **修复混音专辑重复括号后缀**：重混「预录 Remix 版 / Maxi Remix / 混音专辑单曲」时先剥离旧 Mix 括号后缀（`stripMixSuffix`）再套新 DJ Mix 名；固定曲目数旧流程 `finalizeProject` 同样清理；不会出现 `(DJ X Club Mix) (DJ Y Extended Mix)` 这类叠加标题。
+- **其它一致性**：旧存档回填的艺人 Top10 专辑计数包含特别版本，与实时计数一致；`CollectSongsModal` 对已完成专辑不再误显示「当前每周录制成本」；规则百科同步写清 2025 Recurrent 四档新规与 2020 捆绑截止。
+- **最终自测**：新增 `scripts/r38test.ts`（四档 Recurrent、豪华版混音索引、改名同步、重复后缀）；`tsc --noEmit` 通过；全部引擎回归（feature/r29/r30/r31/japan/realism/r18/chart/negot/unit/palette/club/rival/retention/status/r36/r37/r38/stress）全绿；全新存档 UI 真实流程（1982 新公司→星探谈判签约→开放专辑→改名/Feat.→完成录制→改价发行→推进周→全部 11 个主页面 + 子页签）0 控制台错误；1958/1970/1995/2010/2022 五个年代开局各 4 年长线自动游玩巡检无异常；r37 全功能 UI 巡检复测 0 错误；打包 exe 启动冒烟加载最新 bundle。
+- **版本**：`public/sw.js` 缓存版本升为 `encore-shell-v38`；iOS 工程版本 1.38.0 (38)；侧栏底部版本标注 r38；Windows 完整包约 2.05GB（保留 68 首随机时长配乐 + 40 音效 + 18 画卷）。
 
 ## 2026-12-17 r37：专辑不设曲目数 / 多制作人 / 混音专辑与单曲 Remix / 改名与 Feat. / 纪录去重 / 对手加强
 - **修复「我没有发过这么多作品」（在榜作品 43 / 34 虚高）**：根因是 `updateRecordsForPlayer` 每周在榜都把 `chartedSingles/chartedAlbums/top10Singles/top10Albums` 加一次，实际统计的是「作品-周」而不是作品数；`applyChartReward` 也每周重复累加艺人 Top10。现改为按作品去重：`Release.everTop10` 标记首次进 Top 10，仅在首次上榜/首次 Top10 时计数；艺人履历拆出 `top10Albums`；冠军单曲/专辑新增 `no1SinglesTotal/no1AlbumsTotal` 计数（展示列表仍保留最近 80 条，不再因截断少算）。`healStuckProjects` 加载旧存档时按全部作品回填重算，旧存档打开即修正。纪录页文案改为「上榜作品（累计）· 按作品去重」。

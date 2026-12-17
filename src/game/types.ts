@@ -1020,6 +1020,7 @@ export interface Release {
   everTop10?: boolean; // 单曲/专辑是否曾进过 Top 10（用于艺人/厂牌纪录按作品去重计数）
   bundledRemixInfo?: { title: string; style: string; quality: number; hook: number; durationSec: number; djName?: string }; // 单曲预录 Remix 版
   deluxeRemixSingles?: string[]; // 豪华版已衍生出的混音单曲发行 id
+  deluxeRemixIndexes?: number[]; // 以上混音单曲各自对应豪华版第几首附加曲目（0 起）
 }
 
 /* --------------------------------- 榜单 --------------------------------- */

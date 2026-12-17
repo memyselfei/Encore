@@ -91,6 +91,7 @@ export interface RecurrentRule {
   longWeeks: number;     // 超长在榜周数
   longBelowPos: number;  // 且低于该位置 → 转出主榜
   hardCapWeeks: number;  // 在榜满该周数强制转出（无则 999）
+  tiers?: { weeks: number; belowPos: number }[]; // 多档 Recurrent 规则（2025 起 Billboard 新规）
   note: string;
 }
 
@@ -105,7 +106,15 @@ export function recurrentRuleFor(year: number): RecurrentRule {
   if (year < 1999) {
     return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '1980–1990 年代：在榜满 20 周且低于 #50，或满 52 周且低于 #25 即转出' };
   }
-  return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '当代规则：在榜满 20 周且低于 #50，或满 52 周且低于 #25 即转出（节日单曲豁免，每年 11–12 月可回归）' };
+  if (year < 2025) {
+    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '1999–2024 规则：在榜满 20 周且低于 #50，或满 52 周且低于 #25 即转出（节日单曲豁免，每年 11–12 月可回归）' };
+  }
+  // 2025-10 起 Billboard 新规：分档转出（低于 #5 满 78 周 / 低于 #10 满 52 周 / 低于 #25 满 26 周 / 低于 #50 满 20 周）
+  return {
+    ageWeeks: 20, belowPos: 50, longWeeks: 26, longBelowPos: 25, hardCapWeeks: 999,
+    tiers: [{ weeks: 20, belowPos: 50 }, { weeks: 26, belowPos: 25 }, { weeks: 52, belowPos: 10 }, { weeks: 78, belowPos: 5 }],
+    note: '2025 起 Billboard 新规：在榜满 20 周且低于 #50、满 26 周且低于 #25、满 52 周且低于 #10、或满 78 周且低于 #5 即转出（节日单曲豁免）',
+  };
 }
 
 /** 周榜结算：合并玩家作品与对手作品，返回本周完整榜单 */
@@ -175,11 +184,9 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const posNow = i + 1;
       // 乡村/ Americana/蓝草/洛卡比里：美国电台友好、不靠高位爆发但能磨榜，转 Recurrent 的门槛更晚
       const slowGrind = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(c.row.genre);
-      const ageGate = slowGrind ? rule.ageWeeks + 10 : rule.ageWeeks;
-      const longGate = slowGrind ? rule.longWeeks + 12 : rule.longWeeks;
       const hardGate = slowGrind ? rule.hardCapWeeks + 12 : rule.hardCapWeeks;
-      const isRecurrent = (weeksNow >= ageGate && posNow > rule.belowPos)
-        || (weeksNow >= longGate && posNow > rule.longBelowPos)
+      const tiers = rule.tiers ?? [{ weeks: rule.ageWeeks, belowPos: rule.belowPos }, { weeks: rule.longWeeks, belowPos: rule.longBelowPos }];
+      const isRecurrent = tiers.some((t, ti) => weeksNow >= t.weeks + (slowGrind ? (ti === 0 ? 10 : 12) : 0) && posNow > t.belowPos)
         || (weeksNow >= hardGate);
       if (isRecurrent) remove.add(i);
     });

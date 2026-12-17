@@ -276,7 +276,7 @@ export function healStuckProjects(s: GameState): void {
       } else {
         const pk = r.peakAlbum ?? 999;
         ca += 1;
-        if (pk <= 10) { ta10 += 1; r.everTop10 = true; if (r.compilation?.kind !== 'label' && !r.editionType) artistTop10A.set(r.artistId, (artistTop10A.get(r.artistId) ?? 0) + 1); }
+        if (pk <= 10) { ta10 += 1; r.everTop10 = true; if (r.compilation?.kind !== 'label') artistTop10A.set(r.artistId, (artistTop10A.get(r.artistId) ?? 0) + 1); }
         if (pk === 1 && r.compilation?.kind !== 'label') na += 1;
         if (bestA == null || pk < bestA) bestA = pk;
       }

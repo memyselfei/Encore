@@ -383,7 +383,7 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
       footer={<div className="grow small muted">不同曲风 / 不同制作人 / 主题契合会触发不同「火花」：🌟 神级（质 +7 钩 +6）、✨ 亮眼（+4/+3）、🎶 不错（+2/+1）或 😖 水土不服（-3/-2）。每次加录/收歌的单价随已有曲目数递增（当前已有 {project.tracks.length} 首；录制期间每多 1 首每周成本 +{Math.round(TRACK_WEEKLY_COST_STEP * 100)}% 基础周成本）。不要的歌可【移出到曲库】——存入艺人曲库后可再收进其他专辑（重制排期费 {fmtMoney(vaultCost)}）或用于精选集/厂牌合辑；已作为单曲发行的歌不能移出。</div>}>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <div className="col">
-          <div className="section-label" style={{ marginTop: 0 }}>🎙️ 新录一首并加入企划（当前每周录制成本 {fmtMoney(projectWeeklyBill(project))}）</div>
+          <div className="section-label" style={{ marginTop: 0 }}>🎙️ 新录一首并加入企划{project.status === 'recording' ? `（当前每周录制成本 ${fmtMoney(projectWeeklyBill(project))}）` : '（专辑已完成，可继续收歌后再发行）'}</div>
           {false ? null : (
             <div className="card flat" style={{ padding: 12 }}>
               <div className="tiny muted b" style={{ marginBottom: 4 }}>曲风（{year} 年可用 · 一张专辑可以有不同的风格）</div>
@@ -420,7 +420,7 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
                 <input className="input" style={{ flex: 1, minWidth: 150 }} placeholder="曲名（留空自动生成，之后也可改名）" value={title} onChange={(e) => setTitle(e.target.value)} />
                 <button className="btn primary" disabled={!producer || s.label.cash < cost} onClick={submitAdd}>🎙️ 录音并加入专辑（{fmtMoney(cost)}）</button>
               </div>
-              <div className="tiny muted" style={{ marginTop: 6 }}>立即完成并消耗艺人少量精力；曲目越多，单首加录费与录制期间的每周成本都会递增（每多 1 首周成本 +{Math.round(TRACK_WEEKLY_COST_STEP * 100)}% 基础周成本）。{project.openEnded ? '录制期间每周还会自动录出一首新歌；专辑发行前（筹备发行之前）可随时继续收歌，录到满意点「完成录制」。' : '专辑发行前（筹备发行之前）仍可继续收歌。'}</div>
+              <div className="tiny muted" style={{ marginTop: 6 }}>立即完成并消耗艺人少量精力；曲目越多，单首加录费与录制期间的每周成本都会递增（每多 1 首周成本 +{Math.round(TRACK_WEEKLY_COST_STEP * 100)}% 基础周成本）。{project.status === 'recording' && project.openEnded ? '录制期间每周还会自动录出一首新歌；专辑发行前（筹备发行之前）可随时继续收歌，录到满意点「完成录制」。' : '专辑发行前（筹备发行之前）仍可继续收歌。'}</div>
             </div>
           )}
           <div className="section-label">📼 收入已发行的独立单曲（旧作新收）</div>

@@ -757,8 +757,15 @@ export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId:
   const bonus = deluxe.bonusTracks ?? [];
   const used = deluxe.deluxeRemixSingles ?? [];
   const maxN = Math.max(1, bonus.length);
-  if (used.length >= maxN) return { ok: false, error: '这张豪华版的曲目已经全部衍生过混音单曲了' };
-  const idx = bonusIndex != null && bonusIndex >= 0 && bonusIndex < bonus.length ? bonusIndex : used.length % maxN;
+  const usedIdx = deluxe.deluxeRemixIndexes ?? used.map((_, i) => i);
+  if (usedIdx.length >= maxN) return { ok: false, error: '这张豪华版的曲目已经全部衍生过混音单曲了' };
+  let idx = 0;
+  if (bonusIndex != null && bonusIndex >= 0 && bonusIndex < bonus.length) {
+    if (usedIdx.includes(bonusIndex)) return { ok: false, error: '这首附加曲目已经衍生过混音单曲了' };
+    idx = bonusIndex;
+  } else {
+    idx = Array.from({ length: maxN }, (_, i) => i).find((i) => !usedIdx.includes(i)) ?? 0;
+  }
   const bonusTrack = bonus[idx];
   const srcTrack = bonusTrack ? project.tracks.find((t) => t.title === bonusTrack.title) : project.tracks[idx % Math.max(1, project.tracks.length)];
   const sourceTitle = bonusTrack?.title ?? srcTrack?.title ?? project.tracks[0]?.title ?? deluxe.title;
@@ -808,6 +815,7 @@ export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId:
   track.singleReleaseId = rel.id;
   newProj.releaseId = rel.id;
   deluxe.deluxeRemixSingles = [...used, rel.id];
+  deluxe.deluxeRemixIndexes = [...usedIdx, idx];
   s.releases.push(rel);
   return { ok: true, release: rel, message: `已从豪华版《${deluxe.title}》衍生混音单曲《${title}》（${dj.name} ${style}，花费 $${cost.toLocaleString()}），定档下周发行` };
 }

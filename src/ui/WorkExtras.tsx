@@ -6,7 +6,7 @@ import type { Release, Tour } from '../game/types';
 import { DVD_TIERS, DVD_EXTRAS, VIDEO_WORK_TYPES, mvTierDef } from '../game/releaseextras';
 import { MV_TIERS, MV_STYLES } from '../game/mvdata';
 import {
-  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, anniversaryReleaseAction, releaseRemixAlbumAction, releaseVideoWorkAction, releaseTourDvdAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction, deluxeRemixSingleAction,
+  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, releaseVideoWorkAction, releaseTourDvdAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction, deluxeRemixSingleAction,
 } from '../game/actions';
 import { mfgUnitCostMult, mfgDef, mfgRegionCapacities, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgSetupFee, MFG_REGIONS } from '../game/companyplus';
 import { demandEstimate, orderQtyForMult, productionQueueWeeks } from '../game/pressing';
@@ -392,11 +392,10 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
       {/* ============================ 💿 专辑：再版与衍生 ============================ */}
       {curSub === 'edition' && !isSingle && (
         <div>
-          <div className="section-label" style={{ marginTop: 0 }}>💿 再版与衍生（Remaster 重制版、纪念版全部并入原版：销量/流媒/认证/奖项/成本收入全部累计到原版，不另开榜单项；混音专辑是独立新作，重混本专辑旧歌）</div>
+          <div className="section-label" style={{ marginTop: 0 }}>💿 再版与衍生（Remaster 重制版并入原版：销量/流媒/认证/奖项/成本收入全部累计到原版；豪华版 / 现场版 / 周年纪念版为独立特别版本条目；混音专辑是独立新作，请用「制作企划」的新企划向导选择旧作/单曲混音与合作 DJ）</div>
           <div className="row wrap" style={{ gap: 6 }}>
             <button className="btn small" disabled={(rel.versions ?? []).some((v) => v.type === 'remaster')} onClick={() => { if (confirm('制作 Remaster 重制版？将修复母带、提升听感并重评，全部并入原版。')) act((d) => remasterReleaseAction(d, rel.id)); }}>{(rel.versions ?? []).some((v) => v.type === 'remaster') ? '✅ 已完成 Remaster' : `🔊 Remaster 重制版（满 26 周 · 约 ${fmtMoney(Math.round((9000 + 8 * 350) * scale))}）`}</button>
-            <button className="btn small" disabled={(rel.versions ?? []).some((v) => v.type === 'anniversary')} onClick={() => { if (confirm('推出纪念版？将整理 3–5 首弃曲 Demo / 混音 Remix / 现场版附赠曲目并入原版。')) act((d) => anniversaryReleaseAction(d, rel.id)); }}>{(rel.versions ?? []).some((v) => v.type === 'anniversary') ? '✅ 已推出纪念版' : `🎁 纪念版 · 弃曲 + 混音（满 52 周 · 约 ${fmtMoney(Math.round(15000 * scale))}）`}</button>
-            <button className="btn small" disabled={rel.kind !== 'album' || !rel.launched || rel.category === 'dvd' || s.date.year < 1980} onClick={() => { if (s.date.year < 1980) return; const t = window.prompt('混音专辑标题（留空使用默认「The Remixes」）', ''); if (t === null) return; act((d) => releaseRemixAlbumAction(d, rel.id, t || undefined)); }}>🎛️ 基于本专辑做混音专辑（约 {fmtMoney(Math.round(9000 * scale))}）</button>
+            <button className="btn small" disabled={rel.kind !== 'album' || rel.category === 'dvd'} onClick={() => useStore.getState().openModal({ type: 'edition', originalReleaseId: rel.id })}>✨ 豪华版 / 现场版 / 周年纪念版（定档下周发行）</button>
             <button className="btn small" onClick={onEditCover}>🎨 换封面</button>
           </div>
           {rel.bonusTracks && rel.bonusTracks.length > 0 && (
@@ -407,16 +406,17 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
               <div className="card-title" style={{ fontSize: 14 }}>🎛️ 豪华版专属 · 制作混音单曲 <span className="more">从豪华版附加曲目衍生独立混音单曲（1978+，每首附加曲目可衍生一次，定档下周发行）</span></div>
               {!rel.launched ? <div className="tiny muted">豪华版正式发行后才能从中衍生混音单曲（下次推进周上架）。</div> : (() => {
                 const used = rel.deluxeRemixSingles ?? [];
+                const usedIdx = rel.deluxeRemixIndexes ?? used.map((_, i) => i);
                 const tracks = rel.bonusTracks ?? [];
                 if (tracks.length === 0) return <div className="tiny muted">这张豪华版没有附加曲目。</div>;
                 return (
                   <div className="col" style={{ gap: 6 }}>
                     {tracks.map((b, i) => {
-                      const done = used.length > i;
+                      const done = usedIdx.includes(i);
                       return (
                         <div key={i} className="row between" style={{ gap: 8 }}>
                           <div className="grow small"><b>《{b.title}》</b> <span className="tiny muted">附加曲目 · 约 {Math.floor(b.durationSec / 60)}:{String(b.durationSec % 60).padStart(2, '0')}</span></div>
-                          <button className="btn tiny primary" disabled={done || s.date.year < 1978 || s.label.cash < 3000 * scale} onClick={() => { const res = perform((d) => deluxeRemixSingleAction(d, rel.id, i) as any); if (res && res.ok !== false) { toast(res.message ?? '混音单曲已定档', 'good'); if (res.releaseId) useStore.getState().openWork(res.releaseId); } else toast((res && res.error) || '衍生失败', 'bad'); }}>{done ? '✅ 已衍生混音单曲' : s.date.year < 1978 ? '1978 年起可用' : '🎛️ 衍生混音单曲'}</button>
+                          <button className="btn tiny primary" disabled={done || s.date.year < 1978} onClick={() => { const res = perform((d) => deluxeRemixSingleAction(d, rel.id, i) as any); if (res && res.ok !== false) { toast(res.message ?? '混音单曲已定档', 'good'); if (res.releaseId) useStore.getState().openWork(res.releaseId); } else toast((res && res.error) || '衍生失败', 'bad'); }}>{done ? '✅ 已衍生混音单曲' : s.date.year < 1978 ? '1978 年起可用' : '🎛️ 衍生混音单曲'}</button>
                         </div>
                       );
                     })}
@@ -431,7 +431,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
             if (deluxeChildren.length === 0) return null;
             return <div className="tiny muted" style={{ marginTop: 6 }}>已推出的豪华版：{deluxeChildren.map((c) => <button key={c.id} className="btn tiny ghost" style={{ marginLeft: 4 }} onClick={() => useStore.getState().openWork(c.id)}>打开《{c.title}》→ 可制作混音单曲</button>)}</div>;
           })()}
-          <div className="tiny muted" style={{ marginTop: 6 }}>混音专辑自 1980 年起出现（且只重混已发行的旧作——也可以到「制作企划 → 开启新企划 → 混音专辑」把多张旧专辑/单曲的热门曲目拿来重混成整张 Remix 专辑）。</div>
+          <div className="tiny muted" style={{ marginTop: 6 }}>混音专辑自 1980 年起出现：请到「制作企划 → 开启新企划 → 混音专辑」，可逐首选择旧专辑曲目与单曲做过的混音版本、并多选合作 DJ（也可只选一位）做成整张 Remix 专辑。</div>
         </div>
       )}
 

@@ -104,7 +104,7 @@ export function WorkPage() {
             </div>
             {rel.bundledRemixInfo && <div className="tiny muted" style={{ marginTop: 4 }}>🎛️ 预录 Remix 版《{rel.bundledRemixInfo.title}》随本单曲发行：质 {rel.bundledRemixInfo.quality} / 钩 {rel.bundledRemixInfo.hook} · 流媒体 3 周 ×1.12、销量 2 周 ×1.06、热度与电台 momentum 提升。</div>}
             {rel.review && <div className="small muted" style={{ marginTop: 6 }}>“{rel.review.quote}” — {rel.review.outlet} · 媒体 {rel.review.mediaScore} 分 / 用户 {rel.review.userScore.toFixed(1)}</div>}
-            {parent && <div className="tiny muted" style={{ marginTop: 4 }}>本作是《{parent.title}》的特别版本（版本记录并入原版页）：<span className="link" onClick={() => useStore.getState().openWork(parent.id)}>前往原版 →</span></div>}
+            {parent && <div className="tiny muted" style={{ marginTop: 4 }}>本作是《{parent.title}》的特别版本（豪华版 / 现场版 / 周年纪念版作为独立特别版本条目发行，并带动原版回温）：<span className="link" onClick={() => useStore.getState().openWork(parent.id)}>前往原版 →</span></div>}
             {creditText && <div className="tiny muted" style={{ marginTop: 4 }}>🎼 <b>制作时已确定的署名与分账：</b>{creditText}</div>}
           </div>
           <div className="col" style={{ minWidth: 200, gap: 6 }}>
@@ -523,7 +523,7 @@ export function WorkPage() {
 
       {/* 版本谱系 */}
       <div className="card">
-        <div className="card-title">🧬 版本谱系 <span className="more">重制版（Remaster）与纪念版（弃曲+混音）并入原版，不单独开榜单项</span></div>
+        <div className="card-title">🧬 版本谱系 <span className="more">Remaster 重制版与 Maxi Remix / 返工记录并入原版；豪华版 / 现场版 / 周年纪念版为独立特别版本条目</span></div>
         <div className="list-row">
           <span className="chip gold">原版</span>
           <div className="grow small"><b>{rel.title}</b> · {rel.releaseYear} 年发行 · {GENRE_MAP[rel.genre]?.name} · 成绩主条目{rel.versions && rel.versions.length > 0 ? `（含 ${rel.versions.length} 次返工并入）` : ''}</div>
@@ -537,11 +537,11 @@ export function WorkPage() {
         {children.map((c) => (
           <div key={c.id} className="list-row">
             <span className="chip blue">{c.editionType === 'deluxe' ? '豪华版' : c.editionType === 'live' ? '现场版' : c.editionType === 'anniversary' ? '周年纪念版' : '版本'}</span>
-            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 累计销量 {fmtNum(c.totalUnits)}<div className="tiny muted">当前作为独立版本条目存在；后续 Remaster / 纪念版（弃曲+混音）将改为并入原版的版本记录。</div></div>
+            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 累计销量 {fmtNum(c.totalUnits)}<div className="tiny muted">独立特别版本条目：进入专辑榜并带动原版回温；豪华版还能在自身作品页把附加曲目衍生为混音单曲。</div></div>
             <button className="btn tiny" onClick={() => useStore.getState().openWork(c.id)}>打开 →</button>
           </div>
         ))}
-        <div className="tiny muted" style={{ marginTop: 6 }}>说明：冲榜 Maxi Remix（追加混音版本，不算返工）与返工（加 Feat./重拍 MV/全面返工）均已并入原版记录；重制版 Remaster 与纪念版（弃曲+混音）的设计同样并入原版版本谱系。</div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>说明：冲榜 Maxi Remix（追加混音版本，不算返工）与返工（加 Feat./重拍 MV/全面返工）均已并入原版记录；Remaster 重制版同样并入原版并获永久长尾加成；豪华版 / 现场版 / 周年纪念版作为独立特别版本条目发行。</div>
       </div>
       </>)}
       {weeklyOpen && <WeeklyDetailModal rel={rel} artistName={artist?.name ?? ''} onClose={() => setWeeklyOpen(false)} />}
