@@ -32,15 +32,21 @@ function staffBio(role: RoleId, skill: number, style: string, specialty?: GenreI
 /** 生成职员候选人（5 星制，星级越高能力越强、薪资与签约金越高） */
 export function generateStaffCandidates(s: GameState, rng: Rng, count = 4, forcedRoles?: RoleId[]): StaffCandidate[] {
   const year = s.date.year;
-  const roles: RoleId[] = ['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance'];
+  // r40 修复：ar（A&R/选秀总监）与 supply（渠道与供应链总监）进入默认候选池：每批 4 人 = 1 位 A&R + 1 位供应链 + 2 位原 8 岗位随机。
+  // 仍按原 8 岗位序列消耗同样的 RNG（抽到 manager/head 的 style/specialty 也先抽再清空），避免扰动旧存档/旧测试的随机结果。
+  const baseRoles: RoleId[] = ['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance'];
   const out: StaffCandidate[] = [];
   for (let i = 0; i < count; i++) {
-    const role = forcedRoles?.[i] ?? rng.weighted(roles.map((r) => ({ value: r, weight: r === 'head' ? (s.imprints.length > 1 ? 1.2 : 0.6) : r === 'manager' ? 1.5 : 1 })));
+    const drawnRole: RoleId = forcedRoles?.[i] ?? rng.weighted(baseRoles.map((r) => ({ value: r, weight: r === 'head' ? (s.imprints.length > 1 ? 1.2 : 0.6) : r === 'manager' ? 1.5 : 1 })));
     const skill = rng.weighted([
       { value: 1, weight: 10 }, { value: 2, weight: 24 }, { value: 3, weight: 34 }, { value: 4, weight: 22 + Math.min(8, s.label.fame * 0.12) }, { value: 5, weight: 5 + Math.min(8, s.label.fame * 0.1) },
     ]);
-    const style = role === 'manager' ? rng.pick([...AGENT_STYLES]) : role === 'head' ? rng.pick([...HEAD_FOCUS]) : '';
-    const specialty = role === 'manager' || role === 'head' || role === 'production' ? rng.pick(GENRES).id : undefined;
+    const drawnStyle = drawnRole === 'manager' ? rng.pick([...AGENT_STYLES]) : drawnRole === 'head' ? rng.pick([...HEAD_FOCUS]) : '';
+    const drawnSpecialty = drawnRole === 'manager' || drawnRole === 'head' || drawnRole === 'production' ? rng.pick(GENRES).id : undefined;
+    const specialSlot: RoleId | null = !forcedRoles && count >= 4 && i === count - 2 ? 'ar' : (!forcedRoles && count >= 4 && i === count - 1 ? 'supply' : null);
+    const role: RoleId = specialSlot ?? drawnRole;
+    const style = role === 'manager' || role === 'head' ? drawnStyle : '';
+    const specialty = role === 'manager' || role === 'head' || role === 'production' ? drawnSpecialty : undefined;
     const salary = salaryFor(role, skill);
     const fee = feeFor(role, skill, year);
     const member: StaffCandidate = {

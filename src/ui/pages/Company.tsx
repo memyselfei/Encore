@@ -15,6 +15,7 @@ import { DiscountPanel } from '../DiscountPanel';
 import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyPlusPanels';
 import { FinancePanel } from '../FinancePanel';
 import { catalogValue, canSellCatalog } from '../../game/extras';
+import { campaignWeeklyCost, companyLifetimeUnits } from '../../game/releases';
 import { forecastCashFlow } from '../../game/forecast';
 import { RADIO_FORMATS } from '../../game/names';
 import { radioStationTaste, radioTasteFor, radioProfile, availableRadioProfiles } from '../../game/radioformats';
@@ -105,7 +106,7 @@ function OfficeTab() {
         <div className="card">
           <div className="card-title">🏢 办公室与租金</div>
           <div className="notice">
-            <b style={{ fontSize: 15 }}>{cur.name}</b>（{s.officeLevel + 3} 级中的第 {s.officeLevel + 1} 级）· {cur.desc}
+            <b style={{ fontSize: 15 }}>{cur.name}</b>（共 {OFFICES.length} 级中的第 {s.officeLevel + 1} 级）· {cur.desc}
           </div>
           <div className="grid g4" style={{ marginTop: 10 }}>
             <div className="kpi"><div className="k">艺人容量</div><div className="v">{s.artists.length}/{cur.rosterCap}</div></div>
@@ -178,7 +179,7 @@ function OfficeTab() {
           {s.radioMarket.offers.map((o) => (
             <div key={o.id} className="list-row">
               <div className="grow"><b className="small">{o.name} <span className="chip">{o.tierName}</span>{o.format && <span className="chip blue">{o.format}</span>}</b><div className="tiny muted">{o.formatDesc ? `${o.formatDesc} · ` : ''}收购价约 {fmtMoney(o.price, false)} · 每周广告净收入 {fmtMoney(o.weeklyAdIncome)} · 回报期约 {Math.round(o.price / Math.max(1, o.weeklyAdIncome))} 周 · 旗下作品电台听众 +{(o.tier + 1) * 6}%</div><div className="tiny" style={{ marginTop: 2 }}>{(() => { const rt = radioStationTaste(o); return <><span className="good">❤️ 喜欢：{rt.likes.map((g) => GENRE_MAP[g]?.name ?? g).join('、') || '—'}</span> · <span className="bad">💔 不喜欢：{rt.dislikes.map((g) => GENRE_MAP[g]?.name ?? g).join('、') || '—'}</span></>; })()}</div></div>
-              <span className="row" style={{ gap: 5 }}><button className="btn small ghost" onClick={() => setRadioDetail(o.id)}>📋 详情</button><button className="btn small primary" disabled={s.label.cash < o.price || s.radioMarket.owned.some((x) => x.tier === o.tier)} onClick={() => reportResult(perform((d) => buyRadioGroupAction(d, o.id)))}>{s.radioMarket.owned.some((x) => x.tier === o.tier) ? '同档已持有' : '收购'}</button></span>
+              <span className="row" style={{ gap: 5 }}><button className="btn small ghost" onClick={() => setRadioDetail(o.id)}>📋 详情</button><button className="btn small primary" disabled={s.label.cash < o.price || s.radioMarket.owned.some((x) => x.tier === o.tier)} title={s.radioMarket.owned.some((x) => x.tier === o.tier) ? '同档位已持有，不能重复收购' : s.label.cash < o.price ? `现金不足：还差 ${fmtMoney(o.price - s.label.cash, false)}` : ''} onClick={() => reportResult(perform((d) => buyRadioGroupAction(d, o.id)))}>{s.radioMarket.owned.some((x) => x.tier === o.tier) ? '同档已持有' : s.label.cash < o.price ? `现金不足（差 ${fmtMoney(o.price - s.label.cash)}）` : `收购（${fmtMoney(o.price)}）`}</button></span>
             </div>
           ))}
           <details style={{ marginTop: 8 }}>
@@ -227,14 +228,14 @@ function OfficeTab() {
             { label: '升级到「唱片大厦」或更高办公室', done: s.officeLevel >= 3 },
             { label: '拥有自己的子厂牌', done: s.imprints.length >= 2 },
             { label: '在海外设立合作或分公司', done: Object.keys(s.regionOps ?? {}).length > 0 },
-            { label: '旗下作品登顶日本 O 榜或韩国销量榜', done: (s.regionCharts ?? []).some((sn) => sn.entries.some((e) => e.isPlayer && e.pos === 1)) },
+            { label: '旗下作品登顶日本 O 榜或韩国销量榜', done: (s.regionCharts ?? []).some((sn) => (sn.regionId === 'japan' || sn.regionId === 'korea') && sn.entries.some((e) => e.isPlayer && e.pos === 1)) },
           ].map((g, i) => (
             <div key={i} className="list-row" style={{ padding: '6px 0' }}><span>{g.done ? '✅' : '⬜'}</span><span className={`grow small ${g.done ? 'good' : 'muted'}`}>{g.label}</span></div>
           ))}
           <div className="hr-dashed" />
           <div className="kv">
             <span className="k">累计总收入 / 总成本</span><span className="v">{fmtMoney(s.label.totalRevenue)} / {fmtMoney(s.label.totalCosts)}</span>
-            <span className="k">历史总销量</span><span className="v">{fmtNum(s.label.totalUnits)}</span>
+            <span className="k">全球累计销量（含海外）</span><span className="v">{fmtNum(companyLifetimeUnits(s))}</span>
             <span className="k">累计冠军单曲 / 专辑</span><span className="v">{s.records.no1SinglesTotal ?? s.records.no1Singles.length} 首 / {s.records.no1AlbumsTotal ?? s.records.no1Albums.length} 张</span>
             <span className="k">获奖总数</span><span className="v">{s.records.awards.length} 项</span>
           </div>
@@ -253,7 +254,7 @@ function OfficeTab() {
         return (
           <Modal title={<span className="row" style={{ gap: 8 }}><span style={{ fontSize: 24 }}>📻</span><span>{st.name}</span></span>}
             sub={`${st.tierName} · ${st.format ?? '分类未标注'} · ${st.dial ?? 'FM'} · ${isOwned ? '自有电台' : '收购邀约'}`} icon="" size="wide" onClose={() => setRadioDetail(null)}
-            footer={<><div className="grow small muted">电台只在美国市场存在；自有电台的喜欢/不喜欢会实际作用于旗下作品（每 1 家喜欢 +5% 电台听众 / momentum +0.02；不喜欢 -6% / -0.025）。</div>{!isOwned && <button className="btn primary" disabled={s.label.cash < st.price || s.radioMarket.owned.some((x: any) => x.tier === st.tier)} onClick={() => { if (confirm(`以 ${fmtMoney(st.price)} 收购「${st.name}」？`)) { const r = perform((d) => buyRadioGroupAction(d, st.id)); reportResult(r); setRadioDetail(null); } }}>{s.radioMarket.owned.some((x: any) => x.tier === st.tier) ? '同档已持有' : `收购（${fmtMoney(st.price, false)}）`}</button>}<button className="btn ghost" onClick={() => setRadioDetail(null)}>关闭</button></>}>
+            footer={<><div className="grow small muted">电台只在美国市场存在；自有电台的喜欢/不喜欢会实际作用于旗下作品（每 1 家喜欢 +5% 电台听众 / momentum +0.02；不喜欢 -6% / -0.025）。</div>{!isOwned && <button className="btn primary" disabled={s.label.cash < st.price || s.radioMarket.owned.some((x: any) => x.tier === st.tier)} title={s.radioMarket.owned.some((x: any) => x.tier === st.tier) ? '同档位已持有' : s.label.cash < st.price ? `现金不足：还差 ${fmtMoney(st.price - s.label.cash, false)}` : ''} onClick={() => { if (confirm(`以 ${fmtMoney(st.price, false)} 收购「${st.name}」？`)) { const r = perform((d) => buyRadioGroupAction(d, st.id)); reportResult(r); setRadioDetail(null); } }}>{s.radioMarket.owned.some((x: any) => x.tier === st.tier) ? '同档已持有' : s.label.cash < st.price ? `现金不足（差 ${fmtMoney(st.price - s.label.cash)}）` : `收购（${fmtMoney(st.price, false)}）`}</button>}<button className="btn ghost" onClick={() => setRadioDetail(null)}>关闭</button></>}>
             <div className="grid g4" style={{ gap: 8, marginBottom: 10 }}>
               <div className="kpi"><div className="k">{isOwned ? '已持有电台' : '收购价'}</div><div className="v">{isOwned ? `${st.tierName}` : fmtMoney(st.price, false)}</div><div className="s">{isOwned ? `${s.startYear + Math.floor((owned?.acquiredAbsWeek ?? 0) / 52)} 年收购（第 ${owned?.acquiredAbsWeek ?? 0} 周）` : `回报期约 ${Math.round(st.price / Math.max(1, st.weeklyAdIncome))} 周`}</div></div>
               <div className="kpi"><div className="k">每周广告净收入</div><div className="v">{fmtMoney(st.weeklyAdIncome, false)}</div><div className="s">自动计入公司每周收入</div></div>
@@ -401,7 +402,7 @@ function StaffTab() {
                       {hc && <span className="chip blue">唯一主理人候选：可用于创立子厂牌</span>}
                     </div>
                   </div>
-                  <button className="btn small primary" disabled={s.staff.length >= slots || s.label.cash < c.fee} title={s.staff.length >= slots ? '工位已满，请升级办公室' : ''} onClick={() => reportResult(perform((d) => hireStaffAction(d, c.id)))}>{s.staff.length >= slots ? '工位已满' : '雇佣'}</button>
+                  <button className="btn small primary" disabled={s.staff.length >= slots || s.label.cash < c.fee} title={s.staff.length >= slots ? '工位已满，请升级办公室' : s.label.cash < c.fee ? `现金不足：还差 ${fmtMoney(c.fee - s.label.cash, false)}（签约金 ${fmtMoney(c.fee, false)}）` : ''} onClick={() => reportResult(perform((d) => hireStaffAction(d, c.id)))}>{s.staff.length >= slots ? '工位已满' : s.label.cash < c.fee ? `现金不足（差 ${fmtMoney(c.fee - s.label.cash)}）` : `雇佣（${fmtMoney(c.fee)}）`}</button>
                 </div>
               </div>
             );
@@ -443,8 +444,9 @@ function ImprintTab() {
               {!imp.isMain && (
                 <div className="field" style={{ marginTop: 8 }}>
                   <label>厂牌主理人（主理人星级会给该厂牌匹配流派艺人额外加成）</label>
-                  <select className="input" value={imp.headStaffId ?? ''} onChange={(e) => { const v = e.target.value || null; if (v) reportResult(perform((d) => assignHeadToImprintAction(d, imp.id, v))); }}>
-                    <option value="">{head ? `${head.name}（当前）` : '老板兼管（无主理人加成）'}</option>
+                  <select className="input" value={imp.headStaffId ?? ''} onChange={(e) => { const v = e.target.value; if (v === '__clear__') reportResult(perform((d) => assignHeadToImprintAction(d, imp.id, null))); else if (v) reportResult(perform((d) => assignHeadToImprintAction(d, imp.id, v))); }}>
+                    <option value="">老板兼管（无主理人加成）</option>
+                    {head && <option value="__clear__">解除 {head.name} 的主理人职务（改回老板兼管）</option>}
                     {heads.map((h) => <option key={h.id} value={h.id}>{h.name} ★{h.skill}（当前负责：{s.imprints.find((i) => i.headStaffId === h.id)?.name ?? '无'}）</option>)}
                   </select>
                 </div>
@@ -609,9 +611,12 @@ function AutoTab() {
               <label>每周宣传预算上限：<b>{fmtMoney(budget, false)}</b>（当前价格水平；实际按年代购买力折算）</label>
               <input type="range" min={Math.round(3000 * scale / 100) * 100} max={Math.round(200000 * scale / 100) * 100} step={Math.round(500 * scale / 100) * 100} value={budget} onChange={(e) => perform((d) => setPromoBudget(d, Number(e.target.value)))} />
               <div className="row wrap" style={{ gap: 5 }}>
-                {[0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.008].map((f) => <button key={f} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} onClick={() => perform((d) => setPromoBudget(d, Math.round(budgetCap(f, s) + (s.initialCash ? 0 : 0))))}>{fmtMoney(Math.round(budgetCap(f, s)))}</button>)}
+                {[0.5, 0.75, 1, 1.5, 2, 3, 4].map((mult) => {
+                  const v = budgetCap(mult, s);
+                  return <button key={mult} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} title={`设为基准预算的 ×${mult}：${fmtMoney(v, false)} / 周`} onClick={() => perform((d) => setPromoBudget(d, v))}>{mult === 1 ? `基准 ${fmtMoney(v)}` : `×${mult} ${fmtMoney(v)}`}</button>;
+                })}
               </div>
-              <div className="tiny muted">当前每周实际宣传投放约 <b>{fmtMoney(s.releases.filter((r) => r.launched && r.campaign.auto).reduce((t, r) => t + 0, 0))}</b>（手动渠道配置见各作品发行档案）。宣传主管会在预算内合理分配，预算越高越能持续维持热度与电台 momentum，但烧钱也越快。</div>
+              <div className="tiny muted">当前自动在宣作品每周实际投放约 <b>{fmtMoney(s.releases.filter((r) => r.launched && r.campaign.auto && !r.soldCatalog).reduce((t, r) => t + campaignWeeklyCost(s, r), 0))}</b>（按上周自动方案估算；手动渠道配置见各作品发行档案）。宣传主管会在预算内合理分配，预算越高越能持续维持热度与电台 momentum，但烧钱也越快。</div>
             </div>
             <div className="hr-dashed" />
             <div className="field">
@@ -657,12 +662,10 @@ function AutoTab() {
   );
 }
 
-function budgetCap(f: number, s: any): number {
-  // 以初始现金为基准的推荐预算档位，随年代系数调整到当前价格水平
-  const base = s.initialCash * f;
+function budgetCap(mult: number, s: any): number {
+  // r40 修复：此前用 initialCash × 极小系数并 Math.max(2000)，所有档位都塌缩成 $2,000；现按当年价格水平以 $15,000 为基准乘以倍数
   const curScale = dollarScale(s.date.year);
-  const startScale = dollarScale(s.startYear);
-  return Math.max(2000, Math.round(base * (curScale / Math.max(0.5, startScale)) / 100) * 100);
+  return Math.max(1000, Math.round(15000 * curScale * mult / 500) * 500);
 }
 
 
@@ -708,7 +711,7 @@ function AcquisitionTab() {
               </div>
               {t.artists.length > 0 && <div className="tiny muted" style={{ marginTop: 5 }}>继承艺人合约：{t.artists.join('、')}</div>}
               <div className="row wrap" style={{ gap: 6, marginTop: 8, alignItems: 'center' }}>
-                <button className="btn small" title="付费调查隐藏负债/诉讼，并把交易价压低 5%" onClick={() => { if (confirm(`对「${t.name}」做尽职调查（约 $6,000 起）？`)) reportResult(perform((d) => dueDiligenceAction(d, t.id))); }}>{dd ? (dd.hiddenDebt > 0 ? `🔎 尽调：隐藏负债 ${fmtMoney(dd.hiddenDebt)}` : '🔎 尽调：财务干净 · 已压价 5%') : '🔎 尽职调查'}</button>
+                <button className="btn small" disabled={!!dd || s.label.cash < Math.round(6000 * dollarScale(s.date.year))} title={dd ? '该目标已完成尽职调查' : s.label.cash < Math.round(6000 * dollarScale(s.date.year)) ? `现金不足：需 ${fmtMoney(Math.round(6000 * dollarScale(s.date.year)), false)}` : '付费调查隐藏负债/诉讼，并把交易价压低 5%'} onClick={() => { const fee = Math.round(6000 * dollarScale(s.date.year)); if (!dd && s.label.cash >= fee && confirm(`对「${t.name}」做尽职调查（${fmtMoney(fee, false)}）？`)) reportResult(perform((d) => dueDiligenceAction(d, t.id))); }}>{dd ? (dd.hiddenDebt > 0 ? `🔎 尽调：隐藏负债 ${fmtMoney(dd.hiddenDebt)}` : '🔎 尽调：财务干净 · 已压价 5%') : `🔎 尽职调查（${fmtMoney(Math.round(6000 * dollarScale(s.date.year)))}）`}</button>
                 <button className="btn small primary" disabled={!can} onClick={() => { if (confirm(`确认以 ${fmtMoney(total)} 收购「${t.name}」？将整包继承其曲库版权、电台/友好电台、艺人合约与团队。`)) { const r = perform((d) => acquireTargetAction(d, t.id)); reportResult(r); } }}>{can ? `收购（合计 ${fmtMoney(total)}）` : `现金不足（需 ${fmtMoney(total)}）`}</button>
                 <span className="tiny muted">投资额不回冲当期成本；回本周期约 {t.catalogIncome + (t.radio?.weeklyAdIncome ?? 0) > 0 ? Math.round(total / ((t.catalogIncome + (t.radio?.weeklyAdIncome ?? 0)) || 1)) + ' 周' : '—'}</span>
               </div>

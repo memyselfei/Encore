@@ -196,7 +196,10 @@ export function regionBranchWeeklyCost(year: number): number {
 
 /** 地区榜单名次带来的当地销量加成（上周名次越高，本周越热） */
 function regionChartLift(release: Release, regionId: string): number {
-  const cp = release.regionChartPos?.[`${regionId}:single`] ?? release.regionChartPos?.[`${regionId}:album`];
+  // 韩国 Circle 是单曲+EP+专辑合并榜（key: korea:combined），此前只查 single/album 导致韩国名次永远不反哺销量
+  const cp = regionId === 'korea'
+    ? release.regionChartPos?.['korea:combined']
+    : (release.regionChartPos?.[`${regionId}:single`] ?? release.regionChartPos?.[`${regionId}:album`]);
   if (!cp) return 1;
   return cp === 1 ? 1.28 : cp <= 3 ? 1.18 : cp <= 10 ? 1.1 : cp <= 20 ? 1.04 : 1;
 }
@@ -306,9 +309,15 @@ export function computeOverseas(
       if (isBestOf) units *= 1 + (baiqi / 100) * 1.35;
       else if (!release.editionType && age <= 1) units *= 1 + (baiqi / 100) * 0.55;
     }
+    // r40 市场打法/对撞地区加成池（可叠加；按周倒计时；既作用于当地销量也作用于流媒体）
+    let playSales = 1, playStream = 1;
+    for (const b of release.regionBoosts?.[r.id] ?? []) {
+      if (b.weeksLeft > 0) { playSales *= b.salesMult ?? 1; playStream *= b.streamMult ?? 1; }
+    }
+    units *= playSales;
     const fmtRevPref = physShare * regionFormatPref(r.id, 'physical', year) * (r.id === 'japan' && hasPhysical ? 1.12 : 1) + (1 - physShare) * regionFormatPref(r.id, 'download', year) * 0.95;
     let unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
-    let streamRev = input.usStreamRevenue * 0.8 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * r.streamFactor * 1.9 * mkBoost * regionFormatPref(r.id, 'stream', year) * fanF;
+    let streamRev = input.usStreamRevenue * 0.8 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * r.streamFactor * 1.9 * mkBoost * regionFormatPref(r.id, 'stream', year) * fanF * playStream;
     // 专辑：同企划单曲在该地区的打单引流（美国打乡村单曲 / 欧洲打流行单曲都能带动当地专辑）
     if (input.isAlbum) {
       const promoMul = 1 + singleRegionPromoLift(s, release, r.id, year);

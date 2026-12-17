@@ -1,7 +1,7 @@
 /* 公司深化面板：制造外包与体量议价 / 美国偶像式选秀 */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
-import { MFG_LEVELS, MFG_REGIONS, mfgDef, mfgUnitCostMult, mfgSetupFee, mfgRegionCapacities, mfgRegionCapacity, mfgWeeklyCapacity, mfgMonthlyCapacity, IDOL_BUDGETS, IDOL_TRAINING, idolStore } from '../game/companyplus';
+import { MFG_LEVELS, MFG_REGIONS, mfgDef, mfgUnitCostMult, mfgSetupFee, mfgRegionCapacities, mfgRegionCapacity, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgUpgradeStatus, IDOL_BUDGETS, IDOL_TRAINING, idolStore } from '../game/companyplus';
 import { upgradeManufacturingAction, startIdolShowAction, signChannelDealAction, trainIdolGraduateAction, sendGraduateToScoutAction } from '../game/actions';
 import { DISTRIBUTORS, PLATFORMS, ECOMMERCE, currentDistributor, currentPlatform, currentEcommerce, distributorNetMult, SELF_NET_MULT } from '../game/channeldeals';
 import { dollarScale } from '../game/eras';
@@ -18,7 +18,9 @@ export function ManufacturingPanel() {
   const supply = roleStaff(s, 'supply');
   const act = (fn: (d: any) => any) => { reportResult(perform((d) => fn(d) as any)); };
   const regions = mfgRegionCapacities(s);
-  const totalCap = (lv: typeof cur) => MFG_REGIONS.reduce((t, r) => t + lv.capacity[r.id], 0);
+  // 含供应链总监加成的实际周产能（与 mfgWeeklyCapacity 同口径，逐厂区取整）
+  const capWithSupply = (lv: typeof cur) => MFG_REGIONS.reduce((t, r) => t + Math.round(lv.capacity[r.id] * (1 + (supply?.skill ?? 0) * 0.04)), 0);
+  const scaleNow = dollarScale(s.date.year);
   const capWan = (v: number) => v >= 10000 ? `${(v / 10000).toFixed(v % 10000 === 0 ? 0 : 1)} 万` : v.toLocaleString();
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -28,7 +30,7 @@ export function ManufacturingPanel() {
           <div className="kpi"><div className="k">当前制造体量</div><div className="v" style={{ fontSize: 18 }}>Lv.{cur.level} {cur.name}</div><div className="s">{cur.desc}</div></div>
           <div className="kpi"><div className="k">全球每周实体产能</div><div className="v">{fmtNum(mfgWeeklyCapacity(s))} 张/周</div><div className="s">月产约 {fmtNum(mfgMonthlyCapacity(s))} 张（{supply ? `供应链总监 ${supply.name} ★${supply.skill} 协调 +${supply.skill * 4}%` : '雇佣供应链总监每星 +4%'}）</div></div>
           <div className="kpi"><div className="k">实体代工单价倍率</div><div className="v">×{mfgUnitCostMult(s).toFixed(3)}</div><div className="s">等级 ×{cur.unitCostMult.toFixed(2)}{supply ? ` · 供应链总监再降 ${(supply.skill * 1.5).toFixed(1)}%` : ' · 雇佣供应链总监可再降单价'}</div></div>
-          <div className="kpi"><div className="k">每批次开机 / 排产费</div><div className="v">{fmtMoney(mfgSetupFee(s))}</div><div className="s">首批与每次补货批次各收一次；公司历史累计销量 {fmtNum(companyLifetimeUnits(s))} 决定升级门槛</div></div>
+          <div className="kpi"><div className="k">每批次开机 / 排产费</div><div className="v">{fmtMoney(mfgSetupFee(s))}</div><div className="s">首批与每次补货批次各收一次；公司全球累计销量（美国 + 海外各地区）{fmtNum(companyLifetimeUnits(s))} 张决定升级门槛</div></div>
         </div>
 
         <div className="section-label">🌐 当前 Lv.{cur.level} 各厂区周产能（张/周 · 所有实体品类共用）</div>
@@ -48,7 +50,7 @@ export function ManufacturingPanel() {
                 <td><b>全球合计</b></td>
                 <td className="right mono b">{fmtNum(mfgWeeklyCapacity(s))} 张/周</td>
                 <td className="right mono b">{fmtNum(mfgMonthlyCapacity(s))} 张</td>
-                {next && <td className="right mono b">{fmtNum(totalCap(next))} 张/周</td>}
+                {next && <td className="right mono b">{fmtNum(capWithSupply(next))} 张/周</td>}
               </tr>
             </tbody>
           </table>
@@ -63,24 +65,31 @@ export function ManufacturingPanel() {
           {MFG_LEVELS.map((lv) => {
             const unlocked = lv.level <= cur.level;
             const isNext = lv.level === cur.level + 1;
-            const unitsOk = companyLifetimeUnits(s) >= lv.minUnits;
-            const cost = Math.round(lv.upgradeCostBase * dollarScale(s.date.year));
+            const st = mfgUpgradeStatus(s, lv);
+            const cost = st.cost;
             return (
               <div key={lv.level} className="row wrap between" style={{ gap: 8, background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px', opacity: lv.level > cur.level + 1 ? 0.55 : 1 }}>
                 <div className="grow" style={{ minWidth: 240 }}>
-                  <b>Lv.{lv.level} {lv.name}</b> <span className="chip gold">全球 {capWan(totalCap(lv))} 张/周</span> <span className="chip">🇺🇸 美国 {capWan(lv.capacity.us)}/周</span> <span className="chip">🇬🇧 英国 {capWan(lv.capacity.uk)}/周</span> <span className="chip">单价 ×{lv.unitCostMult}</span> <span className="chip">开机费 ${lv.setupBase}</span> {unlocked && <span className="chip green">已解锁</span>}
-                  <div className="tiny muted" style={{ marginTop: 2 }}>{lv.desc} 需要累计销量 ≥ {fmtNum(lv.minUnits)}</div>
+                  <b>Lv.{lv.level} {lv.name}</b> <span className="chip gold">全球 {capWan(capWithSupply(lv))} 张/周</span> <span className="chip">🇺🇸 美国 {capWan(lv.capacity.us)}/周</span> <span className="chip">🇬🇧 英国 {capWan(lv.capacity.uk)}/周</span> <span className="chip">单价 ×{lv.unitCostMult}</span> <span className="chip">开机费 {fmtMoney(Math.round(lv.setupBase * scaleNow))}</span> {unlocked && <span className="chip green">已解锁</span>}
+                  <div className="tiny muted" style={{ marginTop: 2 }}>{lv.desc} 需要全球累计销量 ≥ {fmtNum(lv.minUnits)} 张（含海外）。{isNext && !st.unitsOk ? ` 当前 ${st.lifeUnits.toLocaleString()} 张，还差 ${st.unitShort.toLocaleString()} 张。` : ''}</div>
                 </div>
                 {isNext && (
-                  <button className="btn small primary" disabled={!unitsOk || s.label.cash < cost} onClick={() => { if (confirm(`投入 ${fmtMoney(cost)} 升级全球制造网络为「${lv.name}」？升级后全球周产能 ${fmtNum(Math.round(totalCap(lv) * (1 + (supply?.skill ?? 0) * 0.04)))} 张（美国 ${fmtNum(Math.round(lv.capacity.us * (1 + (supply?.skill ?? 0) * 0.04)))} / 英国 ${fmtNum(Math.round(lv.capacity.uk * (1 + (supply?.skill ?? 0) * 0.04)))} 张/周），单价 ×${lv.unitCostMult}。`)) act((d) => upgradeManufacturingAction(d)); }}>
-                    {unitsOk ? `签约升级（${fmtMoney(cost)}）` : `销量不足（差 ${fmtNum(Math.max(0, lv.minUnits - companyLifetimeUnits(s)))}）`}
-                  </button>
+                  <div className="col" style={{ gap: 4, alignItems: 'flex-end', maxWidth: 360 }}>
+                    <button className="btn small primary" disabled={!st.unitsOk || !st.cashOk} title={st.reason || '条件已满足，可签约升级'} onClick={() => { if (confirm(`投入 ${fmtMoney(cost, false)} 升级全球制造网络为「${lv.name}」？升级后全球周产能 ${fmtNum(capWithSupply(lv))} 张（美国 ${fmtNum(Math.round(lv.capacity.us * (1 + (supply?.skill ?? 0) * 0.04)))} / 英国 ${fmtNum(Math.round(lv.capacity.uk * (1 + (supply?.skill ?? 0) * 0.04)))} 张/周），单价 ×${lv.unitCostMult}、开机费 ${fmtMoney(Math.round(lv.setupBase * scaleNow))}。`)) act((d) => upgradeManufacturingAction(d)); }}>
+                      {!st.unitsOk ? `销量不足（差 ${st.unitShort.toLocaleString()} 张）` : !st.cashOk ? `现金不足（差 ${fmtMoney(st.cashShort, false)}）` : `签约升级（${fmtMoney(cost, false)}）`}
+                    </button>
+                    <div className="tiny muted" style={{ textAlign: 'right' }}>
+                      全球累计销量 {st.lifeUnits.toLocaleString()} / {lv.minUnits.toLocaleString()} 张 · 现金 {fmtMoney(s.label.cash, false)} / 需 {fmtMoney(cost, false)}
+                    </div>
+                    {st.reason && <div className="tiny" style={{ color: 'var(--warn-text)', textAlign: 'right' }}>{st.reason}</div>}
+                  </div>
                 )}
               </div>
             );
           })}
         </div>
-        <div className="tiny muted" style={{ marginTop: 6 }}>升级投入参考：Lv.1 首档 $25,000（全球产能 17.5 万 → 59 万张/周，美国 6 万 → 20 万/周）；更高等级适合多作品同时大卖、或想让单价/开机费长期下降的跨国厂牌。单厂区产能数字按「所有实体格式合计」计算。</div>
+        {!next && <div className="notice small" style={{ marginTop: 8 }}>🏆 已达最高体量等级「全球供应链巨头」：全球周产能 {fmtNum(mfgWeeklyCapacity(s))} 张、代工单价 ×{mfgUnitCostMult(s).toFixed(3)}、每批次开机费 {fmtMoney(mfgSetupFee(s))}；无需再升级。</div>}
+        <div className="tiny muted" style={{ marginTop: 6 }}>升级投入按年代通胀调整（基准：Lv.1 $25,000；Lv.2 $80,000；Lv.3 $240,000；Lv.4 $650,000；Lv.5 $1,800,000；当前第 {s.date.year} 年系数 ×{scaleNow.toFixed(2)}）。全球累计销量统计美国 + 海外各地区实销；费用不足或销量不足时按钮会直接写明差额，不再出现“点了没反应/差 0 张”的情况。升级入口：公司与财务 → 🏭 制造与渠道 → 全球制造网络。</div>
       </div>
     </div>
   );
@@ -95,7 +104,9 @@ export function IdolShowPanel() {
   const show = st.active;
   const sorted = show ? [...show.contestants].sort((x, y) => (Number(x.eliminated) - Number(y.eliminated)) || (y.fanVotes - x.fanVotes)) : [];
   const def = IDOL_BUDGETS[budget - 1];
-  const scale = 1;
+  const scale = dollarScale(s.date.year); // r40 修复：此前写死 1，显示/确认金额与实际扣款（按年代通胀）不一致
+  const upfrontCost = Math.round(def.upfrontBase * scale);
+  const weeklyCostNow = Math.round(def.weeklyBase * scale);
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="card">
@@ -106,10 +117,10 @@ export function IdolShowPanel() {
             <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
               {IDOL_BUDGETS.map((b) => (
                 <button key={b.level} className={`opt-btn ${budget === b.level ? 'sel' : ''}`} title={b.desc} onClick={() => setBudget(b.level)}>
-                  {b.name} · 先期 {fmtMoney(b.upfrontBase * scale)} + 每周 {fmtMoney(b.weeklyBase * scale)} · {b.contestants} 位选手
+                  {b.name} · 先期 {fmtMoney(Math.round(b.upfrontBase * scale))} + 每周 {fmtMoney(Math.round(b.weeklyBase * scale))} · {b.contestants} 位选手
                 </button>
               ))}
-              <button className="btn primary" disabled={s.date.absWeek < st.cooldownUntilAbsWeek} onClick={() => { if (confirm(`举办第 ${st.nextSeason} 季《${def.name}》？先期投入 ${fmtMoney(def.upfrontBase)}，每周 ${fmtMoney(def.weeklyBase)}，共 8 周。`)) act((d) => startIdolShowAction(d, budget)); }}>🎬 启动第 {st.nextSeason} 季选秀</button>
+              <button className="btn primary" disabled={s.date.absWeek < st.cooldownUntilAbsWeek || s.label.cash < upfrontCost} title={s.date.absWeek < st.cooldownUntilAbsWeek ? `休赛期还需 ${st.cooldownUntilAbsWeek - s.date.absWeek} 周` : s.label.cash < upfrontCost ? `现金不足：先期投入需要 ${fmtMoney(upfrontCost, false)}` : ''} onClick={() => { if (confirm(`举办第 ${st.nextSeason} 季《${def.name}》？先期投入 ${fmtMoney(upfrontCost, false)}，每周 ${fmtMoney(weeklyCostNow, false)}，共 8 周（合计约 ${fmtMoney(upfrontCost + weeklyCostNow * 8, false)}）。`)) act((d) => startIdolShowAction(d, budget)); }}>{s.date.absWeek < st.cooldownUntilAbsWeek ? `休赛期（还需 ${st.cooldownUntilAbsWeek - s.date.absWeek} 周）` : s.label.cash < upfrontCost ? `现金不足（需 ${fmtMoney(upfrontCost, false)}）` : `🎬 启动第 ${st.nextSeason} 季选秀`}</button>
             </div>
           </>
         ) : (

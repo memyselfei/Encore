@@ -12,11 +12,13 @@ import { japanBaiqiOf, baiqiLabel, latestRegionChart, regionChartDefs } from '..
 import { Bar, fmtMoney, fmtNum, fmtFans, StatusBadge } from '../components';
 import { RegionPalatePanel } from '../RegionPalate';
 import { MarketWindPanel } from '../MarketWind';
+import { MarketRulesPanel, MarketPlaysPanel } from '../MarketPlaybook';
 
 export function GlobalPage() {
-  const { state, perform, openModal, toast } = useStore();
+  const { state, perform, openModal } = useStore();
   const [matrixRegion, setMatrixRegion] = useState<string>('all');
   const [tasteRegion, setTasteRegion] = useState<string>('us');
+  const [tab, setTab] = useState<'overview' | 'rules' | 'plays'>('overview');
   if (!state) return null;
   const s = state;
   const year = s.date.year;
@@ -42,13 +44,19 @@ export function GlobalPage() {
       <div className="page-head">
         <div>
           <h2>🌍 全球市场</h2>
-          <div className="sub">美国以外：销量与收入、巡演、地区营销、地区合作/分公司、丑闻影响、地区欢迎度与当地曲风口味；日本 O 榜与韩国销量榜另在「榜单中心 → 地区榜」</div>
+          <div className="sub">七大市场规则图鉴、听众口味、当地合作/分公司、日本 O 榜 / 韩国 Circle 等地区榜，以及 37 种真实商战打法与「档期正面对撞」；多市场榜单见「榜单中心 → 🌐 多市场榜单」</div>
         </div>
         <div className="grow" />
         <div className="seg">
-          <button className={false ? 'on' : ''} onClick={() => toast('各地区的曲风风向表随年份变化，详见下方“曲风风向表”。', 'info')}>ℹ️ 说明</button>
+          <button className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>🌍 市场总览</button>
+          <button className={tab === 'rules' ? 'on' : ''} onClick={() => setTab('rules')}>📚 规则图鉴</button>
+          <button className={tab === 'plays' ? 'on' : ''} onClick={() => setTab('plays')}>🎯 商战手段</button>
         </div>
       </div>
+
+      {tab === 'rules' && <MarketRulesPanel />}
+      {tab === 'plays' && <MarketPlaysPanel />}
+      {tab === 'overview' && (<>
 
       {/* 地区卡片 */}
       <div className="grid g3" style={{ marginBottom: 14 }}>
@@ -192,8 +200,9 @@ export function GlobalPage() {
         ))}
       </div>
       <div className="notice" style={{ marginTop: 12 }}>
-        📌 <b>美国以外市场只保留：销量与收入、巡演、地区营销活动、当地合作/分公司、丑闻影响、地区欢迎度与曲风口味、地区粉丝盘、日本 O 榜 / 韩国销量榜（展示与当地热度反馈）。</b> 各地区市场规模、单价、实体/下载/流媒体时代红利均按现实差异调整（例如 80–90 年代日本实体定价更高、2010 年代后韩国实体与流媒体膨胀、拉美流媒体跳跃）。海外销量全部只计入总销量与收入，不计入 Hot 100 / Billboard 200 与 RIAA 认证。
+        📌 <b>美国以外市场只保留：销量与收入、巡演、地区营销活动、当地合作/分公司、丑闻影响、地区欢迎度与曲风口味、地区粉丝盘、地区榜（含日本 O 榜 / 韩国 Circle 综合榜）。</b> 各地区市场规模、单价、实体/下载/流媒体时代红利均按现实差异调整（例如 80–90 年代日本实体定价更高、2010 年代后韩国实体与流媒体膨胀、拉美流媒体跳跃）。海外销量全部只计入总销量与收入，不计入 Hot 100 / Billboard 200 与 RIAA 认证；r40 起海外各地区销量会计入公司「全球累计销量」（用于制造网络升级）。
       </div>
+      </>)}
     </div>
   );
 }

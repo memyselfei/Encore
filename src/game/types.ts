@@ -2,6 +2,7 @@
 import type { LocalSceneState } from './localscene';
 import type { RenpatsuPlan } from './renpatsu';
 import type { IdolShowStore } from './companyplus';
+import type { MarketPlayStore } from './marketplays';
 import type { CriticsPoll, LocalBlurb } from './revieweco';
 
 export type GenreId =
@@ -796,6 +797,14 @@ export interface RegionEditionPlan {
   limitedQty?: number;      // 数量限定盘每版本限定枚数（缺省 50000）
 }
 
+/** 地区性商战加成（可叠加）：只作用于指定海外市场的销量 / 流媒体，常用于握手会、签售、语言版、本地电台等 */
+export interface ReleaseRegionBoost {
+  salesMult: number;
+  streamMult?: number;
+  weeksLeft: number;
+  label: string;
+}
+
 export interface PressingState {
   initialStock: number;       // 首批量
   stock: number;              // 当前库存（可售成品）
@@ -807,6 +816,7 @@ export interface PressingState {
   stockoutWeeks: number;      // 发生缺货的周数
   clearance: boolean;         // 是否处于清仓特卖
   clearanceWeeksLeft: number; // 清仓剩余周数
+  setupFeePaid?: boolean;     // 该批次台账的开机排产费是否已收（防止延后上架作品重复/漏收开机费）
   createdAtAbsWeek: number;   // 首批下单周
   overstockWarned?: boolean;  // 是否已提醒过库存积压
   demandEMA?: number;         // 需求指数移动平均（张/周）— AI/供应链总监自动补货依据
@@ -979,6 +989,7 @@ export interface Release {
   overseasRegions?: string[]; // 已发行海外地区 id 列表（缺省 = 全部海外地区，兼容旧存档；[] = 仅美国本土）
   regionReleaseAbsWeek?: Record<string, number>; // 各地区开始发行的周（追加发行 / 地区首发周，用于首周加成与地区榜周期）
   regionEditions?: Record<string, RegionEditionPlan>; // 各地区封面数量与日本特别版本配置
+  regionBoosts?: Partial<Record<string, ReleaseRegionBoost[]>>; // 地区商战加成池（市场打法/对撞，可叠加，按周倒计时）
   regionCumUnits?: Record<string, number>; // 各地区累计销量（限量盘封顶 / 详情展示用）
   regionCumRevenue?: Record<string, number>; // 各地区累计收入
   dvdInfo?: DvdReleaseInfo; // 演唱会 DVD 衍生信息（kind 仍为 album，进专辑榜并另进 DVD 榜）
@@ -1672,4 +1683,5 @@ export interface GameState {
   channelDealCooldown?: Record<string, number>; // 渠道更换冷却（到期周）
   songVault?: VaultTrack[]; // 艺人曲库：从专辑移出的未采用歌曲（可再收录/用于精选集）
   songwriters?: Songwriter[]; // 外援词曲作者名录（懒生成，兼容旧存档）
+  marketPlays?: MarketPlayStore; // 市场打法与档期正面对撞记录（r40；懒初始化，兼容旧存档）
 }

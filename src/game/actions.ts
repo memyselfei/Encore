@@ -33,6 +33,7 @@ import { upgradeManufacturing, startIdolShow, trainIdolGraduate, sendGraduateToS
 import { changePersona, doAppearance, personaName } from './artistplus';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
+import { applyMarketPlay, type MarketPlayResult } from './marketplays';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
 import { pressingOrder, clearanceStock, setPressingPlan } from './pressing';
 import { startDiscount, type StartDiscountOpts } from './discounts';
@@ -597,7 +598,7 @@ export function refreshStaffCandidatesAction(d: GameState, focusRole?: RoleId): 
   const cost = Math.round(400 * dollarScale(d.date.year));
   d.label.cash -= cost; d.label.totalCosts += cost;
   const rng = stateRng(d);
-  const list = generateStaffCandidates(d, rng, 4, focusRole ? [focusRole, ...(['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance'].filter((r) => r !== focusRole) as RoleId[]).slice(0, 3)] : undefined);
+  const list = generateStaffCandidates(d, rng, 4, focusRole ? [focusRole, ...(['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance', 'ar', 'supply'].filter((r) => r !== focusRole) as RoleId[]).slice(0, 3)] : undefined);
   d.staffCandidates = list;
   return ok(`人才市场已刷新（花费 $${cost.toLocaleString()}）。`);
 }
@@ -1114,7 +1115,18 @@ export function setProjectCreditAction(d: GameState, projectId: string, patch: C
 
 export function upgradeManufacturingAction(d: GameState): ActionResult {
   const res = upgradeManufacturing(d);
-  return res.ok ? ok(res.message ?? '制造外包已升级') : fail(res.error ?? '升级失败');
+  return res.ok ? ok(res.message ?? '全球制造网络已升级') : fail(res.error ?? '升级失败');
+}
+
+/* ------------------------------- 市场打法与档期正面对撞（r40） ------------------------------- */
+export function applyMarketPlayAction(d: GameState, releaseId: string, playId: string): ActionResult {
+  const res = applyMarketPlay(d, releaseId, playId);
+  return res.ok ? ok(res.message ?? '市场打法已启动') : fail(res.error ?? '市场打法启动失败');
+}
+
+/** 模拟器统一入口（供脚本/测试直接调用，避免依赖 UI） */
+export function simulateMarketPlay(d: GameState, releaseId: string, playId: string): MarketPlayResult {
+  return applyMarketPlay(d, releaseId, playId);
 }
 
 export function startIdolShowAction(d: GameState, budgetLevel: number): ActionResult {

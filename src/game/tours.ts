@@ -419,6 +419,8 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const artist = findArtistById(s, tour.artistId);
     if (!artist) { tour.status = 'cancelled'; continue; }
     // 预热/排练倒计时（到达 startAbsWeek 之后才开始排练，排练结束后开跑）
+    // 预约延迟开局：即使排练周数为 0，未到 startAbsWeek 也不能直接开演（此前延迟开局被静默忽略）
+    if (absWeek < tour.startAbsWeek) continue;
     if (tour.rehearsalLeft > 0) {
       // 是否已到开始时间：用 rehearsalLeft 与 startAbsWeek 推算——开始前不结算
       const totalPrep = tour.rehearsalWeeks;

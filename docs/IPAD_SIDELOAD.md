@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 1.2MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r39**（长线稳定性与全功能联动验证版：修复制作人每两年刷新导致在制企划引用旧制作人丢失的问题；补全「包下整个 iTunes 首页」特别企划（2008–2016）并加固查询；通过 1990–2030 四十年全功能联动长测（143/143 功能覆盖、0 异常）、1958 年起三十五年早期开局长测、15 年一键托管自动运转长测与 r39 回归；完整保留 r38 的 2025 Billboard 四档 Recurrent、2020 捆绑截止、重复入口清理，以及 r37/r36/r35/r34 全部内容与修复），网页资源已同步进 `ios/App/App/public/`）：
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.39.0 (39)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r40**（市场规则图鉴 + 37 种商战打法 + 档期正面对撞/精选正撞 + 制造网络升级与压片漏洞修复版）：新增「全球市场 → 规则图鉴 / 商战手段」两页签，逐市场呈现榜单口径、歌迷购买习惯、听众偏好、宣发主战场与风险禁忌（ATRL、Reddit 与官方规则调研）；37 种真实产业打法全部有实际效果，支持日本精选正撞、全球档期对撞按周结算；修复制造升级现金/销量原因不透明、累计销量仅美国口径、NaN 锁死、浮点“差 0 张”、`radio_first` 首周不建库存台账、仅填提前攒货周数白等、已售曲库占产能、短缺 A&R/供应链总监候选、回归企划开关失效、巡演延迟开局被忽略等；通过 40 年全功能联动长测、35 年早期开局长测、15 年一键托管长测与 r40 回归；网页资源已同步进 `ios/App/App/public/`）：
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.40.0 (40)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 

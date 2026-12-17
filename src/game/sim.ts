@@ -26,7 +26,7 @@ import {
 import {
   applySalesBoost, applyStreamBoost, buildAlbumBreakdown, campaignEffects, collectWorld, computeAlbumChart, createAlbumRelease, createCompilationRelease,
   createEditionRelease, createSingleRelease, defaultFormats, defaultPromoStaffSkill, emptyMetrics, financeDiscount, findArtistById, findProjectById,
-  findReleaseById, isTouringNow, launchRelease, news, processReleaseWeek, startOrUpdateCycle, updateCycles, suggestCampaign, competingPressure,
+  findReleaseById, isTouringNow, launchRelease, news, processReleaseWeek, startOrUpdateCycle, updateCycles, suggestCampaign, competingPressure, companyLifetimeUnits,
   type ReleaseConfig, type WeekCtx, type WorldAgg,
   physicalCostMult, suggestedUnitPrice, unitCostFor, priceElasticityFactor, certLevelFromUnits, certLabelFromLevel, releaseAvgHook, PUB_RATE,
 } from './releases';
@@ -40,6 +40,7 @@ import { executeJapanPlans } from './japanplan';
 import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from './radioformats';
 import { processRenpatsu } from './renpatsu';
 import { processChartTools } from './charttools';
+import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { compactStateWeekly } from './perf';
 import { recordFinanceWeekly } from './finreport';
@@ -250,10 +251,19 @@ export function healStuckProjects(s: GameState): void {
   for (const p of s.projects) {
     if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
   }
-  // 旧存档修复：此前公司累计销量 label.totalUnits 从未随作品销量累加（保持 0），导致制造升级 / 渠道门槛永远无法达成；按作品累计销量回填
-  let lifeUnits = 0;
-  for (const r of s.releases ?? []) lifeUnits += r.totalUnits ?? 0;
-  if ((s.label.totalUnits ?? 0) < lifeUnits) s.label.totalUnits = lifeUnits;
+  // 旧存档修复：此前公司累计销量 label.totalUnits 从未随作品销量累加（保持 0）或旧导入存档出现 NaN，导致制造升级门槛永远无法达成；
+  // 先修复非有限数作品累计值，再按「全球累计销量（美国 + 海外各地区）」回填，并修正非法制造等级。
+  for (const r of s.releases ?? []) {
+    if (!Number.isFinite(r.totalUnits)) {
+      r.totalUnits = (r.history ?? []).reduce((t, h) => t + (Number.isFinite(h.units) ? h.units : 0), 0);
+    }
+  }
+  if (s.mfgLevel != null) {
+    const ml = Number(s.mfgLevel);
+    s.mfgLevel = Number.isFinite(ml) ? clamp(Math.round(ml), 0, 5) : 0;
+  }
+  const lifeUnits = companyLifetimeUnits(s);
+  if (!Number.isFinite(s.label.totalUnits) || s.label.totalUnits < lifeUnits) s.label.totalUnits = lifeUnits;
   // 旧存档补齐「巡演与周边总监」权责开关（默认开启；空缺且未托管时仍需玩家手动操办）
   if (s.automation && s.automation.liveEnabled == null) s.automation.liveEnabled = true;
   // 旧存档修复：榜单纪录按作品去重（此前 chartedSingles / chartedAlbums / top10 每周在榜都会重复累加，导致「在榜作品」远多于实际发行过的作品）
@@ -298,9 +308,8 @@ export function healStuckProjects(s: GameState): void {
 
 export function executeEraPlans(s: GameState, rng: Rng): void {
   const { absWeek, year } = s.date;
-  if (s.automation.eraAutoMode === false) {
-    // 玩家关闭执行器时仍然只提示？
-  }
+  // r40 修复：此前关闭开关是空块（eraAutoMode=false 仍会自动发行/扣费），现在真正停用回归企划执行器
+  if (s.automation.eraAutoMode === false) return;
   for (const project of s.projects) {
     if (project.status === 'abandoned') continue;
     if (project.type === 'single') {
@@ -1189,6 +1198,7 @@ export function advanceWeek(state: GameState): GameState {
   processRegionCharts(s, rng);
   profMark('4b_regionCharts', __t2);
   processRegionOps(s, rng, report);
+  processMarketPlays(s);
   processDiscounts(s);
   processRenpatsu(s);
   processChartTools(s);

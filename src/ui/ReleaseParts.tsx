@@ -102,7 +102,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
     formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
     campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, overseasRegions,
     initialPressingQty: Number(initialQty) > 0 ? Number(initialQty) : undefined,
-    prepWeeks: prepWeeks > 0 ? prepWeeks : 0,
+    prepWeeks: Number(initialQty) > 0 && prepWeeks > 0 ? prepWeeks : 0,
     reorderMult: Number(reorderMult) > 0 ? Number(reorderMult) : undefined,
     plannedMvs: mode === 'album' ? Object.entries(preMvs).filter(([, v]) => v && v.tier >= 1).map(([trackId, v]) => ({ trackId, tier: v.tier, style: v.style })) : undefined,
   }), [formats, prices, streaming, salesPlan, limited, campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, mode, overseasRegions, initialQty, prepWeeks, reorderMult, preMvs]);
@@ -371,22 +371,25 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
                       </div>
                       <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 6 }}>
                         <span className="small b">提前攒货</span>
-                        <select className="input small" style={{ padding: '4px 7px', width: 'auto' }} value={prepWeeks} onChange={(e) => setPrepWeeks(Number(e.target.value))}>
+                        <select className="input small" style={{ padding: '4px 7px', width: 'auto', opacity: qty > 0 ? 1 : 0.55 }} disabled={qty <= 0} title={qty <= 0 ? '先在左侧填写「首批压片量」或点快捷按钮，提前攒货才会排产' : '提前攒货周数：从创建当周起用全球工厂产能逐周入库'} value={qty > 0 ? prepWeeks : 0} onChange={(e) => setPrepWeeks(Number(e.target.value))}>
                           {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? '不额外提前（下周发行，备货 1 周）' : `提前 ${n} 周攒货（${n + 1} 周后发行，共 ${n + 1} 周生产）`}</option>)}
                         </select>
-                        {qty > 0 && (
+                        {qty > 0 ? (
                           <span className={`chip ${qty > weekCap * prodWeeks ? 'red' : 'green'}`} title="发行前可用的生产周数 × 全球周产能（其他在产作品会分走一部分产能）">
                             到发行周最多可备好约 {fmtNum(maxReady)} / {fmtNum(qty)} 张{qty > weekCap * prodWeeks ? `（产能不足，剩余 ${fmtNum(qty - maxReady)} 张将在发行后继续排队生产；可多提前几周或升级制造网络）` : ''}
                           </span>
+                        ) : (
+                          <span className="chip">留空=自动备货（按首周需求自动铺货，不延迟发行）</span>
                         )}
                       </div>
+                      {qty <= 0 && prepWeeks > 0 && <div className="tiny" style={{ color: 'var(--warn-text)', marginTop: 3 }}>⚠️ 尚未填写首批压片量：提前攒货暂不生效（不会延迟发行，也不会提前排产）。请先填写首批压片量或点上方快捷按钮。</div>}
                       <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 6 }}>
                         <span className="small b">自动补货倍数</span>
                         <input className="input small" type="number" min={0.5} max={12} step={0.5} style={{ width: 90, padding: '4px 7px' }} placeholder={`默认 ×${defMult}`} value={reorderMult} onChange={(e) => setReorderMult(e.target.value)} />
                         <span className="tiny muted">× 周需求 EMA（目标库存 = 周需求 × 倍数；留空用默认 ×{defMult}；发行后也能在作品页随时改）</span>
                       </div>
                       <div className="tiny muted" style={{ marginTop: 5 }}>
-                        💡 供参考：Lv.1 美国 20 万/周 + 英国 10 万/周 + 欧/日/韩/拉美/澳新 ≈ 全球 59 万/周；Lv.0 小作坊全球约 17.5 万/周。想让 Billboard 200 冠军级专辑不断货：提前攒货 1–2 周，或升级「公司 → 制造外包」。
+                        💡 供参考：Lv.1 美国 20 万/周 + 英国 10 万/周 + 欧/日/韩/拉美/澳新 ≈ 全球 59 万/周；Lv.0 小作坊全球约 17.5 万/周。想让 Billboard 200 冠军级专辑不断货：提前攒货 1–2 周，或去「公司与财务 → 🏭 制造与渠道 → 全球制造网络」升级（入口旁会直接显示现金/销量差额）。
                       </div>
                     </>
                   )}
@@ -606,7 +609,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                     </>
                   )}
                   {rel.suspended && <button className="btn small primary" onClick={() => runPerform((d) => putSingleOnSaleAction(d, rel.id, rel.limited ? 'limited' : 'full'))}>▶ 重新上架（首周销量 +18%、热度 +5）</button>}
-                  {rel.salesPlan === 'withheld' && !rel.onSale && <span className="tiny muted">本作选择不发售商业单曲：粉丝只能买专辑，专辑引流更快；可随时在下方切换上架？</span>}
+                  {rel.salesPlan === 'withheld' && !rel.onSale && <span className="tiny muted">本作选择不发售商业单曲：粉丝只能买专辑，专辑引流更快（此方案发行后不可切换上架；如需商业单曲请另行发行单曲）。</span>}
                 </div>
                 <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.65 }}>
                   <b>节奏玩法：</b>电台预热（radio_first）期间电台/流媒体照常跑但无商业销量，1999 年前因未开卖无法进入 Hot 100；选中「上架」后拿到厚积薄发加成——上架首周销量最高 +36%（取决于当时 radioMomentum）。<b>暂停/重新上架</b>（Loud 时期把二单下载关掉保首单冲冠）：暂停后电台与流媒体继续跑、仍在榜，但不再分流同艺人其他在售单曲的销量；重新上架带 +18% 销量与热度回升。<b>限量控货</b>：销量 ×0.25，把粉丝往专辑/流媒体赶。
@@ -622,7 +625,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {rel.isHoliday && <span className="chip red">🎄 节日专辑：每年 11–12 月自动暴涨回榜</span>}
                 </div>
                 <div className="row wrap" style={{ gap: 6 }}>
-                  {!rel.editionType && !rel.compilation && (
+                  {!rel.editionType && !rel.compilation && rel.category !== 'dvd' && !rel.dvdInfo && (
                     <button className="btn small" onClick={() => openModal({ type: 'edition', originalReleaseId: rel.id })}>✨ 豪华版 / 现场版 / 周年纪念版</button>
                   )}
                   {artist && !rel.compilation && <button className="btn small" onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: artist.id })}>📀 为 {artist.name} 发行日本热卖精选集</button>}
@@ -658,8 +661,8 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                     else if (v.startsWith('p:')) runPerform((d) => setCrossPromoAction(d, rel.id, 'project', v.slice(2)));
                     else runPerform((d) => setCrossPromoAction(d, rel.id, 'release', v));
                   }}>
-                    <option value="">不设置交叉宣传</option>
-                    <option value="">— 选择在宣作品或企划 —</option>
+                    <option value="">不设置交叉宣传（选择下方作品或企划）</option>
+                    {s.projects.filter((p) => p.artistId === rel.artistId && p.id !== rel.projectId && (p.status === 'finished' || p.status === 'recording')).slice(-6).map((p) => <option key={p.id} value={`p:${p.id}`}>企划：{p.title}（{p.status === 'finished' ? '待发行' : '制作中'}）</option>)}
                     {s.releases.filter((r) => r.id !== rel.id && r.artistId === rel.artistId && r.launched).slice(-8).map((r) => <option key={r.id} value={r.id}>作品：{r.title}（{r.kind === 'single' ? '单曲' : '专辑'}）</option>)}
                   </select>
                   {rel.crossPromo && <span className="chip green">已设置：{rel.crossPromo.targetKind === 'release' ? s.releases.find((r) => r.id === rel.crossPromo!.targetId)?.title ?? '作品' : s.projects.find((p) => p.id === rel.crossPromo!.targetId)?.title ?? '企划'}</span>}

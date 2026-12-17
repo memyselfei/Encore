@@ -24,6 +24,8 @@ import { TREATMENTS } from '../src/game/conditions';
 import { applyCheat } from '../src/game/cheats';
 import { getVenuePool } from '../src/game/venues';
 import { getUSArchivedYear, getRegionArchivedYear, listUSWeeks, chartRetentionStats } from '../src/game/chartarchive';
+import { MARKET_PLAYS, marketPlayStatus, ensureMarketPlays } from '../src/game/marketplays';
+import { hasPhysicalFormat } from '../src/game/regioncharts';
 import type { GameState, Project, Release } from '../src/game/types';
 
 const startYear = Number(process.argv[2] ?? 1990);
@@ -135,6 +137,8 @@ function ensureRoster(desired = 5) {
 }
 ensureRoster(5);
 for (const a of d.artists) { boostNewArtist(a); a.autoProduce = false; if ((a as any).policy !== 'balanced') (a as any).policy = 'balanced'; }
+// 确保团队里有一位乡村系艺人，才能在数十年中持续验证「纳什维尔乡村电台/卖场体系」等乡村专属打法
+if (d.artists[4]) { (d.artists[4] as any).genre = 'country'; (d.artists[4] as any).secondaryGenre = undefined; (d.artists[4] as any).affinity.country = 96; }
 
 /* 员工动作测试 */
 if (d.staff.length) {
@@ -432,6 +436,47 @@ function trySpecialEtc() {
   }
 }
 
+/* ---------------- 市场打法与档期对撞（r40）：37 种打法在数十年中全部实际启动，含发行前/首周窗口与对撞结算 ---------------- */
+function tryMarketPlays() {
+  const abs = d.date.absWeek;
+  const liveRels = (d.releases as any[]).filter((r) => {
+    if (r.soldCatalog || r.category === 'dvd' || r.editionType) return false;
+    if (!d.artists.some((a: any) => a.id === r.artistId)) return false;
+    if (r.launched) return r.weeksSinceRelease <= 2;
+    const launchAbs = r.scheduledLaunchAbsWeek ?? (abs + 1);
+    return launchAbs <= abs + 2 && launchAbs >= abs;
+  });
+  for (const def of MARKET_PLAYS as any[]) {
+    const key = 'play:' + def.id;
+    if (covered(key)) continue;
+    let cands = liveRels.filter((r) => {
+      if (def.kinds && !def.kinds.includes(r.kind)) return false;
+      if (def.requiresPhysical && !hasPhysicalFormat(r as any)) return false;
+      if (def.compilationOnly) { if (r.compilation?.kind !== 'greatest') return false; }
+      else if (r.compilation) return false;
+      if (def.pendingOnly && r.launched) return false;
+      if (def.genres && !def.genres.includes(r.genre)) return false;
+      if (def.minFame) { const a = d.artists.find((x: any) => x.id === r.artistId); if (!a || a.fame < def.minFame) return false; }
+      return true;
+    });
+    if (!cands.length) continue;
+    if (!throttle(key, 3)) continue;
+    // 轮换选择可用的候选，避免总挑到同一张已用过/条件不满足的作品
+    const rel = cands.find((r) => marketPlayStatus(d, r, def).ok) ?? pickRot(key, cands);
+    if (!rel) continue;
+    const st = marketPlayStatus(d, rel, def);
+    if (!st.ok) { failReason[key] = st.reason ?? 'not eligible'; continue; }
+    const res = A.applyMarketPlayAction(d, rel.id, def.id);
+    if (hit(key, res)) {
+      if (def.id === 'global_head_to_head' || def.id === 'jp_best_of_showdown') {
+        // 对撞启动后记录待结算；实际结算由 sim.processMarketPlays 在发行当周完成
+        const mu = ensureMarketPlays(d).matchups.find((m: any) => m.releaseId === rel.id);
+        if (!mu) failReason[key] = 'matchup not created';
+      }
+    }
+  }
+}
+
 /* ---------------- 员工/地区/巡演/周边/日本/单位/选秀/艺人生命周期 ---------------- */
 let lastReinventionTry = false, lastIdolTrainTried = false, lastBuyoutTried = false;
 const createdUnits = new Set<string>();
@@ -725,6 +770,7 @@ const expectedKeys: string[] = (() => {
     'artist:training', 'artist:rename', 'artist:look', 'artist:themePref', 'artist:policy', 'artist:autoProduce', 'artist:assignment', 'artist:imprint', 'artist:treatment', 'artist:persona', 'artist:appearance', 'artist:reinvention', 'artist:renew',
     'tour:club', 'tour:theater', 'tour:arena', 'tour:stadium', 'tour:residency', 'tour:sponsor', 'tour:price', 'tour:vocalMode', 'tour:recordShow', 'tour:liveAlbum', 'tour:dvd', ...(MERCH_PRODUCTS as any[]).map((p: any) => 'merch:' + p.id),
     'region:partner', 'region:marketing', 'region:collab', 'region:branch', 'region:close', 'company:mfgUpgrade', 'channel:distributor', 'channel:platform', 'channel:ecommerce', 'radio:buy', 'acq:due', 'acq:acquire', 'acq:divest', 'catalog:sell', 'sync:accept', 'booking:accept', 'project:abandon', 'japan:plan', 'unit:create', 'unit:record', 'idol:start', 'idol:train', 'idol:send');
+  for (const p of MARKET_PLAYS as any[]) keys.push('play:' + p.id);
   return keys;
 })();
 
@@ -749,15 +795,23 @@ function checkInvariants() {
   if (rec.chartedAlbums !== ca) anomalies.push(`${y}W${d.date.week}: chartedAlbums ${rec.chartedAlbums} != ${ca}`);
   if (rec.top10Singles !== ts10) anomalies.push(`${y}W${d.date.week}: top10Singles ${rec.top10Singles} != ${ts10}`);
   if (rec.top10Albums !== ta10) anomalies.push(`${y}W${d.date.week}: top10Albums ${rec.top10Albums} != ${ta10}`);
-  // 榜单数值/Recurrent 最老周数
+  // 榜单数值 / Recurrent 规则：按每一档“满 N 周且低于某名次才转出”精确校验（旧规则允许在榜 52 周以上的 Top 25 长红热单，不能只用最大周数一刀切）
   const rule: any = recurrentRuleFor(y);
-  const maxTier = Math.max(...(rule.tiers ?? [{ weeks: rule.ageWeeks }, { weeks: rule.longWeeks }]).map((t: any) => t.weeks));
+  const tiers: any[] = rule.tiers ?? [{ weeks: rule.ageWeeks, belowPos: rule.belowPos }, { weeks: rule.longWeeks, belowPos: rule.longBelowPos }];
   for (const r of chartsS as any[]) {
     if (!r.isPlayer || !r.releaseId) continue;
     const rel = d.releases.find((x: any) => x.id === r.releaseId);
     if (rel && !rel.isHoliday) {
       maxSingleWeeksNonHoliday = Math.max(maxSingleWeeksNonHoliday, rel.weeksOnChart ?? 0);
-      if (!['country', 'americana', 'bluegrass', 'rockabilly'].includes(rel.genre) && (rel.weeksOnChart ?? 0) > maxTier) anomalies.push(`${y}W${d.date.week}: non-country single ${rel.title} still charting at ${rel.weeksOnChart}w (max ${maxTier})`);
+      const slowGrind = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(rel.genre);
+      const wk = rel.weeksOnChart ?? 0;
+      for (let ti = 0; ti < tiers.length; ti++) {
+        const t = tiers[ti];
+        const gate = t.weeks + (slowGrind ? (ti === 0 ? 10 : 12) : 0);
+        if (wk >= gate && r.pos > t.belowPos) anomalies.push(`${y}W${d.date.week}: single ${rel.title} should be recurrent (${wk}w at #${r.pos}, tier ${gate}w below #${t.belowPos})`);
+      }
+      const hardGate = rule.hardCapWeeks + (slowGrind ? 12 : 0);
+      if (wk >= hardGate) anomalies.push(`${y}W${d.date.week}: single ${rel.title} passed hard cap ${hardGate}w (${wk}w)`);
     }
   }
   // 各模块关键数值与联动检查
@@ -784,6 +838,25 @@ function checkInvariants() {
     }
     if (r.bundledRemixInfo && !r.bundledRemixInfo.title) anomalies.push(`bundledRemixInfo missing title ${r.id}`);
     if (r.category === 'remix' && /Mix\)\s*\(DJ /.test(r.title)) anomalies.push(`dup mix suffix ${r.title}`);
+    // r40：地区商战加成池必须有限、正值、不会超过合理周数
+    if (r.regionBoosts) {
+      for (const [rid, arr] of Object.entries(r.regionBoosts)) {
+        if (!Array.isArray(arr)) { anomalies.push(`regionBoosts ${rid} not array ${r.id}`); continue; }
+        for (const b of arr as any[]) {
+          if (!Number.isFinite(b.salesMult) || b.salesMult <= 0 || !Number.isFinite(b.weeksLeft) || b.weeksLeft <= 0 || b.weeksLeft > 8) anomalies.push(`invalid regionBoost ${r.id}/${rid} ${JSON.stringify(b)}`);
+        }
+      }
+    }
+  }
+  // r40：市场打法使用记录与对撞结算不变量
+  if (d.marketPlays) {
+    for (const h of d.marketPlays.history) {
+      if (!h.playId || !h.releaseId || !Number.isFinite(h.cost)) anomalies.push(`invalid market play history ${JSON.stringify(h).slice(0, 120)}`);
+    }
+    for (const m of d.marketPlays.matchups) {
+      if (m.status === 'resolved' && (!m.result || !['won', 'narrow', 'lost'].includes(m.result))) anomalies.push(`bad resolved matchup ${m.id}`);
+      if (m.status === 'pending' && absWeek - m.appliedAbsWeek > 20) anomalies.push(`pending matchup stuck ${m.id}`);
+    }
   }
   // 巡演、周边、日本、行业
   for (const t of d.tours as any[]) if (t.status !== 'completed' && t.datesDone > t.totalDates) anomalies.push(`tour dates overflow ${t.id}`);
@@ -826,6 +899,7 @@ for (let w = 0; w < years * 52; w++) {
   housekeepingProjects();
   for (const a of d.artists as any[]) createForArtist(a);
   trySpecialEtc();
+  tryMarketPlays();
   tryToursMerchRegions(year);
   tryCompany(year);
   tryArtistLifecycle(year);

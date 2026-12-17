@@ -790,7 +790,7 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
             <div className="stepper"><button onClick={() => setPrice(Math.max(1, Math.round(price * 0.9)))}>−</button><span>{fmtMoney(price, false)}</span><button onClick={() => setPrice(Math.round(price * 1.1))}>＋</button></div>
           </div>
           <div className="field"><label>备货库存（预付 {fmtMoney(upfront)}）</label>
-            <div className="stepper"><button onClick={() => setStock(Math.max(50, stock - 100))}>−</button><span>{fmtNum(stock)} 件</span><button onClick={() => setStock(Math.min(50000, stock + 100))}>＋</button></div>
+            <div className="stepper"><button onClick={() => setStock(Math.max(100, stock - 100))}>−</button><span>{fmtNum(stock)} 件</span><button onClick={() => setStock(Math.min(50000, stock + 100))}>＋</button></div>
           </div>
         </div>
         <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} /> 限量发售（稀缺性提高购买欲与价格容忍，并按产品加粉圈口碑：+{product.limitedBonusRep}）</label>

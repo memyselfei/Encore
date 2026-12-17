@@ -7,6 +7,8 @@ import { computeWeeklyCharts } from './charts';
 import { effectiveStats } from './conditions';
 import { activeTourOf, suggestedTicketPrice } from './tours';
 import { rentFor } from './staff';
+import { GENRE_MAP } from './genres';
+import { projectWeeklyBill } from './projects';
 
 export interface WeekForecast {
   offset: number;
@@ -127,7 +129,7 @@ export function compareSalesPlans(s: GameState, projectId: string, trackId: stri
   ];
   return plans.map((p) => {
     const fc = forecastProjectRelease(s, projectId, 'single', trackId, { ...baseCfg, salesPlan: p.plan }, 3);
-    return { plan: p.plan, label: p.label, desc: p.desc, estSingleSales: fc.firstUnits, estPeakNote: fc.ok ? `预估前 3 周销量 ${Math.round(fc.totalRevenue).toLocaleString('en-US')} 元收入` : (fc.error ?? '') };
+    return { plan: p.plan, label: p.label, desc: p.desc, estSingleSales: fc.firstUnits, estPeakNote: fc.ok ? `预估前 3 周销量 ${Math.round(fc.firstUnits).toLocaleString('en-US')} 张 · 收入 $${Math.round(fc.totalRevenue).toLocaleString('en-US')}` : (fc.error ?? '') };
   });
 }
 
@@ -161,7 +163,7 @@ export function forecastCashFlow(s: GameState, weeks = 8): { rows: CashFlowRow[]
   let cash = s.label.cash;
   const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
   const rent = rentFor(s);
-  const projWeekly = s.projects.filter((p) => p.status === 'recording' && !p.paused).map((p) => ({ cost: p.weeklyCost, artistId: p.artistId }));
+  const projWeekly = s.projects.filter((p) => p.status === 'recording' && !p.paused).map((p) => ({ cost: projectWeeklyBill(p), artistId: p.artistId }));
   // 当前在宣作品的投放成本（按自动建议或当前实际档位估算）
   const activeReleases = s.releases.filter((r) => r.launched && !r.soldCatalog && s.date.absWeek - r.releaseAbsWeek <= 26 && (r.heat >= 10 || r.campaign.levels && Object.values(r.campaign.levels).some((v) => (v ?? 0) > 0)));
   const promoPlans = activeReleases.map((r) => {
@@ -207,7 +209,7 @@ export function forecastCashFlow(s: GameState, weeks = 8): { rows: CashFlowRow[]
     // 巡演
     if (activeTours.length && i < 2) inflow += tourAvgProfit;
     // 电台广告收入 & 利息
-    if (cash < 0) { const interest = -cash * 0.012; outflow += interest; note.push('透支利息'); }
+    if (cash < 0) { const interest = Math.min(-cash * 0.015, 2500 * scale); outflow += interest; note.push('透支利息'); } // 与引擎一致：周息 1.5% 且设上限
     const net = inflow - outflow;
     cash += net;
     rows.push({ offset: w, year: s.date.year, week: s.date.week, inflow, outflow, net, cash, note: note.join('、') });
@@ -285,7 +287,7 @@ export function forecastCareer(s: GameState, artist: Artist): CareerPlanForecast
     } else {
       stress = clamp(stress + 0.8, 0, 100); energy = clamp(energy - 1.4, 0, 100);
     }
-    projected.push({ stress: Math.round(stress), energy: Math.round(energy), happiness: Math.round(happiness), fansNext12: Math.round(artist.fans * Math.pow(1 + (artist.publicRep ?? 55 > 62 ? 0.0015 : 0) + (happiness > 65 ? 0.001 : 0), w + 1)) });
+    projected.push({ stress: Math.round(stress), energy: Math.round(energy), happiness: Math.round(happiness), fansNext12: Math.round(artist.fans * Math.pow(1 + ((artist.publicRep ?? 55) > 62 ? 0.0015 : 0) + (happiness > 65 ? 0.001 : 0), w + 1)) });
   }
   let nextStep = '保持当前节奏';
   if (artist.rehab) nextStep = `安心完成${artist.rehab.label}`;
@@ -300,7 +302,7 @@ export function forecastCareer(s: GameState, artist: Artist): CareerPlanForecast
 }
 
 function GENRE_LABEL(g: GenreId): string {
-  return g;
+  return GENRE_MAP[g]?.name ?? g;
 }
 function aloneAdvice(a: Artist): string {
   const st = effectiveStats(a);

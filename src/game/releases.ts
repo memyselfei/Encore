@@ -462,17 +462,16 @@ function applyPlannedMvsConfig(s: GameState, rel: Release, list: PlannedMv[], co
 function applyPressingPlan(s: GameState, rel: Release, cfg: ReleaseConfig): void {
   const hasPhys = hasPhysicalStockFormats(rel);
   const prep = cfg.prepWeeks != null ? Math.max(0, Math.min(8, Math.round(cfg.prepWeeks))) : 0;
-  // 只有带实体格式的作品才需要压片/备货排期：纯数字发行即使向导里残留了攒货选项也不应延后发行
-  if (hasPhys && prep > 0) { rel.prepWeeks = prep; rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep; }
   const rm = clampReorderMult(cfg.reorderMult);
   if (rm != null) rel.reorderMult = rm;
   if (cfg.initialPressingQty && cfg.initialPressingQty > 0 && hasPhys) {
     rel.initialPressingQty = Math.round(Math.max(50, Math.min(5_000_000, cfg.initialPressingQty)) / 50) * 50;
     initPlannedPressing(s, rel, rel.initialPressingQty);
-    // 自定首批量：无论是否额外提前，都至少留出备货周（创建当周开始按周产能入库），备货完成后再正式发行
+    // 自定首批量：创建当周开始按周产能入库，备货完成后再正式发行（至少留到下周再发）
     rel.prepWeeks = prep;
     rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep;
   }
+  // 修复：只选「提前攒货周数」但没填首批量时，此前会把发行日推后却完全不排产（白等且 0 产出）。现在仅在有自定义首批量时提前攒货才生效。
 }
 
 /** 当前是否正在巡演（排练已开始或演出中），避免循环依赖 tours.ts */
@@ -1107,11 +1106,20 @@ function albumSinglePromoLift(s: GameState, album: Release, absWeek: number): nu
   return clamp(lift, 0, 0.48);
 }
 
-/** 公司历史累计销量：取 label.totalUnits 与全部作品累计实销之和的较大值（兼容旧存档此前 label.totalUnits 未累加的情况） */
+/** 公司历史累计销量（全球口径，含海外各地区销量）：取 label.totalUnits 与全部作品「美国累计 + 海外各地区累计」之和的较大值。
+ *  兼容旧存档（此前 label.totalUnits 未累加 / 海外 regionCumUnits 缺失）；全程 Number.isFinite 守卫防 NaN 永久锁死制造升级。 */
 export function companyLifetimeUnits(s: GameState): number {
   let sum = 0;
-  for (const r of s.releases ?? []) sum += r.totalUnits ?? 0;
-  return Math.max(s.label?.totalUnits ?? 0, sum);
+  for (const r of s.releases ?? []) {
+    const us = Number.isFinite(r.totalUnits) ? (r.totalUnits as number) : 0;
+    let overseas = 0;
+    if (r.regionCumUnits) for (const v of Object.values(r.regionCumUnits)) if (Number.isFinite(v)) overseas += v;
+    sum += us + overseas;
+  }
+  const lv = Number.isFinite(s.label?.totalUnits) ? (s.label.totalUnits as number) : 0;
+  const total = Math.max(lv, sum);
+  if (!Number.isFinite(total)) return 0;
+  return total;
 }
 
 export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx): void {
@@ -1441,13 +1449,17 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const pr = pressingCap(release, metrics.formats, physicalUnits);
       physicalUnits = pr.physicalUnits; salesRevenue += pr.salesDelta; manufacturingCost += pr.mfgDelta;
     }
-    // digitalUnits 用于 TEA 等
-    if (physicalUnits > 0 && wk === 0) manufacturingCost += mfgSetupFee(s); // 外包代工开机/排产费（随体量等级下降）
+    // 首次有实体销量的当周才建台账（修复 radio_first 延后上架单曲永不建库存台账/不限库存/不建补货的问题）
+    if (physicalUnits > 0 && !release.pressing) initFirstPressing(s, release, physicalUnits);
+    if (physicalUnits > 0 && release.pressing && !release.pressing.setupFeePaid) {
+      // 外包代工开机/排产费：每个台账批次只收一次（含提前攒货批次；延后上架首次有货当周收取）
+      manufacturingCost += mfgSetupFee(s);
+      release.pressing.setupFeePaid = true;
+    }
     metrics.physicalUnits = physicalUnits;
     metrics.digitalUnits = digitalUnits;
     const totalCommercial = physicalUnits + digitalUnits;
     metrics.units = totalCommercial;
-    if (wk === 0 && !release.pressing && physicalUnits > 0) initFirstPressing(s, release, physicalUnits);
     metrics.clubUnits = 0;
     salesPotential = commercialUnits;
 
@@ -1524,12 +1536,16 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const prA = pressingCap(release, metrics.formats, physicalUnits);
       physicalUnits = prA.physicalUnits; salesRevenue += prA.salesDelta; manufacturingCost += prA.mfgDelta;
     }
-    if (physicalUnits > 0 && wk === 0) manufacturingCost += mfgSetupFee(s);
+    // 首次有实体销量的当周建台账 + 每批次只收一次开机排产费（与单曲同口径）
+    if (physicalUnits > 0 && !release.pressing) initFirstPressing(s, release, physicalUnits);
+    if (physicalUnits > 0 && release.pressing && !release.pressing.setupFeePaid) {
+      manufacturingCost += mfgSetupFee(s);
+      release.pressing.setupFeePaid = true;
+    }
     metrics.physicalUnits = physicalUnits;
     metrics.digitalUnits = digitalUnits;
     const pureUnits = physicalUnits + digitalUnits + clubUnits;
     metrics.units = pureUnits;
-    if (wk === 0 && !release.pressing && physicalUnits > 0) initFirstPressing(s, release, physicalUnits);
 
     // 交叉宣传印刷成本（每张实体 +$0.05×scale）
     if (release.crossPromo && physicalUnits > 0) manufacturingCost += physicalUnits * 380 * scale * (1 - ctx.financeDisc);
@@ -1665,9 +1681,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   release.totalRevenue += metrics.revenue;
   release.totalCost += metrics.manufacturingCost + metrics.promoCost;
   release.totalRoyalties += royaltyCost;
-  release.totalUnits += metrics.units;
-  // 公司历史累计销量（用于制造网络升级 / 渠道合约门槛）：与作品累计销量同步累加，修复此前从未写入导致门槛永远显示 0 的问题
-  s.label.totalUnits = (s.label.totalUnits ?? 0) + metrics.units;
+  release.totalUnits = (Number.isFinite(release.totalUnits) ? release.totalUnits : 0) + metrics.units;
+  // 公司历史累计销量（全球口径，用于制造网络升级 / 渠道合约门槛）：累加美国 + 海外本周销量；旧存档/NaN 安全
+  s.label.totalUnits = (Number.isFinite(s.label.totalUnits) ? s.label.totalUnits : 0) + metrics.units + (Number.isFinite(metrics.overseasUnits) ? metrics.overseasUnits : 0);
   release.totalStreams += metrics.streamsTotal;
   release.totalVideoStreams = (release.totalVideoStreams ?? 0) + metrics.streamsVideo;
   release.totalAirplay = (release.totalAirplay ?? 0) + metrics.airplay;

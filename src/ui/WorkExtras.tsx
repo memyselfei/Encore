@@ -266,7 +266,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                   <button className="btn small" disabled={!!pr.clearance} onClick={() => { if (confirm('开启清仓特卖（3 周，35% 折扣 + 销量 ×1.35，卖不完的库存下架处理）？')) act((d) => clearanceStockAction(d, rel.id)); }}>🏷️ 清仓特卖（3 周）</button>
                 </div>
                 <div className="tiny muted">
-                  成本口径：实体单位制造成本按实际售出张数随周结算；每个生产批次（首批与每次补产）只收一次开机排产费，不再重复扣单位成本。缺货周按比例损失实体销量并累计欠货（欠货在长期无产出时逐周流失）。想在发行前备足货：在「筹备发行」向导里自定<b>首批压片量</b>与<b>提前攒货周数</b>（发行前就能用工厂产能逐周攒货）。想提升产能/降低单价与开机费：去「公司 → 制造外包」升级全球制造网络（Lv.0 全球 17.5 万/周 → Lv.1 59 万/周，美国 20 万 + 英国 10 万 …）。
+                  成本口径：实体单位制造成本按实际售出张数随周结算；每个生产批次（首批与每次补产）只收一次开机排产费，不再重复扣单位成本。缺货周按比例损失实体销量并累计欠货（欠货在长期无产出时逐周流失）。想在发行前备足货：在「筹备发行」向导里自定<b>首批压片量</b>与<b>提前攒货周数</b>（发行前就能用工厂产能逐周攒货）。想提升产能/降低单价与开机费：去「公司与财务 → 🏭 制造与渠道 → 全球制造网络」升级（Lv.0 全球 17.5 万/周 → Lv.1 59 万/周，美国 20 万 + 英国 10 万 …）。
                 </div>
               </>
             )}
@@ -282,8 +282,17 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
             <span className="chip gold">综合媒体分 {rel.review.mediaScore} · {rel.review.mediaLabel}</span>
             <span className="chip">用户 {rel.review.userScore.toFixed(1)}/10 · {rel.review.userLabel}</span>
             <span className="chip">主评：{rel.review.outlet}</span>
-            <button className="btn tiny" disabled={!rel.launched} onClick={() => { if (confirm(`投放软文抬媒体分？约 ${fmtMoney(Math.round(3500 * scale * (1 + (rel.reviewOps?.softUsed ?? 0) * 0.7)))}，用多了会露馅。`)) act((d) => buySoftArticleAction(d, rel.id)); }}>📰 买软文（{fmtMoney(Math.round(3500 * scale * (1 + (rel.reviewOps?.softUsed ?? 0) * 0.7)))}·已用 {rel.reviewOps?.softUsed ?? 0} 次）</button>
-            <button className="btn tiny" disabled={!rel.launched} onClick={() => { if (confirm(`刷用户评分？约 ${fmtMoney(Math.round(1800 * scale * (1 + (rel.reviewOps?.brushUsed ?? 0) * 0.5)))}，被平台清算会掉分掉口碑。`)) act((d) => brushScoreAction(d, rel.id)); }}>⭐ 刷分（{fmtMoney(Math.round(1800 * scale * (1 + (rel.reviewOps?.brushUsed ?? 0) * 0.5)))}·已用 {rel.reviewOps?.brushUsed ?? 0} 次）</button>
+            {(() => {
+              const age = now - rel.releaseAbsWeek;
+              const softCost = Math.round(3500 * scale * (1 + (rel.reviewOps?.softUsed ?? 0) * 0.7));
+              const brushCost = Math.round(1800 * scale * (1 + (rel.reviewOps?.brushUsed ?? 0) * 0.5));
+              const softBlock = !rel.launched ? '作品上线后才能操作' : rel.soldCatalog ? '曲库已出售' : age > 16 ? '发行超过 16 周，媒体已不再关注' : s.label.cash < softCost ? '现金不足' : '';
+              const brushBlock = !rel.launched ? '作品上线后才能操作' : rel.soldCatalog ? '曲库已出售' : age > 20 ? '发行超过 20 周，评分已定型' : s.label.cash < brushCost ? '现金不足' : '';
+              return (<>
+                <button className="btn tiny" disabled={!!softBlock} title={softBlock || '付费软文抬媒体分（发行 16 周内）'} onClick={() => { if (confirm(`投放软文抬媒体分？约 ${fmtMoney(softCost)}，用多了会露馅。`)) act((d) => buySoftArticleAction(d, rel.id)); }}>{softBlock ? `📰 买软文（${softBlock}）` : `📰 买软文（${fmtMoney(softCost)}·已用 ${rel.reviewOps?.softUsed ?? 0} 次）`}</button>
+                <button className="btn tiny" disabled={!!brushBlock} title={brushBlock || '刷用户评分（发行 20 周内）'} onClick={() => { if (confirm(`刷用户评分？约 ${fmtMoney(brushCost)}，被平台清算会掉分掉口碑。`)) act((d) => brushScoreAction(d, rel.id)); }}>{brushBlock ? `⭐ 刷分（${brushBlock}）` : `⭐ 刷分（${fmtMoney(brushCost)}·已用 ${rel.reviewOps?.brushUsed ?? 0} 次）`}</button>
+              </>);
+            })()}
             {rel.reviewOps?.exposed && <span className="chip red">⚠️ 曾被曝光操作</span>}
           </div>
           {(rel.localReviews ?? []).length > 0 ? (
@@ -310,7 +319,9 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
               const cd = last != null ? Math.max(0, t.cooldown - (s.date.absWeek - last)) : 0;
               const used = chartToolUses(s, rel.id, t.id);
               const cost = Math.round(t.costBase * scale * (1 + used * 0.35));
-              const disabled = !av.ok || cd > 0 || !rel.launched || (t.id === 'digital_bundle' && rel.kind !== 'single');
+              const ageT = now - rel.releaseAbsWeek;
+              const disabled = !av.ok || cd > 0 || !rel.launched || rel.soldCatalog || ageT > 24 || s.label.cash < cost || (t.id === 'digital_bundle' && rel.kind !== 'single');
+              const blockT = !rel.launched ? '上线后才能使用' : rel.soldCatalog ? '曲库已出售' : ageT > 24 ? '发行超过 24 周，冲榜窗口已过' : s.label.cash < cost ? '现金不足' : '';
               const tip = `${t.desc} 冷却 ${t.cooldown} 周 · 基础翻车概率 ${Math.round(t.risk * 100)}%${used ? ` · 已用 ${used} 次（当前风险约 ${Math.min(85, Math.round((t.risk + used * t.risk * 0.85) * 100))}%）` : ''}${av.ok ? '' : ` · ${av.reason}`}${cd > 0 ? ` · 冷却中剩 ${cd} 周` : ''}`;
               return (
                 <button key={t.id} className="btn small" disabled={disabled} title={tip} onClick={() => { if (confirm(`${t.icon} 对《${rel.title}》使用「${t.name}」（约 ${fmtMoney(cost)}）？${t.desc}`)) act((d) => useChartToolAction(d, rel.id, t.id)); }}>
@@ -394,7 +405,14 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
         <div>
           <div className="section-label" style={{ marginTop: 0 }}>💿 再版与衍生（Remaster 重制版并入原版：销量/流媒/认证/奖项/成本收入全部累计到原版；豪华版 / 现场版 / 周年纪念版为独立特别版本条目；混音专辑是独立新作，请用「制作企划」的新企划向导选择旧作/单曲混音与合作 DJ）</div>
           <div className="row wrap" style={{ gap: 6 }}>
-            <button className="btn small" disabled={(rel.versions ?? []).some((v) => v.type === 'remaster')} onClick={() => { if (confirm('制作 Remaster 重制版？将修复母带、提升听感并重评，全部并入原版。')) act((d) => remasterReleaseAction(d, rel.id)); }}>{(rel.versions ?? []).some((v) => v.type === 'remaster') ? '✅ 已完成 Remaster' : `🔊 Remaster 重制版（满 26 周 · 约 ${fmtMoney(Math.round((9000 + 8 * 350) * scale))}）`}</button>
+            {(() => {
+              const doneR = (rel.versions ?? []).some((v) => v.type === 'remaster');
+              const ageR = now - rel.releaseAbsWeek;
+              const trackN = proj?.tracks.length ?? Math.max(1, rel.trackIds.length);
+              const costR = Math.round((9000 + trackN * 350) * scale);
+              const blockR = doneR ? '已完成 Remaster' : ageR < 26 ? `发行满 26 周后才能重制（还有 ${26 - ageR} 周）` : rel.soldCatalog ? '曲库已出售' : s.label.cash < costR ? `现金不足（需 ${fmtMoney(costR, false)}）` : '';
+              return <button className="btn small" disabled={!!blockR} title={blockR || '修复母带、提升听感并重评，全部并入原版'} onClick={() => { if (confirm(`制作 Remaster 重制版（${fmtMoney(costR, false)}）？将修复母带、提升听感并重评，全部并入原版。`)) act((d) => remasterReleaseAction(d, rel.id)); }}>{doneR ? '✅ 已完成 Remaster' : blockR ? `🔊 Remaster（${blockR}）` : `🔊 Remaster 重制版（约 ${fmtMoney(costR)}）`}</button>;
+            })()}
             <button className="btn small" disabled={rel.kind !== 'album' || rel.category === 'dvd'} onClick={() => useStore.getState().openModal({ type: 'edition', originalReleaseId: rel.id })}>✨ 豪华版 / 现场版 / 周年纪念版（定档下周发行）</button>
             <button className="btn small" onClick={onEditCover}>🎨 换封面</button>
           </div>

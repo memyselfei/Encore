@@ -283,7 +283,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
                   <div className="small muted" style={{ margin: '6px 0' }}>建议：让对方按当前身价续约。压价（haggle）若接受度不够会被拒绝，需多给些诚意。</div>
                   <div className="row wrap">
                     <button className="btn primary" onClick={() => reportResult(perform((d) => renewArtistAction(d, a.id, 'accept')))}>按条款续约</button>
-                    <button className="btn" onClick={() => reportResult(perform((d) => renewArtistAction(d, a.id, 'haggle')))}>尝试压价续约</button>
+                    <button className="btn" disabled={a.loyalty < 52} title={a.loyalty < 52 ? `忠诚不足（当前 ${Math.round(a.loyalty)} / 需要 ≥ 52）：强行压价会被拒绝并伤感情` : '尝试压价续约：忠诚 ≥ 52 时才会被接受；被拒绝会降低快乐与忠诚'} onClick={() => reportResult(perform((d) => renewArtistAction(d, a.id, 'haggle')))}>{a.loyalty < 52 ? `忠诚不足，无法压价（${Math.round(a.loyalty)}/52）` : '尝试压价续约'}</button>
                   </div>
                 </>
               ) : (
@@ -412,7 +412,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
         <div className="col">
           {a.reinvention ? (
             <div className="notice blue">
-              🔄 <b>转型企划进行中：</b>{REINVENTION_ARCHETYPES.find((x) => x.id === a.reinvention!.archetype)?.name ?? a.reinvention.archetype} → 目标流派 {GENRE_MAP[a.reinvention.targetGenre]?.name}
+              🔄 <b>转型企划进行中：</b>{REINVENTION_ARCHETYPES.find((x) => x.id === a.reinvention!.archetype || x.name === a.reinvention!.archetype)?.name ?? a.reinvention.archetype} → 目标流派 {GENRE_MAP[a.reinvention.targetGenre]?.name}
               <div className="small" style={{ marginTop: 4 }}>阶段：{a.reinvention.phase === 'preparing' ? `筹备中（剩余 ${a.reinvention.weeksLeft} 周）` : a.reinvention.phase === 'awaiting_release' ? '等待转型后的第一张作品发行' : a.reinvention.phase === 'success' ? '转型成功！' : '转型阵痛'}</div>
               <div className="tiny muted" style={{ marginTop: 4 }}>筹备完成后主攻流派切换、新流派亲和度升至 90 左右、旧流派转为副修；转型后的第一张作品打进 Top 20 判定转型成功（死忠与路人盘大涨），否则陷入阵痛。转型初期老粉观望会流失一部分。</div>
             </div>
@@ -421,8 +421,8 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
           )}
           <div className="grid g3">
             {REINVENTION_ARCHETYPES.filter((x) => x.targetGenre !== a.genre).map((x) => {
-              const cost = Math.round(x.costBase * scale);
-              const cur = a.reinvention?.archetype === x.id;
+              const cost = Math.round((x.costBase + a.fame * 120) * scale / 500) * 500; // 与引擎一致：含知名度附加费（名气越高越贵）
+              const cur = a.reinvention?.archetype === x.id || a.reinvention?.archetype === x.name;
               return (
                 <div key={x.id} className={`pick-card ${cur ? 'sel' : ''} ${a.reinvention ? 'disabled' : ''}`} style={{ cursor: a.reinvention ? 'not-allowed' : 'pointer' }}>
                   <div className="pick-title">{x.emoji} {x.name}</div>

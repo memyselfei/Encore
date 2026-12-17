@@ -1,10 +1,11 @@
-/* 唱片制造与库存台账（r29 重做）：
+/* 唱片制造与库存台账（r29 重做，r40 加固）：
  * - 首批备货：玩家可在发行向导自定义首批压片量；留空则按首周需求自动备货（首周完整供货 + 安全库存）
- * - 周产能：最小独立小作坊 2.5 万张/周（月产约 10 万张）；制造体量等级越高产能越大；供应链总监每星 +4% 排产协调
+ * - 周产能：Lv.0 独立小作坊全球约 17.5 万张/周（月产约 70 万张）；制造体量等级越高产能越大；供应链总监每星 +4% 排产协调
  * - 自动补货：由 AI 库存管家（或你雇佣的供应链总监）负责——按「周需求 EMA × 补货倍数」的目标水位自动排产，不磨人；
- *   补货倍数为每周需求倍数（默认专辑 2.4× / 单曲 1.8× / 影像 1.4×），玩家可在实体库存面板与发行向导自定义
+ *   补货倍数为每周需求倍数（默认单曲 2.6× / 专辑 3.0× / 影像 2.2×），玩家可在实体库存面板与发行向导自定义
  * - 多个作品共用工厂周产能，在途队列按比例公平交付
  * - 成本口径：实体单位成本随实际售出计入制造费用；每个生产批次只收一次开机/排产费，不再重复扣单位成本
+ * - r40 修复：radio_first/延后上架作品在首次有实体销量的当周初始化台账并收一次开机费；已卖曲库不再占产能/自动补货；自动补货看全厂在途
  */
 import type { FormatId, GameState, Release } from './types';
 import { clamp, type Rng } from './rng';
@@ -29,7 +30,7 @@ export function clampReorderMult(v: number | undefined): number | undefined {
   return Math.round(clamp(v, 0.5, 12) * 10) / 10;
 }
 
-/** 首批备货系数（含首周已售）：单曲 1.7×、专辑/EP 2.0×、影像 1.15× —— 首周完整供货后仍留安全库存 */
+/** 首批备货系数（含首周已售）：单曲 2.2×、专辑/EP 2.1×、影像 1.5× —— 首周完整供货后仍留安全库存 */
 export function firstPressingFactor(release: Release): number {
   // 留足约 1.1–1.2 周的安全库存：首周售罄后仍能覆盖第 2 周（自动补货在首周下单、第 2 周末入库，正好接上第 3 周）
   if (release.kind === 'single') return 2.2;
@@ -110,11 +111,16 @@ export function pressingCap(release: Release, formats: PressingCapInput[], physi
   return { physicalUnits: sold, salesDelta, mfgDelta, ratio };
 }
 
-/** 当前生产队列预计交付周数（按周产能连续交付） */
+/** 当前生产队列预计交付周数（按全厂在途总量与周产能估算，不再只看本作而低估共享工厂排队） */
 export function productionQueueWeeks(s: GameState, press: { pendingQty?: number }): number {
   const pending = press.pendingQty ?? 0;
   if (pending <= 0) return 0;
-  return Math.max(1, Math.ceil(pending / Math.max(1, mfgWeeklyCapacity(s))));
+  let totalAll = 0;
+  for (const r of s.releases ?? []) {
+    if (r.soldCatalog || !r.pressing || r.pressing.clearance) continue;
+    totalAll += r.pressing.pendingQty ?? 0;
+  }
+  return Math.max(1, Math.ceil(Math.max(pending, totalAll) / Math.max(1, mfgWeeklyCapacity(s))));
 }
 
 /** 当前周需求估计（EMA 与上周真实需求取大；不再拿首批量的固定比例兜底，避免滞销作品手动追单也被建议大批量） */
@@ -155,12 +161,17 @@ export function setPressingPlan(d: GameState, releaseId: string, opts: { initial
   if (!rel) return { ok: false, error: '找不到作品' };
   let msg = '';
   if (opts.initialQty !== undefined) {
-    if (rel.launched || rel.pressing) return { ok: false, error: '作品已发行/已开产，首批量已锁定（之后靠自动补货或追加追单）' };
+    if (rel.launched) return { ok: false, error: '作品已发行，首批量已锁定（之后靠自动补货或追加追单）' };
     const q = opts.initialQty == null || !Number.isFinite(opts.initialQty) || opts.initialQty <= 0 ? undefined : Math.round(clamp(opts.initialQty, 50, 5_000_000) / 50) * 50;
     rel.initialPressingQty = q;
     if (q) {
       initPlannedPressing(d, rel, q);
       if (!rel.scheduledLaunchAbsWeek || rel.scheduledLaunchAbsWeek <= d.date.absWeek) rel.scheduledLaunchAbsWeek = d.date.absWeek + 1 + (rel.prepWeeks ?? 0);
+    } else {
+      // 发行前清零首批量：同步撤销预排产与定档顺延，避免「已取消首批量却仍被排期延后」
+      rel.pressing = undefined;
+      rel.prepWeeks = undefined;
+      rel.scheduledLaunchAbsWeek = undefined;
     }
     msg += q ? `首批压片量设为 ${q.toLocaleString()} 张（排入全球工厂生产队列，发行前逐周入库）。` : '首批压片量改回自动备货。';
   }
@@ -195,7 +206,8 @@ export function processPressing(s: GameState, rng: Rng): void {
   const supply = roleStaff(s, 'supply');
   const managerLabel = supply ? `供应链总监 ${supply.name}` : 'AI 库存管家';
   const capacity = Math.max(500, mfgWeeklyCapacity(s));
-  const active = s.releases.filter((r) => r.launched && r.pressing && !r.pressing.clearance);
+  // 已出售曲库（soldCatalog）不再占用工厂产能，也不自动补货/扣开机费
+  const active = s.releases.filter((r) => r.launched && r.pressing && !r.pressing.clearance && !r.soldCatalog);
 
   for (const rel of s.releases) if (rel.pressing) rel.pressing.deliversThisWeek = 0;
 
@@ -214,9 +226,10 @@ export function processPressing(s: GameState, rng: Rng): void {
     }
   }
 
-  // 2) 共享周产能交付：按在途量比例公平分配本周产能（包含尚未发行、正在提前攒货的预订单）
-  const queue = s.releases.filter((r) => !!r.pressing && !r.pressing.clearance && (r.pressing.pendingQty ?? 0) > 0);
+  // 2) 共享周产能交付：按在途量比例公平分配本周产能（包含尚未发行、正在提前攒货的预订单；不含已卖曲库/清仓）
+  const queue = s.releases.filter((r) => !!r.pressing && !r.pressing.clearance && !r.soldCatalog && (r.pressing.pendingQty ?? 0) > 0);
   const totalPending = queue.reduce((t, r) => t + (r.pressing!.pendingQty ?? 0), 0);
+  let factoryPending = totalPending;
   if (queue.length > 0 && totalPending > 0) {
     const alloc = new Map<string, number>();
     let used = 0;
@@ -266,20 +279,22 @@ export function processPressing(s: GameState, rng: Rng): void {
     const lastDemand = press.lastDemand ?? 0;
     const longTailFloor = Math.max(20, (press.initialStock ?? 0) * 0.003); // 首批量的 0.3%，最低 20 张/周
     const stillSelling = age <= 140 && rel.heat > 0.8 && ema >= longTailFloor && lastDemand >= longTailFloor * 0.3;
-    if (stillSelling) {
+    if (stillSelling && press.createdAtAbsWeek !== absWeek) {
+      // 首批台账刚建立的当周不立刻再下一批自动补货单（避免发行周/首次上架周被收两次开机费）；下周起按真实 EMA 正常补货
       if (press.autoReorderStopped) press.autoReorderStopped = false;
       const mult = clampReorderMult(press.reorderMult) ?? defaultReorderMult(rel);
       // 目标水位只按真实周需求计算：不再用 initialStock × 20% 兜底，避免弱尾部作品被硬补一大批库存
       const target = ema * mult;
       const pipeline = press.stock + (press.pendingQty ?? 0);
-      // 不在工厂已排满时继续堆单：在途量最多保留约 2 周全球产能，避免每周重复下小批次、白付开机费
-      const pendingRoom = Math.max(0, capacity * 2 - (press.pendingQty ?? 0));
+      // 不在工厂已排满时继续堆单：全厂在途量最多保留约 2 周全球产能（此前只按本作在途算，N 张作品会各自排到 2 周产能）
+      const pendingRoom = Math.max(0, capacity * 2 - factoryPending);
       if (pipeline < target * 0.92 && pendingRoom >= 100) {
         const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, 500_000);
         const fee = mfgSetupFee(s);
         if (s.label.cash >= fee) {
           s.label.cash -= fee; s.label.totalCosts += fee; rel.totalCost += fee;
           press.pendingQty = (press.pendingQty ?? 0) + qty;
+          factoryPending += qty;
           press.totalOrdered += qty;
           press.backorderWeeks = productionQueueWeeks(s, press);
           const weeks = press.backorderWeeks;

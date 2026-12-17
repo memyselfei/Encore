@@ -48,7 +48,9 @@ export const MFG_LEVELS: MfgLevelDef[] = [
 ];
 
 export function mfgDef(s: GameState): MfgLevelDef {
-  return MFG_LEVELS[clamp(Math.round(s.mfgLevel ?? 0), 0, MFG_LEVELS.length - 1)];
+  const raw = Number(s.mfgLevel);
+  const idx = Number.isFinite(raw) ? clamp(Math.round(raw), 0, MFG_LEVELS.length - 1) : 0;
+  return MFG_LEVELS[idx];
 }
 
 /** 实际代工单价倍率（体量等级 × 供应链总监星级加成） */
@@ -85,31 +87,60 @@ export function mfgSetupFee(s: GameState): number {
   return Math.round(mfgDef(s).setupBase * dollarScale(s.date.year));
 }
 
+export interface MfgUpgradeStatus {
+  lifeUnits: number;
+  unitsOk: boolean;
+  unitShort: number;
+  cashOk: boolean;
+  cashShort: number;
+  cost: number;
+  reason: string;
+  reasons: string[];
+}
+
+/** 单档制造升级条件检查（UI 与动作共用，保证「按钮禁用原因」和「动作报错」完全一致；不会出现差 0 张却禁用） */
+export function mfgUpgradeStatus(s: GameState, lv: MfgLevelDef): MfgUpgradeStatus {
+  const lifeUnits = Math.floor(companyLifetimeUnits(s));
+  const cash = Number.isFinite(s.label.cash) ? s.label.cash : 0;
+  const cost = Math.round(lv.upgradeCostBase * dollarScale(s.date.year));
+  const unitsOk = lifeUnits >= lv.minUnits;
+  const unitShort = Math.max(0, lv.minUnits - lifeUnits);
+  const cashShort = Math.max(0, Math.ceil(cost - cash));
+  const cashOk = cashShort <= 0;
+  const reasons: string[] = [];
+  if (!unitsOk) reasons.push(`累计销量不足：还差 ${unitShort.toLocaleString()} 张（当前 ${lifeUnits.toLocaleString()} / 需要 ${lv.minUnits.toLocaleString()}，统计全球累计销量含海外）`);
+  if (!cashOk) reasons.push(`现金不足：还差 $${cashShort.toLocaleString()}（当前 $${Math.floor(cash).toLocaleString()} / 需要 $${cost.toLocaleString()}）`);
+  return { lifeUnits, unitsOk, unitShort, cashOk, cashShort, cost, reason: reasons.join('；'), reasons };
+}
+
 export function upgradeManufacturing(d: GameState): { ok: boolean; error?: string; message?: string } {
   const cur = mfgDef(d);
   const next = MFG_LEVELS[cur.level + 1];
-  if (!next) return { ok: false, error: '已经是最高体量等级（全球供应链巨头）' };
-  const lifeUnits = companyLifetimeUnits(d);
-  if (lifeUnits < next.minUnits) return { ok: false, error: `累计销量不足：升级「${next.name}」需要公司历史累计销量达到 ${next.minUnits.toLocaleString()} 张（当前 ${Math.floor(lifeUnits).toLocaleString()}）` };
-  const cost = Math.round(next.upgradeCostBase * dollarScale(d.date.year));
-  if (d.label.cash < cost) return { ok: false, error: `现金不足：升级需要 $${cost.toLocaleString()}` };
+  if (!next) return { ok: false, error: '已经是最高体量等级（全球供应链巨头），无需再升级' };
+  const st = mfgUpgradeStatus(d, next);
+  if (!st.unitsOk || !st.cashOk) return { ok: false, error: `无法升级为「${next.name}」：${st.reason}` };
+  const cost = st.cost;
   d.label.cash -= cost; d.label.totalCosts += cost;
   d.mfgLevel = next.level;
   news(d, `🏭 全球制造网络升级：${next.name}`, 'money', `投入 $${cost.toLocaleString()} 签下新的全球代工协议：全球周产能提升至 ${mfgWeeklyCapacity(d).toLocaleString()} 张（月产约 ${mfgMonthlyCapacity(d).toLocaleString()} 张；美国厂区 ${mfgRegionCapacity(d, 'us').toLocaleString()} 张/周、英国 ${mfgRegionCapacity(d, 'uk').toLocaleString()} 张/周），实体代工单价倍率降至 ×${next.unitCostMult}（当前实际 ×${mfgUnitCostMult(d).toFixed(3)}），每张作品开机费降至 $${mfgSetupFee(d).toLocaleString()}。${next.desc}`, 'player', '🏭');
   return { ok: true, message: `制造网络已升级为「${next.name}」：全球周产能 ${mfgWeeklyCapacity(d).toLocaleString()} 张（美国 ${mfgRegionCapacity(d, 'us').toLocaleString()} / 英国 ${mfgRegionCapacity(d, 'uk').toLocaleString()} 张/周，月产约 ${mfgMonthlyCapacity(d).toLocaleString()} 张）、代工单价 ×${next.unitCostMult}、开机费 $${mfgSetupFee(d).toLocaleString()}。` };
 }
 
-/** 每周制造事件（小概率）：产能波动带来额外成本或返利，纯叙事 + 轻微现金影响 */
+/** 每周制造事件（小概率）：产能波动带来额外成本或返利；制造等级与供应链总监都会降低延误风险与加急费 */
 export function processManufacturing(s: GameState, rng: Rng): void {
+  const lv = mfgDef(s);
+  const supply = roleStaff(s, 'supply');
+  const supplySkill = supply?.skill ?? 0;
+  // 保持原 r29 的两段 rng.chance 结构（不扰动长线随机序列）：2% 制造事件；其中一半为延误加急、一半为产能空闲返利。
   if (rng.chance(0.02)) {
-    const lv = mfgDef(s);
     const scale = dollarScale(s.date.year);
     if (rng.chance(0.5)) {
-      const extra = Math.round((500 + lv.level * 180) * scale);
+      // 高等级长约压低保底加急费；供应链总监再按星级减免
+      const extra = Math.round((900 - lv.level * 90) * scale * (1 - Math.min(0.5, supplySkill * 0.1)));
       s.label.cash -= extra; s.label.totalCosts += extra;
-      news(s, `🏭 代工厂排产延误：黑胶/CD 交期延长`, 'info', `合作代工厂${lv.level >= 3 ? '旺季爆仓' : '小厂人手紧张'}，本批实体追加加急费 $${extra.toLocaleString()}。提升制造体量等级（公司 → 制造外包）可降低此类风险与成本。`, 'player', '🏭');
+      news(s, `🏭 代工厂排产延误：黑胶/CD 交期延长`, 'info', `合作代工厂${lv.level >= 3 ? '旺季爆仓' : '小厂人手紧张'}，本批实体追加加急费 $${extra.toLocaleString()}${supply ? `（供应链总监 ${supply.name} 协调后已减免）` : ''}。升级制造网络（公司与财务 → 🏭 制造与渠道 → 全球制造网络）或雇佣供应链总监可在延误发生时降低加急费。`, 'player', '🏭');
     } else {
-      const rebate = Math.round((600 + lv.level * 300) * scale);
+      const rebate = Math.round((500 + lv.level * 300) * scale);
       s.label.cash += rebate; s.label.totalRevenue += rebate;
       news(s, `🏭 代工厂产能空闲返利`, 'money', `合作代工厂本季产能空闲，按长约返还开机费差价 $${rebate.toLocaleString()}。`, 'player', '🏭');
     }
