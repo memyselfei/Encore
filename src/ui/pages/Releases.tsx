@@ -23,7 +23,7 @@ export function ReleasesPage() {
     if (filter === 'catalog') return !!r.recurrent || r.weeksSinceRelease > 78 || !!r.soldCatalog;
     return true;
   });
-  const pendingEditions = all.filter((r) => !r.launched && r.releaseAbsWeek > s.date.absWeek);
+  const pendingEditions = all.filter((r) => !r.launched && ((r.scheduledLaunchAbsWeek != null && r.scheduledLaunchAbsWeek >= s.date.absWeek) || r.releaseAbsWeek > s.date.absWeek));
   const totalRev = all.reduce((t, r) => t + r.totalRevenue, 0);
   const top = [...all].sort((a, b) => b.totalRevenue - a.totalRevenue).slice(0, 5);
   const myArtists = s.artists;
@@ -42,13 +42,18 @@ export function ReleasesPage() {
 
       {pendingEditions.length > 0 && (
         <div className="card" style={{ marginBottom: 14, borderColor: 'rgba(192,138,46,.5)' }}>
-          <div className="card-title">📅 已定档、即将发行（推进周后自动上架）</div>
+          <div className="card-title">📅 已定档、即将发行 <span className="more">提前攒货中 · 推进周后自动上架</span></div>
           <div className="grid g3" style={{ gap: 10 }}>
-            {pendingEditions.map((r) => (
-              <button key={r.id} className="pick-card" onClick={() => openWork(r.id)}>
-                <div className="row" style={{ gap: 8 }}><CoverArt cover={r.cover} title={r.title} size={40} /><div><div className="pick-title">{r.title}</div><div className="tiny muted">{s.artists.find((a) => a.id === r.artistId)?.name} · {r.kind === 'single' ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? '合辑' : '专辑'} · 第 {Math.max(1, r.releaseAbsWeek - s.date.absWeek)} 周后发行</div></div></div>
-              </button>
-            ))}
+            {pendingEditions.map((r) => {
+              const launchW = r.scheduledLaunchAbsWeek != null && r.prepWeeks ? r.scheduledLaunchAbsWeek : r.releaseAbsWeek;
+              const weeksLeft = Math.max(1, launchW - s.date.absWeek);
+              const pr = r.pressing;
+              return (
+                <button key={r.id} className="pick-card" onClick={() => openWork(r.id)}>
+                  <div className="row" style={{ gap: 8 }}><CoverArt cover={r.cover} title={r.title} size={40} /><div><div className="pick-title">{r.title}</div><div className="tiny muted">{s.artists.find((a) => a.id === r.artistId)?.name} · {r.kind === 'single' ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? '合辑' : r.category === 'live' ? '现场专辑' : r.category === 'remix' ? '混音专辑' : '专辑'} · 第 {weeksLeft} 周后发行{r.prepWeeks ? ` · 提前攒货 ${r.prepWeeks} 周` : ''}</div>{pr && (pr.pendingQty > 0 || pr.initialStock > 0) && <div className="tiny" style={{ color: 'var(--gold)', marginTop: 2 }}>🏭 首批 {fmtNum(pr.initialStock)} 张：已入库 {fmtNum(pr.stock)} 张{pr.pendingQty > 0 ? ` · 排产中 ${fmtNum(pr.pendingQty)} 张` : ' · 已备齐'}</div>}</div></div>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -89,7 +94,7 @@ export function ReleasesPage() {
                   <tr key={r.id} className={`clickable ${pos === 1 ? 'top1' : ''}`} onClick={() => openWork(r.id)}>
                     <td><div className="track-cell"><CoverArt cover={r.cover} title={r.title} artist={a?.name} size={44} /><div><div className="tt">{r.title}</div><div className="ta">{a?.name} · {GENRE_MAP[r.genre]?.name}</div></div></div></td>
                     <td><span className={`chip ${isSingle ? 'red' : 'blue'}`}>{isSingle ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? (r.compilation.kind === 'greatest' ? '精选集' : '厂牌合集') : (r.certMult && r.certMult > 1 ? `${r.certMult}CD 专辑` : '专辑')}</span></td>
-                    <td className="small">{pending ? <span className="chip gold">第 {Math.max(1, r.releaseAbsWeek - s.date.absWeek)} 周后发行</span> : `${r.releaseYear} 年`}</td>
+                    <td className="small">{pending ? <span className="chip gold">第 {Math.max(1, (r.scheduledLaunchAbsWeek != null && r.prepWeeks ? r.scheduledLaunchAbsWeek : r.releaseAbsWeek) - s.date.absWeek)} 周后发行{r.prepWeeks ? ' · 备货中' : ''}</span> : `${r.releaseYear} 年`}</td>
                     <td className="right mono b">{pending ? '—' : pos ? `#${pos}` : '—'}</td>
                     <td className="right mono small">{peak ? `#${peak}` : '—'}</td>
                     <td className="right mono small">{r.weeksOnChart || '—'}</td>

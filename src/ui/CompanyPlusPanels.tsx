@@ -1,9 +1,9 @@
 /* 公司深化面板：制造外包与体量议价 / 美国偶像式选秀 */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
-import { MFG_LEVELS, mfgDef, mfgUnitCostMult, mfgSetupFee, IDOL_BUDGETS, IDOL_TRAINING, idolStore } from '../game/companyplus';
+import { MFG_LEVELS, MFG_REGIONS, mfgDef, mfgUnitCostMult, mfgSetupFee, mfgRegionCapacities, mfgRegionCapacity, mfgWeeklyCapacity, mfgMonthlyCapacity, IDOL_BUDGETS, IDOL_TRAINING, idolStore } from '../game/companyplus';
 import { upgradeManufacturingAction, startIdolShowAction, signChannelDealAction, trainIdolGraduateAction, sendGraduateToScoutAction } from '../game/actions';
-import { DISTRIBUTORS, PLATFORMS, ECOMMERCE, currentDistributor, currentPlatform, currentEcommerce } from '../game/channeldeals';
+import { DISTRIBUTORS, PLATFORMS, ECOMMERCE, currentDistributor, currentPlatform, currentEcommerce, distributorNetMult, SELF_NET_MULT } from '../game/channeldeals';
 import { dollarScale } from '../game/eras';
 import { roleStaff } from '../game/roles';
 import { GENRE_MAP } from '../game/genres';
@@ -16,18 +16,44 @@ export function ManufacturingPanel() {
   const next = MFG_LEVELS[cur.level + 1];
   const supply = roleStaff(s, 'supply');
   const act = (fn: (d: any) => any) => { reportResult(perform((d) => fn(d) as any)); };
+  const regions = mfgRegionCapacities(s);
+  const totalCap = (lv: typeof cur) => MFG_REGIONS.reduce((t, r) => t + lv.capacity[r.id], 0);
+  const capWan = (v: number) => v >= 10000 ? `${(v / 10000).toFixed(v % 10000 === 0 ? 0 : 1)} 万` : v.toLocaleString();
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="card">
-        <div className="card-title">🏭 外包代工制造与体量议价 <span className="more">体量越大，单价越低、开机费越省、优先排产</span></div>
+        <div className="card-title">🏭 全球制造网络与体量议价 <span className="more">制造不是只有美国一家工厂：7 个厂区每周各有实体产能，所有品类（单曲 / 黑胶 / CD / 磁带 / 专辑 / DVD）共用产线</span></div>
         <div className="grid g4">
           <div className="kpi"><div className="k">当前制造体量</div><div className="v" style={{ fontSize: 18 }}>Lv.{cur.level} {cur.name}</div><div className="s">{cur.desc}</div></div>
-          <div className="kpi"><div className="k">实体代工单价倍率</div><div className="v">×{mfgUnitCostMult(s).toFixed(3)}</div><div className="s">等级 ×{cur.unitCostMult.toFixed(2)}{supply ? ` · 供应链总监 ${supply.name}（★${supply.skill}）再降 ${(supply.skill * 1.5).toFixed(1)}%` : ' · 雇佣渠道与供应链总监可再降单价'}</div></div>
-          <div className="kpi"><div className="k">每张作品开机 / 排产费</div><div className="v">{fmtMoney(mfgSetupFee(s))}</div><div className="s">发行首周有实体销量时一次性计入制造成本</div></div>
-          <div className="kpi"><div className="k">公司累计销量</div><div className="v">{fmtNum(s.label.totalUnits ?? 0)}</div><div className="s">决定能否签下更大的代工长约</div></div>
+          <div className="kpi"><div className="k">全球每周实体产能</div><div className="v">{fmtNum(mfgWeeklyCapacity(s))} 张/周</div><div className="s">月产约 {fmtNum(mfgMonthlyCapacity(s))} 张（{supply ? `供应链总监 ${supply.name} ★${supply.skill} 协调 +${supply.skill * 4}%` : '雇佣供应链总监每星 +4%'}）</div></div>
+          <div className="kpi"><div className="k">实体代工单价倍率</div><div className="v">×{mfgUnitCostMult(s).toFixed(3)}</div><div className="s">等级 ×{cur.unitCostMult.toFixed(2)}{supply ? ` · 供应链总监再降 ${(supply.skill * 1.5).toFixed(1)}%` : ' · 雇佣供应链总监可再降单价'}</div></div>
+          <div className="kpi"><div className="k">每批次开机 / 排产费</div><div className="v">{fmtMoney(mfgSetupFee(s))}</div><div className="s">首批与每次补货批次各收一次；累计销量 {fmtNum(s.label.totalUnits ?? 0)} 决定升级门槛</div></div>
+        </div>
+
+        <div className="section-label">🌐 当前 Lv.{cur.level} 各厂区周产能（张/周 · 所有实体品类共用）</div>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="plain">
+            <thead><tr><th>厂区</th><th className="right">每周产能（当前）</th><th className="right">月产约</th>{next && <th className="right">升级 Lv.{next.level} 后</th>}</tr></thead>
+            <tbody>
+              {regions.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.flag} {r.name}</b></td>
+                  <td className="right mono b">{fmtNum(r.weekly)} 张/周</td>
+                  <td className="right mono">{fmtNum(r.monthly)} 张</td>
+                  {next && <td className="right mono" style={{ color: 'var(--good)' }}>{fmtNum(Math.round(next.capacity[r.id] * (1 + (supply?.skill ?? 0) * 0.04)))} 张/周</td>}
+                </tr>
+              ))}
+              <tr className="mine">
+                <td><b>全球合计</b></td>
+                <td className="right mono b">{fmtNum(mfgWeeklyCapacity(s))} 张/周</td>
+                <td className="right mono b">{fmtNum(mfgMonthlyCapacity(s))} 张</td>
+                {next && <td className="right mono b">{fmtNum(totalCap(next))} 张/周</td>}
+              </tr>
+            </tbody>
+          </table>
         </div>
         <div className="notice small" style={{ marginTop: 8 }}>
-          代工模式：实体单曲/专辑/混音专辑/影像作品全部外包压片——单价 = 基础代工价 × 体量倍率，另收一次性开机/排产费；高体量等级还能降低「代工厂排产延误 / 爆仓加急费」等产能事件（每周小概率触发）。累计销量越大，越长约议价。
+          📌 <b>产能规则：</b>所有在产作品（单曲 / 黑胶 / CD / 磁带 / 专辑 / DVD）以及「提前攒货」的预订单，共用这张全球工厂网络的每周总产能；多个作品同时在途时按在途量比例公平分配每周交付。缺口靠<b>提前攒货</b>补：在「筹备发行」向导里自定首批压片量并选择提前攒货周数（发行前就能逐周用产能攒货），必要时在作品页追加急单；平时补货由 AI 库存管家 / 供应链总监按「周需求 × 自动补货倍数」自动排产，不用手动盯。例：Lv.1 美国 20 万/周 + 英国 10 万/周 + 欧洲/日本/韩国/拉美/澳新 = 全球 59 万/周；想稳定供应 Billboard 200 冠军级专辑（首周数十万张）请提前攒货或升级体量。
         </div>
       </div>
       <div className="card">
@@ -41,11 +67,11 @@ export function ManufacturingPanel() {
             return (
               <div key={lv.level} className="row wrap between" style={{ gap: 8, background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px', opacity: lv.level > cur.level + 1 ? 0.55 : 1 }}>
                 <div className="grow" style={{ minWidth: 240 }}>
-                  <b>Lv.{lv.level} {lv.name}</b> <span className="chip">单价 ×{lv.unitCostMult}</span> <span className="chip">开机费 {lv.setupBase}</span> {unlocked && <span className="chip green">已解锁</span>}
+                  <b>Lv.{lv.level} {lv.name}</b> <span className="chip gold">全球 {capWan(totalCap(lv))} 张/周</span> <span className="chip">🇺🇸 美国 {capWan(lv.capacity.us)}/周</span> <span className="chip">🇬🇧 英国 {capWan(lv.capacity.uk)}/周</span> <span className="chip">单价 ×{lv.unitCostMult}</span> <span className="chip">开机费 ${lv.setupBase}</span> {unlocked && <span className="chip green">已解锁</span>}
                   <div className="tiny muted" style={{ marginTop: 2 }}>{lv.desc} 需要累计销量 ≥ {fmtNum(lv.minUnits)}</div>
                 </div>
                 {isNext && (
-                  <button className="btn small primary" disabled={!unitsOk || s.label.cash < cost} onClick={() => { if (confirm(`投入 ${fmtMoney(cost)} 升级制造外包为「${lv.name}」？`)) act((d) => upgradeManufacturingAction(d)); }}>
+                  <button className="btn small primary" disabled={!unitsOk || s.label.cash < cost} onClick={() => { if (confirm(`投入 ${fmtMoney(cost)} 升级全球制造网络为「${lv.name}」？升级后全球周产能 ${fmtNum(Math.round(totalCap(lv) * (1 + (supply?.skill ?? 0) * 0.04)))} 张（美国 ${fmtNum(Math.round(lv.capacity.us * (1 + (supply?.skill ?? 0) * 0.04)))} / 英国 ${fmtNum(Math.round(lv.capacity.uk * (1 + (supply?.skill ?? 0) * 0.04)))} 张/周），单价 ×${lv.unitCostMult}。`)) act((d) => upgradeManufacturingAction(d)); }}>
                     {unitsOk ? `签约升级（${fmtMoney(cost)}）` : `销量不足（差 ${fmtNum(lv.minUnits - (s.label.totalUnits ?? 0))}）`}
                   </button>
                 )}
@@ -53,6 +79,7 @@ export function ManufacturingPanel() {
             );
           })}
         </div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>升级投入参考：Lv.1 首档 $25,000（全球产能 17.5 万 → 59 万张/周，美国 6 万 → 20 万/周）；更高等级适合多作品同时大卖、或想让单价/开机费长期下降的跨国厂牌。单厂区产能数字按「所有实体格式合计」计算。</div>
       </div>
     </div>
   );
@@ -177,6 +204,7 @@ export function ChannelDealPanel() {
   const scale = dollarScale(s.date.year);
   const cds = s.channelDealCooldown ?? {};
   const now = s.date.absWeek;
+  const year = s.date.year;
   const act = (kind: 'distributor' | 'platform' | 'ecommerce', id: string, name: string, cost: number) => {
     if (busy) return;
     if (!confirm(`确认签下「${name}」？${cost > 0 ? `需支付 $${cost.toLocaleString()}。` : ''}`)) return;
@@ -188,21 +216,27 @@ export function ChannelDealPanel() {
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="card">
-        <div className="card-title">🔌 渠道与平台合约 <span className="more">实体经销商 / 流媒体平台 / 网购电商 · 用分成换铺货与曝光</span></div>
-        <div className="notice small">当前：<b>经销商</b> {curD.icon} {curD.name}（实体需求 ×{curD.physicalDemand}，实体收入抽成 {Math.round(curD.share * 100)}%）｜ <b>流媒体</b> {curP.icon} {curP.name}（流媒体收入 ×{curP.streamRevMult}）｜ <b>电商/D2C</b> {curE.icon} {curE.name}（官网 D2C 作品销量 ×{curE.webStoreMult}）。所有倍率即时作用于全部在售作品的每周结算。</div>
+        <div className="card-title">🔌 渠道与平台合约（公司级渠道） <span className="more">实体经销商 / 流媒体平台 / 网购电商 · 用分成换铺货与曝光，合约对全部在售作品生效</span></div>
+        <div className="notice small">
+          当前（{year} 年）：<b>经销商</b> {curD.icon} {curD.name}——实体需求 ×{curD.physicalDemand}、抽成 {Math.round(curD.share * 100)}%，实体净收入约 <b>×{distributorNetMult(curD).toFixed(2)}</b>（自主铺货基准 ×{SELF_NET_MULT.toFixed(2)}）｜ <b>流媒体/数字</b> {curP.icon} {curP.name}（流媒体收入 ×{curP.streamRevMult}）｜ <b>电商/D2C</b> {curE.icon} {curE.name}（官网 D2C 作品销量 ×{curE.webStoreMult}）。
+          <div style={{ marginTop: 4 }}>📌 <b>两套渠道不要混淆：</b>这里是<b>公司级渠道合约</b>（影响所有作品的分成/需求）；每个作品发行时在「筹备发行 → 渠道」里勾选的是<b>单作品零售/流媒体渠道</b>（决定该作品进哪些唱片店/平台，未勾选的渠道不铺货）。流媒体与数字分发协议只在对应年代出现：独立数字分发 2005+、主流 DSP 推荐位 2010+、全球平台战略合作 2015+；电商旗舰店 2004+、全渠道新零售 2018+。</div>
+        </div>
       </div>
       <div className="card">
-        <div className="card-title">🚚 实体经销商（影响全部实体格式：黑胶/CD/卡带/单曲实体/影像）</div>
+        <div className="card-title">🚚 实体经销商（影响全部实体格式：黑胶 / CD / 卡带 / 实体单曲 / DVD；净收入 = 实体需求 × (1 − 抽成)）</div>
         <div className="col" style={{ gap: 6 }}>
           {DISTRIBUTORS.map((d) => {
             const on = curD.id === d.id; const cost = Math.round(d.upfrontBase * scale); const unitsOk = (s.label.totalUnits ?? 0) >= d.minUnits;
+            const eraOk = year >= d.from;
+            const net = distributorNetMult(d);
+            const gainPct = Math.round((net / SELF_NET_MULT - 1) * 100);
             return (
-              <div key={d.id} className="row wrap between" style={{ gap: 8, background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px' }}>
+              <div key={d.id} className="row wrap between" style={{ gap: 8, background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px', opacity: eraOk ? 1 : 0.55 }}>
                 <div className="grow" style={{ minWidth: 240 }}>
-                  <b>{d.icon} {d.name}</b> {on && <span className="chip green">当前</span>} <span className="chip">实体 ×{d.physicalDemand}</span> <span className="chip">抽成 {Math.round(d.share * 100)}%</span> {d.minUnits > 0 && <span className="chip">需累计销量 {fmtNum(d.minUnits)}</span>}
+                  <b>{d.icon} {d.name}</b> {on && <span className="chip green">当前</span>} <span className={`chip ${net > SELF_NET_MULT ? 'gold' : ''}`}>实体净收入 ×{net.toFixed(2)}{d.id !== 'self' ? `（比自主铺货 ${gainPct >= 0 ? '+' : ''}${gainPct}%）` : '（基准）'}</span> <span className="chip">需求 ×{d.physicalDemand}</span> <span className="chip">抽成 {Math.round(d.share * 100)}%</span> {d.minUnits > 0 && <span className="chip">需累计销量 {fmtNum(d.minUnits)}</span>} {d.from > 1950 && <span className={`chip ${eraOk ? 'blue' : 'red'}`}>{eraOk ? `${d.from} 年起可用` : `${d.from} 年才出现`}</span>}
                   <div className="tiny muted" style={{ marginTop: 2 }}>{d.desc}</div>
                 </div>
-                {!on && <button className="btn small primary" disabled={busy || !unitsOk || s.label.cash < cost || cd('distributor') > 0} onClick={() => act('distributor', d.id, d.name, cost)}>{cd('distributor') > 0 ? `冷却 ${cd('distributor')} 周` : unitsOk ? (cost > 0 ? `签约（${fmtMoney(cost)}）` : '切换') : '销量不足'}</button>}
+                {!on && <button className="btn small primary" disabled={busy || !unitsOk || !eraOk || s.label.cash < cost || cd('distributor') > 0} onClick={() => act('distributor', d.id, d.name, cost)}>{!eraOk ? `${d.from} 年开放` : cd('distributor') > 0 ? `冷却 ${cd('distributor')} 周` : !unitsOk ? '销量不足' : cost > 0 ? `签约（${fmtMoney(cost)}）` : '切换'}</button>}
               </div>
             );
           })}
@@ -210,38 +244,42 @@ export function ChannelDealPanel() {
       </div>
       <div className="grid g2" style={{ gap: 12 }}>
         <div className="card">
-          <div className="card-title">🎧 流媒体 / 数字平台合作</div>
+          <div className="card-title">🎧 流媒体 / 数字分发平台合作 <span className="tiny muted" style={{ fontWeight: 400 }}>· 2005 年起陆续出现</span></div>
           <div className="col" style={{ gap: 6 }}>
             {PLATFORMS.map((p) => {
               const on = curP.id === p.id; const cost = Math.round(p.upfrontBase * scale); const fameOk = s.label.fame >= p.minFame;
+              const eraOk = year >= p.from;
               return (
-                <div key={p.id} style={{ background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px' }}>
+                <div key={p.id} style={{ background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px', opacity: eraOk ? 1 : 0.55 }}>
                   <div className="row wrap between" style={{ gap: 6 }}>
-                    <span><b>{p.icon} {p.name}</b> {on && <span className="chip green">当前</span>} <span className="chip">流媒体收入 ×{p.streamRevMult}</span>{p.minFame > 0 && <span className="chip">声望 ≥{p.minFame}</span>}</span>
-                    {!on && <button className="btn tiny primary" disabled={busy || !fameOk || s.label.cash < cost || cd('platform') > 0} onClick={() => act('platform', p.id, p.name, cost)}>{cd('platform') > 0 ? `冷却 ${cd('platform')} 周` : fameOk ? (cost > 0 ? fmtMoney(cost) : '切换') : '声望不足'}</button>}
+                    <span><b>{p.icon} {p.name}</b> {on && <span className="chip green">当前</span>} <span className="chip">流媒体收入 ×{p.streamRevMult}</span>{p.minFame > 0 && <span className="chip">声望 ≥{p.minFame}</span>} {p.from > 1950 && <span className={`chip ${eraOk ? 'blue' : 'red'}`}>{eraOk ? `${p.from} 年起可用` : `${p.from} 年才出现`}</span>}</span>
+                    {!on && <button className="btn tiny primary" disabled={busy || !fameOk || !eraOk || s.label.cash < cost || cd('platform') > 0} onClick={() => act('platform', p.id, p.name, cost)}>{!eraOk ? `${p.from} 年开放` : cd('platform') > 0 ? `冷却 ${cd('platform')} 周` : !fameOk ? '声望不足' : cost > 0 ? fmtMoney(cost) : '切换'}</button>}
                   </div>
                   <div className="tiny muted" style={{ marginTop: 2 }}>{p.desc}</div>
                 </div>
               );
             })}
           </div>
+          {year < 2005 && <div className="tiny muted" style={{ marginTop: 6 }}>当前 {year} 年：数字分发与流媒体平台协议还没诞生（2005 年起出现）——这个年代先把实体经销商与电台/电视宣发做好。</div>}
         </div>
         <div className="card">
-          <div className="card-title">🛒 网购 / 官网 D2C 电商</div>
+          <div className="card-title">🛒 网购 / 官网 D2C 电商 <span className="tiny muted" style={{ fontWeight: 400 }}>· 电商旗舰店 2004 年起、全渠道新零售 2018 年起</span></div>
           <div className="col" style={{ gap: 6 }}>
             {ECOMMERCE.map((e) => {
               const on = curE.id === e.id; const cost = Math.round(e.upfrontBase * scale); const fameOk = s.label.fame >= e.minFame;
+              const eraOk = year >= e.from;
               return (
-                <div key={e.id} style={{ background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px' }}>
+                <div key={e.id} style={{ background: 'var(--card-2)', borderRadius: 9, padding: '8px 11px', opacity: eraOk ? 1 : 0.55 }}>
                   <div className="row wrap between" style={{ gap: 6 }}>
-                    <span><b>{e.icon} {e.name}</b> {on && <span className="chip green">当前</span>} <span className="chip">D2C ×{e.webStoreMult}</span>{e.minFame > 0 && <span className="chip">声望 ≥{e.minFame}</span>}</span>
-                    {!on && <button className="btn tiny primary" disabled={busy || !fameOk || s.label.cash < cost || cd('ecommerce') > 0} onClick={() => act('ecommerce', e.id, e.name, cost)}>{cd('ecommerce') > 0 ? `冷却 ${cd('ecommerce')} 周` : fameOk ? (cost > 0 ? fmtMoney(cost) : '切换') : '声望不足'}</button>}
+                    <span><b>{e.icon} {e.name}</b> {on && <span className="chip green">当前</span>} <span className="chip">D2C ×{e.webStoreMult}</span>{e.minFame > 0 && <span className="chip">声望 ≥{e.minFame}</span>} {e.from > 1950 && <span className={`chip ${eraOk ? 'blue' : 'red'}`}>{eraOk ? `${e.from} 年起可用` : `${e.from} 年才出现`}</span>}</span>
+                    {!on && <button className="btn tiny primary" disabled={busy || !fameOk || !eraOk || s.label.cash < cost || cd('ecommerce') > 0} onClick={() => act('ecommerce', e.id, e.name, cost)}>{!eraOk ? `${e.from} 年开放` : cd('ecommerce') > 0 ? `冷却 ${cd('ecommerce')} 周` : !fameOk ? '声望不足' : cost > 0 ? fmtMoney(cost) : '切换'}</button>}
                   </div>
                   <div className="tiny muted" style={{ marginTop: 2 }}>{e.desc}</div>
                 </div>
               );
             })}
           </div>
+          {year < 2004 && <div className="tiny muted" style={{ marginTop: 6 }}>当前 {year} 年：网购电商平台尚未普及（2004 年起出现）——作品发行时勾选的「官网邮购/D2C」仍是默认直营方式。</div>}
         </div>
       </div>
     </div>

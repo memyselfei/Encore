@@ -1,23 +1,78 @@
-/* 唱片制造与库存台账：首批量 → 每周实体库存扣减 → 缺货欠货/流失 → 追单（交期随制造体量缩短）→ 库存积压 → 清仓特卖/下架处理
- * 与公司「制造外包」体量等级、渠道与供应链总监、体量议价联动。
+/* 唱片制造与库存台账（r29 重做）：
+ * - 首批备货：玩家可在发行向导自定义首批压片量；留空则按首周需求自动备货（首周完整供货 + 安全库存）
+ * - 周产能：最小独立小作坊 2.5 万张/周（月产约 10 万张）；制造体量等级越高产能越大；供应链总监每星 +4% 排产协调
+ * - 自动补货：由 AI 库存管家（或你雇佣的供应链总监）负责——按「周需求 EMA × 补货倍数」的目标水位自动排产，不磨人；
+ *   补货倍数为每周需求倍数（默认专辑 2.4× / 单曲 1.8× / 影像 1.4×），玩家可在实体库存面板与发行向导自定义
+ * - 多个作品共用工厂周产能，在途队列按比例公平交付
+ * - 成本口径：实体单位成本随实际售出计入制造费用；每个生产批次只收一次开机/排产费，不再重复扣单位成本
  */
 import type { FormatId, GameState, Release } from './types';
 import { clamp, type Rng } from './rng';
-import { dollarScale } from './eras';
 import { news } from './releases';
-import { mfgDef, mfgUnitCostMult } from './companyplus';
+import { mfgSetupFee, mfgWeeklyCapacity } from './companyplus';
+import { roleStaff } from './roles';
 
 const PHYS: FormatId[] = ['rpm78', 'vinyl45', 'cassingle', 'cdsingle', 'vinylSingle', 'vinylLP', 'cassetteAlbum', 'cdAlbum', 'cdvd'];
 function isPhys(f: FormatId): boolean { return PHYS.includes(f); }
+export function hasPhysicalStockFormats(release: Release): boolean { return release.formats.some(isPhys); }
 
-/** 首周结算后初始化首批量：按首周实体需求 × 备货系数（一定比例作为库存结转到后续周） */
-export function initFirstPressing(s: GameState, release: Release, firstWeekPhysical: number): void {
-  const factor = release.kind === 'single' ? 1.2 : release.category === 'dvd' ? 0.95 : 1.36;
-  const initialStock = Math.max(200, Math.round(firstWeekPhysical * factor / 50) * 50);
-  release.pressing = {
-    initialStock, stock: Math.max(0, initialStock - Math.round(firstWeekPhysical)), backorder: 0, pendingQty: 0, backorderWeeks: 0,
-    totalOrdered: initialStock, totalLost: 0, stockoutWeeks: 0, clearance: false, clearanceWeeksLeft: 0, createdAtAbsWeek: s.date.absWeek,
+/** 默认自动补货倍数（目标库存 = 周需求 EMA × 倍数） */
+export function defaultReorderMult(release: Release): number {
+  // 需覆盖「下单 → 下一周末入库」的交付周期 + 需求波动：默认留足约 2–3 周需求的目标库存水位
+  if (release.category === 'dvd') return 2.2;
+  if (release.kind === 'single') return 2.6;
+  return 3.0;
+}
+/** 补货倍数合法范围 */
+export function clampReorderMult(v: number | undefined): number | undefined {
+  if (v == null || !Number.isFinite(v)) return undefined;
+  return Math.round(clamp(v, 0.5, 12) * 10) / 10;
+}
+
+/** 首批备货系数（含首周已售）：单曲 1.7×、专辑/EP 2.0×、影像 1.15× —— 首周完整供货后仍留安全库存 */
+export function firstPressingFactor(release: Release): number {
+  // 留足约 1.1–1.2 周的安全库存：首周售罄后仍能覆盖第 2 周（自动补货在首周下单、第 2 周末入库，正好接上第 3 周）
+  if (release.kind === 'single') return 2.2;
+  if (release.category === 'dvd') return 1.5;
+  return 2.1;
+}
+
+function newPressingState(s: GameState, release: Release, initialStock: number): NonNullable<Release['pressing']> {
+  return {
+    initialStock, stock: 0, backorder: 0, pendingQty: 0, backorderWeeks: 0,
+    totalOrdered: initialStock, totalLost: 0, stockoutWeeks: 0,
+    clearance: false, clearanceWeeksLeft: 0, createdAtAbsWeek: s.date.absWeek,
+    demandEMA: 0, lastDemand: 0, reorderMult: clampReorderMult(release.reorderMult) ?? defaultReorderMult(release),
   };
+}
+
+/** 玩家自定首批量（提前攒货/预生产）：创建作品时就把首批量排入全球工厂生产队列，
+ *  在发行前的备货周里按工厂周产能逐周交付入库（stock 累积、pendingQty 递减）；若到发行周仍未产完，余量在发行后继续交付。
+ *  周产能由所有在产/备货作品共享。 */
+export function initPlannedPressing(s: GameState, release: Release, qty: number): void {
+  const initialStock = Math.max(50, Math.round(clamp(qty, 50, 5_000_000) / 50) * 50);
+  release.pressing = newPressingState(s, release, initialStock);
+  release.pressing.stock = 0;
+  release.pressing.pendingQty = initialStock;
+  release.pressing.backorderWeeks = productionQueueWeeks(s, release.pressing);
+}
+
+/** 某作品当前实际可用的生产进度（备货/在途） */
+export function plannedStockPreview(s: GameState, release: Release): { ready: number; pending: number; weeksToReady: number } {
+  const press = release.pressing;
+  if (!press) return { ready: 0, pending: 0, weeksToReady: 0 };
+  return { ready: press.stock, pending: press.pendingQty ?? 0, weeksToReady: productionQueueWeeks(s, press) };
+}
+
+/** 首周结算后初始化首批量（未自定首批量时）：首周实体需求不被库存卡住，剩余部分作为安全库存进入后续周 */
+export function initFirstPressing(s: GameState, release: Release, firstWeekPhysical: number): void {
+  const factor = firstPressingFactor(release);
+  const initialStock = Math.max(250, Math.round(firstWeekPhysical * factor / 50) * 50);
+  const soldFirstWeek = Math.min(initialStock, Math.round(firstWeekPhysical));
+  release.pressing = newPressingState(s, release, initialStock);
+  release.pressing.stock = Math.max(0, initialStock - soldFirstWeek);
+  release.pressing.demandEMA = Math.round(firstWeekPhysical);
+  release.pressing.lastDemand = Math.round(firstWeekPhysical);
 }
 
 export interface PressingCapInput { formatId: FormatId; units: number; revenue: number; cost: number }
@@ -25,16 +80,22 @@ export interface PressingCapInput { formatId: FormatId; units: number; revenue: 
 export function pressingCap(release: Release, formats: PressingCapInput[], physicalUnits: number): { physicalUnits: number; salesDelta: number; mfgDelta: number; ratio: number } {
   const press = release.pressing;
   if (!press || physicalUnits <= 0) return { physicalUnits, salesDelta: 0, mfgDelta: 0, ratio: 1 };
-  const sold = Math.min(physicalUnits, press.stock);
+  const desired = physicalUnits; // 受库存限制前的真实需求
+  press.lastDemand = Math.round(desired);
+  press.demandEMA = Math.round(clamp((press.demandEMA && press.demandEMA > 0 ? press.demandEMA : desired) * 0.55 + desired * 0.45, 0, 5_000_000));
+  const soldRaw = Math.min(desired, Math.max(0, press.stock));
+  const shortfall = desired - soldRaw;
+  // 浮点误差容差：缺口不足 1 张视为卖罄，不记为缺货周
+  const sold = shortfall < 1 ? desired : soldRaw;
   let salesDelta = 0, mfgDelta = 0, ratio = 1;
-  if (sold < physicalUnits) {
-    const unfilled = physicalUnits - sold;
+  if (shortfall >= 1) {
+    const unfilled = shortfall;
     const clearing = press.clearance && (press.clearanceWeeksLeft ?? 0) > 0;
     const backlogAdd = clearing ? 0 : Math.round(Math.min(unfilled, sold * 0.5 + unfilled * 0.3));
-    press.backorder = (press.backorder ?? 0) + backlogAdd;
+    press.backorder = Math.min(5_000_000, (press.backorder ?? 0) + backlogAdd);
     press.totalLost = (press.totalLost ?? 0) + Math.round(unfilled - backlogAdd);
     press.stockoutWeeks = (press.stockoutWeeks ?? 0) + 1;
-    ratio = sold / physicalUnits;
+    ratio = sold / desired;
     for (const fm of formats) {
       if (!isPhys(fm.formatId)) continue;
       salesDelta -= fm.revenue * (1 - ratio);
@@ -43,37 +104,71 @@ export function pressingCap(release: Release, formats: PressingCapInput[], physi
     }
   }
   press.stock = Math.max(0, press.stock - sold);
+  if (press.stock < 1) press.stock = 0;
   return { physicalUnits: sold, salesDelta, mfgDelta, ratio };
 }
 
-function restockLeadWeeks(s: GameState, rng: Rng): number {
-  const lv = mfgDef(s).level;
-  if (lv >= 3) return 1;
-  if (lv >= 1) return rng.chance(0.55) ? 1 : 2;
-  return rng.chance(0.45) ? 2 : 3;
+/** 当前生产队列预计交付周数（按周产能连续交付） */
+export function productionQueueWeeks(s: GameState, press: { pendingQty?: number }): number {
+  const pending = press.pendingQty ?? 0;
+  if (pending <= 0) return 0;
+  return Math.max(1, Math.ceil(pending / Math.max(1, mfgWeeklyCapacity(s))));
 }
 
-function restockCost(s: GameState, qty: number): number {
-  return Math.round(qty * 2.4 * dollarScale(s.date.year) * mfgUnitCostMult(s));
+/** 当前周需求估计（EMA 与上周真实需求取大） */
+export function demandEstimate(press: { demandEMA?: number; lastDemand?: number; initialStock?: number }): number {
+  return Math.max(press.demandEMA ?? 0, press.lastDemand ?? 0, (press.initialStock ?? 0) * 0.22, 50);
 }
 
-/** 手动追单：qtyMode='half' 追首批量的一半 / 'full' 追一批完整首批量 / 'custom' 指定数量 */
+/** 按倍数估算追单量（UI 与手动追单共用）：倍数 × 当前周需求 EMA */
+export function orderQtyForMult(press: { demandEMA?: number; lastDemand?: number; initialStock?: number }, mult: number): number {
+  const qty = demandEstimate(press) * Math.max(0.1, mult);
+  return clamp(Math.round(qty / 50) * 50, 100, 1_000_000);
+}
+
+/** 手动追加生产批次（平时由 AI/供应链总监自动补货；此功能用于急单加量）：只收开机排产费，单位成本按售出计入
+ *  qtyMode: 'half' = 0.5×周需求 / 'full' = 1×周需求 / 'custom' = 自定张数（可配合 orderQtyForMult 实现自定义倍数） */
 export function pressingOrder(d: GameState, releaseId: string, qtyMode: 'half' | 'full' | 'custom', customQty?: number): { ok: boolean; error?: string; message?: string } {
   const rel = d.releases.find((r) => r.id === releaseId);
   if (!rel || !rel.launched) return { ok: false, error: '作品尚未发行或没有实体库存台账' };
   const press = rel.pressing;
   if (!press) return { ok: false, error: '这张作品没有实体版本（无库存台账）' };
   if (press.clearance) return { ok: false, error: '正在清仓特卖中，不能再追单' };
-  if ((press.pendingQty ?? 0) > 0) return { ok: false, error: `已有一笔 ${press.pendingQty.toLocaleString()} 张的追单在途（剩 ${press.backorderWeeks} 周到货）` };
-  const raw = qtyMode === 'half' ? Math.round(press.initialStock * 0.5) : qtyMode === 'full' ? press.initialStock : Math.round(customQty ?? press.initialStock * 0.5);
-  const qty = clamp(Math.round(raw / 50) * 50, 100, 500000);
-  const cost = restockCost(d, qty);
-  if (d.label.cash < cost) return { ok: false, error: `现金不足：追单 ${qty.toLocaleString()} 张需要 $${cost.toLocaleString()}` };
-  d.label.cash -= cost; d.label.totalCosts += cost; rel.totalCost += cost;
-  press.pendingQty = qty; press.backorderWeeks = 1; press.totalOrdered += qty;
-  news(d, `🏭 追单排产：《${rel.title}》加印 ${qty.toLocaleString()} 张`, 'money', `向代工厂追加订单（花费 $${cost.toLocaleString()}）：预计 1 周后到货入库，可缓解缺货欠货。`, 'player', '🏭');
-  void d;
-  return { ok: true, message: `已追单 ${qty.toLocaleString()} 张（花费 $${cost.toLocaleString()}），1 周后到货。` };
+  const raw = qtyMode === 'half' ? orderQtyForMult(press, 0.5) : qtyMode === 'full' ? orderQtyForMult(press, 1) : Math.round(customQty ?? orderQtyForMult(press, 1));
+  const qty = clamp(Math.round(raw / 50) * 50, 100, 1_000_000);
+  const fee = mfgSetupFee(d);
+  if (d.label.cash < fee) return { ok: false, error: `现金不足：开机排产费 $${fee.toLocaleString()}` };
+  d.label.cash -= fee; d.label.totalCosts += fee; rel.totalCost += fee;
+  press.pendingQty = (press.pendingQty ?? 0) + qty;
+  press.totalOrdered += qty;
+  const weeks = productionQueueWeeks(d, press);
+  press.backorderWeeks = weeks;
+  news(d, `🏭 追单排产：《${rel.title}》追加 ${qty.toLocaleString()} 张`, 'money', `向代工厂追加生产批次（开机排产费 $${fee.toLocaleString()}）：排入生产队列，按当前周产能（${mfgWeeklyCapacity(d).toLocaleString()} 张/周）预计 ${weeks} 周内全部交付；单位制造成本按实际售出张数结算。`, 'player', '🏭');
+  return { ok: true, message: `已追加 ${qty.toLocaleString()} 张进入生产队列（开机费 $${fee.toLocaleString()}），预计 ${weeks} 周内交付。` };
+}
+
+/** 设置/修改作品的压片计划：首批量（发行前可改；发行后已开产锁定）与自动补货倍数（随时可改） */
+export function setPressingPlan(d: GameState, releaseId: string, opts: { initialQty?: number | null; reorderMult?: number | null }): { ok: boolean; error?: string; message?: string } {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到作品' };
+  let msg = '';
+  if (opts.initialQty !== undefined) {
+    if (rel.launched || rel.pressing) return { ok: false, error: '作品已发行/已开产，首批量已锁定（之后靠自动补货或追加追单）' };
+    const q = opts.initialQty == null || !Number.isFinite(opts.initialQty) || opts.initialQty <= 0 ? undefined : Math.round(clamp(opts.initialQty, 50, 5_000_000) / 50) * 50;
+    rel.initialPressingQty = q;
+    if (q) {
+      initPlannedPressing(d, rel, q);
+      if (!rel.scheduledLaunchAbsWeek || rel.scheduledLaunchAbsWeek <= d.date.absWeek) rel.scheduledLaunchAbsWeek = d.date.absWeek + 1 + (rel.prepWeeks ?? 0);
+    }
+    msg += q ? `首批压片量设为 ${q.toLocaleString()} 张（排入全球工厂生产队列，发行前逐周入库）。` : '首批压片量改回自动备货。';
+  }
+  if (opts.reorderMult !== undefined) {
+    const m = opts.reorderMult == null ? undefined : clampReorderMult(opts.reorderMult);
+    rel.reorderMult = m;
+    if (rel.pressing) rel.pressing.reorderMult = m ?? defaultReorderMult(rel);
+    msg += `自动补货倍数：×${(m ?? defaultReorderMult(rel)).toFixed(1)} 周需求。`;
+  }
+  return { ok: true, message: msg || '压片计划未变化。' };
 }
 
 /** 清仓特卖：剩余库存 3 周特卖（销量 ×1.35、缺货不再欠货），卖不完的下架处理 */
@@ -85,22 +180,29 @@ export function clearanceStock(d: GameState, releaseId: string): { ok: boolean; 
   if (press.stock <= 0 && (press.pendingQty ?? 0) <= 0) return { ok: false, error: '没有剩余库存，无需清仓' };
   if (d.date.absWeek - rel.releaseAbsWeek < 4) return { ok: false, error: '发行满 4 周后才能开启清仓特卖' };
   press.clearance = true; press.clearanceWeeksLeft = 3;
+  press.pendingQty = 0; press.backorderWeeks = 0;
   rel.salesBoost = { weeksLeft: 3, mult: 1.35, label: '清仓特卖' };
   rel.discount = { pct: 35, weeksLeft: 3, totalWeeks: 3 };
-  news(d, `🏷️ 《${rel.title}》开启清仓特卖（3 周）`, 'info', `剩余库存 ${press.stock.toLocaleString()} 张${press.pendingQty ? ` + 在途 ${press.pendingQty.toLocaleString()} 张` : ''} 以 35% 折扣 + 清仓热度特卖 3 周：销量 ×1.35，缺货不再欠货；3 周后未售完的库存做下架/销毁处理。`, 'player', '🏷️');
+  news(d, `🏷️ 《${rel.title}》开启清仓特卖（3 周）`, 'info', `剩余库存 ${press.stock.toLocaleString()} 张以 35% 折扣 + 清仓热度特卖 3 周：销量 ×1.35，缺货不再欠货；3 周后未售完的库存做下架/销毁处理。`, 'player', '🏷️');
   return { ok: true, message: `清仓特卖已开启：剩余 ${press.stock.toLocaleString()} 张库存 3 周内 35% 折扣 + 销量 ×1.35。` };
 }
 
-/** 每周库存维护：到货入库、自动追单（交期随制造体量）、欠货流失、清仓倒计时与积压下架 */
+/** 每周库存维护：清仓倒计时 → 共享周产能交付在途队列 → 欠货老化 → AI/供应链总监自动补货 → 积压提醒 */
 export function processPressing(s: GameState, rng: Rng): void {
   const absWeek = s.date.absWeek;
-  const year = s.date.year;
+  const supply = roleStaff(s, 'supply');
+  const managerLabel = supply ? `供应链总监 ${supply.name}` : 'AI 库存管家';
+  const capacity = Math.max(500, mfgWeeklyCapacity(s));
+  const active = s.releases.filter((r) => r.launched && r.pressing && !r.pressing.clearance);
+
+  for (const rel of s.releases) if (rel.pressing) rel.pressing.deliversThisWeek = 0;
+
+  // 1) 清仓倒计时
   for (const rel of s.releases) {
     const press = rel.pressing;
     if (!press || !rel.launched) continue;
-    const age = absWeek - rel.releaseAbsWeek;
-    // 1) 清仓倒计时
     if (press.clearance) {
+      press.deliversThisWeek = 0;
       press.clearanceWeeksLeft = (press.clearanceWeeksLeft ?? 0) - 1;
       if (press.clearanceWeeksLeft <= 0) {
         const leftover = press.stock;
@@ -108,35 +210,87 @@ export function processPressing(s: GameState, rng: Rng): void {
         if (leftover > 0) news(s, `📦 《${rel.title}》清仓结束：剩余 ${leftover.toLocaleString()} 张下架处理`, 'info', `3 周清仓特卖后仍有 ${leftover.toLocaleString()} 张未售出，转为下架/销毁处理，库存清零。`, 'player', '📦');
       }
     }
-    // 2) 追单到货
-    if ((press.pendingQty ?? 0) > 0) {
-      press.backorderWeeks = (press.backorderWeeks ?? 0) - 1;
-      if (press.backorderWeeks <= 0) {
-        press.stock += press.pendingQty;
-        news(s, `📦 《${rel.title}》追单到货 ${press.pendingQty.toLocaleString()} 张`, 'good', `代工厂交付追单 ${press.pendingQty.toLocaleString()} 张，库存回到 ${press.stock.toLocaleString()} 张。`, 'player', '📦');
-        press.pendingQty = 0; press.backorderWeeks = 0; press.backorder = 0;
+  }
+
+  // 2) 共享周产能交付：按在途量比例公平分配本周产能（包含尚未发行、正在提前攒货的预订单）
+  const queue = s.releases.filter((r) => !!r.pressing && !r.pressing.clearance && (r.pressing.pendingQty ?? 0) > 0);
+  const totalPending = queue.reduce((t, r) => t + (r.pressing!.pendingQty ?? 0), 0);
+  if (queue.length > 0 && totalPending > 0) {
+    const alloc = new Map<string, number>();
+    let used = 0;
+    for (const rel of queue) {
+      const pend = rel.pressing!.pendingQty ?? 0;
+      const share = Math.min(pend, Math.floor(capacity * (pend / totalPending)));
+      alloc.set(rel.id, share); used += share;
+    }
+    let leftover = Math.max(0, Math.floor(capacity - used));
+    for (const rel of queue) {
+      if (leftover <= 0) break;
+      const pend = rel.pressing!.pendingQty ?? 0;
+      const cur = alloc.get(rel.id) ?? 0;
+      const add = Math.min(pend - cur, leftover);
+      if (add > 0) { alloc.set(rel.id, cur + add); leftover -= add; }
+    }
+    for (const rel of queue) {
+      const press = rel.pressing!;
+      const delivered = Math.min(press.pendingQty ?? 0, alloc.get(rel.id) ?? 0);
+      if (delivered > 0) {
+        press.pendingQty -= delivered;
+        press.stock += delivered;
+        press.deliversThisWeek = delivered;
+        press.backorder = Math.max(0, Math.round((press.backorder ?? 0) - delivered));
+      }
+      press.backorderWeeks = productionQueueWeeks(s, press);
+      const age = absWeek - rel.releaseAbsWeek;
+      if ((press.pendingQty ?? 0) <= 0) {
+        press.pendingQty = 0; press.backorderWeeks = 0;
+        if (delivered > 0 && rel.launched && age <= 30) news(s, `📦 《${rel.title}》生产队列全部交付`, 'good', `${managerLabel} 安排的补产批次本周交付 ${delivered.toLocaleString()} 张，当前库存 ${press.stock.toLocaleString()} 张。`, 'player', '📦');
       }
     }
-    // 3) 欠货老化：迟迟不追单，欠货需求逐周流失
-    if (!press.clearance && (press.backorder ?? 0) > 0 && (press.pendingQty ?? 0) <= 0) {
-      press.backorder = Math.round(press.backorder * 0.8);
+  }
+
+  // 3-5) 每张作品：欠货老化 → 自动补货 → 积压提醒
+  for (const rel of active) {
+    const press = rel.pressing!;
+    const age = absWeek - rel.releaseAbsWeek;
+    // 欠货老化：迟迟没有产出时，欠货需求逐周流失
+    if ((press.backorder ?? 0) > 0 && (press.pendingQty ?? 0) <= 0) {
+      press.backorder = Math.round(press.backorder * 0.75);
+      if (press.backorder < 5) press.backorder = 0;
     }
-    // 4) 自动追单（体量越高交期越短）
-    if (!press.clearance && (press.pendingQty ?? 0) <= 0 && age <= 78 && rel.heat > 4 && ((press.backorder ?? 0) > 0 || press.stock <= press.initialStock * 0.12)) {
-      const qty = clamp(Math.round(Math.max((press.backorder ?? 0) * 1.15 + press.initialStock * 0.45, 500) / 50) * 50, 100, 300000);
-      const cost = restockCost(s, qty);
-      if (s.label.cash > cost * 1.3) {
-        const lead = restockLeadWeeks(s, rng);
-        s.label.cash -= cost; s.label.totalCosts += cost; rel.totalCost += cost;
-        press.pendingQty = qty; press.backorderWeeks = lead; press.totalOrdered += qty;
-        news(s, `🏭 库存告急：《${rel.title}》自动追单 ${qty.toLocaleString()} 张（交期 ${lead} 周）`, 'info', `首批 ${press.initialStock.toLocaleString()} 张几乎售罄${(press.backorder ?? 0) > 0 ? `、欠货 ${(press.backorder ?? 0).toLocaleString()} 张` : ''}；代工厂加印 ${qty.toLocaleString()} 张（$ ${cost.toLocaleString()}），按当前制造体量「${mfgDef(s).name}」交期约 ${lead} 周。在到货前仍会继续缺货流失销量——手动追单更快，升级制造外包可缩短交期。`.replace('$ ', '$'), 'player', '🏭');
+    // 自动补货：AI 库存管家 / 供应链总监按「周需求 EMA × 补货倍数」目标水位自动排产（只收开机排产费）
+    if (age <= 140 && (rel.heat > 1 || (press.backorder ?? 0) > 0 || (press.demandEMA ?? 0) > 50)) {
+      const ema = Math.max(press.demandEMA ?? 0, (press.lastDemand ?? 0) * 0.8);
+      if (ema > 0.5) {
+        const mult = clampReorderMult(press.reorderMult) ?? defaultReorderMult(rel);
+        const minTarget = Math.max(250, (press.initialStock ?? 0) * 0.2);
+        const target = Math.max(ema * mult, minTarget);
+        const pipeline = press.stock + (press.pendingQty ?? 0);
+        // 不在工厂已排满时继续堆单：在途量最多保留约 2 周全球产能，避免每周重复下小批次、白付开机费
+        const pendingRoom = Math.max(0, capacity * 2 - (press.pendingQty ?? 0));
+        if (pipeline < target * 0.92 && pendingRoom >= 100) {
+          const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, 500_000);
+          const fee = mfgSetupFee(s);
+          if (s.label.cash >= fee) {
+            s.label.cash -= fee; s.label.totalCosts += fee; rel.totalCost += fee;
+            press.pendingQty = (press.pendingQty ?? 0) + qty;
+            press.totalOrdered += qty;
+            press.backorderWeeks = productionQueueWeeks(s, press);
+            const weeks = press.backorderWeeks;
+            const lastOrder = press.lastAutoOrderAbsWeek ?? -99;
+            if (absWeek - lastOrder >= 3) {
+              press.lastAutoOrderAbsWeek = absWeek;
+              news(s, `🏭 ${managerLabel}自动补货：《${rel.title}》排产 ${qty.toLocaleString()} 张`, 'info', `需求约 ${Math.round(ema).toLocaleString()} 张/周，按 ×${mult.toFixed(1)} 倍补货水位目标 ${Math.round(target).toLocaleString()} 张（当前库存 ${press.stock.toLocaleString()} + 在途 ${press.pendingQty.toLocaleString()}）；按当前工厂周产能 ${capacity.toLocaleString()} 张/周预计 ${weeks} 周内交付（开机排产费 $${fee.toLocaleString()}）。`, 'player', '🏭');
+            }
+          }
+        }
       }
     }
-    // 5) 长期滞销积压提醒（每张作品只在积压严重时提醒一次）
+    // 长期滞销积压提醒（每张作品只在积压严重时提醒一次）
     if (!press.clearance && age > 40 && press.stock > press.initialStock * 0.6 && press.stock > 500 && !press.overstockWarned) {
       press.overstockWarned = true;
-      news(s, `📦 《${rel.title}》库存积压`, 'info', `发行 ${age} 周后仓库仍压着 ${press.stock.toLocaleString()} 张（首批 ${press.initialStock.toLocaleString()} 张的 ${Math.round(press.stock / press.initialStock * 100)}%）：可考虑开启「清仓特卖」回笼现金、避免仓储与跌价损失。`, 'player', '📦');
+      news(s, `📦 《${rel.title}》库存积压`, 'info', `发行 ${age} 周后仓库仍压着 ${press.stock.toLocaleString()} 张（首批 ${press.initialStock.toLocaleString()} 张的 ${Math.round(press.stock / press.initialStock * 100)}%）：可考虑开启「清仓特卖」回笼现金、避免仓储与跌价损失，或调低自动补货倍数。`, 'player', '📦');
     }
-    void year;
   }
+  void rng;
 }

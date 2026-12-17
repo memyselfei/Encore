@@ -1,15 +1,20 @@
-/* 作品扩展面板：MV 分档位 + 歌词版先导→正式 MV 压后→现场接棒；Remaster 重制版 / 纪念版（并入原版）；混音专辑；独立影像作品；巡演现场 DVD */
+/* 作品运营面板（r29 重构）：词曲/制作署名、实体制造与库存（全球工厂网络 + AI 自动补货 + 自定义倍数/追单/清仓）、
+ * MV 制作（单曲歌词版先导→正式 MV；专辑曲目选歌/风格/档位拍摄与补拍）、冲榜工具、单曲返工、再版衍生、影像 DVD（与 MV 分开）。 */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Release, Tour } from '../game/types';
-import { MV_TIERS, MV_STYLES, DVD_TIERS, DVD_EXTRAS, VIDEO_WORK_TYPES, mvTierDef } from '../game/releaseextras';
+import { DVD_TIERS, DVD_EXTRAS, VIDEO_WORK_TYPES, mvTierDef } from '../game/releaseextras';
+import { MV_TIERS, MV_STYLES } from '../game/mvdata';
 import {
-  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, anniversaryReleaseAction, releaseRemixAlbumAction, releaseVideoWorkAction, releaseTourDvdAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction,
+  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, anniversaryReleaseAction, releaseRemixAlbumAction, releaseVideoWorkAction, releaseTourDvdAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction,
 } from '../game/actions';
-import { mfgUnitCostMult, mfgDef } from '../game/companyplus';
+import { mfgUnitCostMult, mfgDef, mfgRegionCapacities, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgSetupFee, MFG_REGIONS } from '../game/companyplus';
+import { demandEstimate, orderQtyForMult, productionQueueWeeks } from '../game/pressing';
+import { roleStaff } from '../game/roles';
 import { localQuoteText } from '../game/revieweco';
 import { CHART_TOOLS, chartToolAvailable, chartToolUses } from '../game/charttools';
 import { dollarScale } from '../game/eras';
+import { GENRE_MAP } from '../game/genres';
 import { Tabs, fmtMoney, fmtNum } from './components';
 import { CreditEditor } from './CreditPanel';
 
@@ -23,7 +28,12 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
   const [vtier, setVtier] = useState(2);
   const [vextras, setVextras] = useState<string[]>([]);
   const [vtitle, setVtitle] = useState('');
-  const [sub, setSub] = useState<string>('review');
+  const [sub, setSub] = useState<string>('mv');
+  const [orderMult, setOrderMult] = useState(1);
+  const [customMult, setCustomMult] = useState('');
+  const [trackPick, setTrackPick] = useState('');
+  const [albumMvStyle, setAlbumMvStyle] = useState(MV_STYLES[0]);
+  const [albumMvTier, setAlbumMvTier] = useState(2);
   const artist = s.artists.find((a) => a.id === rel.artistId);
   const scale = dollarScale(s.date.year);
   const now = s.date.absWeek;
@@ -32,23 +42,24 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
   const isSingle = rel.kind === 'single';
   const isDvd = rel.category === 'dvd';
   const isRemix = rel.category === 'remix';
+  const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
   const toggleExtra = (id: string) => setVextras((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
   const subTabs = [
+    { id: 'mv', label: '🎬 MV 制作' },
+    ...(rel.pressing || !rel.launched ? [{ id: 'pressing', label: '🏭 实体制造与库存' }] : [{ id: 'pressing', label: '🏭 实体制造与库存' }]),
     ...(rel.review ? [{ id: 'review', label: '📝 乐评生态' }] : []),
-    ...(rel.pressing ? [{ id: 'pressing', label: '🏭 实体库存' }] : []),
     { id: 'tools', label: '🎯 冲榜工具' },
-    ...(isSingle ? [{ id: 'rework', label: '🛠️ 单曲返工' }, { id: 'mv', label: '🎬 MV 路线' }] : []),
-    ...(!isSingle ? [{ id: 'edition', label: '💿 再版衍生' }] : []),
-    ...(artist ? [{ id: 'video', label: '📀 影像作品' }] : []),
+    ...(isSingle ? [{ id: 'rework', label: '🛠️ 单曲返工' }] : [{ id: 'edition', label: '💿 再版衍生' }]),
+    ...(artist ? [{ id: 'video', label: '📀 影像 DVD' }] : []),
   ];
   const curSub = subTabs.some((t) => t.id === sub) ? sub : subTabs[0].id;
 
-  // ---------- 影像作品 ----------
+  // ---------- 影像作品档案 ----------
   if (isDvd) {
     const extras = rel.dvdExtras ?? [];
     return (
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="card-title">📀 影像作品档案 <span className="more">只进各市场影像榜（VHS/LD → DVD → 蓝光 → 收藏礼盒），不进专辑榜</span></div>
+        <div className="card-title">📀 影像作品档案 <span className="more">单独售卖的演唱会/纪录片/MV 合集影像（VHS/LD → DVD → 蓝光 → 收藏礼盒）：只进各市场影像榜，不进专辑榜</span></div>
         <div className="grid g4">
           <div className="kpi"><div className="k">综合影像质量</div><div className="v">{rel.videoQuality ?? '—'} 分</div><div className="s">录制场现场 + 影像档位 + 附加内容</div></div>
           <div className="kpi"><div className="k">本周影像销量</div><div className="v">{fmtNum(rel.metrics.units)}</div><div className="s">累计 {fmtNum(rel.totalUnits)} 张</div></div>
@@ -67,18 +78,204 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
     );
   }
 
+  const mvList = [...(rel.mvList ?? [])].sort((a, b) => b.absWeek - a.absWeek);
+  const officialMvs = mvList.filter((m) => !m.isLyric);
+  const mvdTracks = new Set(officialMvs.map((m) => m.trackId).filter(Boolean));
+  const albumTracks = proj?.tracks ?? [];
+
   return (
     <div className="card" style={{ marginBottom: 14 }}>
-      <div className="card-title">🎬 作品扩展 {isRemix && <span className="chip gold">混音专辑 · 独立品类 · 进专辑榜</span>}</div>
-      {rel.projectId && s.projects.some((p) => p.id === rel.projectId) && <CreditEditor projectId={rel.projectId} />}
+      <div className="card-title">🛠️ 作品运营与发行后操作 {isRemix && <span className="chip gold">混音专辑 · 独立品类 · 进专辑榜</span>}</div>
+      {rel.projectId && proj && <CreditEditor projectId={rel.projectId} />}
       <Tabs value={curSub} onChange={setSub} tabs={subTabs} />
       {isRemix && (
         <div className="notice small" style={{ marginBottom: 8 }}>
-          🎛️ 混音专辑：媒体评分普遍偏低（不影响榜单），商业重点看「对胃口」——夜店/健身/短视频/开车等场景 × 原曲 Hook × 地区口味；流媒体长尾（播放列表/DJ）显著高于普通专辑。
+          🎛️ 混音专辑：重混艺人已发行的旧作（不是全新写的新歌）；媒体评分普遍偏低（不影响榜单），商业重点看「对胃口」——夜店/健身/短视频/开车等场景 × 原曲 Hook × 地区口味；流媒体长尾显著高于普通专辑。
         </div>
       )}
 
-      {/* 乐评本地化生态：7 市场多语言短评 + 买软文 / 刷分 */}
+      {/* ============================ 🎬 MV 制作 ============================ */}
+      {curSub === 'mv' && (
+        <div style={{ marginBottom: 12 }}>
+          <div className="section-label" style={{ marginTop: 4 }}>🎬 音乐录影带（MV）<span className="tiny muted" style={{ fontWeight: 400 }}> · 宣传物料：不单独售卖，带动热度 / 流媒体 / 销量；专辑发行后可看到全部已拍 MV，未拍的歌可随时补拍</span></div>
+          {isSingle ? (
+            <>
+              <div className="row wrap" style={{ gap: 6, marginBottom: 6 }}>
+                <span className="chip">歌词版先导：{plan?.lyricReleased ? `已发 · 质量 ${plan.lyricQuality ?? '—'} · 点击 ${fmtNum(plan.lyricViews ?? 0)}` : '未发'}</span>
+                <span className="chip">正式 MV：{plan?.officialReleased ? `已上线 · ${mvTierDef(plan.officialTier ?? 2).name} · ${plan.style ?? ''} · 质量 ${plan.officialQuality ?? '—'}` : '未发'}</span>
+                <span className="chip gold">期待值 {plan?.hype ?? 0}/100</span>
+                {plan?.hypePaidOff === 'paid' && <span className="chip green">✅ 期待值已兑现</span>}
+                {plan?.hypePaidOff === 'backlash' && <span className="chip red">💥 期待值反噬</span>}
+                <span className="chip">累计 MV 点击 {fmtNum((plan?.views ?? 0))}（作品视频总点击 {fmtNum(rel.totalVideoStreams ?? 0)}）</span>
+                <span className="chip">已投入 {fmtMoney(plan?.budgetSpent ?? 0)}</span>
+              </div>
+              {rel.launched && !plan?.officialReleased && (
+                <>
+                  <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+                    <span className="small b">歌词版先导</span>
+                    {[1, 2, 3].map((t) => <button key={t} className={`opt-btn ${lyricTier === t ? 'sel' : ''}`} onClick={() => setLyricTier(t)}>{t === 1 ? '简笔歌词卡' : t === 2 ? '静态氛围歌词版' : '精修视觉歌词版'} · {fmtMoney(Math.round((600 + t * 900) * scale))}</button>)}
+                    <button className="btn tiny primary" disabled={!!plan?.lyricReleased} onClick={() => act((d) => releaseLyricVideoAction(d, rel.id, lyricTier))}>{plan?.lyricReleased ? '已发行' : '🪩 发歌词版先导'}</button>
+                  </div>
+                  <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+                    <span className="small b">正式 MV</span>
+                    {MV_TIERS.filter((t) => t.tier > 0).map((t) => <button key={t.tier} className={`opt-btn ${mvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
+                    <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={mvStyle} onChange={(e) => setMvStyle(e.target.value)}>
+                      {MV_STYLES.map((st) => <option key={st} value={st}>{st}</option>)}
+                    </select>
+                    <button className="btn tiny primary" onClick={() => act((d) => releaseOfficialMvAction(d, rel.id, mvTier, mvStyle))}>🎬 发正式 MV</button>
+                  </div>
+                  <div className="tiny muted" style={{ marginTop: 5 }}>建议节奏：先发歌词版吊胃口 → 至少隔 2 周让期待值发酵 → 压上正式 MV 集中兑现（点击/热度/流媒体倍率按期待值放大）。若艺人唱功差、体力低迷或巡演正假唱/划水，期待越高反噬越狠。</div>
+                </>
+              )}
+              {rel.launched && plan?.officialReleased && (
+                <div className="tiny muted">MV 路线已走完：{plan.style} · 质量 {plan.officialQuality} 分 · 点击约 {fmtNum(plan.views ?? 0)}。想重拍 MV 可用「单曲返工」并回原版。</div>
+              )}
+              {!rel.launched && <div className="tiny muted">作品正式发行后才能发行 MV。</div>}
+            </>
+          ) : (
+            <>
+              {/* 专辑：MV 列表 + 拍摄/补拍 */}
+              <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+                <span className="chip">已上线 MV：{mvList.length} 支（正式 {officialMvs.length}{mvList.length > officialMvs.length ? ` · 歌词版 ${mvList.length - officialMvs.length}` : ''}）</span>
+                <span className="chip">累计 MV 点击 {fmtNum(mvList.reduce((t, m) => t + (m.views ?? 0), 0))}（作品视频总点击 {fmtNum(rel.totalVideoStreams ?? 0)}）</span>
+                {rel.plannedMvs && rel.plannedMvs.length > 0 && !rel.launched && <span className="chip gold">已预拍 {rel.plannedMvs.length} 支 · 发行当周同步上线</span>}
+              </div>
+              {mvList.length > 0 ? (
+                <div className="grid g2" style={{ gap: 7, marginBottom: 10 }}>
+                  {mvList.map((m) => (
+                    <div key={m.id} className="card flat" style={{ padding: '8px 10px', borderLeft: `3px solid ${m.isLyric ? '#8b7a5b' : m.tier >= 3 ? '#b5442c' : '#2f6f68'}` }}>
+                      <div className="row between" style={{ gap: 6 }}>
+                        <div className="row wrap" style={{ gap: 5 }}>
+                          <b className="small">《{m.trackTitle}》</b>
+                          {m.isLyric ? <span className="chip" style={{ fontSize: 10 }}>歌词版先导</span> : <span className={`chip ${m.tier >= 3 ? 'red' : 'green'}`} style={{ fontSize: 10 }}>{m.tier} 档 · {mvTierDef(m.tier).name}</span>}
+                          {m.lead && <span className="chip gold" style={{ fontSize: 10 }}>主打 MV</span>}
+                        </div>
+                        <span className="tiny muted">{m.year} 年第 {m.week} 周</span>
+                      </div>
+                      <div className="tiny muted" style={{ marginTop: 3 }}>风格：{m.style || '—'} · 质量 {m.quality} 分 · 累计点击 <b>{fmtNum(m.views ?? 0)}</b> · 制作费 {fmtMoney(m.cost ?? 0)}</div>
+                      {m.note && <div className="tiny muted" style={{ marginTop: 2 }}>{m.note}</div>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="tiny muted" style={{ marginBottom: 8 }}>{rel.plannedMvs?.length ? `已预拍 ${rel.plannedMvs.length} 支 MV，将在作品正式发行当周同步上线（预拍曲目：${rel.plannedMvs.map((pm) => albumTracks.find((t) => t.id === pm.trackId)?.title ?? '—').join('、')}）。` : '这张作品还没有 MV。发行前可在「筹备发行」向导里预拍；发行后可在下方选歌补拍任意曲目。'}</div>
+              )}
+              {rel.launched && (
+                <div style={{ padding: '9px 11px', background: 'var(--card-2)', borderRadius: 10 }}>
+                  <div className="small b" style={{ marginBottom: 6 }}>🎥 补拍 / 为专辑曲目拍摄 MV</div>
+                  {albumTracks.length === 0 ? <div className="tiny muted">这张作品没有可拍摄的曲目（精选集/合集/混音专辑请对单曲或原专辑曲目操作）。</div> : (
+                    <>
+                      <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+                        <span className="small">选曲目</span>
+                        <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 280 }} value={trackPick} onChange={(e) => setTrackPick(e.target.value)}>
+                          <option value="">选择一首还没拍 MV 的曲目…</option>
+                          {albumTracks.map((t) => {
+                            const shot = mvdTracks.has(t.id);
+                            return <option key={t.id} value={t.id} disabled={shot}>{t.trackNo}. {t.title}（{GENRE_MAP[t.genre ?? proj?.genre ?? rel.genre]?.name ?? ''} · 质 {t.quality} / 钩 {t.hook}）{shot ? ' · 已拍' : ''}</option>;
+                          })}
+                        </select>
+                        <span className="small">风格</span>
+                        <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={albumMvStyle} onChange={(e) => setAlbumMvStyle(e.target.value)}>
+                          {MV_STYLES.map((st) => <option key={st} value={st}>{st}</option>)}
+                        </select>
+                      </div>
+                      <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
+                        <span className="small">预算档位</span>
+                        {MV_TIERS.filter((t) => t.tier > 0).map((t) => <button key={t.tier} className={`opt-btn ${albumMvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setAlbumMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
+                      </div>
+                      {(() => {
+                        const tk = albumTracks.find((t) => t.id === trackPick);
+                        const cost = Math.round(mvTierDef(albumMvTier).costBase * scale);
+                        const disabled = !tk || s.label.cash < cost;
+                        return (
+                          <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 7 }}>
+                            <button className="btn small primary" disabled={disabled} title={!tk ? '先选择要拍 MV 的曲目' : s.label.cash < cost ? '现金不足' : ''} onClick={() => { if (tk && confirm(`为《${tk.title}》拍摄「${albumMvStyle}」MV（${mvTierDef(albumMvTier).name}，${fmtMoney(cost)}）？`)) act((d) => shootTrackMvAction(d, rel.id, tk.id, albumMvTier, albumMvStyle)); }}>🎬 {tk ? `为《${tk.title}》拍摄 ${mvTierDef(albumMvTier).name}（${fmtMoney(cost)}）` : `拍摄 MV（${fmtMoney(cost)}）`}</button>
+                            <span className="tiny muted">MV 上线当周即拉动热度与点击，并在随后数周带动流媒体与销量；每首歌一支官方 MV。{mvTierDef(albumMvTier).desc}</span>
+                          </div>
+                        );
+                      })()}
+                    </>
+                  )}
+                </div>
+              )}
+              {!rel.launched && <div className="tiny muted" style={{ marginTop: 6 }}>作品尚未正式发行：预拍 MV 请在「筹备发行」向导的「🎬 MV 预拍」里勾选曲目、风格与档位（费用在向导里结算，发行当周同步上线）；发行后这里可继续补拍。</div>}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ============================ 🏭 实体制造与库存 ============================ */}
+      {curSub === 'pressing' && (() => {
+        const pr = rel.pressing;
+        const def = mfgDef(s);
+        const supply = roleStaff(s, 'supply');
+        const manager = supply ? `供应链总监 ${supply.name}` : 'AI 库存管家';
+        const weekCap = mfgWeeklyCapacity(s);
+        const regions = mfgRegionCapacities(s);
+        const ema = pr ? demandEstimate(pr) : 0;
+        const mult = pr?.reorderMult ?? rel.reorderMult ?? (rel.kind === 'single' ? 2.6 : 3.0);
+        const fee = mfgSetupFee(s);
+        return (
+          <div style={{ marginBottom: 12 }}>
+            <div className="section-label" style={{ marginTop: 4 }}>🏭 全球制造网络与库存台账 <span className="tiny muted" style={{ fontWeight: 400 }}>· 制造不是只有美国一家工厂：美国 / 英国 / 欧洲 / 日本 / 韩国 / 拉美 / 澳新 7 个厂区每周各有产能，所有实体品类（单曲 / 黑胶 / CD / 磁带 / 专辑 / DVD）共用产线</span></div>
+            <div className="row wrap" style={{ gap: 5, marginBottom: 6 }}>
+              <span className="chip">制造体量 Lv.{def.level} {def.name}</span>
+              <span className="chip gold">全球周产能 {fmtNum(weekCap)} 张（月产约 {fmtNum(mfgMonthlyCapacity(s))} 张）</span>
+              <span className="chip green">补货负责人：{manager}</span>
+              {rel.scheduledLaunchAbsWeek && !rel.launched && <span className="chip blue">⏳ 备货中 · 还有 {Math.max(0, rel.scheduledLaunchAbsWeek - now)} 周正式发行</span>}
+              {pr && (<>
+                <span className="chip">{rel.initialPressingQty ? '自定首批量' : '首批量'} {fmtNum(pr.initialStock)}</span>
+                <span className={`chip ${pr.stock <= Math.max(500, pr.initialStock * 0.1) ? 'red' : 'green'}`}>当前库存 {fmtNum(pr.stock)}</span>
+                {(pr.pendingQty ?? 0) > 0 && <span className="chip gold">生产队列 {fmtNum(pr.pendingQty)} 张 · 按当前产能约 {productionQueueWeeks(s, pr)} 周交清</span>}
+                {(pr.deliversThisWeek ?? 0) > 0 && <span className="chip">本周入库 +{fmtNum(pr.deliversThisWeek ?? 0)}</span>}
+                {(pr.backorder ?? 0) > 0 && <span className="chip red">欠货 {fmtNum(pr.backorder)}</span>}
+                <span className="chip">累计缺货流失 {fmtNum(pr.totalLost)} 张（{pr.stockoutWeeks} 周）</span>
+                <span className="chip">累计下单 {fmtNum(pr.totalOrdered)}</span>
+                <span className="chip">需求 EMA ≈ {fmtNum(ema)} 张/周</span>
+                <span className="chip blue">自动补货倍数 ×{mult.toFixed(1)}</span>
+                {pr.clearance && <span className="chip red">清仓特卖中 · 剩 {pr.clearanceWeeksLeft} 周</span>}
+              </>)}
+            </div>
+            {/* 全球厂区产能表 */}
+            <div className="row wrap" style={{ gap: 5, marginBottom: 8 }}>
+              {regions.map((r) => <span key={r.id} className="chip" title={`${r.name}厂区：${r.weekly.toLocaleString()} 张/周（月产约 ${r.monthly.toLocaleString()} 张）`}>{r.flag} {r.name} {r.weekly >= 10000 ? `${(r.weekly / 10000).toFixed(r.weekly % 10000 === 0 ? 0 : 1)}万` : r.weekly.toLocaleString()}/周</span>)}
+              <span className="chip">开机排产费 {fmtMoney(fee)}/批次</span>
+            </div>
+            {!pr && !rel.scheduledLaunchAbsWeek && (
+              <div className="notice small">这张作品还没有实体库存台账（可能没有选实体格式，或首批量要在发行向导里设置并提前攒货）。</div>
+            )}
+            {pr && !rel.launched && (
+              <div className="notice small" style={{ marginBottom: 8 }}>
+                ⏳ <b>提前攒货中：</b>你在发行向导定下的首批量 {fmtNum(pr.initialStock)} 张已排入全球工厂队列——目前已入库 {fmtNum(pr.stock)} 张{(pr.pendingQty ?? 0) > 0 ? `，剩余 ${fmtNum(pr.pendingQty ?? 0)} 张约需 ${productionQueueWeeks(s, pr)} 周产完（到发行周仍未产完的部分会在发行后继续交付）` : '，已全部备齐'}。
+              </div>
+            )}
+            {pr && rel.launched && (
+              <>
+                <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                  <span className="small b">🤖 自动补货倍数</span>
+                  {[1.5, 2, 2.5, 3, 4, 6].map((v) => <button key={v} className={`opt-btn ${Math.abs(mult - v) < 0.05 ? 'sel' : ''}`} title={`目标库存 = 周需求 EMA × ${v}（按月/周自动排产）`} onClick={() => act((d) => setPressingPlanAction(d, rel.id, { reorderMult: v }))}>×{v}</button>)}
+                  <input className="input small" type="number" min={0.5} max={12} step={0.5} style={{ width: 70, padding: '3px 6px' }} placeholder="自定义" value={customMult} onChange={(e) => setCustomMult(e.target.value)} />
+                  <button className="btn tiny" disabled={!customMult || !(Number(customMult) > 0)} onClick={() => { act((d) => setPressingPlanAction(d, rel.id, { reorderMult: Number(customMult) })); setCustomMult(''); }}>应用倍数</button>
+                  <span className="tiny muted">{manager} 每周按「周需求 EMA × 倍数」自动排队补产（当前目标 ≈ {fmtNum(Math.max(ema * mult, pr.initialStock * 0.2))} 张），无需手动盯库存；多个作品按在途量比例公平分享全球产能。</span>
+                </div>
+                <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                  <span className="small b">📦 追加急单</span>
+                  <span className="tiny muted">追加</span>
+                  <input className="input small" type="number" min={0.1} max={20} step={0.5} style={{ width: 70, padding: '3px 6px' }} value={orderMult} onChange={(e) => setOrderMult(Math.max(0.1, Number(e.target.value) || 0.1))} />
+                  <span className="tiny muted">× 周需求（≈ {fmtNum(orderQtyForMult(pr, orderMult))} 张，开机费 {fmtMoney(fee)}）</span>
+                  <button className="btn small" disabled={!!pr.clearance || s.label.cash < fee} onClick={() => { const qty = orderQtyForMult(pr, orderMult); if (confirm(`向全球工厂追加 ${qty.toLocaleString()} 张（${orderMult}× 周需求），只收开机排产费 ${fmtMoney(fee)}，按周产能排队交付？`)) act((d) => pressingOrderAction(d, rel.id, 'custom', qty)); }}>📦 追加追单（×{orderMult} 需求）</button>
+                  <button className="btn small" disabled={!!pr.clearance} onClick={() => { if (confirm('开启清仓特卖（3 周，35% 折扣 + 销量 ×1.35，卖不完的库存下架处理）？')) act((d) => clearanceStockAction(d, rel.id)); }}>🏷️ 清仓特卖（3 周）</button>
+                </div>
+                <div className="tiny muted">
+                  成本口径：实体单位制造成本按实际售出张数随周结算；每个生产批次（首批与每次补产）只收一次开机排产费，不再重复扣单位成本。缺货周按比例损失实体销量并累计欠货（欠货在长期无产出时逐周流失）。想在发行前备足货：在「筹备发行」向导里自定<b>首批压片量</b>与<b>提前攒货周数</b>（发行前就能用工厂产能逐周攒货）。想提升产能/降低单价与开机费：去「公司 → 制造外包」升级全球制造网络（Lv.0 全球 17.5 万/周 → Lv.1 59 万/周，美国 20 万 + 英国 10 万 …）。
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ============================ 📝 乐评生态 ============================ */}
       {curSub === 'review' && rel.review && (
         <div style={{ marginBottom: 12 }}>
           <div className="section-label">📝 乐评生态 · 7 大市场本地媒体多语言短评</div>
@@ -102,59 +299,32 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
           ) : <div className="tiny muted">本地媒体短评将在下次发行时生成（旧存档作品暂无本地短评）。</div>}
         </div>
       )}
-      {/* 实体制造与库存台账 */}
-      {curSub === 'pressing' && rel.pressing && (() => {
-        const pr = rel.pressing!;
-        const unitRestock = 2.4 * scale * mfgUnitCostMult(s);
-        const costOf = (q: number) => fmtMoney(Math.round(Math.max(100, Math.round(q / 50) * 50) * unitRestock));
-        return (
-          <div style={{ marginBottom: 12 }}>
-            <div className="section-label">🏭 实体制造与库存台账（首批量 → 库存扣减 → 缺货欠货 → 追单交期 → 积压清仓）</div>
-            <div className="row wrap" style={{ gap: 5, marginBottom: 6 }}>
-              <span className="chip">首批量 {fmtNum(pr.initialStock)}</span>
-              <span className={`chip ${pr.stock <= pr.initialStock * 0.12 ? 'red' : 'green'}`}>当前库存 {fmtNum(pr.stock)}</span>
-              {(pr.pendingQty ?? 0) > 0 && <span className="chip gold">在途追单 {fmtNum(pr.pendingQty)} 张 · 剩 {pr.backorderWeeks} 周到货</span>}
-              {(pr.backorder ?? 0) > 0 && <span className="chip red">欠货 {fmtNum(pr.backorder)}</span>}
-              <span className="chip">累计缺货流失 {fmtNum(pr.totalLost)} 张（{pr.stockoutWeeks} 周缺货）</span>
-              <span className="chip">累计下单 {fmtNum(pr.totalOrdered)}</span>
-              <span className="chip">制造体量 Lv.{mfgDef(s).level} {mfgDef(s).name}</span>
-              {pr.clearance && <span className="chip red">清仓特卖中 · 剩 {pr.clearanceWeeksLeft} 周</span>}
-            </div>
-            <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-              <button className="btn small" disabled={!!pr.clearance || (pr.pendingQty ?? 0) > 0} onClick={() => { if (confirm(`追单首批量的一半（约 ${Math.round(pr.initialStock * 0.5 / 50) * 50} 张，${costOf(pr.initialStock * 0.5)}）？1 周后到货。`)) act((d) => pressingOrderAction(d, rel.id, 'half')); }}>📦 追单 50%（{costOf(pr.initialStock * 0.5)}）</button>
-              <button className="btn small" disabled={!!pr.clearance || (pr.pendingQty ?? 0) > 0} onClick={() => { if (confirm(`追单一批完整首批量（${fmtNum(pr.initialStock)} 张，${costOf(pr.initialStock)}）？1 周后到货。`)) act((d) => pressingOrderAction(d, rel.id, 'full')); }}>📦 追单 100%（{costOf(pr.initialStock)}）</button>
-              <button className="btn small" disabled={!!pr.clearance} onClick={() => { if (confirm(`开启清仓特卖（3 周，35% 折扣 + 销量 ×1.35，卖不完的库存下架处理）？`)) act((d) => clearanceStockAction(d, rel.id)); }}>🏷️ 清仓特卖（3 周）</button>
-              <span className="tiny muted">缺货周会按比例损失实体销量并累计欠货；不手动追单时系统会在库存告急时自动追单（交期随制造体量：Lv.0 需 2–3 周，Lv.3+ 仅 1 周）。升级「公司 → 制造外包」可缩短交期并降低追单单价。</span>
-            </div>
-          </div>
-        );
-      })()}
 
-      {/* 冲榜工具箱 */}
+      {/* ============================ 🎯 冲榜工具 ============================ */}
       {curSub === 'tools' && (
-      <div style={{ marginBottom: 12 }}>
-        <div className="section-label">🎯 冲榜工具箱（年代化手段 · 有被曝光风险，用多了露馅概率递增）</div>
-        <div className="row wrap" style={{ gap: 5 }}>
-          {CHART_TOOLS.map((t) => {
-            const av = chartToolAvailable(t, s.date.year);
-            const last = rel.stuntsUsed?.[`ct:${t.id}`];
-            const cd = last != null ? Math.max(0, t.cooldown - (s.date.absWeek - last)) : 0;
-            const used = chartToolUses(s, rel.id, t.id);
-            const cost = Math.round(t.costBase * scale * (1 + used * 0.35));
-            const disabled = !av.ok || cd > 0 || !rel.launched || (t.id === 'digital_bundle' && rel.kind !== 'single');
-            const tip = `${t.desc} 冷却 ${t.cooldown} 周 · 基础翻车概率 ${Math.round(t.risk * 100)}%${used ? ` · 已用 ${used} 次（当前风险约 ${Math.min(85, Math.round((t.risk + used * t.risk * 0.85) * 100))}%）` : ''}${av.ok ? '' : ` · ${av.reason}`}${cd > 0 ? ` · 冷却中剩 ${cd} 周` : ''}`;
-            return (
-              <button key={t.id} className="btn small" disabled={disabled} title={tip} onClick={() => { if (confirm(`${t.icon} 对《${rel.title}》使用「${t.name}」（约 ${fmtMoney(cost)}）？${t.desc}`)) act((d) => useChartToolAction(d, rel.id, t.id)); }}>
-                {t.icon} {t.name} · {fmtMoney(cost)}{used > 0 ? ` ×${used}` : ''}{cd > 0 ? `（冷却 ${cd} 周）` : ''}{av.ok ? '' : `（${t.fromYear}${t.toYear ? `–${t.toYear}` : '+'}）`}
-              </button>
-            );
-          })}
+        <div style={{ marginBottom: 12 }}>
+          <div className="section-label">🎯 冲榜工具箱（年代化手段 · 有被曝光风险，用多了露馅概率递增）</div>
+          <div className="row wrap" style={{ gap: 5 }}>
+            {CHART_TOOLS.map((t) => {
+              const av = chartToolAvailable(t, s.date.year);
+              const last = rel.stuntsUsed?.[`ct:${t.id}`];
+              const cd = last != null ? Math.max(0, t.cooldown - (s.date.absWeek - last)) : 0;
+              const used = chartToolUses(s, rel.id, t.id);
+              const cost = Math.round(t.costBase * scale * (1 + used * 0.35));
+              const disabled = !av.ok || cd > 0 || !rel.launched || (t.id === 'digital_bundle' && rel.kind !== 'single');
+              const tip = `${t.desc} 冷却 ${t.cooldown} 周 · 基础翻车概率 ${Math.round(t.risk * 100)}%${used ? ` · 已用 ${used} 次（当前风险约 ${Math.min(85, Math.round((t.risk + used * t.risk * 0.85) * 100))}%）` : ''}${av.ok ? '' : ` · ${av.reason}`}${cd > 0 ? ` · 冷却中剩 ${cd} 周` : ''}`;
+              return (
+                <button key={t.id} className="btn small" disabled={disabled} title={tip} onClick={() => { if (confirm(`${t.icon} 对《${rel.title}》使用「${t.name}」（约 ${fmtMoney(cost)}）？${t.desc}`)) act((d) => useChartToolAction(d, rel.id, t.id)); }}>
+                  {t.icon} {t.name} · {fmtMoney(cost)}{used > 0 ? ` ×${used}` : ''}{cd > 0 ? `（冷却 ${cd} 周）` : ''}{av.ok ? '' : `（${t.fromYear}${t.toYear ? `–${t.toYear}` : '+'}）`}
+                </button>
+              );
+            })}
+          </div>
+          <div className="tiny muted" style={{ marginTop: 4 }}>当前年份 {s.date.year}：可用手段随年代出现/淘汰（深夜电台 spin 1965–2004、渠道压货 1955–2008、数字多版本 2005+、YouTube 买播放 2012+、流媒体套利 2013+、日本特典商法 1985+（无握手券）、韩国 사재기 2000+、粉丝团购 1960+）。</div>
         </div>
-        <div className="tiny muted" style={{ marginTop: 4 }}>当前年份 {s.date.year}：可用手段随年代出现/淘汰（深夜电台 spin 1965–2004、渠道压货 1955–2008、数字多版本 2005+、YouTube 买播放 2012+、流媒体套利 2013+、日本特典商法 1985+（无握手券）、韩国 사재기 2000+、粉丝团购 1960+）。</div>
-      </div>
       )}
 
-      {/* 单曲：返工 Remix / Feat. / 重拍 MV / 全面返工 */}
+      {/* ============================ 🛠️ 单曲返工 ============================ */}
       {curSub === 'rework' && isSingle && (() => {
         const year = s.date.year;
         const ageW = s.date.absWeek - rel.releaseAbsWeek;
@@ -199,117 +369,123 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                 {(rel.versions ?? []).map((v, i) => <span key={i} className="chip" title={v.note}>{v.year}·W{v.week} {v.label}</span>)}
               </div>
             )}
-            <div className="tiny muted" style={{ marginTop: 6 }}>单曲返工与「请人 Remix / Feat. Remix」特别企划不同：返工直接改原版曲目质量、抓耳、热度，并加入原版版本谱系；每次返工消耗艺人少量体力与 4 点压力。00 年代（2000 年起）可找当红歌手 Feat. 重录；Remix 自 1978 年起可用。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>单曲返工直接改原版曲目质量、抓耳、热度，并加入原版版本谱系；每次返工消耗艺人少量体力与 4 点压力。00 年代（2000 年起）可找当红歌手 Feat. 重录；Remix 自 1978 年起可用。</div>
           </div>
         );
       })()}
 
-      {/* 单曲：MV 路线 */}
-      {curSub === 'mv' && isSingle && (
-        <div style={{ marginBottom: isSingle ? 12 : 0 }}>
-          <div className="section-label">🎬 MV 分档位与路线（歌词版先导吊胃口 → 正式 MV 压后兑现 → 巡演现场接棒）</div>
-          <div className="row wrap" style={{ gap: 6, marginBottom: 6 }}>
-            <span className="chip">歌词版先导：{plan?.lyricReleased ? `已发 · 质量 ${plan.lyricQuality ?? '—'} · 点击 ${fmtNum(plan.lyricViews ?? 0)}` : '未发'}</span>
-            <span className="chip">正式 MV：{plan?.officialReleased ? `已上线 · ${mvTierDef(plan.officialTier ?? 2).name} · ${plan.style ?? ''} · 质量 ${plan.officialQuality ?? '—'}` : '未发'}</span>
-            <span className="chip gold">期待值 {plan?.hype ?? 0}/100</span>
-            {plan?.hypePaidOff === 'paid' && <span className="chip green">✅ 期待值已兑现</span>}
-            {plan?.hypePaidOff === 'backlash' && <span className="chip red">💥 期待值反噬</span>}
-            <span className="chip">累计 MV 点击 {fmtNum((plan?.views ?? 0))}（作品视频总点击 {fmtNum(rel.totalVideoStreams ?? 0)}）</span>
-            <span className="chip">已投入 {fmtMoney(plan?.budgetSpent ?? 0)}</span>
-          </div>
-          {rel.launched && !plan?.officialReleased && (
-            <>
-              <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-                <span className="small b">歌词版先导</span>
-                {[1, 2, 3].map((t) => <button key={t} className={`opt-btn ${lyricTier === t ? 'sel' : ''}`} onClick={() => setLyricTier(t)}>{t === 1 ? '简笔歌词卡' : t === 2 ? '静态氛围歌词版' : '精修视觉歌词版'} · {fmtMoney(Math.round((600 + t * 900) * scale))}</button>)}
-                <button className="btn tiny primary" disabled={!!plan?.lyricReleased} onClick={() => act((d) => releaseLyricVideoAction(d, rel.id, lyricTier))}>{plan?.lyricReleased ? '已发行' : '🪩 发歌词版先导'}</button>
-              </div>
-              <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
-                <span className="small b">正式 MV</span>
-                {MV_TIERS.filter((t) => t.tier > 0).map((t) => <button key={t.tier} className={`opt-btn ${mvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
-                <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={mvStyle} onChange={(e) => setMvStyle(e.target.value)}>
-                  {MV_STYLES.map((st) => <option key={st} value={st}>{st}</option>)}
-                </select>
-                <button className="btn tiny primary" onClick={() => act((d) => releaseOfficialMvAction(d, rel.id, mvTier, mvStyle))}>🎬 发正式 MV</button>
-              </div>
-              <div className="tiny muted" style={{ marginTop: 5 }}>建议节奏：先发歌词版吊胃口 → 至少隔 2 周让期待值发酵 → 压上正式 MV 集中兑现（点击/热度/流媒体倍率按期待值放大）。若艺人唱功差、体力低迷或巡演正假唱/划水，期待越高反噬越狠。之后安排巡演/现场演出接棒加热。</div>
-            </>
-          )}
-          {rel.launched && plan?.officialReleased && (
-            <div className="tiny muted">MV 路线已走完：{plan.style} · 质量 {plan.officialQuality} 分 · 点击约 {fmtNum(plan.views ?? 0)}。想重拍 MV 可用「单曲返工」并回原版。</div>
-          )}
-          {!rel.launched && <div className="tiny muted">作品正式发行后才能发行 MV。</div>}
-        </div>
-      )}
-
-      {/* 专辑：Remaster / 纪念版 / 混音专辑 */}
+      {/* ============================ 💿 专辑：再版与衍生 ============================ */}
       {curSub === 'edition' && !isSingle && (
         <div>
-          <div className="section-label">💿 再版与衍生（Remaster 重制版、纪念版全部并入原版：销量/流媒/认证/奖项/成本收入全部累计到原版，不另开榜单项）</div>
+          <div className="section-label" style={{ marginTop: 0 }}>💿 再版与衍生（Remaster 重制版、纪念版全部并入原版：销量/流媒/认证/奖项/成本收入全部累计到原版，不另开榜单项；混音专辑是独立新作，重混本专辑旧歌）</div>
           <div className="row wrap" style={{ gap: 6 }}>
             <button className="btn small" disabled={(rel.versions ?? []).some((v) => v.type === 'remaster')} onClick={() => { if (confirm('制作 Remaster 重制版？将修复母带、提升听感并重评，全部并入原版。')) act((d) => remasterReleaseAction(d, rel.id)); }}>{(rel.versions ?? []).some((v) => v.type === 'remaster') ? '✅ 已完成 Remaster' : `🔊 Remaster 重制版（满 26 周 · 约 ${fmtMoney(Math.round((9000 + 8 * 350) * scale))}）`}</button>
             <button className="btn small" disabled={(rel.versions ?? []).some((v) => v.type === 'anniversary')} onClick={() => { if (confirm('推出纪念版？将整理 3–5 首弃曲 Demo / 混音 Remix / 现场版附赠曲目并入原版。')) act((d) => anniversaryReleaseAction(d, rel.id)); }}>{(rel.versions ?? []).some((v) => v.type === 'anniversary') ? '✅ 已推出纪念版' : `🎁 纪念版 · 弃曲 + 混音（满 52 周 · 约 ${fmtMoney(Math.round(15000 * scale))}）`}</button>
-            <button className="btn small" disabled={rel.kind !== 'album' || !rel.launched || rel.category === 'dvd'} onClick={() => { const t = window.prompt('混音专辑标题（留空使用默认「The Remixes」）', ''); if (t === null) return; act((d) => releaseRemixAlbumAction(d, rel.id, t || undefined)); }}>🎛️ 制作混音专辑（约 {fmtMoney(Math.round(9000 * scale))}）</button>
+            <button className="btn small" disabled={rel.kind !== 'album' || !rel.launched || rel.category === 'dvd' || s.date.year < 1980} onClick={() => { if (s.date.year < 1980) return; const t = window.prompt('混音专辑标题（留空使用默认「The Remixes」）', ''); if (t === null) return; act((d) => releaseRemixAlbumAction(d, rel.id, t || undefined)); }}>🎛️ 基于本专辑做混音专辑（约 {fmtMoney(Math.round(9000 * scale))}）</button>
             <button className="btn small" onClick={onEditCover}>🎨 换封面</button>
           </div>
           {rel.bonusTracks && rel.bonusTracks.length > 0 && (
             <div className="tiny muted" style={{ marginTop: 6 }}>附赠曲目（{rel.bonusTracks.length} 首）：{rel.bonusTracks.slice(-6).map((b) => b.title).join('、')}</div>
           )}
+          <div className="tiny muted" style={{ marginTop: 6 }}>混音专辑自 1980 年起出现（且只重混已发行的旧作——也可以到「制作企划 → 开启新企划 → 混音专辑」把多张旧专辑/单曲的热门曲目拿来重混成整张 Remix 专辑）。</div>
         </div>
       )}
 
-      {/* 独立影像作品 */}
-      {curSub === 'video' && artist && (
-        <div style={{ marginTop: 12 }}>
-          <div className="section-label">📀 独立影像作品（MV 合集 / 纪录片 / 现场精选）：独立发行，只进影像榜</div>
-          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-            {VIDEO_WORK_TYPES.map((v) => <button key={v.id} className={`opt-btn ${vtype === v.id ? 'sel' : ''}`} title={v.desc} onClick={() => setVtype(v.id)}>{v.icon} {v.name}</button>)}
-            {DVD_TIERS.map((t) => <button key={t.tier} className={`opt-btn ${vtier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setVtier(t.tier)}>{t.tier} 档 {t.name}</button>)}
-            {DVD_EXTRAS.map((e) => <button key={e.id} className={`opt-btn ${vextras.includes(e.id) ? 'sel' : ''}`} title={`+${e.bonus} 质量 · ${fmtMoney(Math.round(e.costBase * scale))}`} onClick={() => toggleExtra(e.id)}>＋{e.name}</button>)}
-            <input className="input small" style={{ width: 180 }} placeholder="影像标题（可选）" value={vtitle} maxLength={30} onChange={(e) => setVtitle(e.target.value)} />
-            <button className="btn small primary" onClick={() => { act((d) => releaseVideoWorkAction(d, artist.id, vtype, { title: vtitle || undefined, tier: vtier, extras: vextras })); setVtitle(''); }}>📀 制作影像作品</button>
+      {/* ============================ 📀 独立影像作品（VHS/LD/DVD/蓝光） ============================ */}
+      {curSub === 'video' && artist && (() => {
+        const year = s.date.year;
+        const eraOk = year >= 1985;
+        const mvCount = s.releases.filter((r) => r.artistId === artist.id).reduce((t, r) => t + (r.mvList ?? []).filter((m) => !m.isLyric).length, 0);
+        const toursDone = artist.history.toursCompleted ?? 0;
+        const typeBlocked: Record<string, string> = {
+          mv_collection: mvCount < 2 ? `需要至少 2 支已上线 MV（当前 ${mvCount} 支）：先在单曲/专辑里拍 MV` : '',
+          live_film: toursDone < 1 ? '需要至少完成过 1 轮巡演' : '',
+          documentary: '',
+        };
+        const td = DVD_TIERS.find((x) => x.tier === vtier)!;
+        const def = VIDEO_WORK_TYPES.find((x) => x.id === vtype)!;
+        const extrasCost = vextras.reduce((t, id) => t + (DVD_EXTRAS.find((e) => e.id === id)?.costBase ?? 0), 0);
+        const totalCost = Math.round((td.costBase + extrasCost) * def.costMult * scale);
+        const blocked = typeBlocked[vtype] || '';
+        return (
+          <div style={{ marginTop: 4 }}>
+            <div className="section-label" style={{ marginTop: 0 }}>📀 影像作品（单独售卖的 VHS / LD / DVD / 蓝光 / 收藏礼盒）</div>
+            <div className="notice small" style={{ marginBottom: 8 }}>
+              📀 影像作品 = <b>单独卖钱</b>的演唱会实况 / 纪录片 / MV 合集（只在各市场影像榜排名，不进专辑榜）；<b>MV</b> 是宣传物料（在「🎬 MV 制作」里拍，不单独售卖）。巡演现场 DVD 请到「巡演」页在巡演结束后由录制场衍生。
+            </div>
+            {!eraOk ? (
+              <div className="notice small">📼 影像作品市场要到 <b>1985 年</b>（VHS / LD 普及）后才成气候——当前 {year} 年还不能制作独立影像作品。可以先拍摄 MV 做宣传，等 1985 年后发行。</div>
+            ) : (
+              <>
+                <div className="small b" style={{ marginBottom: 4 }}>① 类型</div>
+                <div className="grid g3" style={{ gap: 7, marginBottom: 8 }}>
+                  {VIDEO_WORK_TYPES.map((v) => {
+                    const block = typeBlocked[v.id];
+                    return (
+                      <button key={v.id} className={`pick-card ${vtype === v.id ? 'sel' : ''} ${block ? 'disabled' : ''}`} style={{ padding: '7px 9px', textAlign: 'left' }} disabled={!!block} title={block || v.desc} onClick={() => setVtype(v.id)}>
+                        <div className="pick-title" style={{ fontSize: 12.5 }}>{v.icon} {v.name} <span className="tiny muted" style={{ fontWeight: 400 }}>成本 ×{v.costMult}</span></div>
+                        <div className="pick-desc" style={{ fontSize: 11 }}>{block || v.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="small b" style={{ marginBottom: 4 }}>② 制作档位</div>
+                <div className="grid g3" style={{ gap: 7, marginBottom: 8 }}>
+                  {DVD_TIERS.map((t) => (
+                    <button key={t.tier} className={`pick-card ${vtier === t.tier ? 'sel' : ''}`} style={{ padding: '7px 9px', textAlign: 'left' }} title={t.desc} onClick={() => setVtier(t.tier)}>
+                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{t.tier} 档 · {t.name}</span><span className="tiny mono">{fmtMoney(Math.round(t.costBase * def.costMult * scale))}</span></div>
+                      <div className="pick-desc" style={{ fontSize: 11 }}>影像质量 +{t.qualityBonus} · {t.desc}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="small b" style={{ marginBottom: 4 }}>③ 附加内容（可选）</div>
+                <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+                  {DVD_EXTRAS.map((e) => <button key={e.id} className={`opt-btn ${vextras.includes(e.id) ? 'sel' : ''}`} title={`影像质量 +${e.bonus} · ${fmtMoney(Math.round(e.costBase * def.costMult * scale))}`} onClick={() => toggleExtra(e.id)}>＋{e.name}（+{e.bonus} · {fmtMoney(Math.round(e.costBase * def.costMult * scale))}）</button>)}
+                </div>
+                <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+                  <input className="input small" style={{ width: 200 }} placeholder="影像标题（可选）" value={vtitle} maxLength={30} onChange={(e) => setVtitle(e.target.value)} />
+                  <button className="btn small primary" disabled={!!blocked || s.label.cash < totalCost} title={blocked || (s.label.cash < totalCost ? '现金不足' : '')} onClick={() => { if (confirm(`制作${def.name}《${vtitle || `${artist.name} ${def.name}`}》（${td.name}${vextras.length ? ` + ${vextras.length} 项附加内容` : ''}），合计 ${fmtMoney(totalCost)}？`)) { act((d) => releaseVideoWorkAction(d, artist.id, vtype, { title: vtitle || undefined, tier: vtier, extras: vextras })); setVtitle(''); } }}>📀 制作影像作品（{fmtMoney(totalCost)}）</button>
+                  <span className="tiny muted">当前选择：{def.icon} {def.name} · {td.name}（影像质量 +{td.qualityBonus}）{vextras.length ? ` · ${vextras.length} 项附加` : ''}。下周正式发行并进入影像榜。</span>
+                </div>
+              </>
+            )}
           </div>
-          <div className="tiny muted" style={{ marginTop: 4 }}>影像市场按年代演进：1985 起 VHS/LD（90s 吃香）→ 2000s DVD 黄金期 → 2010s 蓝光/收藏 → 2020s 收藏礼盒。巡演现场 DVD 请到「巡演」页在收官后由选定录制场衍生。</div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
 
 /** 已收官巡演的「衍生现场 DVD」按钮（放在巡演历史行内） */
 export function TourDvdButton({ tour }: { tour: Tour }) {
-  const { state, perform, toast } = useStore();
+  const { state, perform } = useStore();
   const s = state!;
   const [open, setOpen] = useState(false);
   const [tier, setTier] = useState(tour.dvdTier ?? 2);
   const [extras, setExtras] = useState<string[]>([]);
   const [title, setTitle] = useState('');
-  if (tour.status !== 'completed') return null;
-  const scale = dollarScale(s.date.year);
-  const idx = tour.recordedShowIndex ?? -1;
-  const log = (tour.showLogs ?? []).find((g) => g.dateIndex === idx);
-  const releaseBtn = () => {
-    const res = perform((d) => releaseTourDvdAction(d, tour.id, { title: title || undefined, tier, extras }) as any);
-    reportResult(res);
-    if (res && res.ok !== false) setOpen(false);
-  };
   if (tour.dvdReleased) return <span className="chip green">📀 已衍生现场 DVD</span>;
   if (!tour.recorded) return <span className="chip">未选录制场（无法衍生 DVD）</span>;
-  if (!log) return <span className="chip red">录制场缺失</span>;
-  if (!open) return <button className="btn tiny" onClick={() => setOpen(true)}>📀 衍生现场 DVD（第 {idx + 1} 场 · 评分 {log.rating}）</button>;
+  if (!open) return <button className="btn tiny" onClick={() => setOpen(true)}>📀 衍生现场 DVD</button>;
+  const scale = dollarScale(s.date.year);
+  const artist = s.artists.find((a) => a.id === tour.artistId) ?? s.alumni.find((a) => a.id === tour.artistId);
+  if (!artist) return null;
+  const toggle = (id: string) => setExtras((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
+  const cost = Math.round((DVD_TIERS.find((t) => t.tier === tier)!.costBase + extras.reduce((t, id) => t + (DVD_EXTRAS.find((e) => e.id === id)?.costBase ?? 0), 0)) * scale);
   return (
-    <div className="card flat" style={{ padding: 10, marginTop: 6, width: '100%' }}>
-      <div className="small" style={{ marginBottom: 6 }}>🎥 录制场：第 {idx + 1} 场 · <b>{log.venue ?? '—'}</b> · 当晚评分 {log.rating} · 上座 {(log.capacityFill * 100).toFixed(0)}% · 姿态 {log.vocalMode}{log.incident ? ` · ⚠️ ${log.incident}` : ''}{log.note ? ` · ${log.note}` : ''}</div>
-      <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-        <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={tier} onChange={(e) => setTier(Number(e.target.value))}>
-          {DVD_TIERS.map((t) => <option key={t.tier} value={t.tier}>{t.tier} 档 · {t.name}（{fmtMoney(Math.round(t.costBase * scale))}，质量 +{t.qualityBonus}）</option>)}
-        </select>
-        {DVD_EXTRAS.map((e) => <button key={e.id} className={`opt-btn ${extras.includes(e.id) ? 'sel' : ''}`} onClick={() => setExtras((p) => p.includes(e.id) ? p.filter((x) => x !== e.id) : [...p, e.id])}>＋{e.name}（{fmtMoney(Math.round(e.costBase * scale))}）</button>)}
-        <input className="input small" style={{ width: 180 }} placeholder={`${tour.name} Live`} value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
-        <button className="btn tiny primary" onClick={releaseBtn}>📀 制作并发行</button>
-        <button className="btn tiny ghost" onClick={() => { setOpen(false); toast('已取消', 'info'); }}>收起</button>
-      </div>
-      <div className="tiny muted" style={{ marginTop: 5 }}>DVD 质量综合计算：录制场当晚评分 × 实时口碑 + 影像档位 + 附加内容 − 翻车扣分（假唱 -24 / 划水 -12 / 半开麦 -6）。发行后为独立影像作品，进入美/日/英/欧影像榜。</div>
+    <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+      <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={tier} onChange={(e) => setTier(Number(e.target.value))}>
+        {DVD_TIERS.map((t) => <option key={t.tier} value={t.tier}>{t.tier} 档 {t.name}（{fmtMoney(Math.round(t.costBase * scale))}）</option>)}
+      </select>
+      {DVD_EXTRAS.slice(0, 3).map((e) => <button key={e.id} className={`opt-btn ${extras.includes(e.id) ? 'sel' : ''}`} style={{ fontSize: 11 }} onClick={() => toggle(e.id)}>＋{e.name}</button>)}
+      <input className="input small" style={{ width: 150, padding: '3px 6px' }} placeholder="DVD 标题（可选）" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} />
+      <button className="btn tiny primary" onClick={() => {
+        if (!confirm(`由录制场衍生现场 DVD《${title || `${tour.name} Live`}》（${fmtMoney(cost)}）？`)) return;
+        const res = perform((d) => releaseTourDvdAction(d, tour.id, { title: title || undefined, tier, extras }) as any);
+        reportResult(res);
+        if (res && res.ok !== false) setOpen(false);
+      }}>确认制作（{fmtMoney(cost)}）</button>
+      <button className="btn tiny ghost" onClick={() => setOpen(false)}>取消</button>
     </div>
   );
 }

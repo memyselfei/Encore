@@ -211,14 +211,14 @@ export function JapanPage() {
                           <span className="row wrap" style={{ gap: 5 }}>
                             <button className="btn tiny teal" disabled={!pool.some((o) => o.source.startsWith('待发行') && !validQueue.some((q) => q.key === o.key))} title="把所有待发行单曲 / 专辑 / 现场专辑 / 混音专辑按顺序排入连发队列（最多 12 弹）" onClick={addAllReady}>✨ 一键排入全部待发行</button>
                             <button className="btn tiny ghost" disabled={validQueue.length === 0} onClick={() => setQueue([])}>清空队列</button>
-                            <button className="btn tiny" onClick={() => openModal({ type: 'newProject', artistId: artist.id, variant: 'live' })}>🎤 录制现场专辑</button>
-                            <button className="btn tiny" onClick={() => openModal({ type: 'newProject', artistId: artist.id, variant: 'remix' })}>🎛️ 录制混音专辑</button>
+                            <button className="btn tiny" title="现场专辑必须在演唱会/巡演中录制：先到巡演页选定录制场，演完后制作现场专辑，完成后会出现在这里" onClick={() => useStore.getState().setPage('tours')}>🎤 现场专辑（去巡演录制）</button>
+                            <button className="btn tiny" title="混音专辑只重混艺人已发行的旧歌（需 ≥5 首旧作），不写新歌" onClick={() => openModal({ type: 'newProject', artistId: artist.id, variant: 'remix' })}>🎛️ 制作混音专辑（重混旧歌）</button>
                             <button className="btn tiny gold" style={{ borderColor: 'var(--gold)' }} title="精选集（Greatest Hits）：同样全球同步发行，可作为日本连发弹次；日本大卖但会伤卖气（7–30 点）" onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: artist.id })}>📀 发精选集</button>
                             <button className="btn tiny ghost" onClick={() => openArtistEra(artist.id)}>🎤 艺人工作台</button>
                           </span>
                         </div>
                         {pool.length === 0 ? (
-                          <div className="empty">还没有可连发的作品。先去「制作企划」为该艺人录制单曲、专辑、现场专辑或混音专辑（完成后会出现在这里）；已发行专辑里还没打单的曲目也可以作为后续单曲连发。</div>
+                          <div className="empty">还没有可连发的作品。先去「制作企划」为该艺人录制单曲 / 专辑 / 混音专辑（重混旧歌），或去「巡演」用录制场制作现场专辑（完成后会出现在这里）；已发行专辑里还没打单的曲目也可以作为后续单曲连发。</div>
                         ) : (
                           <div className="col" style={{ gap: 5, maxHeight: 300, overflowY: 'auto' }}>
                             {pool.map((o) => {
@@ -362,7 +362,7 @@ export function JapanPage() {
                     <div>② <b>排连发队列</b>：选艺人，把想连着发的作品依次加入队列，设定间隔（推荐 2 周；1 周容易判赶工）与首弹时间。</div>
                     <div>③ <b>自动发行</b>：启动后每周自动发行一弹；同一艺人 {RENPATSU_GAP_WEEKS} 周内连续发行都计入「第 N 弹」，跨过年末/间隔太长会收官。</div>
                     <div>④ <b>冲里程碑</b>：每弹与上一弹比首周销量与质量——持平或上升 → 势头 +1、疲劳回落；下滑或赶工 → 势头 −1、掉日本卖气、涨疲劳。势头不为负时冲到 <b>3 / 6 / 12 弹</b> 引爆：话题、卖气、知名度与销量倍率逐级提高。</div>
-                    <div>⑤ <b>现场 / 混音专辑</b>：同样进入 Oricon 专辑榜，也可以作为连发弹次；混音专辑偏流媒体，现场专辑偏实销与粉丝收藏。</div>
+                    <div>⑤ <b>现场 / 混音专辑</b>：同样进入 Oricon 专辑榜，也可以作为连发弹次。现场专辑必须由真实巡演的录制场制作（巡演页选定录制场并演完后点「🎤 用录制场制作现场专辑」）；混音专辑是把已发行旧歌拿来重混（不是写新歌），偏流媒体。</div>
                     <div>⑥ <b>卖气与精选</b>：卖气越高，日本新作首周越爆；发精选集在日本大卖但会伤卖气。连发里程碑与 O 榜名次会回补卖气。精选集也是全球作品，可排进连发弹次。</div>
                     <div>⑦ <b>限定组合</b>：把 2–4 位艺人临时组队录制合作单曲（全球发行），录完进入作品池，可当作连发弹次；活动期满自动解散。</div>
                   </div>

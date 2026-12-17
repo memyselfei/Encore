@@ -6,7 +6,8 @@ import { TOUR_TIERS, PRODUCTION_LEVELS, tourTierAvailable, canCompanyTour, sugge
 import { getVenuePool } from '../../game/venues';
 import { REGIONS, regionPopOf } from '../../game/global';
 import { GENRE_MAP } from '../../game/genres';
-import { startTourAction, cancelTourAction, startMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction } from '../../game/actions';
+import { startTourAction, cancelTourAction, startMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction, createLiveAlbumFromTourAction } from '../../game/actions';
+import { liveAlbumEligible, liveAlbumCost } from '../../game/livealbum';
 import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, merchUnitCost, merchShareFor } from '../../game/extras';
 import { dollarScale } from '../../game/eras';
 import { Avatar, Modal, Seg, Stars, Bar, fmtMoney, fmtNum, fmtFans, CoverArt } from '../components';
@@ -68,6 +69,7 @@ export function ToursPage() {
                   <div className="row wrap" style={{ gap: 6, marginTop: 5, alignItems: 'center' }}>
                     <span className="chip">实时口碑 {Math.round(t.liveRep ?? 0)}</span>
                     <span className="chip">{tourPurposeDef(t.purpose).icon} {tourPurposeDef(t.purpose).name}</span>
+                    <TourLiveAlbumButton tour={t} />
                     <TourDvdButton tour={t} />
                   </div>
                 </div>
@@ -138,6 +140,7 @@ function ActiveTourCard({ tour }: { tour: Tour }) {
             </div>
           )}
           <TourLiveControls tour={tour} />
+          <div className="row wrap" style={{ gap: 6, marginTop: 8 }}><TourLiveAlbumButton tour={tour} /></div>
           <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
             <button className="btn tiny" onClick={() => setOpen((v) => !v)}>📜 {open ? '收起' : '查看'}每周 / 逐场记录（{tour.weeklyLog.length} 周 · {tour.showLogs?.length ?? 0} 场）</button>
             {tour.status !== 'completed' && <button className="btn tiny ghost" onClick={() => { if (confirm(`确定取消「${tour.name}」剩余演出吗？已售门票将退票并影响口碑。`)) reportResult(perform((d) => cancelTourAction(d, tour.id))); }}>取消剩余巡演</button>}
@@ -163,7 +166,7 @@ function ActiveTourCard({ tour }: { tour: Tour }) {
               ))}
             </tbody>
           </table>
-          <div className="section-label" style={{ marginTop: 10 }}>🎤 逐场记录（被录制场次的现场情况将决定衍生 DVD 的质量）</div>
+          <div className="section-label" style={{ marginTop: 10 }}>🎤 逐场记录（被录制场次那一晚的评分 / 上座 / 姿态，同时决定「现场专辑」与「现场 DVD」的质量）</div>
           {(tour.showLogs ?? []).length === 0 ? <div className="empty">尚未开演，暂无逐场记录。</div> : (
             <table className="plain">
               <thead><tr><th>场次</th><th>场馆</th><th className="right">上座率</th><th className="right">观众</th><th className="right">现场评分</th><th>姿态</th><th>事件 / 备注</th></tr></thead>
@@ -185,6 +188,40 @@ function ActiveTourCard({ tour }: { tour: Tour }) {
         </div>
       )}
     </div>
+  );
+}
+
+/* ------------------------------- 现场专辑：只能由巡演录制场制作 ------------------------------- */
+
+function TourLiveAlbumButton({ tour }: { tour: Tour }) {
+  const { state, perform } = useStore();
+  const s = state!;
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  if (tour.liveAlbumProjectId) {
+    const proj = s.projects.find((p) => p.id === tour.liveAlbumProjectId);
+    return (
+      <span className="row" style={{ gap: 4 }}>
+        <span className="chip green">🎤 已制作现场专辑{proj ? `《${proj.title}》` : ''}</span>
+        {proj && <button className="btn tiny" onClick={() => useStore.getState().setPage('studio')}>去筹备发行 →</button>}
+      </span>
+    );
+  }
+  if (!tour.recorded) return <span className="chip">未选录制场（无法制作现场专辑）</span>;
+  const el = liveAlbumEligible(s, tour);
+  if (!el.ok) return <span className="chip" title={el.reason}>{el.reason && el.reason.includes('还没演出') ? '⏳ 录制场演完后可制作现场专辑' : el.reason}</span>;
+  const cost = liveAlbumCost(s, tour);
+  if (!open) return <button className="btn tiny primary" onClick={() => setOpen(true)}>🎤 用录制场制作现场专辑</button>;
+  return (
+    <span className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+      <input className="input small" style={{ width: 170, padding: '3px 7px' }} placeholder="现场专辑标题（可选）" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
+      <button className="btn tiny primary" disabled={s.label.cash < cost} onClick={() => {
+        const res = perform((d) => createLiveAlbumFromTourAction(d, tour.id, { title: title.trim() || undefined }) as any);
+        reportResult(res);
+        if (res && res.ok !== false) setOpen(false);
+      }}>确认制作（{fmtMoney(cost)}）</button>
+      <button className="btn tiny ghost" onClick={() => setOpen(false)}>取消</button>
+    </span>
   );
 }
 
@@ -249,7 +286,7 @@ function TourLiveControls({ tour }: { tour: Tour }) {
           <option value={3}>影像档位 3 · 电影级大制作</option>
         </select>
         <button className="btn tiny" onClick={() => { act((d) => tourRecordShowAction(d, tour.id, showIdx, dvdTier)); }}>{tour.recorded ? '更改录制场' : '🎥 选定录制场'}</button>
-        <span className="tiny muted">{tour.recorded ? `已选：第 ${(tour.recordedShowIndex ?? 0) + 1} 场 · ${tour.venues?.[tour.recordedShowIndex ?? 0] ?? ''} · 档位 ${tour.dvdTier ?? 2}${(tour.showLogs ?? []).some((g) => g.dateIndex === tour.recordedShowIndex) ? '（该场已演出，可在巡演收官后衍生现场 DVD）' : '（尚未演出，录制会保留该场现场记录）'}` : '选定一场作为现场影像录制场：DVD 质量取决于那一晚的真实表现（评分/观众气氛/姿态/是否翻车）+ 影像档位 + 附加内容'}</span>
+        <span className="tiny muted">{tour.recorded ? `已选：第 ${(tour.recordedShowIndex ?? 0) + 1} 场 · ${tour.venues?.[tour.recordedShowIndex ?? 0] ?? ''} · 档位 ${tour.dvdTier ?? 2}${(tour.showLogs ?? []).some((g) => g.dateIndex === tour.recordedShowIndex) ? '（该场已演出：可立即点下方「🎤 用录制场制作现场专辑」；收官后还能在巡演历史里衍生现场 DVD）' : '（尚未演出，录制会保留该场现场记录）'}` : '选定一场作为录制场：那一晚的真实表现（评分/观众气氛/真唱或假唱/是否翻车）同时决定「现场专辑」与「现场 DVD」的质量'}</span>
       </div>
     </div>
   );

@@ -24,6 +24,9 @@ import {
 import { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionCollabCost, regionPopOf, regionTaste, regionFansOf, regionScale, regionExpandCost, isReleasedOverseas, overseasRegionsOf, suggestOverseasRegions, BRANCH_DEF, PARTNER_DEF } from '../game/global';
 import { projectGenreForMarket, projectGenres, recommendAlbumSingleByMarket, releaseGenreForMarket, sparkIcon, trackGenreOf } from '../game/trackmeta';
 import { regionTasteInfo } from '../game/regionspalate';
+import { MV_TIERS, MV_STYLES, mvTierDef } from '../game/mvdata';
+import { mfgDef, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgRegionCapacity } from '../game/companyplus';
+import { roleStaff } from '../game/roles';
 import { WIND_MARKETS, marketWindScore } from '../game/marketwind';
 import { CoverArt, CoverDesigner, Modal, Tabs, Seg, Bar, BarRow, Sparkline, Stars, fmtMoney, fmtNum, fmtFans, fmtStreams, pct, TrendArrow } from './components';
 import { TrendChart, SequenceLine } from './TrendChart';
@@ -37,6 +40,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   const project = s.projects.find((p) => p.id === projectId);
   const artist = project ? s.artists.find((a) => a.id === project.artistId) : undefined;
   const year = s.date.year;
+  const scale = dollarScale(year);
   const [mode, setMode] = useState<'single' | 'album'>(kind);
   const [trackSel, setTrackSel] = useState<string>(trackId ?? '');
   const [formats, setFormats] = useState<FormatId[]>(() => defaultFormats(s, kind, year));
@@ -53,6 +57,10 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   const [cover, setCover] = useState(() => project?.cover ?? { palette: 0, pattern: 0, font: 0, shape: 0 });
   const [showCover, setShowCover] = useState(false);
   const [regionsTouched, setRegionsTouched] = useState(false);
+  const [initialQty, setInitialQty] = useState('');
+  const [prepWeeks, setPrepWeeks] = useState(0);
+  const [reorderMult, setReorderMult] = useState('');
+  const [preMvs, setPreMvs] = useState<Record<string, { style: string; tier: number }>>({});
   const [overseasRegions, setOverseasRegions] = useState<string[]>(() => {
     if (!project || !artist) return [];
     const gs = kind === 'single' ? [trackGenreOf(project, project.tracks.find((t) => t.id === trackId) ?? project.tracks[0])] : projectGenres(project);
@@ -65,7 +73,11 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   const cfg = useMemo(() => ({
     formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
     campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, overseasRegions,
-  }), [formats, prices, streaming, salesPlan, limited, campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, mode, overseasRegions]);
+    initialPressingQty: Number(initialQty) > 0 ? Number(initialQty) : undefined,
+    prepWeeks: prepWeeks > 0 ? prepWeeks : 0,
+    reorderMult: Number(reorderMult) > 0 ? Number(reorderMult) : undefined,
+    plannedMvs: mode === 'album' ? Object.entries(preMvs).filter(([, v]) => v && v.tier >= 1).map(([trackId, v]) => ({ trackId, tier: v.tier, style: v.style })) : undefined,
+  }), [formats, prices, streaming, salesPlan, limited, campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, mode, overseasRegions, initialQty, prepWeeks, reorderMult, preMvs]);
 
   const forecast: ReleaseForecast = useMemo(() => {
     if (!project) return { ok: false, weeks: [], firstUnits: 0, peakPos: null, totalRevenue: 0, totalProfit: 0, certUnits: 0, estimatedCert: '', error: '找不到企划' };
@@ -289,6 +301,101 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
             </div>
             {showCover && <div style={{ marginTop: 10 }}><CoverDesigner cover={cover} onChange={setCover} title={releaseTitle} artist={artist.name} genre={project.genre} year={s.date.year} /></div>}
           </div>
+
+          {/* 实体制造：首批量 / 提前攒货 / 自动补货倍数 */}
+          <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 15 }}>🏭 实体制造：首批量 · 提前攒货 · 自动补货倍数</div>
+            {(() => {
+              const hasPhys = formats.some((f) => isPhysicalFormat(f));
+              const lv = mfgDef(s);
+              const weekCap = mfgWeeklyCapacity(s);
+              const supply = roleStaff(s, 'supply');
+              const qty = Number(initialQty) > 0 ? Math.min(5_000_000, Number(initialQty)) : 0;
+              const prodWeeks = prepWeeks + 1;
+              const maxReady = Math.min(qty, weekCap * prodWeeks);
+              const defMult = mode === 'single' ? 2.6 : 3.0;
+              return (
+                <>
+                  <div className="row wrap" style={{ gap: 5, marginBottom: 6 }}>
+                    <span className="chip">制造体量 Lv.{lv.level} {lv.name}</span>
+                    <span className="chip gold">全球周产能 {fmtNum(weekCap)} 张（月产约 {fmtNum(mfgMonthlyCapacity(s))}）</span>
+                    <span className="chip">🇺🇸 美国 {fmtNum(mfgRegionCapacity(s, 'us'))}/周 · 🇬🇧 英国 {fmtNum(mfgRegionCapacity(s, 'uk'))}/周</span>
+                    <span className="chip green">补货由 {supply ? `供应链总监 ${supply.name}` : 'AI 库存管家'} 自动负责</span>
+                  </div>
+                  {!hasPhys ? (
+                    <div className="tiny muted">未选择任何实体格式（黑胶/CD/磁带等）：不需要压片与库存，无首批量/追单。</div>
+                  ) : (
+                    <>
+                      <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+                        <span className="small b">首批压片量</span>
+                        <input className="input small" type="number" min={50} max={5000000} step={1000} style={{ width: 130, padding: '4px 7px' }} placeholder="留空=自动备货" value={initialQty} onChange={(e) => setInitialQty(e.target.value)} />
+                        <span className="tiny muted">张 · 留空则发行后按首周需求自动铺货；自己定首批量会从下周起用全球工厂产能逐周生产入库（所有在产作品共享周产能）</span>
+                      </div>
+                      <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 6 }}>
+                        <span className="small b">提前攒货</span>
+                        <select className="input small" style={{ padding: '4px 7px', width: 'auto' }} value={prepWeeks} onChange={(e) => setPrepWeeks(Number(e.target.value))}>
+                          {[0, 1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 0 ? '不额外提前（下周发行，备货 1 周）' : `提前 ${n} 周攒货（${n + 1} 周后发行，共 ${n + 1} 周生产）`}</option>)}
+                        </select>
+                        {qty > 0 && (
+                          <span className={`chip ${qty > weekCap * prodWeeks ? 'red' : 'green'}`} title="发行前可用的生产周数 × 全球周产能（其他在产作品会分走一部分产能）">
+                            到发行周最多可备好约 {fmtNum(maxReady)} / {fmtNum(qty)} 张{qty > weekCap * prodWeeks ? `（产能不足，剩余 ${fmtNum(qty - maxReady)} 张将在发行后继续排队生产；可多提前几周或升级制造网络）` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 6 }}>
+                        <span className="small b">自动补货倍数</span>
+                        <input className="input small" type="number" min={0.5} max={12} step={0.5} style={{ width: 90, padding: '4px 7px' }} placeholder={`默认 ×${defMult}`} value={reorderMult} onChange={(e) => setReorderMult(e.target.value)} />
+                        <span className="tiny muted">× 周需求 EMA（目标库存 = 周需求 × 倍数；留空用默认 ×{defMult}；发行后也能在作品页随时改）</span>
+                      </div>
+                      <div className="tiny muted" style={{ marginTop: 5 }}>
+                        💡 供参考：Lv.1 美国 20 万/周 + 英国 10 万/周 + 欧/日/韩/拉美/澳新 ≈ 全球 59 万/周；Lv.0 小作坊全球约 17.5 万/周。想让 Billboard 200 冠军级专辑不断货：提前攒货 1–2 周，或升级「公司 → 制造外包」。
+                      </div>
+                    </>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+
+          {/* 专辑：MV 预拍 */}
+          {mode === 'album' && project.tracks.length > 0 && (() => {
+            const selected = Object.entries(preMvs);
+            const mvCost = selected.reduce((t, [, v]) => t + Math.round(mvTierDef(v.tier).costBase * scale), 0);
+            return (
+              <div className="card flat" style={{ padding: 12 }}>
+                <div className="card-title" style={{ fontSize: 15 }}>🎬 MV 预拍（可选） <span className="tiny muted" style={{ fontWeight: 400 }}>· 自己选哪几首歌拍 MV、拍什么风格、用哪档预算；费用随发行方案一起结算，发行当周同步上线并在专辑页展示</span></div>
+                <div className="col" style={{ gap: 5 }}>
+                  {project.tracks.map((t) => {
+                    const cur = preMvs[t.id];
+                    const on = !!cur && cur.tier >= 1;
+                    return (
+                      <div key={t.id} className="row wrap" style={{ gap: 6, alignItems: 'center', background: on ? 'var(--card-2)' : 'transparent', borderRadius: 8, padding: '3px 6px' }}>
+                        <label className="row small" style={{ gap: 5, cursor: 'pointer', minWidth: 180, flex: '1 1 180px' }}>
+                          <input type="checkbox" checked={on} onChange={(e) => setPreMvs((p) => { const nx = { ...p }; if (e.target.checked) nx[t.id] = p[t.id] ?? { style: MV_STYLES[0], tier: 2 }; else delete nx[t.id]; return nx; })} />
+                          <span>{t.trackNo}. <b>{t.title}</b></span>
+                          <span className="tiny muted">{GENRE_MAP[trackGenreOf(project, t)]?.name} · 质 {t.quality} / 钩 {t.hook}</span>
+                        </label>
+                        {on && cur && (
+                          <>
+                            <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={cur.style} onChange={(e) => setPreMvs((p) => ({ ...p, [t.id]: { ...p[t.id], style: e.target.value } }))}>
+                              {MV_STYLES.map((st) => <option key={st} value={st}>{st}</option>)}
+                            </select>
+                            <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={cur.tier} onChange={(e) => setPreMvs((p) => ({ ...p, [t.id]: { ...p[t.id], tier: Number(e.target.value) } }))}>
+                              {MV_TIERS.filter((x) => x.tier > 0).map((x) => <option key={x.tier} value={x.tier}>{x.tier} 档 · {x.name}（{fmtMoney(Math.round(x.costBase * scale))}）</option>)}
+                            </select>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 7 }}>
+                  <span className={`chip ${mvCost > 0 ? 'gold' : ''}`}>已选 {selected.length} 支 · 预拍总费用 {fmtMoney(mvCost)}</span>
+                  <span className="tiny muted">先导歌词版与「期待值兑现」路线只适用于单曲，单曲发行后到「作品页 → 🎬 MV 制作」操作；专辑曲目发行后也可以随时补拍，每首歌一支官方 MV。</span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="col">
@@ -346,6 +453,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
               <span className="k">渠道数</span><span className="v">{distChannels.length} 个 · {streaming ? '含流媒体' : '不含流媒体'}</span>
               <span className="k">发行地区</span><span className="v">🇺🇸 美国本土{overseasRegions.length ? ` + ${overseasRegions.map((id) => REGIONS.find((r) => r.id === id)?.name ?? id).join('、')}` : '（仅美国）'}</span>
               <span className="k">单曲预估收入</span><span className="v">{fmtMoney(forecast.totalRevenue)}（6 周）</span>
+              <span className="k">首批量 / 提前攒货</span><span className="v">{Number(initialQty) > 0 ? `${Number(initialQty).toLocaleString()} 张` : '自动备货'}{prepWeeks > 0 ? ` · 提前 ${prepWeeks} 周攒货` : ''}{Number(reorderMult) > 0 ? ` · 补货 ×${reorderMult}` : ''}</span>
+              <span className="k">预拍 MV</span><span className="v">{mode === 'album' && Object.values(preMvs).filter((v) => v.tier >= 1).length > 0 ? `${Object.values(preMvs).filter((v) => v.tier >= 1).length} 支 · ${fmtMoney(Object.values(preMvs).filter((v) => v.tier >= 1).reduce((t, v) => t + Math.round(mvTierDef(v.tier).costBase * scale), 0))}` : '无'}</span>
             </div>
             <div className="section-label">各市场对口味程度（{mode === 'single' ? `${GENRE_MAP[activeGenre]?.name ?? ''}单曲` : `专辑多曲风 · 各市场最吃香曲风`} · {year} 年风向）</div>
             <div className="row wrap" style={{ gap: 4 }}>
@@ -941,7 +1050,8 @@ export function CompilationModal({ kind, artistId, onClose }: { kind: 'greatest'
   const chosen = tracks.filter((t) => picks[`${t.projectId}:${t.trackId}`]);
   const toggle = (t: any) => setPicks((p) => ({ ...p, [`${t.projectId}:${t.trackId}`]: !p[`${t.projectId}:${t.trackId}`] }));
   const submit = () => {
-    if (chosen.length < 8) { toast('至少选择 8 首曲目', 'bad'); return; }
+    const minN = mode === 'greatest' ? 8 : 6;
+    if (chosen.length < minN) { toast(`至少选择 ${minN} 首曲目`, 'bad'); return; }
     const res = perform((d) => releaseCompilationAction(d, { kind: mode, artistId: mode === 'greatest' ? aid : undefined, picks: chosen.map((t) => ({ projectId: t.projectId, trackId: t.trackId })), title: title.trim() || undefined }) as any);
     if (reportResult(res)) { onClose(); if (res.releaseId) openModal({ type: 'releaseDetail', releaseId: res.releaseId }); }
   };
@@ -971,7 +1081,7 @@ export function CompilationModal({ kind, artistId, onClose }: { kind: 'greatest'
           return (
             <label key={key} className="check-item" style={{ background: on ? '#fff5ea' : undefined }}>
               <input type="checkbox" checked={on} onChange={() => toggle(t)} />
-              <div className="grow"><b className="small">{t.title}</b> <span className="tiny muted">— {t.artistName} · 质 {t.quality} / 钩 {t.hook}{t.peak ? ` · 最高 #${t.peak}` : ''}</span></div>
+              <div className="grow"><b className="small">{t.title}</b> {t.fromVault && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px', marginLeft: 4 }}>🗄️ 曲库</span>} <span className="tiny muted">— {t.artistName} · 质 {t.quality} / 钩 {t.hook}{t.peak ? ` · 最高 #${t.peak}` : ''}</span></div>
             </label>
           );
         })}

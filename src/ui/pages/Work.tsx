@@ -13,6 +13,7 @@ import { eraForYear } from '../../game/eras';
 import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtStreams } from '../components';
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel } from '../WorkExtras';
+import { mvTierDef } from '../../game/mvdata';
 
 function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
   return <div className="kpi"><div className="k">{k}</div><div className={`v ${tone ?? ''}`}>{v}</div>{s && <div className="s">{s}</div>}</div>;
@@ -172,6 +173,38 @@ export function WorkPage() {
           <div className="notice small">首周销量 = 热度/死忠/营销；总销量 = 首周 + 长尾（质量/口碑/深曲/流媒体磨榜）；媒体乐评与销量可背离。当前判定：{albumCard.legsText}；「好专辑」主要看艺术质量、口碑与时间检验，商业是另一种成功。</div>
         </div>
       )}
+      {(() => {
+        const legacy: any[] = isSingle && (rel.mvList ?? []).length === 0 && rel.mvPlan?.officialReleased
+          ? [{ id: 'legacy-mv', trackTitle: rel.title, style: rel.mvPlan.style ?? '—', tier: rel.mvPlan.officialTier ?? 2, quality: rel.mvPlan.officialQuality ?? 0, cost: 0, views: rel.mvPlan.views ?? 0, absWeek: rel.mvPlan.officialAbsWeek ?? rel.releaseAbsWeek, year: rel.releaseYear, week: 0, lead: true }]
+          : [];
+        const showcase: any[] = [
+          ...(rel.mvList ?? []).map((m) => ({ ...m, fromTitle: rel.title, isOwn: true })),
+          ...legacy.map((m) => ({ ...m, fromTitle: rel.title, isOwn: true })),
+          ...(rel.kind === 'album' ? s.releases.filter((r) => r.kind === 'single' && r.projectId === rel.projectId && r.launched && r.id !== rel.id)
+            .flatMap((sr) => (sr.mvList ?? []).filter((m) => !m.isLyric).map((m) => ({ ...m, fromTitle: sr.title, isOwn: false, sourceRelId: sr.id }))) : []),
+        ].sort((a, b) => (b.absWeek ?? 0) - (a.absWeek ?? 0));
+        if (showcase.length === 0) return null;
+        return (
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div className="card-title">🎬 音乐录影带（MV） <span className="more">共 {showcase.length} 支 · 点击 <b>{fmtNum(showcase.reduce((t, m) => t + (m.views ?? 0), 0))}</b> 次{rel.kind === 'album' ? ' · 含专辑曲目预拍/补拍与同企划单曲 MV' : ''}</span></div>
+            <div className="grid g3" style={{ gap: 8 }}>
+              {showcase.map((m) => (
+                <div key={m.id} className="card flat" style={{ padding: '8px 10px', cursor: !m.isOwn && m.sourceRelId ? 'pointer' : 'default', borderLeft: `3px solid ${m.isLyric ? '#8b7a5b' : m.tier >= 3 ? '#b5442c' : '#2f6f68'}` }} title={!m.isOwn ? `来自同企划单曲《${m.fromTitle}》，点击打开该单曲页` : ''} onClick={() => { if (!m.isOwn && m.sourceRelId) useStore.getState().openWork(m.sourceRelId); }}>
+                  <div className="row wrap" style={{ gap: 5 }}>
+                    <b className="small">《{m.trackTitle}》</b>
+                    {m.isLyric ? <span className="chip" style={{ fontSize: 10 }}>歌词版先导</span> : <span className={`chip ${m.tier >= 3 ? 'red' : 'green'}`} style={{ fontSize: 10 }}>{mvTierDef(m.tier).name}</span>}
+                    {m.lead && !m.isLyric && <span className="chip gold" style={{ fontSize: 10 }}>主打 MV</span>}
+                    {!m.isOwn && <span className="chip blue" style={{ fontSize: 10 }}>单曲《{m.fromTitle}》</span>}
+                  </div>
+                  <div className="tiny muted" style={{ marginTop: 3 }}>风格：{m.style || '—'} · 质量 {m.quality} 分 · 点击 <b>{fmtNum(m.views ?? 0)}</b></div>
+                  <div className="tiny muted">{m.year} 年{m.week ? `第 ${m.week} 周` : ''}上线{m.note ? ` · ${m.note}` : ''}</div>
+                </div>
+              ))}
+            </div>
+            {rel.kind === 'album' && <div className="tiny muted" style={{ marginTop: 6 }}>还没有 MV 的曲目可在下方「🛠️ 发行与操作 → 🎬 MV 制作」里选歌、选风格与预算档位补拍；未发行前可在筹备向导里预拍。</div>}
+          </div>
+        );
+      })()}
         {(() => {
           const proj = s.projects.find((p) => p.id === rel.projectId);
           const tracks = proj?.tracks ?? [];
@@ -293,15 +326,21 @@ export function WorkPage() {
             if (rows.length <= 1) return <div className="empty">数据不足：推进周并配合宣传投放后这里会出现名次、销量、收入与利润的详细走势图。</div>;
             return (
               <>
-                <div className="section-label" style={{ marginTop: 2 }}>🏆 榜单名次走势（越靠上名次越高 · 叠加作品热度）</div>
+                <div className="section-label" style={{ marginTop: 2 }}>🏆 榜单名次走势（越靠上名次越高 · 1 名在最上方）</div>
+                {hasPos ? (
+                  <TrendChart
+                    labels={labels} height={140} invertY yMinZero={false} weeksOnChart={rel.weeksOnChart} onOpen={() => setWeeklyOpen(true)}
+                    series={[{ name: isSingle ? 'Hot 100 名次' : '专辑榜名次', color: '#b5442c', values: posVals, rank: true, fmt: (v) => `#${Math.round(v)}` }]}
+                    valueFmt={(v) => `#${Math.round(v)}`} rightFmt={(v) => `#${Math.round(v)}`}
+                    emptyText="尚未上榜：推进周并配合宣传投放后这里会出现名次曲线。"
+                  />
+                ) : <div className="tiny muted" style={{ marginBottom: 8 }}>尚未上榜：推进周并配合宣传投放后这里会出现名次曲线（下方可先看作品热度走势）。</div>}
+                <div className="section-label">🔥 作品热度走势（越靠上越热 · 0–100 分）</div>
                 <TrendChart
-                  labels={labels} height={152} invertY yMinZero={false} weeksOnChart={rel.weeksOnChart} onOpen={() => setWeeklyOpen(true)}
-                  series={hasPos ? [
-                    { name: isSingle ? 'Hot 100 名次' : '专辑榜名次', color: '#b5442c', values: posVals, rank: true, fmt: (v) => `#${Math.round(v)}` },
-                    { name: '作品热度', color: '#c08a2e', values: heatVals, dashed: true, fmt: (v) => `${Math.round(v)}/100` },
-                  ] : [{ name: '作品热度', color: '#c08a2e', values: heatVals, area: true, fmt: (v) => `${Math.round(v)}/100` }]}
-                  valueFmt={hasPos ? (v) => `#${Math.round(v)}` : (v) => `${Math.round(v)}`} rightFmt={(v) => `${Math.round(v)}`}
-                  emptyText="尚未上榜：推进周并配合宣传投放后这里会出现名次曲线（也可查看作品热度走势）。"
+                  labels={labels} height={120} onOpen={() => setWeeklyOpen(true)}
+                  series={[{ name: '作品热度', color: '#c08a2e', values: heatVals, area: true, fmt: (v) => `${Math.round(v)}/100` }]}
+                  valueFmt={(v) => `${Math.round(v)}`} rightFmt={(v) => `${Math.round(v)}`}
+                  emptyText="尚未有热度记录。"
                 />
                 <div className="section-label">📀 周销量与流媒体</div>
                 <TrendChart
@@ -450,7 +489,7 @@ export function WorkPage() {
               {honors.allTime ? <span className="chip gold">🏛️ 历史总榜 第 {honors.allTime.rank} 名 / 共 {honors.allTime.total} 首（{fmtNum(honors.allTime.entry.totalPoints)} 分 · 1958 前单曲不计入）</span> : <span className="tiny muted">尚未进入历史总榜（1958 年前单曲不计入历史总榜）。</span>}
             </>
           )}
-          {!isSingle && <div className="tiny muted" style={{ marginTop: 8 }}>专辑榜按你的口径只展示销量与榜单、乐评、成本收入盈利与认证；奖项/收听/MV/电台不在专辑页单列。</div>}
+          {!isSingle && <div className="tiny muted" style={{ marginTop: 8 }}>专辑页展示：销量与榜单、乐评与荣誉、曲目列表、MV、成本收入盈利与认证；奖项/收听/电台明细不在此页单列。</div>}
         </div>
       </div>
       )}

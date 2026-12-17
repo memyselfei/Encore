@@ -120,7 +120,7 @@ export function DashboardPage() {
         <div className="card-title" style={{ marginBottom: 8 }}>🧭 功能导航 <span className="more">不知道做什么时，从这里直达</span></div>
         <div className="grid g4" style={{ gap: 8 }}>
           {([
-            ['studio', '🎛️ 制作企划', '录制单曲 / EP / 专辑 / 现场专辑 / 混音专辑，发精选集与合辑'],
+            ['studio', '🎛️ 制作企划', '录制单曲 / EP / 专辑 / 混音专辑（重混旧歌），管理曲库、发精选集与合辑；现场专辑请到巡演录制场制作'],
             ['releases', '💿 发行与打单', '全部作品档案：发售方案、宣传投放、特别企划、每周点数与情况'],
             ['charts', '🏆 榜单中心', 'Billboard 风格 Hot 100 / 200、实时年榜、多市场榜、历史周榜回看'],
             ['japan', '🗾 日本企划', '日本专属：卖气、连发企划排期、限定组合与精选'],

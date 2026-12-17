@@ -5,21 +5,14 @@
  * - 混音专辑（独立品类，进专辑榜）
  * - 影像作品：巡演现场 DVD（必须由真实巡演的选定录制场衍生，质量看那一晚的逐场记录 + 影像档位 + 附加内容）与独立影像作品（MV 合集 / 纪录片）
  */
-import type { BonusTrack, CoverArt, GameState, MvPlan, Release } from './types';
+import type { BonusTrack, CoverArt, GameState, MvPlan, Release, Track, TrackMv } from './types';
+import { MV_TIERS, MV_STYLES, mvTierDef } from './mvdata';
+export { MV_TIERS, MV_STYLES, mvTierDef };
 import { clamp, type Rng } from './rng';
 import { dollarScale, refsFor } from './eras';
 import { effectiveStats } from './conditions';
 import { findArtistById, findProjectById, news, baseRelease } from './releases';
 
-export interface MvTierDef { tier: 0 | 1 | 2 | 3 | 4; name: string; costBase: number; desc: string; }
-export const MV_TIERS: MvTierDef[] = [
-  { tier: 0, name: '无 MV', costBase: 0, desc: '不拍 MV，纯靠歌与宣发。' },
-  { tier: 1, name: '低预算 DIY', costBase: 1500, desc: '手持/单场景自导自演：便宜，点击与话题有限。' },
-  { tier: 2, name: '标准 MV', costBase: 12000, desc: '专业团队单日拍摄 + 后期调色：主流打单标配。' },
-  { tier: 3, name: '高预算 MV', costBase: 60000, desc: '名导 + 多场景剧情 + 特效：点击与话题显著拉升。' },
-  { tier: 4, name: '顶级大片 MV', costBase: 260000, desc: '电影级制作、国际取景与明星客串：全平台屠榜级事件——也需要艺人的唱功与状态兑现期待。' },
-];
-export const MV_STYLES = ['剧情电影感', '舞蹈编舞', '演唱会/现场', '复古胶片', '赛博视觉', '青春校园', '街头说唱', '唯美文艺'];
 
 export interface DvdTierDef { tier: number; name: string; costBase: number; qualityBonus: number; desc: string; }
 export const DVD_TIERS: DvdTierDef[] = [
@@ -36,10 +29,6 @@ export const DVD_EXTRAS: { id: string; name: string; bonus: number; costBase: nu
 
 function randCover(rng: Rng): CoverArt {
   return { palette: rng.int(0, 15), pattern: rng.int(0, 11), font: rng.int(0, 3), shape: rng.int(0, 3) };
-}
-
-export function mvTierDef(tier: number): MvTierDef {
-  return MV_TIERS[clamp(Math.round(tier), 0, 4)];
 }
 
 /** 某档位 MV 的基础点击量（首周估算） */
@@ -75,6 +64,11 @@ export function releaseLyricVideo(d: GameState, rng: Rng, releaseId: string, lyr
   plan.lyricReleased = true; plan.lyricAbsWeek = d.date.absWeek; plan.lyricTier = tier; plan.lyricQuality = Math.round(quality);
   plan.hype = Math.round(clamp(18 + tier * 9 + (quality - 45) * 0.45 + (artist.buzz ?? 25) * 0.12, 10, 78));
   plan.lyricViews = Math.round(mvBaseViews(d.date.year, artist.fame, hook, tier) * 0.55);
+  (rel.mvList ??= []).push({
+    id: `mv${d.seq++}`, trackId: rel.trackIds[0], trackTitle: rel.title, style: '歌词版先导', tier, quality: Math.round(quality),
+    cost, views: plan.lyricViews, absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, isLyric: true,
+    note: `歌词版先导（${tier} 档）· 期待值 ${plan.hype}/100`,
+  });
   plan.budgetSpent = (plan.budgetSpent ?? 0) + cost;
   rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + plan.lyricViews;
   rel.heat = clamp(rel.heat + 2.5 + tier, 0, 100);
@@ -144,6 +138,12 @@ export function releaseOfficialMv(d: GameState, rng: Rng, releaseId: string, mvT
   plan.hypePaidOff = hypeResult;
   const views = Math.round(mvBaseViews(d.date.year, artist.fame, hook, tier) * paidMult * (0.85 + quality / 300));
   plan.views = (plan.views ?? 0) + views;
+  (rel.mvList ??= []).filter((m) => m.lead).forEach((m) => { m.lead = false; });
+  (rel.mvList ??= []).push({
+    id: `mv${d.seq++}`, trackId: rel.trackIds[0], trackTitle: rel.title, style: styleName, tier, quality: Math.round(quality),
+    cost, views, absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, lead: true,
+    note: hypeResult === 'paid' ? '先导歌词版期待值兑现，MV 引爆全网' : hypeResult === 'backlash' ? '期待值反噬：口碑受挫' : '正式 MV 上线',
+  });
   rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + views;
   rel.heat = clamp(rel.heat + (hypeResult === 'backlash' ? 0 : 1.5 + tier * 1.4 * paidMult), 0, 100);
   if (hypeResult !== 'backlash') {
@@ -153,6 +153,79 @@ export function releaseOfficialMv(d: GameState, rng: Rng, releaseId: string, mvT
   }
   rel.campaign.levels.mv = Math.max(rel.campaign.levels.mv ?? 0, Math.min(3, tier)) as 0 | 1 | 2 | 3;
   return { ok: true, message: `正式 MV 已上线（${td.name} · ${styleName} · 质量 ${Math.round(quality)}），新增点击约 ${views.toLocaleString()}。${note ? note + '。' : ''}` };
+}
+
+/* ------------------------------- 通用曲目 MV（专辑曲目预拍 / 发行后补拍） ------------------------------- */
+
+/** 预拍 MV 计划的总制作费（发行向导里结算；实际 MV 在发行当周上线） */
+export function plannedMvTotalCost(planned: { tier: number }[], year: number): number {
+  const scale = dollarScale(year);
+  return planned.reduce((t, p) => t + Math.round(mvTierDef(p.tier).costBase * scale), 0);
+}
+
+/** 内部：为某曲目生成一支 MV（扣费由调用方处理） */
+function addTrackMv(d: GameState, rng: Rng, rel: Release, artist: ReturnType<typeof findArtistById> & object, track: Track, tierRaw: number, styleRaw: string | undefined, cost: number, label: string): TrackMv {
+  const tier = clamp(Math.round(tierRaw), 1, 4) as 1 | 2 | 3 | 4;
+  const td = mvTierDef(tier);
+  const styleName = styleRaw && MV_STYLES.includes(styleRaw) ? styleRaw : MV_STYLES[rng.int(0, MV_STYLES.length - 1)];
+  const st = effectiveStats(artist);
+  const quality = clamp(30 + tier * 9 + track.hook * 0.24 + st.stage * 0.08 + st.vocal * 0.08 + rng.range(-6, 6) + (rel.launched ? 0 : 2), 20, 98);
+  const views = Math.round(mvBaseViews(d.date.year, artist.fame, track.hook, tier) * (0.85 + quality / 300));
+  const entry: TrackMv = {
+    id: `mv${d.seq++}`, trackId: track.id, trackTitle: track.title, style: styleName, tier, quality: Math.round(quality), cost, views,
+    absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, lead: false,
+    note: `${label}：${td.name} · ${styleName}`,
+  };
+  (rel.mvList ??= []).push(entry);
+  rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + views;
+  rel.heat = clamp((rel.heat ?? 20) + 1.5 + tier * 1.3, 0, 100);
+  const wk = 3 + Math.min(3, tier);
+  rel.viralBoost = { weeksLeft: wk, streamMult: 1.03 + tier * 0.06, heatBoost: tier * 0.75, label: `${label}：${styleName}` };
+  rel.salesBoost = { weeksLeft: 3, mult: 1.035 + tier * 0.026, label: 'MV 带动' };
+  rel.campaign.levels.mv = Math.max(rel.campaign.levels.mv ?? 0, Math.min(3, tier)) as 0 | 1 | 2 | 3;
+  return entry;
+}
+
+/** 发行时结算预拍 MV（费用已在发行向导里支付）：在发行当周上线并立即带动热度与首周销量 */
+export function applyPlannedMvsOnLaunch(d: GameState, rng: Rng, rel: Release): void {
+  if (!rel.plannedMvs?.length || rel.category === 'dvd') return;
+  const artist = findArtistById(d, rel.artistId);
+  const proj = findProjectById(d, rel.projectId);
+  if (!artist || !proj) return;
+  const lines: string[] = [];
+  for (const pm of rel.plannedMvs) {
+    const track = proj.tracks.find((t) => t.id === pm.trackId);
+    if (!track) continue;
+    if ((rel.mvList ?? []).some((m) => m.trackId === pm.trackId && !m.isLyric)) continue;
+    const mv = addTrackMv(d, rng, rel, artist, track, pm.tier, pm.style, Math.round(mvTierDef(pm.tier).costBase * dollarScale(d.date.year)), '预拍 MV');
+    lines.push(`《${track.title}》「${mv.style}」（${mvTierDef(mv.tier).name}）`);
+  }
+  if (lines.length) {
+    news(d, `🎬 ${artist.name}《${rel.title}》同步上线 ${lines.length} 支 MV`, 'good', `${lines.join('、')} 随作品发行同步首播：MV 点击与热度为发行周加码，后续数周继续带动流媒体与销量。`, 'player', '🎬');
+  }
+}
+
+/** 专辑曲目 MV 拍摄 / 补拍（发行后随时可拍，可选曲目、风格与预算档位） */
+export function shootTrackMv(d: GameState, rng: Rng, releaseId: string, trackId: string, mvTier: number, style?: string): { ok: boolean; error?: string; message?: string; mv?: TrackMv } {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到作品' };
+  if (!rel.launched) return { ok: false, error: '作品尚未正式发行（发行前预拍请在发行向导里勾选）' };
+  if (rel.category === 'dvd') return { ok: false, error: '影像作品没有 MV' };
+  if (rel.kind === 'single') return { ok: false, error: '单曲请到「MV 路线」发布歌词版先导与正式 MV' };
+  const proj = findProjectById(d, rel.projectId);
+  const track = proj?.tracks.find((t) => t.id === trackId);
+  if (!proj || !track) return { ok: false, error: '找不到要拍 MV 的曲目（精选集/合集没有单曲 MV）' };
+  if ((rel.mvList ?? []).some((m) => m.trackId === trackId && !m.isLyric)) return { ok: false, error: `《${track.title}》已经拍过 MV 了（想换可换别的曲目补拍）` };
+  const artist = findArtistById(d, rel.artistId);
+  if (!artist) return { ok: false, error: '找不到艺人' };
+  const tier = clamp(Math.round(mvTier), 1, 4) as 1 | 2 | 3 | 4;
+  const td = mvTierDef(tier);
+  const cost = Math.round(td.costBase * dollarScale(d.date.year));
+  if (d.label.cash < cost) return { ok: false, error: `现金不足：${td.name} 需要 $${cost.toLocaleString()}` };
+  d.label.cash -= cost; d.label.totalCosts += cost; rel.totalCost += cost;
+  const mv = addTrackMv(d, rng, rel, artist, track, tier, style, cost, '补拍 MV');
+  news(d, `🎬 ${artist.name}《${rel.title}》曲目《${track.title}》MV 上线`, 'good', `「${mv.style}」（${td.name}，花费 $${cost.toLocaleString()}）正式上线：新增点击约 ${mv.views.toLocaleString()}，质量 ${mv.quality} 分——热度与流媒体/销量获得数周拉升。`, 'player', '🎬');
+  return { ok: true, message: `《${track.title}》MV 已上线（${td.name} · ${mv.style} · 质量 ${mv.quality}），新增点击约 ${mv.views.toLocaleString()}。`, mv };
 }
 
 /* ------------------------------- Remaster 重制版（并入原版） ------------------------------- */
@@ -319,6 +392,10 @@ export function releaseVideoWork(d: GameState, rng: Rng, artistId: string, vtype
   const year = d.date.year;
   if (year < 1985) return { ok: false, error: '音乐影像作品市场要到 1985 年（VHS/LD 普及）后才成气候' };
   if (vtype === 'live_film' && (artist.history.toursCompleted ?? 0) < 1) return { ok: false, error: '现场精选需要至少完成过 1 轮巡演' };
+  if (vtype === 'mv_collection') {
+    const mvCount = d.releases.filter((r) => r.artistId === artistId).reduce((t, r) => t + (r.mvList ?? []).filter((m) => !m.isLyric).length + (r.mvPlan?.officialReleased && !(r.mvList ?? []).some((m) => !m.isLyric && m.trackId === r.trackIds[0]) ? 1 : 0), 0);
+    if (mvCount < 2) return { ok: false, error: `MV 合集至少需要有 2 支已上线的 MV（当前 ${mvCount} 支）：先给单曲/专辑曲目拍 MV 再来做合集` };
+  }
   const tier = clamp(Math.round(opts.tier ?? 2), 1, 3);
   const td = DVD_TIERS.find((x) => x.tier === tier)!;
   const extras = Array.from(new Set(opts.extras ?? [])).filter((id) => DVD_EXTRAS.some((e) => e.id === id));

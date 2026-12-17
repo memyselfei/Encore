@@ -19,6 +19,7 @@ import {
   computeUpfrontCost, createProject, defaultTrackCount, estimateQuality, finalizeProject, imprintMatch, imprintNameOf, makeProducers, pickLeadTrack,
   producerFee, projectWeeks, unsingledTracks, type CreateProjectParams,
 } from './projects';
+import { makeSongwriters, ensureSongwriters } from './credits';
 import {
   applyAwardEffects, buildDecadeArchive, buildYearArchive, checkReinventionOnRelease, computeWeeklyCharts,
 } from './charts';
@@ -131,6 +132,7 @@ export function newGame(opts: NewGameOptions): GameState {
   };
   const prng = stateRng(s);
   s.producers = makeProducers(s, prng);
+  s.songwriters = makeSongwriters(s, prng);
   s.staffCandidates = generateStaffCandidates(s, prng, 4);
   for (let i = 0; i < 5; i++) s.scoutPool.push(generateScoutCandidate(s, prng, { labelFame: s.label.fame }));
   initRivals(s, prng);
@@ -1163,6 +1165,7 @@ export function advanceWeek(state: GameState): GameState {
   // 11) 刷新星探市场、制作人、员工候选池
   refreshScoutPool(s, rng);
   if (absWeek >= s.producersRefreshAbsWeek) { s.producers = makeProducers(s, rng); s.producersRefreshAbsWeek = absWeek + 104; }
+  if (!s.songwriters || !s.songwriters.length) ensureSongwriters(s, rng);
   if (!s.staffCandidates.length || absWeek % 26 === 0) s.staffCandidates = generateStaffCandidates(s, rng, 4);
   // 清理过期存档数据（存档瘦身：周历史/在榜追踪/本地短评/企划备注）
   compactStateWeekly(s);

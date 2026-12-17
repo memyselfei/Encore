@@ -38,7 +38,7 @@ export function CompanyPage() {
     { id: 'grow', label: '扩张与营销', icon: '🤝', desc: '并购部 / 选秀 / 全品类折扣', tabs: [
       { id: 'ma', label: `并购部 (${s.acquisitions?.length ?? 0})` }, { id: 'idol', label: '选秀练习生' }, { id: 'discounts', label: '全品类折扣' },
     ] },
-    { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '制造外包 / 渠道与平台', tabs: [{ id: 'mfg', label: '制造外包' }, { id: 'channels', label: '渠道与平台' }] },
+    { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '全球制造网络 / 渠道与平台', tabs: [{ id: 'mfg', label: '全球制造网络' }, { id: 'channels', label: '渠道与平台' }] },
     { id: 'auto', label: '自动化', icon: '🤖', desc: '一键托管与各岗位自动化', tabs: [{ id: 'auto', label: '自动化与托管' }] },
   ];
   const curGroup = GROUPS.find((g) => g.id === group) ?? GROUPS[0];

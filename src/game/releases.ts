@@ -1,7 +1,7 @@
 /* 发行、宣传、每周销量/流媒体/电台模拟、单曲/专辑发行与特别版本 */
 import {
   Artist, BonusTrack, ChannelId, CompilationInfo, CoverArt, EditionType, FinanceReport, FormatId, GameState,
-  GenreId, PointsPart, Producer, Project, Release, ReleaseWeekRecord, SalesPlan, SpecialId, Track, WeekMetrics, WorldModifier,
+  GenreId, PlannedMv, PointsPart, Producer, Project, Release, ReleaseWeekRecord, SalesPlan, SpecialId, Track, WeekMetrics, WorldModifier,
 } from './types';
 import { Rng, clamp, evalCurve, round, sum } from './rng';
 import {
@@ -17,9 +17,11 @@ import { addFans, hasTrait, isTeenIdol, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
 import { imprintMatch, producerMatch, projectQualitySummary } from './projects';
 import { ensureProjectCredit } from './credits';
+import { applyPlannedMvsOnLaunch } from './releaseextras';
+import { MV_STYLES, mvTierDef } from './mvdata';
 import { genLocalReviews } from './revieweco';
 import { channelMults } from './channeldeals';
-import { pressingCap, initFirstPressing } from './pressing';
+import { pressingCap, initFirstPressing, initPlannedPressing, hasPhysicalStockFormats, clampReorderMult } from './pressing';
 import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
 import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChannels, type PlatformLine } from './channels';
 import { imprintHeadBonus } from './staff';
@@ -430,6 +432,44 @@ export interface ReleaseConfig {
   signedEdition?: boolean;
   limitedEdition?: boolean;
   overseasRegions?: string[]; // 海外发行地区 id 列表（缺省 = 全部海外；[] = 仅美国本土）
+  initialPressingQty?: number; // 自定首批压片量（需有实体格式；0/缺省 = 首周按需求自动备货）
+  reorderMult?: number;        // 自动补货倍数（目标库存 = 周需求 EMA × 倍数）
+  prepWeeks?: number;          // 提前攒货周数（发行前用工厂产能预生产首批量）
+  plannedMvs?: PlannedMv[];    // 专辑预拍 MV 计划（随发行上线）
+}
+
+function normalizePlannedMvs(project: Project, cfg: ReleaseConfig): PlannedMv[] {
+  const out = new Map<string, PlannedMv>();
+  for (const pm of cfg.plannedMvs ?? []) {
+    if (!pm || !(pm.tier >= 1 && pm.tier <= 4)) continue;
+    if (!project.tracks.some((t) => t.id === pm.trackId)) continue;
+    if (out.has(pm.trackId)) continue;
+    out.set(pm.trackId, { trackId: pm.trackId, tier: Math.max(1, Math.min(4, Math.round(pm.tier))), style: MV_STYLES.includes(pm.style) ? pm.style : MV_STYLES[0] });
+  }
+  return [...out.values()].slice(0, 8);
+}
+function plannedMvsCost(s: GameState, list: PlannedMv[]): number {
+  const scale = dollarScale(s.date.year);
+  return list.reduce((t, pm) => t + Math.round(mvTierDef(pm.tier).costBase * scale), 0);
+}
+function applyPlannedMvsConfig(s: GameState, rel: Release, list: PlannedMv[], cost: number): void {
+  if (!list.length) return;
+  if (cost > 0) { s.label.cash -= cost; s.label.totalCosts += cost; rel.totalCost += cost; }
+  rel.plannedMvs = list;
+}
+
+function applyPressingPlan(s: GameState, rel: Release, cfg: ReleaseConfig): void {
+  const prep = cfg.prepWeeks != null ? Math.max(0, Math.min(8, Math.round(cfg.prepWeeks))) : 0;
+  if (prep > 0) { rel.prepWeeks = prep; rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep; }
+  const rm = clampReorderMult(cfg.reorderMult);
+  if (rm != null) rel.reorderMult = rm;
+  if (cfg.initialPressingQty && cfg.initialPressingQty > 0 && hasPhysicalStockFormats(rel)) {
+    rel.initialPressingQty = Math.round(Math.max(50, Math.min(5_000_000, cfg.initialPressingQty)) / 50) * 50;
+    initPlannedPressing(s, rel, rel.initialPressingQty);
+    // 自定首批量：无论是否额外提前，都至少留出备货周（创建当周开始按周产能入库），备货完成后再正式发行
+    rel.prepWeeks = prep;
+    rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep;
+  }
 }
 
 /** 当前是否正在巡演（排练已开始或演出中），避免循环依赖 tours.ts */
@@ -539,6 +579,9 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const cover = cfg.cover ?? { ...project.cover, palette: (project.cover.palette + (singleRole === 'pre' ? 3 : 7)) % 16 };
   const isHoliday = !!THEME_MAP[project.theme]?.holiday;
+  const singlePlanned = normalizePlannedMvs({ ...project, tracks: [track] } as Project, cfg);
+  const singleMvCost = plannedMvsCost(s, singlePlanned);
+  if (singleMvCost > 0 && s.label.cash < singleMvCost) return { ok: false, error: `现金不足：预拍 MV 需要 $${singleMvCost.toLocaleString()}` };
   const rel = baseRelease(s, 'single', {
     artistId: artist.id, projectId: project.id, trackIds: [track.id], title: track.title, genre: track.genre ?? project.genre,
     formats, prices, streaming, salesPlan, onSale, limited: salesPlan === 'wide' ? !!cfg.limited : false,
@@ -549,6 +592,8 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
     crossPromo: undefined,
   });
+  applyPressingPlan(s, rel, cfg);
+  applyPlannedMvsConfig(s, rel, singlePlanned, singleMvCost);
   if (singleRole === 'pre') project.preSinglesReleased += 1;
   track.singleReleaseId = rel.id;
   if (project.type === 'single') project.status = 'released';
@@ -570,6 +615,9 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   const formats = cfg.formats ?? defaultFormats(s, 'album', year);
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const streaming = cfg.streaming ?? true;
+  const plannedMvs = normalizePlannedMvs(project, cfg);
+  const mvCost = plannedMvsCost(s, plannedMvs);
+  if (mvCost > 0 && s.label.cash < mvCost) return { ok: false, error: `现金不足：预拍 ${plannedMvs.length} 支 MV 需要 $${mvCost.toLocaleString()}` };
   const rel = baseRelease(s, 'album', {
     artistId: artist.id, projectId: project.id, trackIds: project.tracks.map((t) => t.id), title: project.title, genre: project.genre,
     formats, prices, streaming, onSale: true, salesPlan: 'wide', cover: cfg.cover ?? project.cover,
@@ -582,6 +630,8 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
     crossPromo: cfg.crossPromo,
   });
+  applyPressingPlan(s, rel, cfg);
+  applyPlannedMvsConfig(s, rel, plannedMvs, mvCost);
   project.releaseId = rel.id;
   project.status = 'released';
   s.releases.push(rel);
@@ -693,6 +743,8 @@ export interface CompilationTrackChoice {
   hook: number;
   durationSec: number;
   peak?: number | null;
+  genre?: GenreId;
+  fromVault?: boolean; // 来自艺人曲库（未采用歌曲）
 }
 
 export function releasedTracksForArtist(s: GameState, artistId: string): CompilationTrackChoice[] {
@@ -710,12 +762,20 @@ export function releasedTracksForArtist(s: GameState, artistId: string): Compila
   return out;
 }
 
+export function vaultTracksForArtist(s: GameState, artistId: string): CompilationTrackChoice[] {
+  const artist = findArtistById(s, artistId);
+  return (s.songVault ?? []).filter((v) => v.artistId === artistId).map((v) => ({
+    projectId: 'vault', trackId: v.id, title: v.title, artistId, artistName: artist?.name ?? '',
+    quality: v.quality, hook: v.hook, durationSec: v.durationSec, peak: null, genre: v.genre, fromVault: true,
+  }));
+}
+
 export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boolean; reason?: string; cost?: number; tracks?: CompilationTrackChoice[] } {
   const artist = s.artists.find((a) => a.id === artistId);
   if (!artist) return { ok: false, reason: '找不到艺人' };
   if (artist.contract.type === 'management') return { ok: false, reason: '经纪约艺人没有唱片发行权' };
-  const tracks = releasedTracksForArtist(s, artistId);
-  if (tracks.length < 8) return { ok: false, reason: `已发行曲目不足 8 首（目前 ${tracks.length} 首），还不能出精选集` };
+  const tracks = [...releasedTracksForArtist(s, artistId), ...vaultTracksForArtist(s, artistId)];
+  if (tracks.length < 8) return { ok: false, reason: `已发行与曲库可用曲目不足 8 首（目前 ${tracks.length} 首），还不能出精选集` };
   const last = s.releases.find((r) => r.artistId === artistId && r.compilation?.kind === 'greatest');
   if (last && s.date.absWeek - last.releaseAbsWeek < 260) return { ok: false, reason: `距离上一张精选集《${last.title}》不足 5 年（还需 ${Math.ceil((260 - (s.date.absWeek - last.releaseAbsWeek)) / 52)} 年）` };
   const scale = dollarScale(s.date.year);
@@ -723,14 +783,14 @@ export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boo
 }
 
 export function canCreateLabelComp(s: GameState): { ok: boolean; reason?: string; cost?: number; tracks?: CompilationTrackChoice[] } {
-  const withTracks = s.artists.filter((a) => a.contract.type !== 'management' && releasedTracksForArtist(s, a.id).length > 0);
-  if (withTracks.length < 2) return { ok: false, reason: '至少需要 2 位有已发行作品的旗下艺人' };
+  const withTracks = s.artists.filter((a) => a.contract.type !== 'management' && (releasedTracksForArtist(s, a.id).length + vaultTracksForArtist(s, a.id).length) > 0);
+  if (withTracks.length < 2) return { ok: false, reason: '至少需要 2 位有已发行作品或曲库曲目的旗下艺人' };
   const last = s.releases.find((r) => r.compilation?.kind === 'label');
   const lastArtist = last ? findArtistById(s, last.artistId) : undefined;
   if (last && s.date.absWeek - last.releaseAbsWeek < 104) return { ok: false, reason: `厂牌合集每两年最多发行一张（距离上一张《${last.title}》还需 ${Math.ceil((104 - (s.date.absWeek - last.releaseAbsWeek)) / 52 * 12)} 个月）` };
   void lastArtist;
   const all: CompilationTrackChoice[] = [];
-  for (const a of withTracks) all.push(...releasedTracksForArtist(s, a.id));
+  for (const a of withTracks) all.push(...releasedTracksForArtist(s, a.id), ...vaultTracksForArtist(s, a.id));
   const scale = dollarScale(s.date.year);
   return { ok: true, cost: Math.round(14000 * scale / 500) * 500, tracks: all };
 }
@@ -755,7 +815,7 @@ export function createCompilationRelease(
     const pool = chk.tracks ?? [];
     const sel = picks.map((p) => pool.find((t) => t.projectId === p.projectId && t.trackId === p.trackId)).filter(Boolean) as CompilationTrackChoice[];
     const artist = s.artists.find((a) => a.id === artistId)!;
-    const origGenre = s.projects.find((p) => p.id === picks[0].projectId)?.genre ?? artist.genre;
+    const origGenre = sel[0]?.genre ?? s.projects.find((p) => p.id === picks[0].projectId)?.genre ?? artist.genre;
     genre = origGenre;
     info = {
       kind: 'greatest', artistIds: [artist.id], artistNames: [artist.name], trackTitles: sel.map((t) => t.title),
@@ -796,7 +856,7 @@ export function createCompilationRelease(
   const artistIds = Array.from(new Set(sel.map((t) => t.artistId)));
   if (artistIds.length < 2) return { ok: false, error: '厂牌合集需要至少 2 位不同艺人的曲目' };
   const names = artistIds.map((id) => findArtistById(s, id)?.name ?? '').filter(Boolean);
-  genre = s.projects.find((p) => p.id === picks[0].projectId)?.genre ?? 'pop';
+  genre = sel[0]?.genre ?? s.projects.find((p) => p.id === picks[0].projectId)?.genre ?? 'pop';
   info = {
     kind: 'label', artistIds, artistNames: names, trackTitles: sel.map((t) => t.title),
     avgQuality: clamp(round(sel.reduce((t, x) => t + x.quality, 0) / sel.length + 1), 10, 99),
@@ -943,8 +1003,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const artist = findArtistById(s, release.artistId);
   if (!artist) return;
   if (release.releaseAbsWeek > absWeek) return;
-  if (!release.launched) launchRelease(s, release, ctx);
-  else release.weeksSinceRelease += 1;
+  if (!release.launched) {
+    if (release.scheduledLaunchAbsWeek && absWeek < release.scheduledLaunchAbsWeek) return; // 提前攒货：备货中，尚未正式发行
+    launchRelease(s, release, ctx);
+  } else release.weeksSinceRelease += 1;
 
   const project = findProjectById(s, release.projectId);
   const comp = release.compilation;
@@ -1173,7 +1235,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const launchAdj = wk === 0 ? (hasTrait(artist, 'slowburn') ? 0.9 : 1.05) : 1;
     // 同企划打单曲为专辑引流：专辑越卖越受益（打单最终目的是促进专辑销量）
     const singlePromoLift = release.compilation || release.category === 'dvd' ? 0 : albumSinglePromoLift(s, release, absWeek);
-    pureSalesBase = refs.album * 0.5 * Math.pow(compFameIdx, 0.9) * Math.pow(compFanIdx, 0.85) * Math.pow(qualityIdx, 0.8) * heatIdx * Math.pow(appealIdx, 0.45)
+    // r29 现实校准：专辑是唱片公司的收入主力（单曲可以为打单让路，但专辑首周/长尾应付得起一线体量）
+    const albumHeatIdx = 0.42 + 0.58 * clamp(release.heat, 0, 100) / 100;
+    pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.82) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36)
       * (1 + singlePromoLift)
       * decay * funnelFactor * preBoost * genreF * affIdx * imprintB * baseMult * edSales * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift
       * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.3) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07);
@@ -1736,6 +1800,9 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   } else if (artist.japanBaiqi == null) {
     artist.japanBaiqi = 20;
   }
+  // 预拍 MV 随发行同步上线（发行向导已付费）：首播热度、点击与后续数周流媒体/销量加成
+  if (release.plannedMvs?.length) applyPlannedMvsOnLaunch(s, ctx.rng, release);
+
   // 打单带动：先行单曲为专辑蓄水（funnel/preHype）；后续单曲让已发行专辑回温、销量上扬
   if (project && release.kind === 'single' && !release.editionType) {
     if (release.singleRole === 'pre') {

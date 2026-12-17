@@ -8,19 +8,43 @@ import { randomLook } from './avatar';
 import { news } from './releases';
 import { roleStaff } from './roles';
 
-/* ------------------------------- 外包代工制造 + 体量议价 ------------------------------- */
+/* ------------------------------- 全球制造网络 + 体量议价（r29 现实校准） -------------------------------
+ * 制造不是「美国一家小厂」，而是覆盖全球主要唱片市场的代工网络：美国、英国、欧洲大陆、日本、韩国、拉美、澳新。
+ * 每个厂区每周都有实体产能（单曲 / 黑胶 / CD / 磁带 / 专辑 / DVD 共用同一条产线）。
+ * 例：1 级「小型压片厂协议」美国厂区 20 万张/周、英国厂区 10 万张/周，7 个厂区加总约 59 万张/周；
+ * 所有在产作品（含发行前提前攒货的预订单）共用这张全球网络，按在途量比例公平分配每周交付。
+ */
+export type MfgRegionId = 'us' | 'uk' | 'eu' | 'jp' | 'kr' | 'latam' | 'anz';
+export const MFG_REGIONS: { id: MfgRegionId; name: string; flag: string }[] = [
+  { id: 'us', name: '美国', flag: '🇺🇸' }, { id: 'uk', name: '英国', flag: '🇬🇧' }, { id: 'eu', name: '欧洲大陆', flag: '🇪🇺' },
+  { id: 'jp', name: '日本', flag: '🇯🇵' }, { id: 'kr', name: '韩国', flag: '🇰🇷' }, { id: 'latam', name: '拉美', flag: '🌎' }, { id: 'anz', name: '澳新', flag: '🌏' },
+];
 
 export interface MfgLevelDef {
-  level: number; name: string; unitCostMult: number; setupBase: number; upgradeCostBase: number; minUnits: number; desc: string;
+  level: number; name: string; unitCostMult: number; setupBase: number; upgradeCostBase: number; minUnits: number;
+  capacity: Record<MfgRegionId, number>; // 各厂区每周实体产能（张/周，所有实体品类共用）
+  desc: string;
 }
 
 export const MFG_LEVELS: MfgLevelDef[] = [
-  { level: 0, name: '独立小作坊', unitCostMult: 1.0, setupBase: 650, upgradeCostBase: 18000, minUnits: 0, desc: '零散外包压片：没有议价能力，单价最高、开机费最贵。' },
-  { level: 1, name: '小型压片厂协议', unitCostMult: 0.94, setupBase: 520, upgradeCostBase: 70000, minUnits: 0, desc: '签下长期代工协议：单价 -6%、开机费降低。' },
-  { level: 2, name: '区域代工厂长约', unitCostMult: 0.88, setupBase: 430, upgradeCostBase: 200000, minUnits: 200000, desc: '区域代工厂长约：单价 -12%，优先排产。' },
-  { level: 3, name: '全国代工协议', unitCostMult: 0.83, setupBase: 360, upgradeCostBase: 600000, minUnits: 1000000, desc: '全国性代工网络：单价 -17%，多厂调度。' },
-  { level: 4, name: '自有产线 / 战略合作', unitCostMult: 0.78, setupBase: 290, upgradeCostBase: 1600000, minUnits: 3500000, desc: '自有压片产线与战略合作：单价 -22%，开机费大减。' },
-  { level: 5, name: '全球供应链巨头', unitCostMult: 0.73, setupBase: 230, upgradeCostBase: 4500000, minUnits: 9000000, desc: '全球供应链巨头：单价 -27%、开机费最低，黑胶/彩胶/礼盒多品类通吃。' },
+  { level: 0, name: '独立小作坊', unitCostMult: 1.0, setupBase: 350, upgradeCostBase: 0, minUnits: 0,
+    capacity: { us: 60000, uk: 30000, eu: 36000, jp: 24000, kr: 12000, latam: 8000, anz: 5000 },
+    desc: '零散外包给各地社区压片小工坊：全球合计约 17.5 万张/周（月产约 70 万张），适合中小量发行；大爆款请提前攒货或升级体量。' },
+  { level: 1, name: '小型压片厂协议', unitCostMult: 0.93, setupBase: 300, upgradeCostBase: 25000, minUnits: 0,
+    capacity: { us: 200000, uk: 100000, eu: 120000, jp: 80000, kr: 40000, latam: 30000, anz: 20000 },
+    desc: '与各国小型压片厂签下长期协议：美国厂区 20 万张/周、英国 10 万张/周，全球合计约 59 万张/周；单价 -7%、开机费降低。' },
+  { level: 2, name: '区域代工厂长约', unitCostMult: 0.87, setupBase: 250, upgradeCostBase: 80000, minUnits: 200000,
+    capacity: { us: 500000, uk: 250000, eu: 300000, jp: 200000, kr: 100000, latam: 75000, anz: 50000 },
+    desc: '各大区代工厂长约：全球合计约 147.5 万张/周，美/英/欧/日优先排产；单价 -13%。' },
+  { level: 3, name: '全国代工网络', unitCostMult: 0.82, setupBase: 200, upgradeCostBase: 240000, minUnits: 600000,
+    capacity: { us: 1200000, uk: 600000, eu: 720000, jp: 480000, kr: 240000, latam: 180000, anz: 120000 },
+    desc: '国家级代工网络：全球合计约 354 万张/周，多厂调度；单价 -18%。' },
+  { level: 4, name: '自有产线 / 战略合作', unitCostMult: 0.77, setupBase: 150, upgradeCostBase: 650000, minUnits: 2000000,
+    capacity: { us: 3000000, uk: 1500000, eu: 1800000, jp: 1200000, kr: 600000, latam: 450000, anz: 300000 },
+    desc: '自有压片产线与战略合作：全球合计约 885 万张/周，单价 -23%，开机费大减。' },
+  { level: 5, name: '全球供应链巨头', unitCostMult: 0.72, setupBase: 110, upgradeCostBase: 1800000, minUnits: 6000000,
+    capacity: { us: 7000000, uk: 3500000, eu: 4200000, jp: 2800000, kr: 1400000, latam: 1050000, anz: 700000 },
+    desc: '全球供应链巨头：全球合计约 2,065 万张/周，单价 -28%、开机费最低，黑胶/彩胶/礼盒多品类通吃。' },
 ];
 
 export function mfgDef(s: GameState): MfgLevelDef {
@@ -33,7 +57,30 @@ export function mfgUnitCostMult(s: GameState): number {
   return mfgDef(s).unitCostMult * (1 - (supply?.skill ?? 0) * 0.015);
 }
 
-/** 每张作品开机/排产固定费用（按体量等级下降） */
+/** 某厂区每周实体产能（张）：体量等级产能 × 供应链总监排产协调加成（每星 +4%） */
+export function mfgRegionCapacity(s: GameState, region: MfgRegionId): number {
+  const supply = roleStaff(s, 'supply');
+  return Math.round(mfgDef(s).capacity[region] * (1 + (supply?.skill ?? 0) * 0.04));
+}
+
+/** 各厂区每周产能列表（UI 展示全球制造网络） */
+export function mfgRegionCapacities(s: GameState): { id: MfgRegionId; name: string; flag: string; weekly: number; monthly: number }[] {
+  return MFG_REGIONS.map((r) => { const weekly = mfgRegionCapacity(s, r.id); return { ...r, weekly, monthly: weekly * 4 }; });
+}
+
+/** 全球每周实体总产能（张）：各厂区产能加总 —— 所有实体作品的生产队列共用 */
+export function mfgWeeklyCapacity(s: GameState): number {
+  let total = 0;
+  for (const r of MFG_REGIONS) total += mfgRegionCapacity(s, r.id);
+  return total;
+}
+
+/** 每月产能估算（张，按 4 周） */
+export function mfgMonthlyCapacity(s: GameState): number {
+  return mfgWeeklyCapacity(s) * 4;
+}
+
+/** 每张作品开机/排产固定费用（按体量等级下降；首批与每次补产批次各收一次） */
 export function mfgSetupFee(s: GameState): number {
   return Math.round(mfgDef(s).setupBase * dollarScale(s.date.year));
 }
@@ -47,21 +94,21 @@ export function upgradeManufacturing(d: GameState): { ok: boolean; error?: strin
   if (d.label.cash < cost) return { ok: false, error: `现金不足：升级需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   d.mfgLevel = next.level;
-  news(d, `🏭 公司制造外包升级：${next.name}`, 'money', `投入 $${cost.toLocaleString()} 签下新的代工协议：实体代工单价倍率降至 ×${next.unitCostMult}（当前实际 ×${mfgUnitCostMult(d).toFixed(3)}），每张作品开机费降至 $${mfgSetupFee(d).toLocaleString()}。${next.desc}`, 'player', '🏭');
-  return { ok: true, message: `制造外包已升级为「${next.name}」：代工单价 ×${next.unitCostMult}、开机费 $${mfgSetupFee(d).toLocaleString()}。` };
+  news(d, `🏭 全球制造网络升级：${next.name}`, 'money', `投入 $${cost.toLocaleString()} 签下新的全球代工协议：全球周产能提升至 ${mfgWeeklyCapacity(d).toLocaleString()} 张（月产约 ${mfgMonthlyCapacity(d).toLocaleString()} 张；美国厂区 ${mfgRegionCapacity(d, 'us').toLocaleString()} 张/周、英国 ${mfgRegionCapacity(d, 'uk').toLocaleString()} 张/周），实体代工单价倍率降至 ×${next.unitCostMult}（当前实际 ×${mfgUnitCostMult(d).toFixed(3)}），每张作品开机费降至 $${mfgSetupFee(d).toLocaleString()}。${next.desc}`, 'player', '🏭');
+  return { ok: true, message: `制造网络已升级为「${next.name}」：全球周产能 ${mfgWeeklyCapacity(d).toLocaleString()} 张（美国 ${mfgRegionCapacity(d, 'us').toLocaleString()} / 英国 ${mfgRegionCapacity(d, 'uk').toLocaleString()} 张/周，月产约 ${mfgMonthlyCapacity(d).toLocaleString()} 张）、代工单价 ×${next.unitCostMult}、开机费 $${mfgSetupFee(d).toLocaleString()}。` };
 }
 
 /** 每周制造事件（小概率）：产能波动带来额外成本或返利，纯叙事 + 轻微现金影响 */
 export function processManufacturing(s: GameState, rng: Rng): void {
-  if (rng.chance(0.025)) {
+  if (rng.chance(0.02)) {
     const lv = mfgDef(s);
     const scale = dollarScale(s.date.year);
     if (rng.chance(0.5)) {
-      const extra = Math.round((1200 + lv.level * 400) * scale);
+      const extra = Math.round((500 + lv.level * 180) * scale);
       s.label.cash -= extra; s.label.totalCosts += extra;
       news(s, `🏭 代工厂排产延误：黑胶/CD 交期延长`, 'info', `合作代工厂${lv.level >= 3 ? '旺季爆仓' : '小厂人手紧张'}，本批实体追加加急费 $${extra.toLocaleString()}。提升制造体量等级（公司 → 制造外包）可降低此类风险与成本。`, 'player', '🏭');
     } else {
-      const rebate = Math.round((800 + lv.level * 600) * scale);
+      const rebate = Math.round((600 + lv.level * 300) * scale);
       s.label.cash += rebate; s.label.totalRevenue += rebate;
       news(s, `🏭 代工厂产能空闲返利`, 'money', `合作代工厂本季产能空闲，按长约返还开机费差价 $${rebate.toLocaleString()}。`, 'player', '🏭');
     }

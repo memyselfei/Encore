@@ -4,8 +4,8 @@ import { useStore, reportResult } from '../../store';
 import type { GenreId, Project } from '../../game/types';
 import { availableGenres, GENRE_MAP, genreFit } from '../../game/genres';
 import { STUDIO_TIERS, APPROACH_MAP, THEMES, THEME_MAP } from '../../game/content';
-import { abandonProjectAction, masterProjectAction, addTrackToProjectAction, collectTrackToProjectAction } from '../../game/actions';
-import { addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch } from '../../game/projects';
+import { abandonProjectAction, masterProjectAction, addTrackToProjectAction, collectTrackToProjectAction, removeTrackToVaultAction, addVaultTrackToProjectAction } from '../../game/actions';
+import { addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost } from '../../game/projects';
 import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
 import { dollarScale } from '../../game/eras';
 import { Avatar, CoverArt, Modal, Stars, Tabs, fmtMoney, fmtNum } from '../components';
@@ -155,6 +155,35 @@ export function StudioPage() {
             </div>
           </details>
           <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 14 }}>🗄️ 艺人曲库 <span className="more">从企划移出的精选素材</span></div>
+            {(() => {
+              const vault = s.songVault ?? [];
+              if (vault.length === 0) return <div className="tiny muted">曲库是空的。在企划的「制作日志与曲目」或「收歌/加录」里，可以把不满意的歌【移出到曲库】——不会消失，之后可收进其他专辑，或用作精选集 / 厂牌合辑曲目。</div>;
+              const artists = Array.from(new Set(vault.map((v) => v.artistId)));
+              return (
+                <>
+                  {artists.map((aid) => {
+                    const a = s.artists.find((x) => x.id === aid) ?? s.alumni.find((x) => x.id === aid);
+                    const list = vault.filter((v) => v.artistId === aid);
+                    return (
+                      <div key={aid} style={{ marginBottom: 8 }}>
+                        <div className="small b">{a?.name ?? '已离队艺人'} · {list.length} 首</div>
+                        {list.slice(-8).reverse().map((v) => (
+                          <div key={v.id} className="tiny" style={{ padding: '3px 0', borderBottom: '1px dashed var(--line)' }}>
+                            <b>《{v.title}》</b> <span className="muted">{GENRE_MAP[v.genre]?.name} · 质 {v.quality} / 钩 {v.hook}</span>
+                            <div className="muted">{v.fromProjectTitle ? `来自《${v.fromProjectTitle}》 · ` : ''}{v.year} 年入库</div>
+                          </div>
+                        ))}
+                        {list.length > 8 && <div className="tiny muted">… 等共 {list.length} 首</div>}
+                      </div>
+                    );
+                  })}
+                  <div className="tiny muted" style={{ marginTop: 4 }}>打开任意专辑的「收歌/加录」即可从曲库把歌收回专辑；发精选集（≥8 首）或厂牌合辑（≥6 首）时也可直接挑选曲库曲目。</div>
+                </>
+              );
+            })()}
+          </div>
+          <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 14 }}>💡 制作要诀</div>
             <div className="small muted" style={{ lineHeight: 1.7 }}>
               <div>• <b>亲和度</b>：艺人唱自己主攻流派的亲和度最高；转型后可解锁新流派。</div>
@@ -185,9 +214,10 @@ export function StudioPage() {
 
 function ProjectLogModal({ project, onClose }: { project: Project; onClose: () => void }) {
   const s = useStore((st) => st.state)!;
-  const { openModal } = useStore();
+  const { openModal, perform } = useStore();
   const artist = s.artists.find((a) => a.id === project.artistId);
   const unsingled = unsingledTracks(s, project);
+  const canVaultEdit = project.type !== 'single' && !project.variant && !project.releaseId && (project.status === 'recording' || project.status === 'finished');
   return (
     <Modal title={`📖 《${project.title}》制作日志与曲目`} sub={`${artist?.name ?? ''} · ${projTypeLabel(project)} · ${GENRE_MAP[project.genre]?.name} · ${project.theme}主题 · 制作人 ${s.producers.find((x) => x.id === project.producerId)?.name ?? '—'}`} icon="📖" size="wide" onClose={onClose}
       footer={project.status === 'finished' && (project.type === 'single' ? !project.tracks[0]?.singleReleaseId : !project.releaseId) ? <button className="btn primary" onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: project.type === 'single' ? 'single' : 'album', trackId: project.tracks[0]?.id }); }}>去筹备发行 →</button> : undefined}>
@@ -215,10 +245,10 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
           </div>
         </div>
         <div>
-          <div className="section-label" style={{ marginTop: 0 }}>曲目列表（{project.tracks.length} 首 · 可打单未发行 {unsingled.length} 首）</div>
+          <div className="section-label" style={{ marginTop: 0 }}>曲目列表（{project.tracks.length} 首 · 可打单未发行 {unsingled.length} 首{canVaultEdit ? ' · 不要的歌可移出到曲库' : ''}）</div>
           {project.tracks.length === 0 ? <div className="empty">企划完成后生成曲目。{project.status === 'recording' ? `预计还需 ${project.weeksLeft} 周。` : ''}</div> : (
             <table className="plain">
-              <thead><tr><th>#</th><th>曲名</th><th>曲风 / 制作人</th><th className="right">质 / 钩 / 时长</th><th>火花</th><th>备注</th></tr></thead>
+              <thead><tr><th>#</th><th>曲名</th><th>曲风 / 制作人</th><th className="right">质 / 钩 / 时长</th><th>火花</th><th>备注</th>{canVaultEdit && <th>操作</th>}</tr></thead>
               <tbody>
                 {project.tracks.map((t) => {
                   const tg = trackGenreOf(project, t);
@@ -230,6 +260,16 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
                       <td className="right mono">{t.quality} / {t.hook}<div className="tiny muted" style={{ fontWeight: 400 }}>{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</div></td>
                       <td>{t.spark ? <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : t.sparkTier === 1 ? 'green' : ''}`} style={{ fontSize: 10 }}>{sparkIcon(t.sparkTier)} {t.spark}</span> : <span className="tiny muted">—</span>}</td>
                       <td className="tiny muted">{t.note}</td>
+                      {canVaultEdit && (
+                        <td>
+                          {(() => {
+                            const isSingleOut = !!t.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === t.id);
+                            const disabled = isSingleOut || project.tracks.length <= 1;
+                            const tip = isSingleOut ? '已作为单曲发行，不能移出专辑' : project.tracks.length <= 1 ? '专辑至少保留 1 首歌' : '把这首歌移出企划并存入艺人曲库（可再收进其他专辑，或用于精选集/厂牌合辑）';
+                            return <button className="btn tiny ghost" disabled={disabled} title={tip} onClick={() => { if (confirm(`把《${t.title}》移出《${project.title}》并存入 ${artist?.name ?? '艺人'} 的曲库？\n它不会消失：之后可在「收歌/加录」里收进其他专辑，或用于精选集/厂牌合辑。`)) reportResult(perform((d) => removeTrackToVaultAction(d, project.id, t.id) as any)); }}>🗄️ 移出到曲库</button>;
+                          })()}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -264,6 +304,8 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
   const collectCost = Math.round(450 * dollarScale(year) / 50) * 50;
   const maxTracks = project.type === 'ep' ? 8 : 16;
   const full = project.tracks.length >= maxTracks;
+  const vaultList = artistVaultTracks(s, project.artistId);
+  const vaultCost = vaultReclaimCost(s);
   if (!artist) return null;
   const submitAdd = () => {
     if (!producer) return;
@@ -276,7 +318,7 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
   };
   return (
     <Modal title={`🎼 收歌与加录 · 《${project.title}》`} sub={`${artist.name} · ${project.type === 'ep' ? 'EP' : '专辑'} · 已有 ${project.tracks.length}/${maxTracks} 首 · 慢慢攒歌：每首歌可以有自己的曲风与制作人`} icon="🎼" size="xwide" onClose={onClose}
-      footer={<div className="grow small muted">不同曲风 / 不同制作人 / 主题契合会触发不同「火花」：🌟 神级（质 +7 钩 +6）、✨ 亮眼（+4/+3）、🎶 不错（+2/+1）或 😖 水土不服（-3/-2）。让不同曲风的歌各司其职：如乡村单曲主攻美国、流行单曲主攻欧洲，打单带动整张专辑。</div>}>
+      footer={<div className="grow small muted">不同曲风 / 不同制作人 / 主题契合会触发不同「火花」：🌟 神级（质 +7 钩 +6）、✨ 亮眼（+4/+3）、🎶 不错（+2/+1）或 😖 水土不服（-3/-2）。不要的歌可【移出到曲库】——存入艺人曲库后可再收进其他专辑（重制排期费 {fmtMoney(vaultCost)}）或用于精选集/厂牌合辑；已作为单曲发行的歌不能移出。</div>}>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
         <div className="col">
           <div className="section-label" style={{ marginTop: 0 }}>🎙️ 新录一首并加入企划</div>
@@ -340,15 +382,33 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
               })}
             </div>
           )}
+          <div className="section-label">🗄️ 从艺人曲库收歌（{vaultList.length} 首 · 移出企划的未采用歌曲）</div>
+          {vaultList.length === 0 ? <div className="empty">曲库里暂时没有 {artist.name} 的歌。在曲目列表点【移出到曲库】把不要的歌存进来：不会消失，可再收进其他专辑或用作精选集素材。</div> : (
+            <div className="col" style={{ gap: 6 }}>
+              {vaultList.slice().reverse().map((v) => (
+                <div key={v.id} className="card flat" style={{ padding: '8px 10px' }}>
+                  <div className="row between" style={{ gap: 8 }}>
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="row wrap" style={{ gap: 5 }}><b className="small">《{v.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{GENRE_MAP[v.genre]?.name}</span><span className="tiny muted">质 {v.quality} / 钩 {v.hook} · {v.fromProjectTitle ? `来自《${v.fromProjectTitle}》` : '曲库素材'}</span></div>
+                      <div className="tiny muted">制作人 {v.producerName ?? '—'}{v.spark ? ` · ${sparkIcon(v.sparkTier)} ${v.spark}` : ''} · {v.year} 年入库</div>
+                    </div>
+                    <button className="btn tiny teal" disabled={full || s.label.cash < vaultCost} title={full ? `已达曲目上限（${maxTracks} 首）` : `母带重制与排期费 $${vaultCost.toLocaleString()}`} onClick={() => reportResult(perform((d) => addVaultTrackToProjectAction(d, project.id, v.id) as any), '已从曲库收进企划')}>🗄️ 收进专辑（{fmtMoney(vaultCost)}）</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         <div>
           <div className="section-label" style={{ marginTop: 0 }}>🎵 当前曲目（{project.tracks.length} 首 · {projectGenres(project).length} 种曲风）</div>
           {project.tracks.length === 0 ? <div className="empty">还没有曲目。新录一首开始攒歌吧。</div> : (
             <table className="plain">
-              <thead><tr><th>#</th><th>曲名</th><th>曲风 / 制作人</th><th className="right">质 / 钩</th><th>火花</th></tr></thead>
+              <thead><tr><th>#</th><th>曲名</th><th>曲风 / 制作人</th><th className="right">质 / 钩</th><th>火花</th><th>操作</th></tr></thead>
               <tbody>
                 {project.tracks.map((t) => {
                   const tg = trackGenreOf(project, t);
+                  const isSingleOut = !!t.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === t.id);
+                  const rmDisabled = isSingleOut || project.tracks.length <= 1;
                   return (
                     <tr key={t.id}>
                       <td>{t.trackNo}</td>
@@ -356,6 +416,7 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
                       <td className="tiny"><span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span><div className="muted" style={{ marginTop: 2 }}>{t.producerName ?? '—'}</div></td>
                       <td className="right mono">{t.quality} / {t.hook}</td>
                       <td>{t.spark ? <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : t.sparkTier === 1 ? 'green' : ''}`} style={{ fontSize: 10 }}>{sparkIcon(t.sparkTier)} {t.spark}</span> : <span className="tiny muted">—</span>}</td>
+                      <td><button className="btn tiny ghost" disabled={rmDisabled} title={isSingleOut ? '已作为单曲发行，不能移出专辑' : project.tracks.length <= 1 ? '专辑至少保留 1 首歌' : '移出企划并存入艺人曲库'} onClick={() => { if (confirm(`把《${t.title}》移出《${project.title}》并存入曲库？之后可在曲库里再收回来，或用于精选集。`)) reportResult(perform((d) => removeTrackToVaultAction(d, project.id, t.id) as any)); }}>🗄️ 移出</button></td>
                     </tr>
                   );
                 })}

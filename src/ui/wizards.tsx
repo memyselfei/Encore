@@ -5,7 +5,7 @@ import type { Project, ProjectApproach, ProjectType, GenreId, SalesPlan, Special
 import { THEMES, STUDIO_TIERS, APPROACHES, APPROACH_MAP } from '../game/content';
 import { GENRES, GENRE_MAP, genreFit, trendingGenres, availableGenres, genreAvailable } from '../game/genres';
 import { createProjectAction, updateEraPlanAction } from '../game/actions';
-import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, pickLeadTrack } from '../game/projects';
+import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, pickLeadTrack, remixSourcePool } from '../game/projects';
 import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName } from '../game/eras';
 import { randomCover, randomLook } from '../game/avatar';
 import { marketWindScore, marketWindTrend, marketWindTop } from '../game/marketwind';
@@ -26,7 +26,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const [artistId, setArtistId] = useState<string>(initialArtistId && artists.some((a) => a.id === initialArtistId) ? initialArtistId : (artists[0]?.id ?? ''));
   const artist = artists.find((a) => a.id === artistId);
   const [step, setStep] = useState(1);
-  const [type, setType] = useState<WizType>(initialVariant ?? 'single');
+  const [type, setType] = useState<WizType>(initialVariant === 'remix' ? 'remix' : 'single');
   const availGenres = availableGenres(s.date.year);
   const initG = (a?: typeof artist): GenreId => { if (!a) return availGenres[0]?.id ?? 'pop'; if (genreAvailable(a.genre, s.date.year)) return a.genre; if (a.secondaryGenre && genreAvailable(a.secondaryGenre, s.date.year)) return a.secondaryGenre; return availGenres[0]?.id ?? 'pop'; };
   const [genre, setGenre] = useState<GenreId>(initG(artist));
@@ -43,6 +43,8 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
 
   const producer = s.producers.find((p) => p.id === producerId) ?? s.producers[0];
   const scale = dollarScale(s.date.year);
+  const remixPool = useMemo(() => (artist && type === 'remix' ? remixSourcePool(s, artist.id) : []), [s, artistId, type]);
+  const remixMaxTracks = Math.max(5, Math.min(12, remixPool.length));
   const projectType: ProjectType = type === 'live' || type === 'remix' ? 'album' : type;
   const isVariant = type === 'live' || type === 'remix';
   const variant: 'live' | 'remix' | undefined = type === 'live' ? 'live' : type === 'remix' ? 'remix' : undefined;
@@ -52,7 +54,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const weeklyCost = (artist && producer ? projectWeeklyCost(s, projectType, studioTier, producer.skill, approach) * (explicitPlan === 'both' ? 1.12 : 1) : 0);
   const upfront = producer ? computeUpfrontCost(s, producer, projectType, ghost) : 0;
   const tcMin = type === 'ep' ? 3 : type === 'remix' ? 5 : 6;
-  const tcMax = type === 'ep' ? 8 : type === 'live' ? 14 : type === 'remix' ? 12 : 16;
+  const tcMax = type === 'ep' ? 8 : type === 'remix' ? remixMaxTracks : 16;
   const estimate = useMemo(() => {
     if (!artist || !producer) return { quality: 0, hook: 0 };
     const th = THEMES.find((t) => t.name === themeName) ?? THEMES[0];
@@ -85,7 +87,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
     if (!artist || !producer) return;
     const res = perform((d) => createProjectAction(d, {
       artistId: artist.id, type: projectType, variant, title: title.trim() || undefined, genre, theme: themeName, cover, producerId: producer.id,
-      studioTier, ghostWriter: ghost, approach, trackCount: type === 'single' ? 1 : trackCount, explicitPlan, autoRelease: false,
+      studioTier, ghostWriter: type === 'remix' ? false : ghost, approach, trackCount: type === 'single' ? 1 : type === 'remix' ? Math.max(5, Math.min(remixMaxTracks, trackCount)) : trackCount, explicitPlan, autoRelease: false,
     }));
     if (reportResult(res)) onClose();
   };
@@ -93,7 +95,17 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   if (artists.length === 0) {
     return <Modal title="开启新企划" onClose={onClose}><div className="empty">还没有签约艺人。请先到「星探与签约」签下艺人。</div></Modal>;
   }
-  const canSubmit = !!artist && artist.contract.type !== 'management' && s.label.cash >= upfront && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer;
+  const remixBlocked = type === 'remix' && remixPool.length < 5;
+  const canSubmit = !!artist && artist.contract.type !== 'management' && s.label.cash >= upfront && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer && !remixBlocked;
+  if (initialVariant === 'live') {
+    return (
+      <Modal title="🎤 现场专辑要在巡演/演唱会里录制" sub="不能凭空在录音棚里录现场专辑" icon="🎤" size="wide" onClose={onClose}
+        footer={<><div className="grow small muted">录制场那一晚的评分、上座率与演唱姿态会决定现场专辑的质量。</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" onClick={() => { onClose(); useStore.getState().setPage('tours'); }}>前往「巡演」页 →</button></>}>
+        <div className="notice">🎤 <b>现场专辑必须在演唱会/巡演中录制：</b>先为艺人开启一轮巡演，在巡演实时操盘里选定「录制场」并等那一场演完，然后在该轮巡演的页面点「🎤 用录制场制作现场专辑」。系统会用那一场的逐场记录（评分 / 上座 / 真唱或假唱）生成现场专辑曲目并存入「待发行」。</div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>如果只是想要现场录音的附赠曲目：也可以在已发行专辑的「再版衍生」里推出 Live 特别版，或等巡演结束后在巡演历史里衍生现场 DVD。</div>
+      </Modal>
+    );
+  }
   const themeDef = THEMES.find((t) => t.name === themeName);
   return (
     <Modal title="🎛️ 开启音乐企划" sub={`第 ${step} / 2 步 · ${typeLabel} · 预算与工期一目了然`} icon="🎛️" size="wide" onClose={onClose}
@@ -132,8 +144,17 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
           <div className="grid g2">
             <div>
               <div className="section-label">作品类型</div>
-              <Seg options={[{ value: 'single', label: '🎵 单曲' }, { value: 'ep', label: '💽 EP' }, { value: 'album', label: '💿 专辑' }, ...(s.date.year >= 1955 ? [{ value: 'live', label: '🎤 现场专辑' }] : []), ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => { const vt = v as WizType; setType(vt); if (vt === 'ep') setTrackCount(5); else if (vt === 'album') setTrackCount(10); else if (vt === 'live') setTrackCount(10); else if (vt === 'remix') setTrackCount(8); }} />
-              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '单曲 1 首：1–2 周完成，发行快，靠打单与特别企划冲 Hot 100。' : type === 'ep' ? 'EP 3–8 首：成本适中，可打 1–2 首单曲，冲专辑榜。' : type === 'live' ? '现场专辑 6–14 首：录制周期约 -25%，收录现场演绎；进专辑榜 / 日本 O 榜，可作为日本连发弹次，实销与粉丝收藏向。' : type === 'remix' ? '混音专辑 5–12 首：录制周期约 -25%，偏流媒体传播；进专辑榜 / 日本 O 榜，可作为日本连发弹次。' : '专辑 6–16 首：投入大、周期长，可先打先行曲蓄水；单张 CD 容量约 80 分钟，总时长超过 80/160/240 分钟自动分装 2/3/4CD（实体加价、认证×2/×3/×4）。'}</div>
+              <Seg options={[{ value: 'single', label: '🎵 单曲' }, { value: 'ep', label: '💽 EP' }, { value: 'album', label: '💿 专辑' }, ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => { const vt = v as WizType; setType(vt); if (vt === 'ep') setTrackCount(5); else if (vt === 'album') setTrackCount(10); else if (vt === 'remix') setTrackCount(8); }} />
+              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '单曲 1 首：1–2 周完成，发行快，靠打单与特别企划冲 Hot 100。' : type === 'ep' ? 'EP 3–8 首：成本适中，可打 1–2 首单曲，冲专辑榜。' : type === 'remix' ? '混音专辑 5–12 首：把艺人已发行的旧歌拿来重混（不是写新歌），制作周期约 -25%，偏流媒体传播；进专辑榜 / 日本 O 榜，可作为日本连发弹次。' : '专辑 6–16 首：投入大、周期长，可先打先行曲蓄水；单张 CD 容量约 80 分钟，总时长超过 80/160/240 分钟自动分装 2/3/4CD（实体加价、认证×2/×3/×4）。现场专辑不能在这里凭空录制——请在巡演录制场制作。'}</div>
+              {type === 'remix' && (
+                <div className={`notice small`} style={{ marginTop: 6 }}>
+                  {remixBlocked
+                    ? <>🎛️ 混音专辑是把旧歌拿来重混，不是全新专辑：{artist?.name ?? '该艺人'} 目前只有 {remixPool.length} 首已发行曲目，至少需要 5 首。先去发行单曲或专辑吧。</>
+                    : <>🎛️ <b>取材自 {artist?.name} 已发行的旧作（{remixPool.length} 首可选）</b>：{remixPool.slice(0, 6).map((x) => `《${x.title}》`).join('、')}{remixPool.length > 6 ? ' 等' : ''}——制作完成后会变成这些旧歌的 Club Mix / Extended Mix / Remix 等新版本，不写新歌。{s.date.year < 1980 ? '（混音专辑 1980 年起才出现）' : ''}</>
+                  }
+                  {s.date.year < 1980 && <div className="tiny muted">当前 {s.date.year} 年尚早：混音专辑从 1980 年前后才开始出现。</div>}
+                </div>
+              )}
               {type !== 'single' && (
                 <div className="row" style={{ marginTop: 8, gap: 8 }}><span className="small">曲目数量：</span>
                   <div className="stepper"><button onClick={() => setTrackCount(Math.max(tcMin, trackCount - 1))}>−</button><span>{trackCount}</span><button onClick={() => setTrackCount(Math.min(tcMax, trackCount + 1))}>＋</button></div>
@@ -216,10 +237,15 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
               <div className="tiny muted" style={{ marginTop: 4 }}>
                 脏标版：电台需求 -22%、YouTube/视频受限，但硬核流派（摇滚/嘻哈/金属/朋克/R&B/垃圾摇滚）销量与口碑加成；洁净版电台友好但硬核流派略掉口碑；双版本成本 +12%、销量 +4%、流媒体 +3%。{artist.prefs && !artist.prefs.explicitOK ? ' ⚠️ 该艺人对脏标较抗拒。' : artist.prefs?.explicitOK ? ' ✅ 该艺人接受脏标。' : ''}
               </div>
-              <label className="row small" style={{ gap: 8, marginTop: 10, cursor: 'pointer', background: ghost ? 'rgba(238,125,107,.16)' : 'var(--card-2)', padding: '7px 10px', borderRadius: 9 }}>
-                <input type="checkbox" checked={ghost} onChange={(e) => setGhost(e.target.checked)} />
-                <span>雇佣枪手代写（{fmtMoney(computeUpfrontCost(s, producer, projectType, true) - computeUpfrontCost(s, producer, projectType, false))}，质量与抓耳度大涨；艺人会不高兴，并累积<b>包装依赖度</b>——过高有露馅丑闻风险）</span>
-              </label>
+              {type !== 'remix' ? (
+                <label className="row small" style={{ gap: 8, marginTop: 10, cursor: 'pointer', background: ghost ? 'rgba(238,125,107,.16)' : 'var(--card-2)', padding: '7px 10px', borderRadius: 9 }}>
+                  <input type="checkbox" checked={ghost} onChange={(e) => setGhost(e.target.checked)} />
+                  <span>雇佣枪手代写（{fmtMoney(computeUpfrontCost(s, producer, projectType, true) - computeUpfrontCost(s, producer, projectType, false))}，质量与抓耳度大涨；艺人会不高兴，并累积<b>包装依赖度</b>——过高有露馅丑闻风险）</span>
+                </label>
+              ) : (
+                <div className="notice small" style={{ marginTop: 10 }}>🎛️ 混音专辑不需要枪手代写：它取材自艺人已发行的旧歌。词曲署名（原曲作者）与制作人（重混制作人）可在企划/作品页的「🎼 词曲与制作署名」里调整——先定词曲、再定制作人。</div>
+              )}
+              <div className="tiny muted" style={{ marginTop: 6 }}>💡 制作人列表现在有 {s.producers.length} 位（每两年更新一批），可在上方按擅长流派挑选；作品页的「词曲与制作署名」里还能先选词曲作者（本人 / 公司艺人 / 外援词曲作者 {s.songwriters?.length ?? 16} 人）再定制作人，歌手本人可亲自参与任一环节。</div>
             </div>
           </div>
           <div className="grid" style={{ gridTemplateColumns: '1fr 250px', gap: 18 }}>

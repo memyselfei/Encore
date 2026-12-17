@@ -411,6 +411,7 @@ export interface Tour {
   recordedShowIndex?: number; // 选定录制的场次序号（0 起，对应 showLogs.dateIndex）
   dvdTier?: number; // 影像制作档位 1-3
   dvdReleased?: boolean; // 是否已衍生发行现场影像作品
+  liveAlbumProjectId?: string; // 已从本轮录制场制作的现场专辑企划 id
   rehearsalCostPaid?: number; // 已支付的排练成本（取消巡演时作为违约金基数）
 }
 
@@ -520,20 +521,59 @@ export interface ProjectNote {
   text: string;
 }
 
+/** 艺人曲库中的未采用歌曲：从专辑中移出的歌存到这里，可再收进其他专辑或用于精选集/厂牌合集 */
+export interface VaultTrack {
+  id: string;
+  artistId: string;
+  title: string;
+  genre: GenreId;
+  quality: number;
+  hook: number;
+  durationSec: number;
+  note: string;
+  producerId?: string;
+  producerName?: string;
+  spark?: string;
+  sparkTier?: number;
+  sparkNote?: string;
+  fromProjectId?: string;
+  fromProjectTitle?: string;
+  addedAbsWeek?: number;
+  vaultAbsWeek: number;
+  year: number;
+}
+
 export type DiscountScope = 'release' | 'catalog' | 'merch' | 'd2c' | 'bundle' | 'tour';
 
 /** 制作人 / 词曲署名与分账约定（每企划一份） */
 export interface CreditDeal {
+  // ② 制作人（先定词曲，再定制作人）
   producerId: string;
   producerName: string;
   producerSource: 'external' | 'internal_artist' | 'self';
   producerPoints: number; // 制作人版税点数（占唱片收入 %，0-8）
+  // ① 词曲创作
   writerSource: 'buyout' | 'pool_share';
+  writerKind?: 'artist' | 'internal_artist' | 'external_writer'; // 词曲作者身份（旧存档缺省按 writerSource/writerName 推断）
+  writerId?: string;        // 词曲作者 id（外援词曲作者 / 公司艺人 / 'artist'）
   writerName: string;
   writerShare: number; // 词曲池（10%）中归词曲作者的比例 0-1
   buyoutFee: number;
   internalArtistId?: string;
   internalArtistName?: string;
+  writerSkill?: number;   // 外援词曲作者水平 1-5（影响成品微调与买断价）
+  writerMatch?: boolean;  // 词曲作者是否擅长该企划曲风
+}
+
+/** 外援词曲作者名录（每局随机生成一批，玩家可在署名分账里挑选合作） */
+export interface Songwriter {
+  id: string;
+  name: string;
+  title: string;
+  skill: number; // 1-5
+  genres: GenreId[];
+  feeMult: number;   // 买断/分成费用倍率
+  bio: string;
 }
 
 export interface Project {
@@ -577,6 +617,11 @@ export interface Project {
   moodLabel: string;
   eraPlan?: EraPlan; // 回归企划：打单时间表、宣传节点、巡演计划
   credit?: CreditDeal; // 制作人/词曲分账与署名
+  sourceTourId?: string;   // 现场专辑：来源巡演 id（必须在演唱会录制场录制）
+  recordedShowIndex?: number; // 现场专辑：录制的场次序号
+  venue?: string;          // 现场专辑：录制场馆
+  remixSourceReleaseIds?: string[]; // 混音专辑：取材的已发行专辑/单曲（只重混旧歌，不写新歌）
+  plannedMvs?: PlannedMv[]; // 预拍 MV 计划
 }
 
 /** 回归企划：单曲发行排期（哪一周发哪首、发行节奏与商业策略） */
@@ -685,6 +730,7 @@ export interface WeekMetrics {
   overseasUnits?: number;   // 海外销量（仅计入全球总销量与收入，不计入美国榜单/RIAA 认证）
   overseasRevenue?: number;
   regions?: { id: string; name: string; flag: string; units: number; revenue: number; taste: number }[]; // 各地区销量与收入拆分
+  // weekly metrics 结束
 }
 
 export interface ReleaseWeekRecord {
@@ -750,6 +796,11 @@ export interface PressingState {
   clearanceWeeksLeft: number; // 清仓剩余周数
   createdAtAbsWeek: number;   // 首批下单周
   overstockWarned?: boolean;  // 是否已提醒过库存积压
+  demandEMA?: number;         // 需求指数移动平均（张/周）— AI/供应链总监自动补货依据
+  lastDemand?: number;        // 上周真实实体需求（未受库存上限前）
+  lastAutoOrderAbsWeek?: number; // 上次自动补货下单周（用于新闻节流）
+  reorderMult?: number;       // 自动补货倍数：目标库存 = 周需求 EMA × 该倍数（玩家可自定义）
+  deliversThisWeek?: number;  // 本周实际交付入库量（UI 展示）
 }
 
 /** 单曲 MV 路线：歌词版先导（吊胃口期待值）→ 正式 MV 压后（期待值兑现或反噬） */
@@ -768,6 +819,31 @@ export interface MvPlan {
   hype?: number;            // 期待值 0-100
   hypePaidOff?: 'paid' | 'backlash' | null;
   budgetSpent?: number;
+}
+
+/** 曲目 MV 记录：单曲/专辑曲目都可拍摄（专辑发行前可预拍，发行后可补拍）；专辑页会展示全部已拍 MV */
+export interface TrackMv {
+  id: string;
+  trackId?: string;
+  trackTitle: string;
+  style: string;
+  tier: number;             // 1 DIY / 2 标准 / 3 高预算 / 4 顶级大片
+  quality: number;
+  cost: number;
+  views: number;            // 累计点击
+  absWeek: number;
+  year: number;
+  week: number;
+  isLyric?: boolean;        // 歌词版先导（单曲）
+  lead?: boolean;           // 主打曲 MV
+  note?: string;
+}
+
+/** 预拍 MV 计划（企划完成/发行向导里勾选，随专辑发行同步上线） */
+export interface PlannedMv {
+  trackId: string;
+  style: string;
+  tier: number;
 }
 
 /** 演唱会 DVD 衍生信息（必须是已完成巡演的衍生品） */
@@ -893,7 +969,13 @@ export interface Release {
   regionCumRevenue?: Record<string, number>; // 各地区累计收入
   dvdInfo?: DvdReleaseInfo; // 演唱会 DVD 衍生信息（kind 仍为 album，进专辑榜并另进 DVD 榜）
   category?: 'standard' | 'dvd' | 'remix' | 'live'; // 作品品类：dvd=独立影像作品（只进影像榜）；remix=混音专辑；live=现场专辑（进专辑榜）
-  mvPlan?: MvPlan; // MV 路线：歌词版先导 → 正式 MV 压后（期待值兑现/反噬）
+  mvPlan?: MvPlan; // 单曲 MV 路线：歌词版先导 → 正式 MV 压后（期待值兑现/反噬）
+  mvList?: TrackMv[]; // 已上线 MV 列表（专辑曲目预拍/补拍 + 单曲正式/歌词版）；专辑页展示
+  plannedMvs?: PlannedMv[]; // 发行前预拍 MV 计划（发行时结算为 mvList）
+  initialPressingQty?: number; // 玩家自定首批压片量（缺省/0 = 按首周需求自动备货）
+  reorderMult?: number;        // 自动补货倍数：目标库存 = 周需求 EMA × 该倍数
+  prepWeeks?: number;          // 提前攒货周数（发行前用全球工厂产能预生产的周数）
+  scheduledLaunchAbsWeek?: number; // 定档发行周（默认创建后下一周；提前攒货时顺延）
   discount?: { pct: number; weeksLeft: number; totalWeeks: number }; // 全品类折扣：当前生效折扣（幅度/剩余周数）
   videoQuality?: number; // 影像作品综合质量（0-100）：录制场现场 + 影像档位 + 附加内容
   dvdExtras?: string[]; // 影像作品附加内容 id 列表
@@ -1567,4 +1649,6 @@ export interface GameState {
   chartToolsUsed?: Record<string, number>; // 冲榜工具箱使用次数（key: releaseId:toolId）
   channelDeals?: { distributor?: string; platform?: string; ecommerce?: string }; // 渠道与平台合约：实体经销商 / 流媒体平台 / 网购电商
   channelDealCooldown?: Record<string, number>; // 渠道更换冷却（到期周）
+  songVault?: VaultTrack[]; // 艺人曲库：从专辑移出的未采用歌曲（可再收录/用于精选集）
+  songwriters?: Songwriter[]; // 外援词曲作者名录（懒生成，兼容旧存档）
 }

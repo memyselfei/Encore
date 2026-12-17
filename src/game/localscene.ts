@@ -4,7 +4,7 @@
 import type { GameState, GenreId } from './types';
 import { availableGenres, genreAvailable } from './genres';
 import type { Rng } from './rng';
-import { clamp } from './rng';
+import { clamp, evalCurve } from './rng';
 import { refsFor } from './eras';
 import { regionScale } from './global';
 import { marketWindScore } from './marketwind';
@@ -286,28 +286,41 @@ function localLabel(market: SceneMarketId, kind: 'newSingle' | 'newAlbum' | 'deb
 
 /* ------------------------------- 本地榜单计分（供地区榜单调用） ------------------------------- */
 
-/** 本地乐坛单周单位基数（按市场/年代/品类） */
+/* 各市场「当地榜首周销量」参考曲线（张/周）：
+ * 本地乐坛的头部艺人产出与玩家作品在同一现实量级上竞争——1975 年英国/欧洲/日本的冠军专辑不是几千张，
+ * 90 年代日本 Oricon 冠军专辑是几十万张，2020 年代 K-pop 专辑首周可以上百万张，流媒体时代英美冠军则是几万到十几万。 */
+const TOP_ALBUM_CURVES: Record<SceneMarketId, [number, number][]> = {
+  us: [[1950, 60000], [1960, 150000], [1975, 240000], [1985, 220000], [1995, 280000], [2005, 200000], [2015, 140000], [2026, 105000], [2050, 95000]],
+  uk: [[1950, 8000], [1960, 25000], [1975, 65000], [1985, 70000], [1995, 95000], [2005, 110000], [2015, 45000], [2024, 22000], [2050, 20000]],
+  europe: [[1950, 15000], [1960, 45000], [1975, 110000], [1985, 140000], [1995, 200000], [2005, 190000], [2015, 85000], [2024, 42000], [2050, 38000]],
+  japan: [[1950, 5000], [1960, 15000], [1975, 35000], [1985, 70000], [1995, 450000], [2005, 180000], [2015, 75000], [2024, 55000], [2050, 52000]],
+  korea: [[1950, 800], [1975, 2000], [1985, 10000], [1995, 60000], [2005, 80000], [2015, 150000], [2024, 650000], [2050, 700000]],
+  latam: [[1950, 3000], [1970, 15000], [1990, 22000], [2005, 20000], [2015, 14000], [2024, 9000], [2050, 8500]],
+  anz: [[1950, 2500], [1970, 12000], [1990, 18000], [2005, 18000], [2015, 11000], [2024, 5000], [2050, 4800]],
+};
+const TOP_SINGLE_CURVES: Record<SceneMarketId, [number, number][]> = {
+  us: [[1950, 200000], [1960, 260000], [1975, 300000], [1995, 240000], [2005, 150000], [2015, 130000], [2024, 30000], [2050, 28000]],
+  uk: [[1950, 15000], [1960, 90000], [1965, 160000], [1975, 140000], [1985, 110000], [1995, 120000], [2005, 65000], [2015, 48000], [2024, 24000], [2050, 22000]],
+  europe: [[1950, 30000], [1960, 120000], [1975, 180000], [1985, 170000], [1995, 190000], [2005, 125000], [2015, 85000], [2024, 42000], [2050, 38000]],
+  japan: [[1950, 8000], [1960, 20000], [1968, 50000], [1975, 80000], [1985, 80000], [1995, 220000], [2005, 110000], [2015, 180000], [2024, 190000], [2050, 185000]],
+  korea: [[1950, 1500], [1975, 4000], [1985, 12000], [1995, 50000], [2005, 70000], [2015, 110000], [2024, 340000], [2050, 350000]],
+  latam: [[1950, 5000], [1970, 20000], [1990, 30000], [2005, 24000], [2015, 17000], [2024, 6500], [2050, 6000]],
+  anz: [[1950, 5000], [1970, 18000], [1990, 22000], [2005, 18000], [2015, 9000], [2024, 3800], [2050, 3600]],
+};
+/** 影像制品相对专辑量级（VHS/DVD 黄金期最高，流媒体后萎缩） */
+const TOP_DVD_FACTOR: [number, number][] = [[1950, 0.01], [1984, 0.02], [1986, 0.07], [1998, 0.12], [2008, 0.14], [2012, 0.06], [2020, 0.025], [2050, 0.02]];
+
+/** 本地乐坛单周单位基数（按市场/年代/品类）：按当地「榜首周销量」参考曲线 / 头部强度系数换算 */
 export function localUnitsBase(market: SceneMarketId, kind: LocalReleaseKind, year: number): number {
-  const refs = refsFor(year);
-  const sc = market === 'us' ? 1 : Math.max(0.06, regionScale(market, year));
-  const baseAlbum = refs.album * 0.5;
-  if (market === 'japan') {
-    if (kind === 'dvd') return baseAlbum * sc * 0.14 * (year < 1998 ? 1.15 : year < 2010 ? 1.25 : 0.72);
-    const eraSingle = year < 1970 ? 0.55 : year < 1980 ? 0.8 : year < 1990 ? 1.1 : year < 2000 ? 1.25 : year < 2010 ? 0.85 : year < 2020 ? 0.72 : 0.66;
-    const eraAlbum = year < 1970 ? 0.6 : year < 1980 ? 0.85 : year < 1990 ? 1.1 : year < 2000 ? 1.25 : year < 2010 ? 0.95 : year < 2020 ? 0.8 : 0.7;
-    return baseAlbum * sc * (kind === 'single' ? 0.42 * eraSingle : 0.55 * eraAlbum);
-  }
-  if (market === 'korea') {
-    const eraAlbum = year < 1985 ? 0.15 : year < 1995 ? 0.3 : year < 2005 ? 0.45 : year < 2012 ? 0.7 : year < 2018 ? 1.5 : 2.2;
-    const eraSingle = year < 1985 ? 0.25 : year < 1995 ? 0.4 : year < 2005 ? 0.62 : year < 2012 ? 0.7 : 0.9;
-    if (kind === 'dvd') return baseAlbum * sc * 0.12;
-    return baseAlbum * Math.max(sc, 0.08) * (kind === 'single' ? 0.3 * eraSingle : 0.4 * eraAlbum);
-  }
-  const eraSingle = year < 1970 ? 0.55 : year < 1985 ? 1.0 : year < 2000 ? 1.15 : year < 2010 ? 0.72 : year < 2018 ? 0.56 : 0.5;
-  const eraAlbum = year < 1970 ? 0.6 : year < 1985 ? 1.0 : year < 2000 ? 1.12 : year < 2010 ? 0.9 : year < 2018 ? 0.72 : 0.64;
-  if (kind === 'dvd') return baseAlbum * sc * 0.13 * (year < 2000 ? 1.1 : year < 2010 ? 1.2 : 0.72);
-  return baseAlbum * sc * (kind === 'single' ? 0.4 * eraSingle : 0.46 * eraAlbum);
+  const albumTop = evalCurve(TOP_ALBUM_CURVES[market], year);
+  const singleTop = evalCurve(TOP_SINGLE_CURVES[market], year);
+  if (kind === 'dvd') return Math.max(30, (albumTop * evalCurve(TOP_DVD_FACTOR, year)) / 0.45);
+  const top = kind === 'single' ? singleTop : albumTop;
+  // 本地作品首周爆发强、随后衰减，任一随机周的榜首通常来自发行 1–3 周的作品：用经验系数把「任一周末榜首」校准到参考曲线
+  return Math.max(40, top / (kind === 'single' ? 0.58 : 0.42));
 }
+
+void refsFor; void regionScale;
 
 /** 某条本地作品在本周的单位数（首周爆发 + 衰减 + 流派风向 × 品质 × 周噪声） */
 export function localReleaseUnits(market: SceneMarketId, lr: LocalRelease, absWeek: number, year: number): number {

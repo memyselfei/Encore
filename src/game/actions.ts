@@ -11,7 +11,8 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addTrackToProject, collectTrackToProject, createProject, defaultTrackCount, producerFee, projectWeeklyCost, projectWeeks, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addTrackToProject, addVaultTrackToProject, collectTrackToProject, createProject, defaultTrackCount, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createEditionRelease, createSingleRelease,
   findArtistById, findProjectById, findReleaseById, news, type ReleaseConfig,
@@ -33,10 +34,10 @@ import { changePersona, doAppearance, personaName } from './artistplus';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
-import { pressingOrder, clearanceStock } from './pressing';
+import { pressingOrder, clearanceStock, setPressingPlan } from './pressing';
 import { startDiscount, type StartDiscountOpts } from './discounts';
 import { setProjectCredit, type CreditPatch } from './credits';
-import { releaseLyricVideo, releaseOfficialMv, remasterRelease, anniversaryRelease, releaseRemixAlbum, releaseTourDvd, releaseVideoWork } from './releaseextras';
+import { releaseLyricVideo, releaseOfficialMv, remasterRelease, anniversaryRelease, releaseRemixAlbum, releaseTourDvd, releaseVideoWork, shootTrackMv } from './releaseextras';
 import { resolveEventChoice } from './events';
 
 export interface ActionResult {
@@ -328,6 +329,29 @@ export function collectTrackToProjectAction(d: GameState, projectId: string, rel
   const artist = p ? findArtistById(d, p.artistId) : undefined;
   if (p) news(d, `📼 ${artist?.name ?? ''} 把旧作《${res.track.title}》收进《${p.title}》`, 'info', `${GENRE_MAP[res.track.genre ?? p.genre]?.name ?? ''}曲风的已发独立单曲正式成为《${p.title}》曲目（曲目现共 ${p.tracks.length} 首）——慢慢攒下的歌终成一张专辑。`, 'player', '📼');
   return { ok: true, message: `《${res.track.title}》已收进《${p?.title ?? '专辑'}》（重制排期费 $${(res.cost ?? 0).toLocaleString()}）`, trackId: res.track.id };
+}
+
+export function removeTrackToVaultAction(d: GameState, projectId: string, trackId: string): ActionResult & { vaultTrackId?: string } {
+  const res = removeTrackToVault(d, projectId, trackId);
+  if (!res.ok || !res.vaultTrack) return fail(res.error ?? '移出失败');
+  const vt = res.vaultTrack;
+  const p = findProjectById(d, projectId);
+  const artist = p ? findArtistById(d, p.artistId) : undefined;
+  if (p) news(d, `🗄️ ${artist?.name ?? ''} 把《${vt.title}》移出《${p.title}》，存入艺人曲库`, 'info', `${GENRE_MAP[vt.genre]?.name ?? vt.genre} · 质 ${vt.quality} / 钩 ${vt.hook}。不再采用的歌不会消失：可在「收歌/加录」里再收进其他专辑，或用于精选集/厂牌合集。`, 'player', '🗄️');
+  return { ok: true, message: `《${vt.title}》已移出企划并存入曲库（可在收歌/加录或精选集里再次使用）。`, vaultTrackId: vt.id };
+}
+
+export function addVaultTrackToProjectAction(d: GameState, projectId: string, vaultTrackId: string): ActionResult {
+  const res = addVaultTrackToProject(d, projectId, vaultTrackId);
+  if (!res.ok || !res.track) return fail(res.error ?? '收歌失败');
+  return { ok: true, message: `已从曲库把《${res.track.title}》收进企划（花费 $${(res.cost ?? 0).toLocaleString()}，质 ${res.track.quality} / 钩 ${res.track.hook}）。` };
+}
+
+export function createLiveAlbumFromTourAction(d: GameState, tourId: string, opts: { title?: string } = {}): ActionResult & { projectId?: string } {
+  const rng = stateRng(d);
+  const res = createLiveAlbumProject(d, rng, tourId, opts);
+  if (!res.ok || !res.project) return fail(res.error ?? '现场专辑制作失败');
+  return { ok: true, message: `现场专辑企划《${res.project.title}》已制作完成（${res.project.tracks.length} 首曲目，制作费 $${(res.cost ?? 0).toLocaleString()}）。可在「制作企划 / 发行与打单」筹备发行，或排入日本连发企划。`, projectId: res.project.id };
 }
 
 export function expandReleaseRegionsAction(d: GameState, releaseId: string, regionIds: string[]): ActionResult {
@@ -977,6 +1001,18 @@ export function releaseLyricVideoAction(d: GameState, releaseId: string, tier: n
 export function releaseOfficialMvAction(d: GameState, releaseId: string, tier: number, style?: string): ActionResult {
   const res = releaseOfficialMv(d, stateRng(d), releaseId, tier, style);
   return res.ok ? ok(res.message ?? '正式 MV 已上线') : fail(res.error ?? '发行失败');
+}
+
+/** 专辑曲目 MV 拍摄 / 补拍（选择曲目、风格与预算档位） */
+export function shootTrackMvAction(d: GameState, releaseId: string, trackId: string, tier: number, style?: string): ActionResult {
+  const res = shootTrackMv(d, stateRng(d), releaseId, trackId, tier, style);
+  return res.ok ? ok(res.message ?? 'MV 已上线') : fail(res.error ?? 'MV 拍摄失败');
+}
+
+/** 设置压片计划：首批量（发行前）与自动补货倍数（随时） */
+export function setPressingPlanAction(d: GameState, releaseId: string, opts: { initialQty?: number | null; reorderMult?: number | null }): ActionResult {
+  const res = setPressingPlan(d, releaseId, opts);
+  return res.ok ? ok(res.message ?? '压片计划已更新') : fail(res.error ?? '更新失败');
 }
 
 export function remasterReleaseAction(d: GameState, releaseId: string): ActionResult {
