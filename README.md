@@ -150,10 +150,15 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.34.0 (34)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r34 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.35.0 (35)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r35 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`xcode-27` 运行器，Node 24 + Xcode 27 满足 Capacitor 9）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或继续用 PWA 版。
+
+## 2026-12-17 r35：原创配乐每首时长随机化（不再固定 154 秒）
+- **68 首配乐每首时长随机、互不相同**：`scripts/gen-audio.py` 不再把所有曲目统一裁成 154 秒，而是从 115–195 秒（1:55–3:15）中按确定性随机为 68 首歌各分配一个**独立的随机整数秒时长**（68 首全部唯一，实测最短 1:55、最长 3:15，平均约 2:37，合计约 3.0 小时）；每首按自己的时长重新计算编排小节数并保留片头 0.25 秒 / 片尾 2.4 秒淡入淡出。`src/audioManifest.ts` 的 `duration` 与 68 个 WAV 实际时长逐首校验一致（0 误差）；音乐播放器的进度条、每首显示时长与「约 3.0 小时」总计时自动读取新时长，无需改播放器逻辑。
+- **可复现**：随机时长使用固定随机种子洗牌生成，重新运行 `python scripts/gen-audio.py`（或只重生成配乐 `--bgm-only`）得到同一套随机结果；测试或手动设置环境变量 `ENCORE_AUDIO_DUR` 时仍可使用统一时长。
+- 配乐总大小由约 1.72GB 变为约 1.75GB，完整 Windows 文件夹约 **2.05GB**；`public/sw.js` 缓存版本升为 `encore-shell-v35`；iOS 工程版本 1.35.0 (35)；侧栏底部版本标注 r35。引擎核心未改动。
 
 ## 2026-12-17 r34：独立页面窗口系统（带返回箭头、面包屑路径与右上角 ✕ 关闭）
 - **窗口化工作台**：底层总览工作台常驻；点侧栏 12 个入口或底部标签时，目标功能页以一张大尺寸「独立页面窗口」浮在工作台之上（背景压暗并轻微虚化，顶栏日期 / 现金 / 推进周、侧栏导航、音乐胶囊仍可继续操作）。窗口带完整深色烫金标题栏（当前页面场景插画作底纹、彩色栏目标识、`ENCORE DESK` 小字、英文栏目名如 `MUSIC PRODUCTION` / `RELEASES` / `CHARTS` / `ARTISTS` / `SCOUTING` / `JAPAN` / `GLOBAL MARKETS` / `RIVAL LABELS` / `TOURS & MERCH` / `MAIL` / `OFFICE & FINANCE`、中文页名与动态徽标，如收件箱显示「N 件待处理」）。
@@ -168,12 +173,12 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - **其它**：侧栏导航项悬停提示「以独立页面窗口打开…」；`public/sw.js` 缓存版本升为 `encore-shell-v34`；iOS 工程版本 1.34.0 (34)；侧栏底部版本标注 r34。引擎核心未改动，现有引擎回归全部通过。
 
 ## 2026-12-17 r33：原创 OST 音乐播放器、40 个音效、18 幅年代画卷与约 2GB 完整桌面版
-- **原创配乐（68 首 · 约 2.9 小时 · WAV 44.1kHz 立体声 16-bit 无损）**：34 个曲风各 2 首原创器乐配乐（`public/audio/bgm/<曲风>-1/2.wav`，每首 154 秒），由 `scripts/gen-audio.py` 用 numpy 加法合成与算法作曲生成（无第三方采样/版权素材；曲风覆盖 pop/rock/soul/country/folk/jazz/disco/funk/punk/metal/hiphop/rnb/edm/synthpop/grunge/reggae/latin/blues/gospel/classical/swing/rockabilly/altrock/indie/emo/bluegrass/americana/smoothjazz/house/kpop/jpop/reggaeton/citypop/trap）。元数据表在 `src/audioManifest.ts`。
+- **原创配乐（68 首 · 约 3.0 小时 · WAV 44.1kHz 立体声 16-bit 无损）**：34 个曲风各 2 首原创器乐配乐（`public/audio/bgm/<曲风>-1/2.wav`，r35 起每首时长随机 1:55–3:15、68 首互不相同），由 `scripts/gen-audio.py` 用 numpy 加法合成与算法作曲生成（无第三方采样/版权素材；曲风覆盖 pop/rock/soul/country/folk/jazz/disco/funk/punk/metal/hiphop/rnb/edm/synthpop/grunge/reggae/latin/blues/gospel/classical/swing/rockabilly/altrock/indie/emo/bluegrass/americana/smoothjazz/house/kpop/jpop/reggaeton/citypop/trap）。元数据表在 `src/audioManifest.ts`。
 - **40 个原创音效（`public/audio/sfx/`）**：界面点击、悬停、确认/取消/错误、铃声/风铃/通知、金币/收银、呼啸/划过/翻纸/打字机、相机、磁带入仓/光盘转动/签约、推进周、胜利号角/冠军登顶号角、鼓点滚奏/加花/搓碟、重击/冲击/解锁/升级/蜂鸣/弹簧/磁带停转、全场欢呼/场馆人声/掌声、黑胶底噪/电台静电/电台台呼/新闻提示/心跳。
 - **音乐播放器（`src/audio.ts` + `src/ui/MusicModal.tsx`）**：主菜单「🎵 原创 OST · 音乐播放器与年代画集」、游戏内顶栏音乐胶囊（显示当前曲名与均衡器动画）与侧栏「🎵 音乐播放器 · OST 与画集」都可打开。含正在播放卡（曲名/曲风/BPM/进度条拖动/上一首/播放暂停/下一首/静音/配乐音量/音效音量）、34 曲风歌单选择与 2 首曲目列表、40 个音效试听、18 幅画卷浏览与放大查看；BGM/SFX 音量与曲目持久化到 localStorage，首次点击/按键自动解锁播放；按场景自动切换曲风（主菜单/总览按年代、作品页/艺人页/企划/谈判对象按对应曲风），也可手动选择任意曲风；资源缺失的精简构建会自动跳过并提示，不会卡死。
 - **18 幅原创年代画卷（`public/art/`，1920 像素宽，约 25MB）**：`scripts/gen-art.py` 用 PIL/numpy 程序化绘制复古海报/横幅（无文字、无外部图片素材）：启动页主视觉 `splash.png`、主菜单背景 `menu_bg.png`、8 张年代横幅 `era_1950.png`–`era_2020.png`、8 张场景插画（录音棚 studio / 演唱会舞台 stage / 榜单 charts / 公司总部 office / 电台 radio / 巡演 tour / 全球市场 global / 竞争厂牌 rivals）。
 - **画卷接入界面**：每次会话首次进入显示启动页（点击/按键进入并解锁音乐，`sessionStorage` 只显示一次；主视觉 `splash.png`）；主菜单用 `menu_bg.png` 做整屏背景层并保留左侧暗色可读性；总览工作台顶部显示当前年代画卷横幅（点击直达画集）；游戏内各页面（总览/制作/榜单/艺人/星探/巡演/全球/竞争/公司）顶部叠加对应场景插画淡入淡出层（浅色/夜间模式分别调校遮罩，不伤文字可读性）；所有页面适配 iPad mini 7 横竖屏（无横向溢出，顶栏音乐胶囊小屏自动收起曲名只留图标与均衡器）。
-- **面板化桌面打包（不再把全部资源塞进 asar）**：`scripts/package.cjs` 不再把 `dist/` 塞进 `app.asar`，改为普通文件夹复制到 `release/Encore-win32-x64/resources/dist/`（`electron/main.cjs` 打包态优先加载 `resources/dist/index.html`），`Encore.exe` 启动后即用。完整文件夹约 2.0GB（资源管理器显示约 2.02GB）：运行时与代码约 268MB + 68 首配乐约 1.72GB + 40 个音效约 7.8MB + 18 幅画卷约 25MB。
+- **面板化桌面打包（不再把全部资源塞进 asar）**：`scripts/package.cjs` 不再把 `dist/` 塞进 `app.asar`，改为普通文件夹复制到 `release/Encore-win32-x64/resources/dist/`（`electron/main.cjs` 打包态优先加载 `resources/dist/index.html`），`Encore.exe` 启动后即用。完整文件夹约 2.05GB（资源管理器显示约 2.05GB）：运行时与代码约 268MB + 68 首配乐约 1.75GB + 40 个音效约 7.8MB + 18 幅画卷约 25MB。
 - **音频/画卷生成脚本**：`scripts/gen-audio.py`（可设环境变量 `ENCORE_AUDIO_DUR` 调每首秒数、`--test` 生成到 `test_audio/`；完整生成约 6 秒）、`scripts/gen-art.py`。需要的 Python 包：`numpy`、`Pillow`。
 - **体积与 Git 策略**：`.gitignore` 忽略 `public/audio/`（约 1.7GB 的 WAV 不进入 Git 仓库/ GitHub 推送，避免仓库与 Actions 限制）；`public/art/`（约 25MB）随仓库提交。Windows 版 `release/Encore-win32-x64` 与本地 `public/audio`、`dist`、`ios/App/App/public` 含全部音频；GitHub Actions 云端 iPad IPA 默认只含画卷与全部玩法、不含 WAV（音乐播放器会提示当前构建未包含音频文件）。`public/sw.js` 对 `/audio/` 直接放行不做 Service Worker 缓存，避免大 WAV 占满浏览器配额；缓存版本升为 `encore-shell-v33`。
 - 兼容 r29–r32 全部机制与存档：引擎核心未改动；新增回归 UI 冒烟（桌面 1366×900 与 iPad 744×1133 / 1133×744）与现有全部引擎测试通过；启动页仅影响首次会话视觉，`sessionStorage` 已进入过则不再打扰。

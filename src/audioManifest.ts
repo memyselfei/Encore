@@ -8,7 +8,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Neon Kiss",
   "bpm": 108,
   "file": "audio/bgm/pop-1.wav",
-  "duration": 154
+  "duration": 129
  },
  {
   "id": "pop-2",
@@ -17,7 +17,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Electric Dance",
   "bpm": 122,
   "file": "audio/bgm/pop-2.wav",
-  "duration": 154
+  "duration": 124
  },
  {
   "id": "rock-1",
@@ -26,7 +26,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Highway Riders",
   "bpm": 122,
   "file": "audio/bgm/rock-1.wav",
-  "duration": 154
+  "duration": 142
  },
  {
   "id": "rock-2",
@@ -35,7 +35,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Crimson Hearts",
   "bpm": 138,
   "file": "audio/bgm/rock-2.wav",
-  "duration": 154
+  "duration": 153
  },
  {
   "id": "soul-1",
@@ -44,7 +44,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Sweet Whispers",
   "bpm": 92,
   "file": "audio/bgm/soul-1.wav",
-  "duration": 154
+  "duration": 132
  },
  {
   "id": "soul-2",
@@ -53,7 +53,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Midnight Sunday",
   "bpm": 106,
   "file": "audio/bgm/soul-2.wav",
-  "duration": 154
+  "duration": 118
  },
  {
   "id": "country-1",
@@ -62,7 +62,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Lonestar Moon",
   "bpm": 104,
   "file": "audio/bgm/country-1.wav",
-  "duration": 154
+  "duration": 159
  },
  {
   "id": "country-2",
@@ -71,7 +71,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Meadow Rivers",
   "bpm": 122,
   "file": "audio/bgm/country-2.wav",
-  "duration": 154
+  "duration": 175
  },
  {
   "id": "folk-1",
@@ -80,7 +80,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Cedar Birds",
   "bpm": 88,
   "file": "audio/bgm/folk-1.wav",
-  "duration": 154
+  "duration": 195
  },
  {
   "id": "folk-2",
@@ -89,7 +89,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Silver Harbor",
   "bpm": 102,
   "file": "audio/bgm/folk-2.wav",
-  "duration": 154
+  "duration": 135
  },
  {
   "id": "jazz-1",
@@ -98,7 +98,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Cafe Moon",
   "bpm": 126,
   "file": "audio/bgm/jazz-1.wav",
-  "duration": 154
+  "duration": 194
  },
  {
   "id": "jazz-2",
@@ -107,7 +107,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Blue Hours",
   "bpm": 146,
   "file": "audio/bgm/jazz-2.wav",
-  "duration": 154
+  "duration": 184
  },
  {
   "id": "disco-1",
@@ -116,7 +116,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Glitter Nights",
   "bpm": 116,
   "file": "audio/bgm/disco-1.wav",
-  "duration": 154
+  "duration": 147
  },
  {
   "id": "disco-2",
@@ -125,7 +125,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Shining Fever",
   "bpm": 124,
   "file": "audio/bgm/disco-2.wav",
-  "duration": 154
+  "duration": 167
  },
  {
   "id": "funk-1",
@@ -134,7 +134,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Cosmic Band",
   "bpm": 98,
   "file": "audio/bgm/funk-1.wav",
-  "duration": 154
+  "duration": 176
  },
  {
   "id": "funk-2",
@@ -143,7 +143,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Funky Groove",
   "bpm": 110,
   "file": "audio/bgm/funk-2.wav",
-  "duration": 154
+  "duration": 158
  },
  {
   "id": "punk-1",
@@ -152,7 +152,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Noise Youth",
   "bpm": 158,
   "file": "audio/bgm/punk-1.wav",
-  "duration": 154
+  "duration": 148
  },
  {
   "id": "punk-2",
@@ -161,7 +161,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Cheap Anthem",
   "bpm": 176,
   "file": "audio/bgm/punk-2.wav",
-  "duration": 154
+  "duration": 141
  },
  {
   "id": "metal-1",
@@ -170,7 +170,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Black Legion",
   "bpm": 132,
   "file": "audio/bgm/metal-1.wav",
-  "duration": 154
+  "duration": 133
  },
  {
   "id": "metal-2",
@@ -179,7 +179,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Steel Titan",
   "bpm": 148,
   "file": "audio/bgm/metal-2.wav",
-  "duration": 154
+  "duration": 182
  },
  {
   "id": "hiphop-1",
@@ -188,7 +188,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Golden Cypher",
   "bpm": 86,
   "file": "audio/bgm/hiphop-1.wav",
-  "duration": 154
+  "duration": 138
  },
  {
   "id": "hiphop-2",
@@ -197,7 +197,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Uptown Blocks",
   "bpm": 96,
   "file": "audio/bgm/hiphop-2.wav",
-  "duration": 154
+  "duration": 186
  },
  {
   "id": "rnb-1",
@@ -206,7 +206,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "After Motion",
   "bpm": 84,
   "file": "audio/bgm/rnb-1.wav",
-  "duration": 154
+  "duration": 181
  },
  {
   "id": "rnb-2",
@@ -215,7 +215,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Tender Bedroom",
   "bpm": 98,
   "file": "audio/bgm/rnb-2.wav",
-  "duration": 154
+  "duration": 128
  },
  {
   "id": "edm-1",
@@ -224,7 +224,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Supernova Universe",
   "bpm": 124,
   "file": "audio/bgm/edm-1.wav",
-  "duration": 154
+  "duration": 116
  },
  {
   "id": "edm-2",
@@ -233,7 +233,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Voltage Festival",
   "bpm": 132,
   "file": "audio/bgm/edm-2.wav",
-  "duration": 154
+  "duration": 170
  },
  {
   "id": "synthpop-1",
@@ -242,7 +242,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Crystal Arcade",
   "bpm": 112,
   "file": "audio/bgm/synthpop-1.wav",
-  "duration": 154
+  "duration": 139
  },
  {
   "id": "synthpop-2",
@@ -251,7 +251,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Retro Future",
   "bpm": 124,
   "file": "audio/bgm/synthpop-2.wav",
-  "duration": 154
+  "duration": 144
  },
  {
   "id": "grunge-1",
@@ -260,7 +260,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Fuzzy Sunday",
   "bpm": 102,
   "file": "audio/bgm/grunge-1.wav",
-  "duration": 154
+  "duration": 168
  },
  {
   "id": "grunge-2",
@@ -269,7 +269,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Faded Ghost",
   "bpm": 118,
   "file": "audio/bgm/grunge-2.wav",
-  "duration": 154
+  "duration": 174
  },
  {
   "id": "reggae-1",
@@ -278,7 +278,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Irie Dub",
   "bpm": 70,
   "file": "audio/bgm/reggae-1.wav",
-  "duration": 154
+  "duration": 192
  },
  {
   "id": "reggae-2",
@@ -287,7 +287,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Kingston Rockers",
   "bpm": 86,
   "file": "audio/bgm/reggae-2.wav",
-  "duration": 154
+  "duration": 136
  },
  {
   "id": "latin-1",
@@ -296,7 +296,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Bailando Verano",
   "bpm": 98,
   "file": "audio/bgm/latin-1.wav",
-  "duration": 154
+  "duration": 152
  },
  {
   "id": "latin-2",
@@ -305,7 +305,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Tropical Amor",
   "bpm": 116,
   "file": "audio/bgm/latin-2.wav",
-  "duration": 154
+  "duration": 146
  },
  {
   "id": "blues-1",
@@ -314,7 +314,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Blue Train",
   "bpm": 82,
   "file": "audio/bgm/blues-1.wav",
-  "duration": 154
+  "duration": 171
  },
  {
   "id": "blues-2",
@@ -323,7 +323,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Lowdown Shuffle",
   "bpm": 100,
   "file": "audio/bgm/blues-2.wav",
-  "duration": 154
+  "duration": 173
  },
  {
   "id": "gospel-1",
@@ -332,7 +332,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Sunday Choir",
   "bpm": 86,
   "file": "audio/bgm/gospel-1.wav",
-  "duration": 154
+  "duration": 134
  },
  {
   "id": "gospel-2",
@@ -341,7 +341,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Heaven River",
   "bpm": 102,
   "file": "audio/bgm/gospel-2.wav",
-  "duration": 154
+  "duration": 185
  },
  {
   "id": "classical-1",
@@ -359,7 +359,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Nocturne Prelude",
   "bpm": 96,
   "file": "audio/bgm/classical-2.wav",
-  "duration": 154
+  "duration": 180
  },
  {
   "id": "swing-1",
@@ -368,7 +368,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Swing Club",
   "bpm": 144,
   "file": "audio/bgm/swing-1.wav",
-  "duration": 154
+  "duration": 177
  },
  {
   "id": "swing-2",
@@ -377,7 +377,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Satin Mood",
   "bpm": 168,
   "file": "audio/bgm/swing-2.wav",
-  "duration": 154
+  "duration": 189
  },
  {
   "id": "rockabilly-1",
@@ -386,7 +386,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Route Legs",
   "bpm": 140,
   "file": "audio/bgm/rockabilly-1.wav",
-  "duration": 154
+  "duration": 172
  },
  {
   "id": "rockabilly-2",
@@ -395,7 +395,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Crazy Rebel",
   "bpm": 160,
   "file": "audio/bgm/rockabilly-2.wav",
-  "duration": 154
+  "duration": 183
  },
  {
   "id": "altrock-1",
@@ -404,7 +404,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Paper Youth",
   "bpm": 118,
   "file": "audio/bgm/altrock-1.wav",
-  "duration": 154
+  "duration": 117
  },
  {
   "id": "altrock-2",
@@ -413,7 +413,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Silver Antenna",
   "bpm": 134,
   "file": "audio/bgm/altrock-2.wav",
-  "duration": 154
+  "duration": 169
  },
  {
   "id": "indie-1",
@@ -422,7 +422,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Lazy Cinema",
   "bpm": 104,
   "file": "audio/bgm/indie-1.wav",
-  "duration": 154
+  "duration": 150
  },
  {
   "id": "indie-2",
@@ -431,7 +431,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Velvet Daydream",
   "bpm": 120,
   "file": "audio/bgm/indie-2.wav",
-  "duration": 154
+  "duration": 191
  },
  {
   "id": "emo-1",
@@ -440,7 +440,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Midwest Parking Lot",
   "bpm": 136,
   "file": "audio/bgm/emo-1.wav",
-  "duration": 154
+  "duration": 155
  },
  {
   "id": "emo-2",
@@ -449,7 +449,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Faded Polaroids",
   "bpm": 154,
   "file": "audio/bgm/emo-2.wav",
-  "duration": 154
+  "duration": 193
  },
  {
   "id": "bluegrass-1",
@@ -458,7 +458,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Banjo Reel",
   "bpm": 122,
   "file": "audio/bgm/bluegrass-1.wav",
-  "duration": 154
+  "duration": 190
  },
  {
   "id": "bluegrass-2",
@@ -467,7 +467,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Carolina Breakdown",
   "bpm": 140,
   "file": "audio/bgm/bluegrass-2.wav",
-  "duration": 154
+  "duration": 188
  },
  {
   "id": "americana-1",
@@ -476,7 +476,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Copper Maps",
   "bpm": 90,
   "file": "audio/bgm/americana-1.wav",
-  "duration": 154
+  "duration": 126
  },
  {
   "id": "americana-2",
@@ -485,7 +485,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Riverbend Stories",
   "bpm": 106,
   "file": "audio/bgm/americana-2.wav",
-  "duration": 154
+  "duration": 127
  },
  {
   "id": "smoothjazz-1",
@@ -494,7 +494,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Velvet Whisper",
   "bpm": 92,
   "file": "audio/bgm/smoothjazz-1.wav",
-  "duration": 154
+  "duration": 130
  },
  {
   "id": "smoothjazz-2",
@@ -503,7 +503,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Breezy Skyline",
   "bpm": 106,
   "file": "audio/bgm/smoothjazz-2.wav",
-  "duration": 154
+  "duration": 131
  },
  {
   "id": "house-1",
@@ -512,7 +512,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Jackin House",
   "bpm": 120,
   "file": "audio/bgm/house-1.wav",
-  "duration": 154
+  "duration": 115
  },
  {
   "id": "house-2",
@@ -521,7 +521,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Soulful Feeling",
   "bpm": 126,
   "file": "audio/bgm/house-2.wav",
-  "duration": 154
+  "duration": 143
  },
  {
   "id": "kpop-1",
@@ -530,7 +530,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Fancy Heart",
   "bpm": 112,
   "file": "audio/bgm/kpop-1.wav",
-  "duration": 154
+  "duration": 140
  },
  {
   "id": "kpop-2",
@@ -539,7 +539,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Neon Signal",
   "bpm": 126,
   "file": "audio/bgm/kpop-2.wav",
-  "duration": 154
+  "duration": 166
  },
  {
   "id": "jpop-1",
@@ -548,7 +548,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Happy Breeze",
   "bpm": 126,
   "file": "audio/bgm/jpop-1.wav",
-  "duration": 154
+  "duration": 122
  },
  {
   "id": "jpop-2",
@@ -557,7 +557,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Summer Melody",
   "bpm": 146,
   "file": "audio/bgm/jpop-2.wav",
-  "duration": 154
+  "duration": 161
  },
  {
   "id": "reggaeton-1",
@@ -566,7 +566,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Mami Party",
   "bpm": 88,
   "file": "audio/bgm/reggaeton-1.wav",
-  "duration": 154
+  "duration": 160
  },
  {
   "id": "reggaeton-2",
@@ -575,7 +575,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Bailando Rumba",
   "bpm": 98,
   "file": "audio/bgm/reggaeton-2.wav",
-  "duration": 154
+  "duration": 145
  },
  {
   "id": "citypop-1",
@@ -584,7 +584,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Plastic Breeze",
   "bpm": 104,
   "file": "audio/bgm/citypop-1.wav",
-  "duration": 154
+  "duration": 149
  },
  {
   "id": "citypop-2",
@@ -593,7 +593,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Harbor Boulevard",
   "bpm": 116,
   "file": "audio/bgm/citypop-2.wav",
-  "duration": 154
+  "duration": 179
  },
  {
   "id": "trap-1",
@@ -602,7 +602,7 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Phantom Flex",
   "bpm": 132,
   "file": "audio/bgm/trap-1.wav",
-  "duration": 154
+  "duration": 164
  },
  {
   "id": "trap-2",
@@ -611,6 +611,6 @@ export const BGM_TRACKS: BgmTrack[] = [
   "title": "Toxic Bounce",
   "bpm": 146,
   "file": "audio/bgm/trap-2.wav",
-  "duration": 154
+  "duration": 178
  }
 ];

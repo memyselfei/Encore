@@ -11,7 +11,23 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 args = sys.argv[1:]
 TEST = '--test' in args
-DUR = float(os.environ.get('ENCORE_AUDIO_DUR', '12' if TEST else '154'))  # seconds per track
+# 每首配乐时长随机化（r35）：不固定为同一长度；仅在 TEST 或显式设置 ENCORE_AUDIO_DUR 时使用统一时长
+_ENV_DUR = os.environ.get('ENCORE_AUDIO_DUR')
+DUR = float(_ENV_DUR) if _ENV_DUR is not None else (12 if TEST else 160)  # fallback default
+TRACK_DURATION_MIN = 115   # 1:55
+TRACK_DURATION_MAX = 195   # 3:15
+def assign_track_durations(metas):
+    """为每首歌分配独立随机时长（秒，整数）：确定性随机洗牌，68 首互不相同，每次重生成结果一致。"""
+    if _ENV_DUR is not None:
+        for m in metas: m['dur'] = float(_ENV_DUR)
+        return
+    if TEST:
+        for m in metas: m['dur'] = 12.0
+        return
+    pool = list(range(TRACK_DURATION_MIN, TRACK_DURATION_MAX + 1))
+    random.Random(20261217).shuffle(pool)
+    for i, m in enumerate(metas):
+        m['dur'] = float(pool[i % len(pool)])
 BGM_DIR = os.path.join(ROOT, 'test_audio', 'bgm') if TEST else os.path.join(ROOT, 'public', 'audio', 'bgm')
 SFX_DIR = os.path.join(ROOT, 'test_audio', 'sfx') if TEST else os.path.join(ROOT, 'public', 'audio', 'sfx')
 MANIFEST_TS = os.path.join(ROOT, 'test_audio', 'test_manifest.ts') if TEST else os.path.join(ROOT, 'src', 'audioManifest.ts')
@@ -993,15 +1009,16 @@ def make_meta():
 def render_track(meta):
     global _DRUM_CACHE
     _DRUM_CACHE = {}
+    dur_sec = float(meta.get('dur', DUR))
     gid = meta['genre']; style = STYLES[gid]
     rng = random.Random(meta['seed'])
     scale = scale_for(dict(style, scales=[meta['scale'] if meta['scale'] != 'bluesfix' else 'bluesfix']))
     if meta['scale'] == 'bluesfix': scale = [0, 3, 4, 5, 7, 9, 10]
     tonic = 48; transpose = meta['transpose']
     bpm = meta['bpm']; beat = 60.0 / bpm; bar_sec = 4 * beat; step_sec = bar_sec / 16.0
-    total_bars = int(math.ceil((DUR - 0.2) / bar_sec))
+    total_bars = int(math.ceil((dur_sec - 0.2) / bar_sec))
     prog = meta['prog']
-    t = Track(DUR)
+    t = Track(dur_sec)
     pad_inst = style.get('pad', 'strings')
     contour = [None]
     motif_cache = {}
@@ -1182,6 +1199,7 @@ def main():
     os.makedirs(SFX_DIR, exist_ok=True)
     if '--sfx-only' not in args:
         metas = make_meta()
+        assign_track_durations(metas)
         if TEST and '--all-tracks' not in args:
             metas = metas[:2]
         t0 = time.time()
@@ -1189,7 +1207,7 @@ def main():
         if not TEST:
           with open(MANIFEST_TS, 'w', encoding='utf-8', newline='\n') as f:
             f.write('/* 自动生成：原创配乐曲目表（34 曲风 × 2 首，public/audio/bgm/*.wav） */\nexport interface BgmTrack { id: string; genre: string; genreName: string; title: string; file: string; duration: number; bpm: number; }\nexport const BGM_TRACKS: BgmTrack[] = ')
-            f.write(json.dumps([{k: m[k] for k in ('id', 'genre', 'genreName', 'title', 'bpm')} | {'file': m['file'], 'duration': int(DUR)} for m in metas], ensure_ascii=False, indent=1))
+            f.write(json.dumps([{k: m[k] for k in ('id', 'genre', 'genreName', 'title', 'bpm')} | {'file': m['file'], 'duration': int(round(m['dur']))} for m in metas], ensure_ascii=False, indent=1))
             f.write(';\n')
         nproc = 8 if len(metas) > 8 else min(4, len(metas))
         if False:
