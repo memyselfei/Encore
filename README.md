@@ -149,10 +149,18 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.30.0 (30)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r28 `dist` 已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.31.0 (31)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r28 `dist` 已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`xcode-27` 运行器，Node 24 + Xcode 27 满足 Capacitor 9）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或继续用 PWA 版。
+
+## 2026-12-17 r31：细节打磨与一致性修复
+- 纯数字发行不再被向导里残留的「首批压片量 / 提前攒货周数」选项延后发行（只有带实体格式的作品才进入工厂排期）。
+- 旧存档的已买断词曲署名在「词曲与制作署名」面板里点应用不再擅自换作者或二次收取买断费；旧存档企划可正常完成与发行。
+- 混音专辑：最新制作日志改为「🎛️ 混音专辑录制完成：取材自已发行旧作…不是全新写的新歌」；不再套用主题偏好加成/抵触复盘；混音曲目仅保留旧歌 Mix 版本与重混来源备注。
+- 发行向导「首批压片量」新增快捷按钮（5 万 / 10 万 / 20 万 / 50 万 / 100 万 / 清空自动），方便触屏输入；自动补货倍数快捷档覆盖 2.6×；影像作品默认补货倍数（2.2×）与引擎一致。
+- 作品页热度走势图左轴固定 0–100 上限（不再出现 109 的刻度）。
+- 新增回归 `scripts/r31test.ts`；全套引擎测试、`tsc --noEmit` 与 iPad 离屏冒烟全部通过。
 
 ## 2026-12-17 r30：热度/霸榜/榜单尾部现实修复
 - **修复对手新专辑永不生成的 bug（`rivals.ts`）**：此前 `guard = 4; while (activeAlbums() < target && guard-- > 4)` 条件恒为假，新专辑从不补充，对手专辑池逐年枯竭——榜首点数从 40 万跌到几千，玩家一张普通新人专辑都能长期霸榜。现在每周持续补新作（活跃专辑池 ~208、单曲池 ~140），Billboard 200 头尾均为真实对手量级：1984 冠军约 25–35 万张/周、第 200 名约 2 千张；2024 冠军消费量约 15–20 万、第 200 名约 1.5–2 万（流媒体长尾地板）；Hot 100 冠军单曲销量显示回归 8–15 万张级（对手单曲销量权重减半、电台权重略升）。

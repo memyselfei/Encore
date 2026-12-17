@@ -337,7 +337,7 @@ export function WorkPage() {
                 ) : <div className="tiny muted" style={{ marginBottom: 8 }}>尚未上榜：推进周并配合宣传投放后这里会出现名次曲线（下方可先看作品热度走势）。</div>}
                 <div className="section-label">🔥 作品热度走势（越靠上越热 · 0–100 分）</div>
                 <TrendChart
-                  labels={labels} height={120} onOpen={() => setWeeklyOpen(true)}
+                  labels={labels} height={120} yMax={100} onOpen={() => setWeeklyOpen(true)}
                   series={[{ name: '作品热度', color: '#c08a2e', values: heatVals, area: true, fmt: (v) => `${Math.round(v)}/100` }]}
                   valueFmt={(v) => `${Math.round(v)}`} rightFmt={(v) => `${Math.round(v)}`}
                   emptyText="尚未有热度记录。"

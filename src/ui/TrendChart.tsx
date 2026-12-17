@@ -15,12 +15,13 @@ export interface TrendSeries {
   rank?: boolean; // 名次序列：缺失值显示为 OUT（出榜）
 }
 
-export function TrendChart({ labels, series, height = 180, invertY = false, yMinZero = true, valueFmt, rightFmt, emptyText = '数据不足，暂无走势曲线', showDetail = true, detailTitle, detailWidth = 216, weeksOnChart, onOpen }: {
+export function TrendChart({ labels, series, height = 180, invertY = false, yMinZero = true, yMax, valueFmt, rightFmt, emptyText = '数据不足，暂无走势曲线', showDetail = true, detailTitle, detailWidth = 216, weeksOnChart, onOpen }: {
   labels: string[];
   series: TrendSeries[];
   height?: number;
   invertY?: boolean;
   yMinZero?: boolean;
+  yMax?: number; // 左轴上限（如热度 0–100 固定上限）
   valueFmt?: (v: number) => string;
   rightFmt?: (v: number) => string;
   emptyText?: string;
@@ -59,10 +60,11 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
       if (!invertY && axis === 'left' && hi < 0) hi = 0;
       const span = hi - lo || 1;
       if (!invertY) { const pad = span * 0.08; hi += pad; if (!(yMinZero && lo === 0)) lo -= pad; }
+      if (yMax != null && axis === 'left' && !invertY && hi > yMax) hi = yMax;
       return { lo, hi };
     };
     return { left: collect('left'), right: collect('right') };
-  }, [series, invertY, yMinZero]);
+  }, [series, invertY, yMinZero, yMax]);
 
   const hasData = (calc.left || calc.right) && n > 0;
   const plotW = W - ML - MR, plotH = H - MT - MB;

@@ -331,6 +331,13 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
                         <input className="input small" type="number" min={50} max={5000000} step={1000} style={{ width: 130, padding: '4px 7px' }} placeholder="留空=自动备货" value={initialQty} onChange={(e) => setInitialQty(e.target.value)} />
                         <span className="tiny muted">张 · 留空则发行后按首周需求自动铺货；自己定首批量会从下周起用全球工厂产能逐周生产入库（所有在产作品共享周产能）</span>
                       </div>
+                      <div className="row wrap" style={{ gap: 4, marginTop: 5 }}>
+                        <span className="tiny muted">快捷：</span>
+                        {[[50000, '5 万'], [100000, '10 万'], [200000, '20 万'], [500000, '50 万'], [1000000, '100 万']].map(([v, label]) => (
+                          <button key={v} type="button" className="btn tiny ghost" onClick={() => setInitialQty(String(v))}>{label}</button>
+                        ))}
+                        <button type="button" className="btn tiny ghost" onClick={() => setInitialQty('')}>清空（自动）</button>
+                      </div>
                       <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 6 }}>
                         <span className="small b">提前攒货</span>
                         <select className="input small" style={{ padding: '4px 7px', width: 'auto' }} value={prepWeeks} onChange={(e) => setPrepWeeks(Number(e.target.value))}>

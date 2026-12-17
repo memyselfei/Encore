@@ -182,7 +182,8 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
     const cand = d.artists.find((a) => a.id !== project.artistId && !d.projects.some((p) => p.artistId === a.id && p.status === 'recording' && p.id !== project.id)) ?? d.artists.find((a) => a.id !== project.artistId);
     newWriterId = cand?.id;
   }
-  if (newKind === 'external_writer' && !newWriterId) {
+  if (newKind === 'external_writer' && !newWriterId && kindChanged) {
+    // 只在用户主动切换到外援词曲作者时默认挑一位；旧存档的「已买断」空署名不因打开面板而擅自换人/二次收费
     const roster = ensureSongwriters(d);
     const cand = roster.find((w) => w.genres.includes(project.genre)) ?? roster[0];
     newWriterId = cand?.id;
@@ -228,10 +229,13 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
     } else {
       const roster = ensureSongwriters(d);
       const ext = next.writerKind === 'external_writer' ? roster.find((x) => x.id === next.writerId) : undefined;
-      if (next.writerKind === 'external_writer' && !ext) return { ok: false, error: '找不到该外援词曲作者' };
+      if (next.writerKind === 'external_writer' && !ext && (kindOrIdChanged || next.writerId)) return { ok: false, error: '找不到该外援词曲作者' };
       const wKind: NonNullable<CreditDeal['writerKind']> = next.writerKind === 'external_writer' ? 'external_writer' : 'internal_artist';
-      const newFee = writerBuyoutFee(d, project, wKind, next.writerSkill ?? ext?.skill ?? 2, next.writerMatch ?? ext?.genres.includes(project.genre) ?? false, ext?.feeMult ?? 1);
       const alreadyBuyoutSame = cur.writerSource === 'buyout' && !kindOrIdChanged;
+      // 同一位作者、原本就是买断合同：沿用已付买断费（旧存档没有署名 id / 水平字段时不重新报价、不二次收费）
+      const newFee = alreadyBuyoutSame && (cur.buyoutFee ?? 0) > 0
+        ? cur.buyoutFee
+        : writerBuyoutFee(d, project, wKind, next.writerSkill ?? ext?.skill ?? 2, next.writerMatch ?? ext?.genres.includes(project.genre) ?? false, ext?.feeMult ?? 1);
       const pay = alreadyBuyoutSame ? Math.max(0, newFee - (cur.buyoutFee ?? 0)) : newFee;
       // 如果之前是同一作者的分成合同改买断，也要付全额买断费
       if (pay > 0) {

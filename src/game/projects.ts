@@ -461,6 +461,7 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
     return w;
   };
   const varietyChance = project.approach === 'experimental' ? 0.6 : project.approach === 'standard' ? 0.36 : 0.28;
+  let remixNote = '';
   if (project.variant === 'remix') {
     // 混音专辑：只重混艺人已发行的旧作（同一首歌最多做两个不同 Mix；不生成全新歌曲）
     const srcPool = remixSourcePool(s, artist.id, project.remixSourceReleaseIds);
@@ -494,10 +495,7 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
         genre: g, producerId: prod.id, producerName: prod.name, spark: '混音改编', sparkTier: 0, sparkNote: `${style} 版本：${tone}，保留原曲记忆点同时换上新律动。`, addedAbsWeek: s.date.absWeek,
       });
     }
-    project.notes.push({
-      absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
-      text: `🎛️ 混音专辑录制完成：取材自艺人已发行的 ${new Set(picks.map((x) => x.src.trackId)).size} 首旧作，重混出 ${picks.length} 首 Mix（含 ${picks.map((x) => x.src.releaseTitle).filter((v, i, a) => a.indexOf(v) === i).join('、')}）——不是全新写的新歌。`,
-    });
+    remixNote = `🎛️ 混音专辑录制完成：取材自艺人已发行的 ${new Set(picks.map((x) => x.src.trackId)).size} 首旧作，重混出 ${picks.length} 首 Mix（含 ${picks.map((x) => x.src.releaseTitle).filter((v, i, a) => a.indexOf(v) === i).join('、')}）——不是全新写的新歌。`;
   }
   for (let i = 0; i < project.trackCount && project.variant !== 'remix'; i++) {
     const isTitle = i === 0 && project.type !== 'single';
@@ -553,6 +551,7 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
     absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
     text: `录制完成！共 ${allTracks.length} 首曲目${preTracks.length ? `（含录制期间收歌 ${preTracks.length} 首）` : ''}，整体性 ${cohesion}。${extra}${genreNote}`,
   });
+  if (remixNote) project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: remixNote });
 
   // ---------- 艺人偏好权衡 / 脏标 / 包装依赖度 ----------
   const exLv = project.explicitPlan ?? 'clean';
@@ -565,7 +564,9 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   const likesGenre = (artist.affinity[project.genre] ?? 60) >= 78 || project.genre === artist.genre;
   const artistic = artist.prefs?.artistic ?? 45;
   let prefNote = '';
-  if (likesTheme) {
+  if (project.variant === 'remix') {
+    // 混音专辑是重混旧作，不存在「主题创作」的喜欢/抵触——不套用主题偏好加成与扣分
+  } else if (likesTheme) {
     for (const t of tracks) { t.quality = Math.round(clamp(t.quality + 3, 10, 99)); t.hook = Math.round(clamp(t.hook + 2, 10, 99)); }
     artist.happiness = clamp(artist.happiness + 4, 0, 100); artist.loyalty = clamp(artist.loyalty + 1.5, 0, 100);
     artist.publicRep = clamp((artist.publicRep ?? 55) + 0.4, 0, 100);

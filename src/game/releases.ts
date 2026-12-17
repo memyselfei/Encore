@@ -459,11 +459,13 @@ function applyPlannedMvsConfig(s: GameState, rel: Release, list: PlannedMv[], co
 }
 
 function applyPressingPlan(s: GameState, rel: Release, cfg: ReleaseConfig): void {
+  const hasPhys = hasPhysicalStockFormats(rel);
   const prep = cfg.prepWeeks != null ? Math.max(0, Math.min(8, Math.round(cfg.prepWeeks))) : 0;
-  if (prep > 0) { rel.prepWeeks = prep; rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep; }
+  // 只有带实体格式的作品才需要压片/备货排期：纯数字发行即使向导里残留了攒货选项也不应延后发行
+  if (hasPhys && prep > 0) { rel.prepWeeks = prep; rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep; }
   const rm = clampReorderMult(cfg.reorderMult);
   if (rm != null) rel.reorderMult = rm;
-  if (cfg.initialPressingQty && cfg.initialPressingQty > 0 && hasPhysicalStockFormats(rel)) {
+  if (cfg.initialPressingQty && cfg.initialPressingQty > 0 && hasPhys) {
     rel.initialPressingQty = Math.round(Math.max(50, Math.min(5_000_000, cfg.initialPressingQty)) / 50) * 50;
     initPlannedPressing(s, rel, rel.initialPressingQty);
     // 自定首批量：无论是否额外提前，都至少留出备货周（创建当周开始按周产能入库），备货完成后再正式发行

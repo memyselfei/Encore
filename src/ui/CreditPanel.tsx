@@ -20,6 +20,7 @@ export function CreditEditor({ projectId }: { projectId: string }) {
   const defaultExt = (project ? roster.find((w) => w.genres.includes(project.genre)) : undefined) ?? roster[0];
 
   const [writerKind, setWriterKind] = useState<NonNullable<typeof curKind>>(curKind);
+  const [writerTouched, setWriterTouched] = useState(false);
   const [internalWriterId, setInternalWriterId] = useState<string>(cur?.writerKind === 'internal_artist' ? (cur.writerId ?? otherArtists[0]?.id ?? '') : (otherArtists[0]?.id ?? ''));
   const [extWriterId, setExtWriterId] = useState<string>(cur?.writerKind === 'external_writer' && roster.some((w) => w.id === cur.writerId) ? (cur.writerId ?? '') : (defaultExt?.id ?? ''));
   const [writerDeal, setWriterDeal] = useState<'pool_share' | 'buyout'>(cur?.writerSource === 'buyout' ? 'buyout' : 'pool_share');
@@ -47,7 +48,8 @@ export function CreditEditor({ projectId }: { projectId: string }) {
   })();
 
   const apply = () => {
-    const writerId = writerKind === 'artist' ? artist?.id : writerKind === 'internal_artist' ? internalWriterId : extWriterId;
+    const legacyBuyout = cur.writerKind == null && cur.writerSource === 'buyout';
+    const writerId = writerKind === 'artist' ? artist?.id : writerKind === 'internal_artist' ? internalWriterId : (!writerTouched && legacyBuyout && writerKind === 'external_writer' ? undefined : extWriterId);
     const patch: any = {
       writerKind, writerId,
       writerSource: writerKind === 'artist' ? 'pool_share' : writerDeal,
@@ -73,7 +75,7 @@ export function CreditEditor({ projectId }: { projectId: string }) {
           <div style={{ marginTop: 8, padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
             <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
               <span className="small b" style={{ minWidth: 92 }}>① 词曲创作</span>
-              {WRITER_KINDS.map((w) => <button key={w.id} className={`opt-btn ${writerKind === w.id ? 'sel' : ''}`} title={w.desc} onClick={() => { setWriterKind(w.id); if (w.id === 'artist') setWriterDeal('pool_share'); }}>{w.icon} {w.name}</button>)}
+              {WRITER_KINDS.map((w) => <button key={w.id} className={`opt-btn ${writerKind === w.id ? 'sel' : ''}`} title={w.desc} onClick={() => { setWriterKind(w.id); setWriterTouched(true); if (w.id === 'artist') setWriterDeal('pool_share'); }}>{w.icon} {w.name}</button>)}
             </div>
             <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
               {writerKind === 'artist' && (
@@ -83,7 +85,7 @@ export function CreditEditor({ projectId }: { projectId: string }) {
                 otherArtists.length === 0 ? <span className="tiny muted">公司目前没有其他签约艺人可供稿——可以选「外援词曲作者」（名录 {extWriters.length} 人）或让歌手本人创作。</span> : (
                   <>
                     <span className="small">供稿艺人</span>
-                    <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 260 }} value={internalWriterId} onChange={(e) => setInternalWriterId(e.target.value)}>
+                    <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 260 }} value={internalWriterId} onChange={(e) => { setInternalWriterId(e.target.value); setWriterTouched(true); }}>
                       {otherArtists.map((a) => <option key={a.id} value={a.id}>{a.name}（写作 {Math.round(a.stats.writing)} · {a.genre === project.genre ? '主攻同曲风' : (a.affinity[project.genre] ?? 55) >= 62 ? '熟悉此曲风' : '跨曲风供稿'}）</option>)}
                     </select>
                     {selInternalWriter && <span className="tiny muted">写作水平约 {Math.min(5, Math.max(1, Math.round(selInternalWriter.stats.writing / 20)))}/5</span>}
@@ -93,7 +95,7 @@ export function CreditEditor({ projectId }: { projectId: string }) {
               {writerKind === 'external_writer' && (
                 <>
                   <span className="small">外援词曲作者（{extWriters.length} 人）</span>
-                  <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 300 }} value={extWriterId} onChange={(e) => setExtWriterId(e.target.value)}>
+                  <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 300 }} value={extWriterId} onChange={(e) => { setExtWriterId(e.target.value); setWriterTouched(true); }}>
                     {extWriters.map((w) => { const mt = w.genres.includes(project.genre); return <option key={w.id} value={w.id}>{w.name} · {w.title} · 水平 {w.skill}/5{mt ? ` · 擅长${genreName}` : ''}</option>; })}
                   </select>
                   {selExtWriter && <span className="row" style={{ gap: 4 }}><Stars n={selExtWriter.skill} /><span className={`chip ${selExtWriter.genres.includes(project.genre) ? 'green' : ''}`} style={{ fontSize: 10 }}>{selExtWriter.genres.includes(project.genre) ? `擅长${genreName}` : `非擅长${genreName}`}</span></span>}

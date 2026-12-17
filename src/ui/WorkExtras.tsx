@@ -213,7 +213,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
         const weekCap = mfgWeeklyCapacity(s);
         const regions = mfgRegionCapacities(s);
         const ema = pr ? demandEstimate(pr) : 0;
-        const mult = pr?.reorderMult ?? rel.reorderMult ?? (rel.kind === 'single' ? 2.6 : 3.0);
+        const mult = pr?.reorderMult ?? rel.reorderMult ?? (rel.category === 'dvd' ? 2.2 : rel.kind === 'single' ? 2.6 : 3.0);
         const fee = mfgSetupFee(s);
         return (
           <div style={{ marginBottom: 12 }}>
@@ -253,7 +253,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
               <>
                 <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginBottom: 6 }}>
                   <span className="small b">🤖 自动补货倍数</span>
-                  {[1.5, 2, 2.5, 3, 4, 6].map((v) => <button key={v} className={`opt-btn ${Math.abs(mult - v) < 0.05 ? 'sel' : ''}`} title={`目标库存 = 周需求 EMA × ${v}（按月/周自动排产）`} onClick={() => act((d) => setPressingPlanAction(d, rel.id, { reorderMult: v }))}>×{v}</button>)}
+                  {[1.5, 2, 2.6, 3, 4, 6].map((v) => <button key={v} className={`opt-btn ${Math.abs(mult - v) < 0.05 ? 'sel' : ''}`} title={`目标库存 = 周需求 EMA × ${v}（按周自动排产补货）`} onClick={() => act((d) => setPressingPlanAction(d, rel.id, { reorderMult: v }))}>×{v}</button>)}
                   <input className="input small" type="number" min={0.5} max={12} step={0.5} style={{ width: 70, padding: '3px 6px' }} placeholder="自定义" value={customMult} onChange={(e) => setCustomMult(e.target.value)} />
                   <button className="btn tiny" disabled={!customMult || !(Number(customMult) > 0)} onClick={() => { act((d) => setPressingPlanAction(d, rel.id, { reorderMult: Number(customMult) })); setCustomMult(''); }}>应用倍数</button>
                   <span className="tiny muted">{manager} 每周按「周需求 EMA × 倍数」自动排队补产（当前目标 ≈ {fmtNum(Math.max(ema * mult, pr.initialStock * 0.2))} 张），无需手动盯库存；多个作品按在途量比例公平分享全球产能。</span>
