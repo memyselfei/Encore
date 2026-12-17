@@ -286,7 +286,7 @@ export interface Artist {
   promoCycle?: PromoCycle | null; // 当前打单期
   leftAbsWeek?: number; // 离队周（进入 alumni 后）
   mastersWithCompany?: boolean; // 离队时母带是否仍归公司（创作型艺人可能重录旧作）
-  rerecordedAbsWeek?: number; // 发起“重录旧专辑”的周（Taylor's Version 式操作）
+  rerecordedAbsWeek?: number; // 发起“重录旧专辑”的周（重录旧作式反击）
   radioBanWeeks?: number; // 绯闻/丑闻导致电台封杀的剩余周数
   radioBanReason?: string;
   imprintId?: string; // 所属厂牌（imprint）

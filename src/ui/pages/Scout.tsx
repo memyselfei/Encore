@@ -32,7 +32,7 @@ export function ScoutPage() {
           <span className={`chip ${boss >= BOSS_AGENT_CAP ? 'red' : ''}`}>老板亲自直管 {boss} / {BOSS_AGENT_CAP} 组</span>
           <span className={`chip ${freeAgentSlots === 0 && boss >= BOSS_AGENT_CAP ? 'red' : 'green'}`}>经纪人空余坑位 {freeAgentSlots} 组</span>
           <span className="chip gold">厂牌声望 {Math.round(s.label.fame)}：声望越高，大牌越愿意听你报价</span>
-          <span className="small muted" style={{ marginLeft: 'auto' }}>签约需支付预付金；新人、创作型与 Gaga 式苛刻全约、Taylor 式唱片约都可在谈判中复现</span>
+          <span className="small muted" style={{ marginLeft: 'auto' }}>签约需支付预付金；新人、创作型与苛刻新人全约、创作型唱片约都可在谈判中复现</span>
         </div>
       </div>
 
@@ -86,7 +86,7 @@ export function ScoutPage() {
       </div>
       {s.scoutPool.length === 0 && <div className="empty">星探名单空了：点击右上角「刷新星探名单」或「自创一位新人」。</div>}
       <div className="notice" style={{ marginTop: 14 }}>
-        💡 <b>合约速览</b>：<b>全约(360)</b> 母带与词曲/商务分成全归公司，预付与分成要求高；<b>唱片约</b> 只做唱片，拿不到经纪收入，创作型歌手常要求词曲 100% 归自己；<b>经纪约</b> 只赚佣金不能发片；<b>发行授权约</b> 艺人保留母带、拿走唱片收入 55–72%，预付极低，创作型歌手最青睐。预付越慷慨，对方越能接受苛刻条款（把新人签成 Gaga 式长约低版税），但注意现金压力。
+        💡 <b>合约速览</b>：<b>全约(360)</b> 母带与词曲/商务分成全归公司，预付与分成要求高；<b>唱片约</b> 只做唱片，拿不到经纪收入，创作型歌手常要求词曲 100% 归自己；<b>经纪约</b> 只赚佣金不能发片；<b>发行授权约</b> 艺人保留母带、拿走唱片收入 55–72%，预付极低，创作型歌手最青睐。预付越慷慨，对方越能接受苛刻条款（把新人签成长约低版税），但注意现金压力。
       </div>
     </div>
   );

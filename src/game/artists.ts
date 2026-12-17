@@ -574,7 +574,7 @@ export function evaluateOffer(cand: ScoutCandidate, offer: ContractOffer, labelF
     } else {
       const pubScore = isCreator ? clamp(1 - offer.publishingShare / 0.12, 0, 1) : clamp(1 - offer.publishingShare / 0.45, 0, 1);
       total += pubScore * (isCreator ? 12 : 6) + 0.9 * (isCreator ? 9 : 12);
-      if (offer.publishingShare > 0.08) advice.push(isCreator ? '创作型歌手要求词曲版权 100% 归自己（像早期的泰勒）' : '唱片约通常拿不到词曲版权，硬要会降低意愿');
+      if (offer.publishingShare > 0.08) advice.push(isCreator ? '创作型歌手要求词曲版权 100% 归自己' : '唱片约通常拿不到词曲版权，硬要会降低意愿');
       if (isCreator && offer.publishingShare <= 0.08) total += 3;
     }
     total += yearsScoreOf(18) + prestige;

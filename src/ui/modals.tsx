@@ -69,17 +69,17 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
   const maxAdvance = Math.round(Math.max(base.advance * 2.6, 30000 * scale) / 500) * 500;
   const upd = (patch: Partial<ContractOffer>) => setOffer({ ...offer, ...patch });
   const r500 = (v: number) => Math.max(0, Math.round(v / 500) * 500);
-  const applyGaga = () => {
+  const applyHarshFull = () => {
     const b = demandForType(cand, 'full360');
     setType('full360');
     setOffer({ type: 'full360', advance: r500(b.advance * 2.2), royalty: Math.max(0.06, Math.round(b.royalty * 0.7 * 200) / 200), publishingShare: Math.min(0.55, Math.round((b.publishingShare + 0.07) * 100) / 100), bookingShare: Math.min(0.45, Math.round((b.bookingShare + 0.05) * 100) / 100), years: Math.min(10, Math.floor(b.years) + 2) });
-    setPresetNote('已套用「Gaga 式苛刻新人全约」：约 2.2 倍高额预付换来更长年限、更低版税与更高的词曲/商务分成——非创作型的新人最可能接受；创作型歌手或要价太狠时会被拒绝，可再提高预付金。');
+    setPresetNote('已套用「苛刻新人全约（高预付长约）」：约 2.2 倍高额预付换来更长年限、更低版税与更高的词曲/商务分成——非创作型的新人最可能接受；创作型歌手或要价太狠时会被拒绝，可再提高预付金。');
   };
-  const applyTaylor = () => {
+  const applyCreatorRecord = () => {
     const b = demandForType(cand, 'recording');
     setType('recording');
     setOffer({ type: 'recording', advance: r500(b.advance * 1.35), royalty: Math.round((b.royalty + 0.03) * 200) / 200, publishingShare: 0, bookingShare: 0, years: Math.floor(b.years) });
-    setPresetNote('已套用「Taylor 式唱片约」：词曲版权 100% 归艺人，公司持有母带并负责发行，预付更慷慨——创作型歌手最买账；但若未来不欢而散，艺人可能重录旧专辑。');
+    setPresetNote('已套用「创作型唱片约」：词曲版权 100% 归艺人，公司持有母带并负责发行，预付更慷慨——创作型歌手最买账；但若未来不欢而散，艺人可能重录旧专辑。');
   };
   const applyCreatorDist = () => {
     const b = demandForType(cand, 'distribution');
@@ -136,8 +136,8 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
             </div>
             <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
               <span className="small muted">快捷预设：</span>
-              <button className="btn tiny teal" onClick={applyGaga} title="高预付换长期限、低版税与高分成的苛刻全约">💎 Gaga 式苛刻全约</button>
-              <button className="btn tiny" onClick={applyTaylor} title="词曲 100% 归艺人的唱片约">🎤 Taylor 式唱片约</button>
+              <button className="btn tiny teal" onClick={applyHarshFull} title="高预付换长期限、低版税与高分成的苛刻全约">💎 苛刻新人全约</button>
+              <button className="btn tiny" onClick={applyCreatorRecord} title="词曲 100% 归艺人的唱片约">🎤 创作型唱片约</button>
               <button className="btn tiny" onClick={applyCreatorDist} title="艺人保留母带、拿 55–72% 分成">📜 发行授权约（创作型首选）</button>
               <button className="btn tiny ghost" onClick={() => { setOffer(demandForType(cand, type)); setPresetNote(''); }}>恢复对方期望条件</button>
             </div>
@@ -228,7 +228,7 @@ function CustomArtistModal({ onClose }: { onClose: () => void }) {
               {GENRES.map((g) => <button key={g.id} className={`opt-btn ${genre === g.id ? 'sel' : ''}`} onClick={() => setGenre(g.id)}>{g.name}</button>)}
             </div>
           </div>
-          <div className="notice">创作歌手定位更容易成为创作型歌手（writing 高，像早期泰勒一样极度看重词曲版权）；偶像定位更容易接受 Gaga 式苛刻全约与大额预付；实力唱将唱功突出；全能型均衡。</div>
+          <div className="notice">创作歌手定位更容易成为创作型歌手（writing 高，极度看重词曲版权）；偶像定位更容易接受苛刻全约与大额预付；实力唱将唱功突出；全能型均衡。</div>
         </div>
         <div>
           <AvatarEditor look={look} onChange={setLook} size={170} />

@@ -402,7 +402,7 @@ const RADIO_BY_ERA: Record<string, RadioLandscape> = {
     note: '电台仍是最重要的曝光渠道，iHeartMedia（原 Clear Channel）等巨头推行“首周高频加播”合约：大厂牌支付高额费用换取首周强推，之后能否留下全看听众反应。数字下载崛起后，电台与下载互相成就。',
     formats: [
       { name: 'Top 40/Mainstream', share: 0.25, genres: ['pop', 'rnb', 'edm', 'hiphop', 'synthpop'], note: '流行偶像与舞曲跨界' },
-      { name: '乡村电台', share: 0.18, genres: ['country', 'folk'], note: '泰勒·斯威夫特一代跨界乡村' },
+      { name: '乡村电台', share: 0.18, genres: ['country', 'folk'], note: '乡村歌手跨界流行的经典年代' },
       { name: 'Urban/节奏电台', share: 0.17, genres: ['hiphop', 'rnb', 'soul'], note: '南方嘻哈与 R&B 统治' },
       { name: 'Hot AC', share: 0.14, genres: ['pop', 'rnb', 'folk', 'rock'], note: '成年流行听众' },
       { name: '流行/摇滚/另类', share: 0.13, genres: ['rock', 'punk', 'grunge', 'metal', 'folk'], note: '另类摇滚与流行摇滚' },

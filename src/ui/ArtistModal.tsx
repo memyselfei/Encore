@@ -303,7 +303,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
                   </div>
                 )}
               </div>
-              <div className="tiny muted" style={{ marginTop: 6 }}>若创作型歌手带着“公司持有母带”离队，未来可能发起重录旧专辑（Taylor's Version 式），分流旧作收入。经纪约/发行授权约的赎买价最低。</div>
+              <div className="tiny muted" style={{ marginTop: 6 }}>若创作型歌手带着“公司持有母带”离队，未来可能发起重录旧专辑（重录旧作式反击），分流旧作收入。经纪约/发行授权约的赎买价最低。</div>
             </div>
           </div>
         </div>
