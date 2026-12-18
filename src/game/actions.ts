@@ -14,7 +14,7 @@ import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_M
 import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
-  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
+  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
   findArtistById, findProjectById, findReleaseById, news, type ReleaseConfig,
 } from './releases';
 import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
@@ -441,10 +441,10 @@ export function setTrackFeatAction(d: GameState, projectId: string, trackId: str
   return { ok: true, message: res.message, cost: res.cost };
 }
 
-/** 豪华版衍生混音单曲 */
-export function deluxeRemixSingleAction(d: GameState, deluxeReleaseId: string, bonusIndex?: number): ActionResult & { releaseId?: string } {
+/** 豪华版衍生混音单曲（r50：带发行方案 cfg —— 定价/格式/版本/地区在定档前确定） */
+export function deluxeRemixSingleAction(d: GameState, deluxeReleaseId: string, bonusIndex?: number, cfg: ReleaseConfig = {}): ActionResult & { releaseId?: string } {
   const rng = stateRng(d);
-  const res = createDeluxeRemixSingle(d, rng, deluxeReleaseId, bonusIndex);
+  const res = createDeluxeRemixSingle(d, rng, deluxeReleaseId, bonusIndex, cfg);
   if (!res.ok || !res.release) return fail(res.error ?? '衍生混音单曲失败');
   const artist = findArtistById(d, res.release.artistId);
   news(d, `💿 ${artist?.name ?? ''} 豪华版衍生混音单曲《${res.release.title}》即将发行`, 'info', `${res.message}。混音单曲以独立单曲身份进入 Hot 100 与各地区单曲榜，享有首周热度/流媒体加成。`, 'player', '💿');
@@ -606,18 +606,25 @@ export function setReleaseAutoCampaignAction(d: GameState, releaseId: string, au
 export function updateReleaseOptionsAction(d: GameState, releaseId: string, patch: { webStore?: boolean; signedEdition?: boolean; limitedEdition?: boolean; distChannels?: string[]; prices?: Partial<Record<string, number>>; formats?: Release['formats'] }): ActionResult {
   const rel = findReleaseById(d, releaseId);
   if (!rel) return fail('找不到发行品');
-  const wasLaunched = rel.launched;
+  // r50：定价、格式、渠道与版本配置属于发行前企划内容——作品正式上线后全部锁定，不可再改价
+  if (rel.launched) return fail('作品已经正式发行：定价、格式、渠道与版本配置在发行前已经锁定，发行后不可修改。促销可用特别企划里的「打折」或营销活动。');
   if (patch.webStore != null) rel.webStore = patch.webStore;
   if (patch.signedEdition != null) rel.signedEdition = patch.signedEdition;
   if (patch.limitedEdition != null) rel.limitedEdition = patch.limitedEdition;
   if (patch.distChannels) rel.distChannels = patch.distChannels;
-  if (rel.launched && (patch.webStore != null || patch.signedEdition != null || patch.limitedEdition != null || patch.formats)) {
-    return ok('已更新（部分设定将在后续周生效；发行后修改版本规格仅作展示，次周起重新计算相关加成）。');
-  }
   if (patch.prices) rel.prices = patch.prices as Release['prices'];
   if (patch.formats) rel.formats = patch.formats;
-  void wasLaunched;
-  return ok('已更新。');
+  return ok('已更新发行方案（仅限正式发行前；上线后定价与版本配置将锁定）。');
+}
+
+/** r50：取消已定档但尚未正式上线的发行企划（撤回未上线方案；已投入费用不退回；已正式上线不可取消） */
+export function cancelScheduledReleaseAction(d: GameState, releaseId: string): ActionResult {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  const title = rel?.title ?? '';
+  const res = cancelScheduledRelease(d, releaseId);
+  if (!res.ok) return fail(res.error ?? '取消定档企划失败');
+  news(d, `🗑️ 已取消已定档发行企划《${title}》`, 'info', res.message ?? '', 'player', '🗑️');
+  return ok(res.message);
 }
 
 /* ------------------------------- 巡演 / 周边 / 商务 / 曲库 / 电台 ------------------------------- */
@@ -1197,12 +1204,12 @@ export function releaseRemixAlbumAction(d: GameState, originalId: string, title?
   return res.ok ? { ok: true, message: res.message, releaseId: res.releaseId } : fail(res.error ?? '制作失败');
 }
 
-export function releaseTourDvdAction(d: GameState, tourId: string, opts: { title?: string; tier?: number; extras?: string[] } = {}): ActionResult & { releaseId?: string } {
+export function releaseTourDvdAction(d: GameState, tourId: string, opts: { title?: string; tier?: number; extras?: string[]; cfg?: ReleaseConfig } = {}): ActionResult & { releaseId?: string } {
   const res = releaseTourDvd(d, stateRng(d), tourId, opts);
   return res.ok ? { ok: true, message: res.message, releaseId: res.releaseId } : fail(res.error ?? '制作失败');
 }
 
-export function releaseVideoWorkAction(d: GameState, artistId: string, vtype: 'mv_collection' | 'documentary' | 'live_film', opts: { title?: string; tier?: number; extras?: string[] } = {}): ActionResult & { releaseId?: string } {
+export function releaseVideoWorkAction(d: GameState, artistId: string, vtype: 'mv_collection' | 'documentary' | 'live_film', opts: { title?: string; tier?: number; extras?: string[]; cfg?: ReleaseConfig } = {}): ActionResult & { releaseId?: string } {
   const res = releaseVideoWork(d, stateRng(d), artistId, vtype, opts);
   return res.ok ? { ok: true, message: res.message, releaseId: res.releaseId } : fail(res.error ?? '制作失败');
 }

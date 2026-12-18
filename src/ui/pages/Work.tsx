@@ -65,7 +65,7 @@ export function WorkPage() {
   const albumCard = !isSingle ? albumScorecard(s, rel) : null;
   const singleCard = isSingle ? singleScorecard(s, rel) : null;
   const creditProj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
-  const label = rel.kind === 'album' && !rel.category && !rel.compilation && !rel.editionType && creditProj?.type === 'ep' ? 'EP' : releaseKindLabel(rel);
+  const label = rel.category === 'dvd' ? (rel.dvdInfo ? '巡演现场 DVD' : '影像作品') : rel.kind === 'album' && !rel.category && !rel.compilation && !rel.editionType && creditProj?.type === 'ep' ? 'EP' : releaseKindLabel(rel);
   const creditText = creditProj ? (creditProj.credit ? creditSummary(s, creditProj) : '歌手本人写歌（词曲池分成 100%）→ 企划合作制作人预付制（0 点版税）') : '';
 
   return (
@@ -74,7 +74,7 @@ export function WorkPage() {
         <button className="btn small ghost sw-hide-in-window" onClick={() => setPage('releases')}>← 发行与打单</button>
         {artist && <button className="btn small" onClick={() => openArtistEra(artist.id)}>🎤 {artist.name} 的 Era 工作台</button>}
         <div className="grow" />
-        <button className="btn primary" onClick={() => openModal({ type: 'releaseDetail', releaseId: rel.id })}>🎛️ 操盘台（发售 / 投放 / 特别企划 / 营销 / 调价）</button>
+        <button className="btn primary" onClick={() => openModal({ type: 'releaseDetail', releaseId: rel.id })}>🎛️ 发行档案（投放 / 特别企划 / 营销 / 数据）</button>
         <button className="btn small" onClick={() => { const t = window.prompt('输入新的作品名（自定义标题）', rel.title); if (t && t.trim() && t.trim() !== rel.title) { const r = perform((d) => updateReleaseMetaAction(d, rel.id, { title: t.trim() })); if (r && r.ok !== false) toast('作品已改名！', 'good'); else toast((r && r.error) || '改名失败', 'bad'); } }}>✏️ 改名</button>
         <button className="btn small" onClick={() => { setCoverEdit((v) => !v); setTab('ops'); }}>🎨 换封面（自定义）</button>
         <button className="btn small ghost" title="随机换一套封面" onClick={() => { const c = randomCover(makeRng((Date.now() % 99991) + Math.floor(Math.random() * 997))); const r = perform((d) => updateReleaseMetaAction(d, rel.id, { cover: c })); if (r && r.ok !== false) toast('已随机更换封面', 'good'); }}>🎲</button>

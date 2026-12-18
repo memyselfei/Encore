@@ -26,6 +26,13 @@ export function fmtMoney(n: number, compact = true): string {
   return `${sign}$${Math.round(v).toLocaleString('en-US')}`;
 }
 
+/** 单价显示（保留小数，不四舍五入到整美元；用于发行定价/建议价/成本） */
+export function fmtPrice(n: number): string {
+  if (!Number.isFinite(n)) return '$0';
+  const v = Math.round(Math.abs(n) * 100) / 100;
+  return `${n < 0 ? '-' : ''}$${v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
+
 export function fmtNum(n: number): string {
   if (!Number.isFinite(n)) return '0';
   const v = Math.abs(n);

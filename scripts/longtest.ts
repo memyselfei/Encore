@@ -324,7 +324,17 @@ function trySpecialEtc() {
   // 发行选项 / 宣传渠道 / 跨宣传 / 改元数据 / 追加地区
   if (!covered('release:options') && throttle('release:options', 4)) {
     const rel: any = pickRot('release:options', launchedAlbums());
-    if (rel) hit('release:options', A.updateReleaseOptionsAction(d, rel.id, { webStore: true, signedEdition: true, limitedEdition: true }));
+    if (rel) {
+      // r50：正式上线后定价/版本配置锁定（应拒绝）；用克隆把同一作品退回未上线验证发行前仍可修改
+      const locked = A.updateReleaseOptionsAction(d, rel.id, { webStore: true, signedEdition: true, limitedEdition: true });
+      let pre: any = { ok: false };
+      try {
+        const snap = JSON.parse(JSON.stringify(d));
+        const srel = snap.releases.find((r: any) => r.id === rel.id);
+        if (srel) { srel.launched = false; srel.scheduledLaunchAbsWeek = snap.date.absWeek + 1; pre = A.updateReleaseOptionsAction(snap, rel.id, { webStore: true, signedEdition: true, limitedEdition: true }); }
+      } catch { /* ignore clone failure */ }
+      if (locked.ok === false && pre.ok === true) hit('release:options'); else failReason['release:options'] = `post-launch locked ok=${locked.ok}, pre-launch ok=${pre?.ok}`;
+    }
   }
   if (!covered('release:channel') && throttle('release:channel', 4)) {
     const rel: any = pickRot('release:channel', launchedSingles());

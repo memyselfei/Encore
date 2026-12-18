@@ -20,8 +20,11 @@ export type ModalState =
   | { type: 'era'; projectId: string }
   | { type: 'releaseWizard'; projectId: string; kind: 'single' | 'album'; trackId?: string }
   | { type: 'releaseDetail'; releaseId: string }
-  | { type: 'edition'; originalReleaseId: string }
+  | { type: 'edition'; originalReleaseId?: string }
   | { type: 'compilation'; kind: 'greatest' | 'label'; artistId?: string }
+  | { type: 'videoWork'; artistId?: string }
+  | { type: 'tourDvd'; tourId?: string }
+  | { type: 'deluxeRemix'; deluxeReleaseId: string; bonusIndex?: number }
   | { type: 'negotiate'; candidateId: string }
   | { type: 'customArtist' }
   | { type: 'help'; section?: string }

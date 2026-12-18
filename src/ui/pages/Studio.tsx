@@ -1,14 +1,14 @@
-/* 制作企划页（r48 单曲先行工作流）：每首歌单独录制 → 录完后决定 💿 发单曲 / 📀 收进专辑或 EP 企划 / 🗄️ 放入曲库；专辑企划只是歌单合集，不再边录边出歌 */
+/* 制作企划页（r48 单曲先行 + r49 旧作新收/取消/EP判定 + r50 全品类企划化）：所有作品都是企划——单曲/专辑/合集、精选集、厂牌合辑、特别版本、影像作品、现场DVD、混音专辑；发行前定价定档，上线后定价与版本锁定 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
-import type { GenreId, Project, Track } from '../../game/types';
+import type { GenreId, Project, Release, Track } from '../../game/types';
 import { availableGenres, GENRE_MAP, genreFit } from '../../game/genres';
 import { STUDIO_TIERS, APPROACH_MAP, THEMES, THEME_MAP } from '../../game/content';
 import {
   cancelProjectAction, masterProjectAction, addTrackToProjectAction, collectTrackToProjectAction, removeTrackToVaultAction,
   addVaultTrackToProjectAction, finishProjectAction, renameTrackAction, setTrackFeatAction,
   createAlbumCollectionAction, addRecordedSongToAlbumAction, createAlbumAndAddSongAction, moveRecordedSongToVaultAction, renameAlbumCollectionAction,
-  addReleasedSingleToAlbumAction, createAlbumAndCollectSingleAction,
+  addReleasedSingleToAlbumAction, createAlbumAndCollectSingleAction, cancelScheduledReleaseAction,
 } from '../../game/actions';
 import {
   addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost,
@@ -16,12 +16,23 @@ import {
   collectReleasedSingleCost, collectedSingleAlbum, releasedSingleCollectBlocker, projectCancelInfo,
 } from '../../game/projects';
 import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
-import { dollarScale } from '../../game/eras';
-import { Avatar, CoverArt, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum } from '../components';
+import { dollarScale, FORMAT_MAP } from '../../game/eras';
+import { actualPrice, suggestedUnitPrice } from '../../game/releases';
+import { Avatar, CoverArt, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, fmtPrice } from '../components';
 import { EraPlanModal, ProjectWizardModal } from '../wizards';
 
 function projTypeLabel(p: Project): string {
   return p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : p.variant === 'live' ? '现场专辑' : p.variant === 'remix' ? '混音专辑' : '专辑';
+}
+
+function releasePlanTypeLabel(r: Release, s: { projects: Project[] }): string {
+  if (r.kind === 'single') return r.singleRole === 'pre' ? '先行单曲' : r.singleRole === 'promo' ? '后续打单曲' : '单曲';
+  if (r.editionType) return r.editionLabel ?? '特别版本';
+  if (r.compilation) return r.compilation.kind === 'greatest' ? '精选集' : '厂牌合辑';
+  if (r.category === 'dvd') return r.dvdInfo ? '巡演现场 DVD' : '影像作品';
+  if (r.category === 'remix') return '混音专辑';
+  const p = s.projects.find((x) => x.id === r.projectId);
+  return p?.type === 'ep' ? 'EP' : '专辑';
 }
 
 function projectProducersLabel(s: { producers: { id: string; name: string }[] }, p: Project): string {
@@ -35,6 +46,7 @@ export function StudioPage() {
     const st = useStore.getState().state;
     if (!st) return 'active';
     if (st.projects.some((p) => p.status === 'recording')) return 'active';
+    if (st.releases.some((r) => !r.launched)) return 'finished';
     if (st.projects.some((p) => p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId))) return 'finished';
     return 'active';
   };
@@ -48,9 +60,22 @@ export function StudioPage() {
   if (!state) return null;
   const s = state;
   const scale = dollarScale(s.date.year);
-  const isProjReleased = (p: Project) => p.status === 'released' || (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId));
+  const primaryRelOf = (p: Project): Release | undefined => {
+    if (p.type === 'single') {
+      const tr = p.tracks[0];
+      return s.releases.find((r) => r.kind === 'single' && (r.id === tr?.singleReleaseId || (r.projectId === p.id && r.trackIds?.[0] === tr?.id)));
+    }
+    const own = s.releases.filter((r) => r.kind === 'album' && r.projectId === p.id && !r.editionType);
+    return own.find((r) => r.id === p.releaseId) ?? own.slice().sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek)[0];
+  };
+  const isProjReleased = (p: Project) => {
+    const r = primaryRelOf(p);
+    if (r) return r.launched;
+    return p.status === 'released';
+  };
+  const scheduledReleases = s.releases.filter((r) => !r.launched);
   const recording = s.projects.filter((p) => p.status === 'recording');
-  const finished = s.projects.filter((p) => p.status === 'finished' && !isProjReleased(p));
+  const finished = s.projects.filter((p) => p.status === 'finished' && !isProjReleased(p) && !primaryRelOf(p));
   const finishedSongs = finished.filter((p) => p.type === 'single');
   const finishedAlbums = finished.filter((p) => p.type !== 'single');
   const released = s.projects.filter((p) => isProjReleased(p));
@@ -71,6 +96,44 @@ export function StudioPage() {
     if (info.pendingLaunch) lines.push('未正式上线的定档发行方案会被撤回。');
     lines.push(`已投入的 ${fmtMoney(p.totalCost)} 不退回。`);
     if (confirm(lines.join('\n'))) reportResult(perform((d) => cancelProjectAction(d, p.id) as any));
+  };
+
+  const renderScheduledCard = (r: Release) => {
+    const artist = s.artists.find((a) => a.id === r.artistId) ?? s.alumni.find((a) => a.id === r.artistId);
+    const typeLabel = releasePlanTypeLabel(r, s);
+    const launchAbs = r.scheduledLaunchAbsWeek ?? r.releaseAbsWeek;
+    const weeksLeft = launchAbs - s.date.absWeek;
+    const pricesTxt = r.formats.map((f) => `${FORMAT_MAP[f]?.short ?? f} ${fmtPrice(actualPrice(r, f, suggestedUnitPrice(f, r.releaseYear, r.certMult ?? 1)))}`).join(' / ');
+    const hasOv = Array.isArray(r.overseasRegions);
+    return (
+      <div key={r.id} className="card" style={{ marginBottom: 10 }}>
+        <div className="row top" style={{ gap: 12 }}>
+          <CoverArt cover={r.cover} title={r.title} artist={artist?.name} size={64} />
+          <div className="grow">
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span className="artist-name" style={{ fontSize: 16 }}>{r.title}</span>
+              <span className="chip gold">⏳ 已定档 · {typeLabel}</span>
+              <span className="chip">{weeksLeft <= 0 ? '下次推进周正式上线' : `第 ${weeksLeft} 周后上线`}</span>
+              {r.webStore && <span className="chip green">官网 D2C</span>}
+              {r.signedEdition && <span className="chip green">签名版</span>}
+              {r.limitedEdition && <span className="chip green">限量编号版</span>}
+              {r.plannedMvs?.length ? <span className="chip purple">🎬 预拍 MV ×{r.plannedMvs.length}</span> : null}
+            </div>
+            <div className="row wrap" style={{ gap: 6, marginTop: 5 }}>
+              {artist && <span className="row" style={{ gap: 4 }}><Avatar look={artist.look} size={20} /><span className="small">{artist.name}</span></span>}
+              <span className="chip">{GENRE_MAP[r.genre]?.name ?? r.genre}</span>
+              <span className="chip">定价：{pricesTxt || '—'}</span>
+              <span className="chip">🇺🇸 美国本土{hasOv ? ((r.overseasRegions ?? []).length > 0 ? ` + ${(r.overseasRegions ?? []).length} 个海外地区` : '（无海外）') : ' + 全部海外'}</span>
+            </div>
+            <div className="tiny muted" style={{ marginTop: 4 }}>🔒 发行方案（定价 / 格式 / 版本配置 / 发行地区）已在企划里确定；<b>正式上线前</b>还能点「查看 / 调整方案」修改，<b>上线后立即锁定不可改价</b>。</div>
+            <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+              <button className="btn tiny" onClick={() => openModal({ type: 'releaseDetail', releaseId: r.id })}>📋 查看 / 调整方案（上线前）</button>
+              <button className="btn tiny ghost" title="撤回未上线的定档发行方案（已投入费用不退回；关联企划回到待发行可重新筹备）" onClick={() => { if (confirm(`取消已定档企划《${r.title}》？\n未上线的发行方案会撤回（关联企划回到待发行，可重新改定价后再筹备）；已投入费用不退回。`)) reportResult(perform((d) => cancelScheduledReleaseAction(d, r.id) as any)); }}>🗑️ 取消定档企划</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const renderProjectCard = (p: Project) => {
@@ -207,12 +270,12 @@ export function StudioPage() {
       <div className="page-head">
         <div>
           <h2>🎛️ 制作企划</h2>
-          <div className="sub">单曲先行：每首歌单独录制（🎙️ 录一首新歌）→ 录完在「待发行」里由你决定 💿 发单曲、📀 收进专辑 / EP 企划（已发行的独立单曲也能「旧作新收」进专辑；专辑至少 {ALBUM_MIN_TRACKS} 首，不足 {ALBUM_MIN_TRACKS} 首自动按 EP 判定），或 🗄️ 不需要就放入曲库；未发行的企划可随时取消</div>
+          <div className="sub">所有作品都是企划：🎙️ 每首歌单独录制 → 录完在「待发行」决定 💿 发单曲 / 📀 收进专辑或 EP 企划 / 🗄️ 放入曲库（已发单曲可旧作新收；专辑至少 {ALBUM_MIN_TRACKS} 首否则按 EP 判定）→ 筹备发行时定好定价 / 格式 / 版本 / 地区并定档；精选集、厂牌合辑、特别版本、影像作品、现场 DVD 也都在右侧「🧩 企划工坊」按同样流程筹备。<b>发行前定价、上线后定价与版本锁定；未上线的企划与定档方案都可取消。</b></div>
         </div>
         <div className="grow" />
         <div className="row wrap studio-actions" style={{ gap: 6, alignItems: 'center' }}>
-          <button className="btn pa-sec" disabled={s.artists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })} title="把已发行曲目重新打包成艺人精选集（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气）">📀 发精选集</button>
-          <button className="btn pa-sec" disabled={s.artists.length < 2} onClick={() => openModal({ type: 'compilation', kind: 'label' })} title="厂牌合辑：汇集旗下多位艺人的已发行曲目（至少 2 位艺人、6–24 首，每两年一张）">🏢 发合辑</button>
+          <button className="btn pa-sec" disabled={s.artists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })} title="精选集企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气）">📀 发精选集</button>
+          <button className="btn pa-sec" disabled={s.artists.length < 2} onClick={() => openModal({ type: 'compilation', kind: 'label' })} title="厂牌合辑企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 2 位艺人、6–24 首，每两年一张）">🏢 发合辑</button>
           <button className="btn ghost pa-sec" onClick={() => { (useStore.getState() as any).setPage('japan'); }} title="日本专属的连发企划（单曲/现场专辑/混音专辑多弹连发）">🗾 日本企划</button>
           <button className="btn pa-album" disabled={s.artists.length === 0} onClick={() => setAlbumPicker({ songId: null })} title="新建空专辑 / EP 合集企划：把已单独录好的歌曲、已发行的独立单曲（旧作新收）或曲库歌曲收进来；专辑至少 8 首，不足 8 首自动按 EP 判定（不自动录歌、无录制周成本、不收费）">📀 新建专辑 / EP</button>
           <button className="btn primary big pa-primary" disabled={s.artists.length === 0} onClick={() => setWizardArtist(undefined)} title={s.artists.length === 0 ? '请先签约艺人' : '每首歌单独录制：选流派、主题、制作人、录音棚、脏标与封面，录完再决定发单曲 / 收进专辑 / 放入曲库'}>🎙️ 录一首新歌</button>
@@ -222,12 +285,15 @@ export function StudioPage() {
       <div className="grid" style={{ gridTemplateColumns: '1fr 320px', gap: 14 }}>
         <div className="col">
           <Tabs value={filter} onChange={(v) => setFilter(v as any)} tabs={[
-            { id: 'active', label: `🎚️ 录制中 (${recording.length})` }, { id: 'finished', label: `✅ 待发行 (${finished.length})` },
+            { id: 'active', label: `🎚️ 录制中 (${recording.length})` }, { id: 'finished', label: `✅ 待发行 (${finished.length + scheduledReleases.length})` },
             { id: 'released', label: `📀 已发行 (${released.length})` }, { id: 'all', label: `全部 (${s.projects.length})` },
           ]} />
           {filter === 'finished' ? (
             <>
-              <div className="section-label" style={{ marginTop: 0 }}>🎙️ 已录完的歌曲（{finishedSongs.length} 首）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 逐首决定去向：💿 发单曲 / 📀 收进专辑 / 🗄️ 放入曲库</span></div>
+              <div className="section-label" style={{ marginTop: 0 }}>📅 已定档待上线企划（{scheduledReleases.length} 个）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 所有作品（单曲 / 专辑 / 精选集 / 特别版本 / 影像作品 / 现场 DVD…）都在发行前定好定价与版本方案，上线后锁定</span></div>
+              {scheduledReleases.length === 0 && <div className="empty" style={{ marginBottom: 14 }}>还没有已定档的发行方案：录完歌或建好专辑后点「筹备发行」定好定价 / 格式 / 版本 / 地区；精选集、厂牌合辑、特别版本、影像作品（MV 合集 / 纪录片 / 现场精选）、巡演现场 DVD 从右侧「🧩 企划工坊」筹备——它们同样会在这里显示为已定档企划。</div>}
+              {scheduledReleases.map(renderScheduledCard)}
+              <div className="section-label" style={{ marginTop: 14 }}>🎙️ 已录完的歌曲（{finishedSongs.length} 首）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 逐首决定去向：💿 发单曲 / 📀 收进专辑 / 🗄️ 放入曲库</span></div>
               {finishedSongs.length === 0 && <div className="empty">还没有等待决定的已录歌曲：点右上角「🎙️ 录一首新歌」去录一首；录完后在这里决定发单曲、收进专辑或放入曲库。</div>}
               {finishedSongs.map((p) => <React.Fragment key={p.id}>{renderProjectCard(p)}</React.Fragment>)}
               <div className="section-label" style={{ marginTop: 14 }}>📀 专辑 / EP 企划（{finishedAlbums.length} 张）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 把已录歌曲收进来，凑齐后整体筹备专辑发行</span></div>
@@ -241,6 +307,18 @@ export function StudioPage() {
         </div>
 
         <div className="col">
+          <div className="card flat" style={{ padding: 12 }}>
+            <div className="card-title" style={{ fontSize: 14 }}>🧩 企划工坊 <span className="more">所有作品都是企划 · 发行前定价</span></div>
+            <div className="tiny muted" style={{ marginBottom: 8 }}>不只是单曲和专辑——精选集、厂牌合辑、特别版本、影像作品（MV 合集 / 现场精选 / 纪录片）、巡演现场 DVD、豪华版混音单曲都是独立企划：先定内容与制作档位，再定发行定价 / 格式 / 版本 / 地区，提交后定档并统一显示在「待发行 → 已定档待上线企划」里。正式上线后定价与版本配置锁定。</div>
+            <div className="grid g2" style={{ gap: 6 }}>
+              <button className="btn tiny" disabled={s.artists.length === 0} title="艺人精选集企划：选曲 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })}>📀 艺人精选集</button>
+              <button className="btn tiny" disabled={s.artists.length < 2} title="厂牌合辑企划：汇集旗下多位艺人已发行曲目 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'compilation', kind: 'label' })}>🏢 厂牌合辑</button>
+              <button className="btn tiny" title="豪华版 / 现场版 / 周年纪念版企划：选原专辑与版本 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'edition' })}>✨ 特别版本企划</button>
+              <button className="btn tiny" disabled={s.artists.length === 0} title="影像作品企划：MV 合集 / 现场精选 / 纪录片 → 制作档位与发行定价方案 → 定档" onClick={() => openModal({ type: 'videoWork', artistId: s.artists[0]?.id })}>📼 影像作品企划</button>
+              <button className="btn tiny" title="巡演现场 DVD 企划：选已收官巡演的录制场 → 制作档位与发行定价方案 → 定档" onClick={() => openModal({ type: 'tourDvd' })}>🎥 现场 DVD 企划</button>
+              <button className="btn tiny" disabled={s.artists.length === 0} title="混音专辑企划：重混艺人已发行旧作，走完整录制与筹备发行方案" onClick={() => openModal({ type: 'newProject', variant: 'remix' })}>🎛️ 混音专辑</button>
+            </div>
+          </div>
           <details className="card flat" style={{ padding: 12 }}>
             <summary style={{ cursor: 'pointer', fontFamily: 'var(--font-d)', fontWeight: 700, fontSize: 15 }}>🎚️ 制作人行情（{s.date.year} 年）<span className="tiny muted" style={{ fontWeight: 400, fontFamily: 'var(--font-b)' }}> · 点击展开 / 收起</span></summary>
             <div style={{ marginTop: 8 }}>
@@ -284,6 +362,7 @@ export function StudioPage() {
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 14 }}>💡 制作要诀</div>
             <div className="small muted" style={{ lineHeight: 1.7 }}>
+              <div>• <b>全品类企划化（r50）</b>：所有独立发行作品——单曲 / 专辑 / EP、精选集、厂牌合辑、特别版本、影像作品（MV 合集 / 现场精选 / 纪录片）、巡演现场 DVD、豪华版混音单曲——都是「企划」：先在企划里确定内容与「发行方案」（格式 / 定价 / 版本配置 / 渠道 / 发行地区 / MV 预拍预算），提交后定档并在「已定档待上线企划」里统一管理，上线前还能调整方案或取消定档；<b>正式上线后定价与版本配置锁定，不可再调价</b>（促销用特别企划里的打折与营销活动）。</div>
               <div>• <b>单曲先行（r49）</b>：每首歌在「🎙️ 录一首新歌」里单独录制；录完在「✅ 待发行」逐首决定：💿 发单曲、📀 收进专辑/EP 企划，或 🗄️ 不需要就放入曲库。已发行的独立单曲也能在已发行卡片点「📀 收进专辑…」或在专辑里「📼 旧作新收」（付母带重制与排期费，原单曲与榜单保留）。专辑合集/标准专辑至少 {ALBUM_MIN_TRACKS} 首，不足 {ALBUM_MIN_TRACKS} 首自动按 EP 判定；未发行的企划都能在卡片或制作日志里「🗑️ 取消企划」（合集取消时未发行歌曲退回待发行池）。</div>
               <div>• <b>亲和度</b>：艺人唱自己主攻流派的亲和度最高；转型后可解锁新流派。</div>
               <div>• <b>主题契合</b>：✨ 标记的主题与流派搭配得更好；TA 喜欢的主题质量 +3 且涨快乐。</div>

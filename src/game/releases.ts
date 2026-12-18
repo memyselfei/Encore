@@ -746,19 +746,21 @@ export function createEditionRelease(s: GameState, rng: Rng, originalId: string,
   const title = editionTitle(original.title, type, milestone);
   const rel = baseRelease(s, 'album', {
     artistId: artist.id, projectId: project.id, trackIds: project.tracks.map((t) => t.id), title, genre: original.genre,
-    formats, prices, streaming: true, onSale: true, salesPlan: 'wide', cover, certMult,
+    formats, prices, streaming: cfg.streaming ?? true, onSale: true, salesPlan: 'wide', cover, certMult,
     totalDurationSec: totalDur, bonusTracks: bonus, isHoliday: original.isHoliday,
     editionType: type, editionLabel: label, originalReleaseId: original.id, editionMilestone: milestone,
     explicitLevel: cfg.explicitLevel ?? original.explicitLevel ?? 'clean',
     distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions ?? original.overseasRegions,
+    webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
   });
+  applyPressingPlan(s, rel, cfg);
   s.releases.push(rel);
   return { ok: true, release: rel };
 }
 
 /** 豪华版衍生混音单曲：从豪华版附加曲目/原曲里挑一首交给合作 DJ 做成独立混音单曲发行（1978+） */
-export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId: string, bonusIndex?: number): { ok: boolean; error?: string; release?: Release; message?: string } {
+export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId: string, bonusIndex?: number, cfg: ReleaseConfig = {}): { ok: boolean; error?: string; release?: Release; message?: string } {
   const deluxe = s.releases.find((r) => r.id === deluxeReleaseId);
   if (!deluxe) return { ok: false, error: '找不到该豪华版' };
   if (deluxe.editionType !== 'deluxe' || deluxe.category === 'dvd') return { ok: false, error: '只有豪华版（Deluxe）可以衍生混音单曲' };
@@ -813,13 +815,17 @@ export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId:
   };
   s.projects.push(newProj);
   const year = s.date.year;
-  const formats = defaultFormats(s, 'single', year);
+  const salesPlan: SalesPlan = cfg.salesPlan ?? 'wide';
+  const onSale = salesPlan === 'wide';
+  const formats = cfg.formats ?? defaultFormats(s, 'single', year);
   const rel = baseRelease(s, 'single', {
     artistId: artist.id, projectId: newProj.id, trackIds: [track.id], title, genre: deluxe.genre,
-    formats, prices: defaultPricesForFormats(formats, year, 1), streaming: year >= 2013, salesPlan: 'wide', onSale: true,
-    cover: newProj.cover, isHoliday: false, singleRole: 'standalone', certMult: 1,
-    explicitLevel: deluxe.explicitLevel ?? 'clean', overseasRegions: deluxe.overseasRegions,
-    campaign: { auto: true, levels: {} },
+    formats, prices: cfg.prices ?? defaultPricesForFormats(formats, year, 1), streaming: cfg.streaming ?? year >= 2013, salesPlan, onSale,
+    limited: salesPlan === 'wide' ? !!cfg.limited : false,
+    cover: cfg.cover ?? newProj.cover, isHoliday: false, singleRole: 'standalone', certMult: 1,
+    explicitLevel: cfg.explicitLevel ?? deluxe.explicitLevel ?? 'clean', overseasRegions: cfg.overseasRegions ?? deluxe.overseasRegions,
+    distChannels: cfg.distChannels, webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
+    campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
   });
   rel.heat = clamp(rel.heat + 8, 0, 100);
   rel.radioMomentum = clamp(rel.radioMomentum + 0.12, 0, 1.25);
@@ -957,12 +963,14 @@ export function createCompilationRelease(
     const formats = cfg.formats ?? defaultFormats(s, 'album', year);
     const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
     const rel = baseRelease(s, 'album', {
-      artistId, projectId: '', trackIds: [], title, genre, formats, prices, streaming: true, onSale: true, salesPlan: 'wide',
+      artistId, projectId: '', trackIds: [], title, genre, formats, prices, streaming: cfg.streaming ?? true, onSale: true, salesPlan: 'wide',
       cover: params.cover ?? randomCover(rng), compilation: info, certMult, totalDurationSec: dur, isHoliday: false,
-      explicitLevel: cfg.explicitLevel ?? 'clean', distChannels: cfg.distChannels,
+      explicitLevel: cfg.explicitLevel ?? 'clean', distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
+      webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
       campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
       releaseAbsWeek: s.date.absWeek, releaseYear: year,
     });
+    applyPressingPlan(s, rel, cfg);
     s.releases.push(rel);
     return { ok: true, release: rel };
   }
@@ -995,13 +1003,77 @@ export function createCompilationRelease(
   const formats = cfg.formats ?? defaultFormats(s, 'album', year);
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const rel = baseRelease(s, 'album', {
-    artistId: artistIds[0], projectId: '', trackIds: [], title, genre, formats, prices, streaming: true, onSale: true, salesPlan: 'wide',
+    artistId: artistIds[0], projectId: '', trackIds: [], title, genre, formats, prices, streaming: cfg.streaming ?? true, onSale: true, salesPlan: 'wide',
     cover: params.cover ?? randomCover(rng), compilation: info, certMult, totalDurationSec: dur, isHoliday: false,
     explicitLevel: cfg.explicitLevel ?? 'clean', distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
+    webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
   });
+  applyPressingPlan(s, rel, cfg);
   s.releases.push(rel);
   return { ok: true, release: rel };
+}
+
+/** r50：取消已定档但尚未正式上线的发行企划（撤回未上线方案；已投入的录制/制作费不退回；已正式上线不可取消） */
+export function cancelScheduledRelease(s: GameState, releaseId: string): { ok: boolean; error?: string; message?: string } {
+  const rel = s.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到该发行企划（可能已取消）' };
+  if (rel.launched) return { ok: false, error: '作品已经正式发行：不能取消定档（定价与版本配置已锁定）' };
+  const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  const relIds = new Set<string>([rel.id]);
+  // 取消整张专辑/EP 的发行方案时，一并撤回该企划尚未上线的先行曲/后续曲方案
+  const isPrimaryAlbumPlan = rel.kind === 'album' && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && !!proj && proj.releaseId === rel.id;
+  if (isPrimaryAlbumPlan && proj) {
+    for (const r of s.releases) {
+      if (r.id !== rel.id && !r.launched && r.projectId === proj.id && r.kind === 'single') relIds.add(r.id);
+    }
+  }
+  // 豪华版衍生混音单曲：记录其在原豪华版附加曲目中的占用序号，取消后释放该附加曲目以便重新企划
+  let deluxeCleanup: { orig: Release; slot: number } | null = null;
+  if (rel.kind === 'single' && rel.singleRole === 'standalone') {
+    for (const d of s.releases) {
+      if (d.deluxeRemixSingles?.includes(rel.id)) {
+        deluxeCleanup = { orig: d, slot: d.deluxeRemixSingles.indexOf(rel.id) };
+        break;
+      }
+    }
+  }
+  const removed = s.releases.filter((r) => relIds.has(r.id));
+  s.releases = s.releases.filter((r) => !relIds.has(r.id));
+  // 解除曲目 singleReleaseId / 企划发行状态 / 先行曲计数
+  for (const x of s.projects) {
+    for (const t of x.tracks) if (t.singleReleaseId && relIds.has(t.singleReleaseId)) delete t.singleReleaseId;
+  }
+  for (const r of removed) {
+    const p = r.projectId ? s.projects.find((x) => x.id === r.projectId) : undefined;
+    if (!p) continue;
+    if (r.kind === 'single') {
+      if (p.releaseId === r.id) p.releaseId = undefined;
+      if (p.type === 'single') {
+        if (p.status === 'released') p.status = 'finished';
+      } else if (r.singleRole === 'pre') {
+        p.preSinglesReleased = Math.max(0, (p.preSinglesReleased ?? 0) - 1);
+      }
+    } else if (r.kind === 'album' && !r.editionType && r.category !== 'dvd' && p.releaseId === r.id) {
+      p.releaseId = undefined;
+      if (p.status === 'released') p.status = 'finished';
+    }
+  }
+  if (deluxeCleanup) {
+    const d = deluxeCleanup.orig;
+    d.deluxeRemixSingles = (d.deluxeRemixSingles ?? []).filter((x) => x !== rel.id);
+    if (d.deluxeRemixIndexes && deluxeCleanup.slot >= 0) d.deluxeRemixIndexes = d.deluxeRemixIndexes.filter((_, i) => i !== deluxeCleanup.slot);
+  }
+  if (rel.category === 'dvd' && rel.dvdInfo?.tourId) {
+    const t = s.tours.find((x) => x.id === rel.dvdInfo!.tourId);
+    if (t) t.dvdReleased = false;
+  }
+  const kindLabel = rel.kind === 'single'
+    ? (rel.singleRole === 'pre' ? '先行单曲' : rel.singleRole === 'promo' ? '后续打单曲' : '单曲')
+    : rel.editionType ? rel.editionLabel : rel.compilation ? (rel.compilation.kind === 'greatest' ? '精选集' : '厂牌合辑')
+      : rel.category === 'dvd' ? (rel.dvdInfo ? '巡演现场 DVD' : '影像作品') : rel.category === 'remix' ? '混音专辑' : proj?.type === 'ep' ? 'EP' : '专辑';
+  const rolledProjects = removed.filter((r) => r.projectId && s.projects.some((p) => p.id === r.projectId)).length;
+  return { ok: true, message: `已取消已定档${kindLabel}《${rel.title}》的发行方案（尚未上线，方案已撤回${rolledProjects > 0 ? '，企划回到待发行状态可重新筹备' : ''}；已投入费用不退回）。` };
 }
 
 /* ------------------------------- 发行启动 ------------------------------- */

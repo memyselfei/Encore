@@ -1,12 +1,12 @@
-/* 作品运营面板（r29 重构）：词曲/制作署名、实体制造与库存（全球工厂网络 + AI 自动补货 + 自定义倍数/追单/清仓）、
- * MV 制作（单曲歌词版先导→正式 MV；专辑曲目选歌/风格/档位拍摄与补拍）、冲榜工具、单曲返工、再版衍生、影像 DVD（与 MV 分开）。 */
+/* 作品运营面板：发行后宣传与运营（MV 补拍/歌词版先导/正式 MV、实体制造与库存、乐评生态、冲榜工具、单曲返工、再版衍生）。
+ * r50：影像作品（MV合集/纪录片/现场精选）、巡演现场 DVD、特别版本、豪华版混音单曲都是独立企划——统一从「制作企划 → 企划工坊」/ 各自企划弹窗筹备并在发行前定价定档，不再塞在发行后操作里。 */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Release, Tour } from '../game/types';
-import { DVD_TIERS, DVD_EXTRAS, VIDEO_WORK_TYPES, mvTierDef } from '../game/releaseextras';
+import { DVD_TIERS, DVD_EXTRAS, mvTierDef } from '../game/releaseextras';
 import { MV_TIERS, MV_STYLES } from '../game/mvdata';
 import {
-  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, releaseVideoWorkAction, releaseTourDvdAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction, deluxeRemixSingleAction,
+  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction,
 } from '../game/actions';
 import { mfgUnitCostMult, mfgDef, mfgRegionCapacities, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgSetupFee, MFG_REGIONS } from '../game/companyplus';
 import { demandEstimate, orderQtyForMult, productionQueueWeeks } from '../game/pressing';
@@ -23,10 +23,6 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
   const [mvTier, setMvTier] = useState(2);
   const [mvStyle, setMvStyle] = useState(MV_STYLES[0]);
   const [lyricTier, setLyricTier] = useState(2);
-  const [vtype, setVtype] = useState<'mv_collection' | 'documentary' | 'live_film'>('mv_collection');
-  const [vtier, setVtier] = useState(2);
-  const [vextras, setVextras] = useState<string[]>([]);
-  const [vtitle, setVtitle] = useState('');
   const [sub, setSub] = useState<string>('mv');
   const [orderMult, setOrderMult] = useState(1);
   const [customMult, setCustomMult] = useState('');
@@ -42,14 +38,12 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
   const isDvd = rel.category === 'dvd';
   const isRemix = rel.category === 'remix';
   const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
-  const toggleExtra = (id: string) => setVextras((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
   const subTabs = [
     { id: 'mv', label: '🎬 MV 制作' },
     ...(rel.pressing || !rel.launched ? [{ id: 'pressing', label: '🏭 实体制造与库存' }] : [{ id: 'pressing', label: '🏭 实体制造与库存' }]),
     ...(rel.review ? [{ id: 'review', label: '📝 乐评生态' }] : []),
     { id: 'tools', label: '🎯 冲榜工具' },
     ...(isSingle ? [{ id: 'rework', label: '💿 Maxi Remix / 返工' }] : [{ id: 'edition', label: '💿 再版衍生' }]),
-    ...(artist ? [{ id: 'video', label: '📀 影像 DVD' }] : []),
   ];
   const curSub = subTabs.some((t) => t.id === sub) ? sub : subTabs[0].id;
 
@@ -128,7 +122,11 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
               {rel.launched && plan?.officialReleased && (
                 <div className="tiny muted">MV 路线已走完：{plan.style} · 质量 {plan.officialQuality} 分 · 点击约 {fmtNum(plan.views ?? 0)}。想重拍 MV 可用「Maxi Remix / 返工」并回原版。</div>
               )}
-              {!rel.launched && <div className="tiny muted">作品正式发行后才能发行 MV。</div>}
+              {!rel.launched && <div className="tiny muted">作品正式发行后才能发行 MV（发行前可在发行向导的「MV 预拍企划」里先定官方 MV）。</div>}
+              <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 8 }}>
+                <span className="tiny muted">📼 影像作品（MV 合集 / 现场精选 / 纪录片）是独立企划（发行前定价）：</span>
+                {artist && <button className="btn tiny" onClick={() => useStore.getState().openModal({ type: 'videoWork', artistId: artist.id })}>📼 打开影像作品企划</button>}
+              </div>
             </>
           ) : (
             <>
@@ -413,7 +411,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
               const blockR = doneR ? '已完成 Remaster' : ageR < 26 ? `发行满 26 周后才能重制（还有 ${26 - ageR} 周）` : rel.soldCatalog ? '曲库已出售' : s.label.cash < costR ? `现金不足（需 ${fmtMoney(costR, false)}）` : '';
               return <button className="btn small" disabled={!!blockR} title={blockR || '修复母带、提升听感并重评，全部并入原版'} onClick={() => { if (confirm(`制作 Remaster 重制版（${fmtMoney(costR, false)}）？将修复母带、提升听感并重评，全部并入原版。`)) act((d) => remasterReleaseAction(d, rel.id)); }}>{doneR ? '✅ 已完成 Remaster' : blockR ? `🔊 Remaster（${blockR}）` : `🔊 Remaster 重制版（约 ${fmtMoney(costR)}）`}</button>;
             })()}
-            <button className="btn small" disabled={rel.kind !== 'album' || rel.category === 'dvd'} onClick={() => useStore.getState().openModal({ type: 'edition', originalReleaseId: rel.id })}>✨ 豪华版 / 现场版 / 周年纪念版（定档下周发行）</button>
+            <button className="btn small" disabled={rel.kind !== 'album' || rel.category === 'dvd'} title="特别版本是独立专辑企划：先配置发行定价/格式/版本/地区，再定档发行" onClick={() => useStore.getState().openModal({ type: 'edition', originalReleaseId: rel.id })}>✨ 特别版本企划（豪华版 / 现场版 / 周年纪念版）</button>
             <button className="btn small" onClick={onEditCover}>🎨 换封面</button>
           </div>
           {rel.bonusTracks && rel.bonusTracks.length > 0 && (
@@ -421,7 +419,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
           )}
           {rel.editionType === 'deluxe' && (
             <div className="card flat" style={{ padding: 10, marginTop: 10 }}>
-              <div className="card-title" style={{ fontSize: 14 }}>🎛️ 豪华版专属 · 制作混音单曲 <span className="more">从豪华版附加曲目衍生独立混音单曲（1978+，每首附加曲目可衍生一次，定档下周发行）</span></div>
+              <div className="card-title" style={{ fontSize: 14 }}>🎛️ 豪华版专属 · 衍生混音单曲企划 <span className="more">从豪华版附加曲目衍生独立混音单曲（1978+，每首附加曲目可衍生一次；发行前定价与定档）</span></div>
               {!rel.launched ? <div className="tiny muted">豪华版正式发行后才能从中衍生混音单曲（下次推进周上架）。</div> : (() => {
                 const used = rel.deluxeRemixSingles ?? [];
                 const usedIdx = rel.deluxeRemixIndexes ?? used.map((_, i) => i);
@@ -434,7 +432,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                       return (
                         <div key={i} className="row between" style={{ gap: 8 }}>
                           <div className="grow small"><b>《{b.title}》</b> <span className="tiny muted">附加曲目 · 约 {Math.floor(b.durationSec / 60)}:{String(b.durationSec % 60).padStart(2, '0')}</span></div>
-                          <button className="btn tiny primary" disabled={done || s.date.year < 1978} onClick={() => { const res = perform((d) => deluxeRemixSingleAction(d, rel.id, i) as any); if (res && res.ok !== false) { toast(res.message ?? '混音单曲已定档', 'good'); if (res.releaseId) useStore.getState().openWork(res.releaseId); } else toast((res && res.error) || '衍生失败', 'bad'); }}>{done ? '✅ 已衍生混音单曲' : s.date.year < 1978 ? '1978 年起可用' : '🎛️ 衍生混音单曲'}</button>
+                          <button className="btn tiny primary" disabled={done || s.date.year < 1978} title="独立混音单曲企划：选附加曲目并配置发行定价/格式/版本/地区后再定档" onClick={() => useStore.getState().openModal({ type: 'deluxeRemix', deluxeReleaseId: rel.id, bonusIndex: i })}>{done ? '✅ 已衍生混音单曲' : s.date.year < 1978 ? '1978 年起可用' : '🎛️ 衍生混音单曲企划…'}</button>
                         </div>
                       );
                     })}
@@ -449,88 +447,30 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
             if (deluxeChildren.length === 0) return null;
             return <div className="tiny muted" style={{ marginTop: 6 }}>已推出的豪华版：{deluxeChildren.map((c) => <button key={c.id} className="btn tiny ghost" style={{ marginLeft: 4 }} onClick={() => useStore.getState().openWork(c.id)}>打开《{c.title}》→ 可制作混音单曲</button>)}</div>;
           })()}
-          <div className="tiny muted" style={{ marginTop: 6 }}>混音专辑自 1980 年起出现：请到「制作企划 → 开启新企划 → 混音专辑」，可逐首选择旧专辑曲目与单曲做过的混音版本、并多选合作 DJ（也可只选一位）做成整张 Remix 专辑。</div>
+          <div className="tiny muted" style={{ marginTop: 6 }}>混音专辑自 1980 年起出现：请到「制作企划 → 企划工坊 → 混音专辑」，可逐首选择旧专辑曲目与单曲做过的混音版本、并多选合作 DJ（也可只选一位）做成整张 Remix 专辑（同样走发行方案定价）。</div>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 8 }}>
+            <span className="tiny muted">📼 影像作品（MV 合集 / 现场精选 / 纪录片）是独立企划，发行前定价：</span>
+            {artist && <button className="btn tiny" onClick={() => useStore.getState().openModal({ type: 'videoWork', artistId: artist.id })}>📼 打开影像作品企划</button>}
+            <button className="btn tiny" onClick={() => useStore.getState().openModal({ type: 'tourDvd' })}>🎥 巡演现场 DVD 企划</button>
+          </div>
         </div>
       )}
 
-      {/* ============================ 📀 独立影像作品（VHS/LD/DVD/蓝光） ============================ */}
-      {curSub === 'video' && artist && (() => {
-        const year = s.date.year;
-        const eraOk = year >= 1985;
-        const mvCount = s.releases.filter((r) => r.artistId === artist.id).reduce((t, r) => t + (r.mvList ?? []).filter((m) => !m.isLyric).length, 0);
-        const toursDone = artist.history.toursCompleted ?? 0;
-        const typeBlocked: Record<string, string> = {
-          mv_collection: mvCount < 2 ? `需要至少 2 支已上线 MV（当前 ${mvCount} 支）：先在单曲/专辑里拍 MV` : '',
-          live_film: toursDone < 1 ? '需要至少完成过 1 轮巡演' : '',
-          documentary: '',
-        };
-        const td = DVD_TIERS.find((x) => x.tier === vtier)!;
-        const def = VIDEO_WORK_TYPES.find((x) => x.id === vtype)!;
-        const extrasCost = vextras.reduce((t, id) => t + (DVD_EXTRAS.find((e) => e.id === id)?.costBase ?? 0), 0);
-        const totalCost = Math.round((td.costBase + extrasCost) * def.costMult * scale);
-        const blocked = typeBlocked[vtype] || '';
-        return (
-          <div style={{ marginTop: 4 }}>
-            <div className="section-label" style={{ marginTop: 0 }}>📀 影像作品（单独售卖的 VHS / LD / DVD / 蓝光 / 收藏礼盒）</div>
-            <div className="notice small" style={{ marginBottom: 8 }}>
-              📀 影像作品 = <b>单独卖钱</b>的演唱会实况 / 纪录片 / MV 合集（只在各市场影像榜排名，不进专辑榜）；<b>MV</b> 是宣传物料（在「🎬 MV 制作」里拍，不单独售卖）。巡演现场 DVD 请到「巡演」页在巡演结束后由录制场衍生。
-            </div>
-            {!eraOk ? (
-              <div className="notice small">📼 影像作品市场要到 <b>1985 年</b>（VHS / LD 普及）后才成气候——当前 {year} 年还不能制作独立影像作品。可以先拍摄 MV 做宣传，等 1985 年后发行。</div>
-            ) : (
-              <>
-                <div className="small b" style={{ marginBottom: 4 }}>① 类型</div>
-                <div className="grid g3" style={{ gap: 7, marginBottom: 8 }}>
-                  {VIDEO_WORK_TYPES.map((v) => {
-                    const block = typeBlocked[v.id];
-                    return (
-                      <button key={v.id} className={`pick-card ${vtype === v.id ? 'sel' : ''} ${block ? 'disabled' : ''}`} style={{ padding: '7px 9px', textAlign: 'left' }} disabled={!!block} title={block || v.desc} onClick={() => setVtype(v.id)}>
-                        <div className="pick-title" style={{ fontSize: 12.5 }}>{v.icon} {v.name} <span className="tiny muted" style={{ fontWeight: 400 }}>成本 ×{v.costMult}</span></div>
-                        <div className="pick-desc" style={{ fontSize: 11 }}>{block || v.desc}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="small b" style={{ marginBottom: 4 }}>② 制作档位</div>
-                <div className="grid g3" style={{ gap: 7, marginBottom: 8 }}>
-                  {DVD_TIERS.map((t) => (
-                    <button key={t.tier} className={`pick-card ${vtier === t.tier ? 'sel' : ''}`} style={{ padding: '7px 9px', textAlign: 'left' }} title={t.desc} onClick={() => setVtier(t.tier)}>
-                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{t.tier} 档 · {t.name}</span><span className="tiny mono">{fmtMoney(Math.round(t.costBase * def.costMult * scale))}</span></div>
-                      <div className="pick-desc" style={{ fontSize: 11 }}>影像质量 +{t.qualityBonus} · {t.desc}</div>
-                    </button>
-                  ))}
-                </div>
-                <div className="small b" style={{ marginBottom: 4 }}>③ 附加内容（可选）</div>
-                <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
-                  {DVD_EXTRAS.map((e) => <button key={e.id} className={`opt-btn ${vextras.includes(e.id) ? 'sel' : ''}`} title={`影像质量 +${e.bonus} · ${fmtMoney(Math.round(e.costBase * def.costMult * scale))}`} onClick={() => toggleExtra(e.id)}>＋{e.name}（+{e.bonus} · {fmtMoney(Math.round(e.costBase * def.costMult * scale))}）</button>)}
-                </div>
-                <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-                  <input className="input small" style={{ width: 200 }} placeholder="影像标题（可选）" value={vtitle} maxLength={30} onChange={(e) => setVtitle(e.target.value)} />
-                  <button className="btn small primary" disabled={!!blocked || s.label.cash < totalCost} title={blocked || (s.label.cash < totalCost ? '现金不足' : '')} onClick={() => { if (confirm(`制作${def.name}《${vtitle || `${artist.name} ${def.name}`}》（${td.name}${vextras.length ? ` + ${vextras.length} 项附加内容` : ''}），合计 ${fmtMoney(totalCost)}？`)) { act((d) => releaseVideoWorkAction(d, artist.id, vtype, { title: vtitle || undefined, tier: vtier, extras: vextras })); setVtitle(''); } }}>📀 制作影像作品（{fmtMoney(totalCost)}）</button>
-                  <span className="tiny muted">当前选择：{def.icon} {def.name} · {td.name}（影像质量 +{td.qualityBonus}）{vextras.length ? ` · ${vextras.length} 项附加` : ''}。下周正式发行并进入影像榜。</span>
-                </div>
-              </>
-            )}
-          </div>
-        );
-      })()}
     </div>
   );
 }
 
-/** 已收官巡演的「衍生现场 DVD」按钮（放在巡演历史行内） */
+/** 已收官巡演的「筹备现场 DVD 企划」按钮（放在巡演历史行内）：选录制场后打开完整「现场 DVD 企划」弹窗（制作档位/附加内容/发行前定价/定档） */
 export function TourDvdButton({ tour }: { tour: Tour }) {
   const { state, perform } = useStore();
   const s = state!;
   const [open, setOpen] = useState(false);
   const [tier, setTier] = useState(tour.dvdTier ?? 2);
-  const [extras, setExtras] = useState<string[]>([]);
-  const [title, setTitle] = useState('');
   const logs = tour.showLogs ?? [];
   const [pickIdx, setPickIdx] = useState<number>(tour.recordedShowIndex ?? (logs.length ? logs[logs.length - 1].dateIndex : 0));
-  if (tour.dvdReleased) return <span className="chip green">📀 已衍生现场 DVD</span>;
+  if (tour.dvdReleased) return <span className="chip green">📀 已发行现场 DVD</span>;
   if (!tour.recorded) {
-    if (!open) return <button className="btn tiny" onClick={() => setOpen(true)} title="巡演已收官但尚未选录制场：从已演场次里补选一场作为现场 DVD 录制场（也可先补选，再制作）">📀 选择录制场并衍生 DVD</button>;
+    if (!open) return <button className="btn tiny" onClick={() => setOpen(true)} title="巡演已收官但尚未选录制场：从已演场次里补选一场作为现场 DVD 录制场，补选后打开现场 DVD 企划弹窗">📀 选择录制场并筹备 DVD 企划</button>;
     if (logs.length === 0) return <span className="chip">没有逐场记录（可能全部取消），无法衍生 DVD</span>;
     return (
       <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
@@ -541,32 +481,14 @@ export function TourDvdButton({ tour }: { tour: Tour }) {
         <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={tier} onChange={(e) => setTier(Number(e.target.value))}>
           {DVD_TIERS.map((t) => <option key={t.tier} value={t.tier}>影像档位 {t.tier} · {t.name}</option>)}
         </select>
-        <button className="btn tiny primary" onClick={() => { reportResult(perform((d) => tourRecordShowAction(d, tour.id, pickIdx, tier) as any)); }}>✓ 选定录制场</button>
+        <button className="btn tiny primary" onClick={() => {
+          const res = perform((d) => tourRecordShowAction(d, tour.id, pickIdx, tier) as any);
+          if (reportResult(res)) { setOpen(false); useStore.getState().openModal({ type: 'tourDvd', tourId: tour.id }); }
+        }}>✓ 选定录制场并打开 DVD 企划</button>
         <button className="btn tiny ghost" onClick={() => setOpen(false)}>取消</button>
-        <span className="tiny muted">选定后下方会出现「衍生现场 DVD」制作选项</span>
+        <span className="tiny muted">选定录制场后自动打开「现场 DVD 企划」弹窗：可先定制作档位、附加内容与发行定价方案再定档。</span>
       </div>
     );
   }
-  if (!open) return <button className="btn tiny" onClick={() => setOpen(true)}>📀 衍生现场 DVD</button>;
-  const scale = dollarScale(s.date.year);
-  const artist = s.artists.find((a) => a.id === tour.artistId) ?? s.alumni.find((a) => a.id === tour.artistId);
-  if (!artist) return null;
-  const toggle = (id: string) => setExtras((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
-  const cost = Math.round((DVD_TIERS.find((t) => t.tier === tier)!.costBase + extras.reduce((t, id) => t + (DVD_EXTRAS.find((e) => e.id === id)?.costBase ?? 0), 0)) * scale);
-  return (
-    <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
-      <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={tier} onChange={(e) => setTier(Number(e.target.value))}>
-        {DVD_TIERS.map((t) => <option key={t.tier} value={t.tier}>{t.tier} 档 {t.name}（{fmtMoney(Math.round(t.costBase * scale))}）</option>)}
-      </select>
-      {DVD_EXTRAS.slice(0, 3).map((e) => <button key={e.id} className={`opt-btn ${extras.includes(e.id) ? 'sel' : ''}`} style={{ fontSize: 11 }} onClick={() => toggle(e.id)}>＋{e.name}</button>)}
-      <input className="input small" style={{ width: 150, padding: '3px 6px' }} placeholder="DVD 标题（可选）" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} />
-      <button className="btn tiny primary" onClick={() => {
-        if (!confirm(`由第 ${(tour.recordedShowIndex ?? 0) + 1} 场录制场衍生现场 DVD《${title || `${tour.name} Live`}》（${fmtMoney(cost)}）？制作完成后下周自动发行并进入各市场影像榜。`)) return;
-        const res = perform((d) => releaseTourDvdAction(d, tour.id, { title: title || undefined, tier, extras }) as any);
-        reportResult(res);
-        if (res && res.ok !== false) setOpen(false);
-      }}>确认制作（{fmtMoney(cost)}）</button>
-      <button className="btn tiny ghost" onClick={() => setOpen(false)}>取消</button>
-    </div>
-  );
+  return <button className="btn tiny" onClick={() => useStore.getState().openModal({ type: 'tourDvd', tourId: tour.id })}>📀 筹备现场 DVD 企划（定价 / 定档）</button>;
 }

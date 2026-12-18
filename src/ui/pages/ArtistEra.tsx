@@ -374,7 +374,7 @@ function PromoReleaseCard({ rel, selected, onSelect, onOpenWork, onOpenOps, doAc
       </div>
       <div className="row wrap" style={{ gap: 5, marginTop: 7 }} onClick={(e) => e.stopPropagation()}>
         <button className="btn tiny primary" onClick={onOpenWork}>📄 作品独立页</button>
-        <button className="btn tiny" onClick={onOpenOps}>🎛️ 操盘台（投放/特别企划/营销/调价）</button>
+        <button className="btn tiny" onClick={onOpenOps}>🎛️ 发行档案（投放/特别企划/营销/数据）</button>
         {isSingle && rel.salesPlan === 'radio_first' && !rel.onSale && !rel.suspended && <button className="btn tiny teal" onClick={() => doAct((d) => putSingleOnSaleAction(d, rel.id, 'full'))}>🛒 择机上架（厚积薄发 +36%）</button>}
         {isSingle && rel.onSale && <button className="btn tiny" onClick={() => doAct((d) => suspendSingleSaleAction(d, rel.id))}>⏸️ 暂停商业发售</button>}
         {isSingle && rel.suspended && <button className="btn tiny primary" onClick={() => doAct((d) => putSingleOnSaleAction(d, rel.id, 'full'))}>▶ 重新上架（+18%）</button>}

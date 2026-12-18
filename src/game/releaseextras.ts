@@ -11,7 +11,7 @@ export { MV_TIERS, MV_STYLES, mvTierDef };
 import { clamp, type Rng } from './rng';
 import { dollarScale, refsFor } from './eras';
 import { effectiveStats } from './conditions';
-import { findArtistById, findProjectById, news, baseRelease } from './releases';
+import { findArtistById, findProjectById, news, baseRelease, type ReleaseConfig } from './releases';
 
 
 export interface DvdTierDef { tier: number; name: string; costBase: number; qualityBonus: number; desc: string; }
@@ -85,7 +85,7 @@ export function releaseOfficialMv(d: GameState, rng: Rng, releaseId: string, mvT
   if (!rel || rel.kind !== 'single') return { ok: false, error: '只有单曲可以发行正式 MV' };
   if (!rel.launched) return { ok: false, error: '作品尚未正式发行' };
   const plan: MvPlan = rel.mvPlan ?? (rel.mvPlan = {});
-  if (plan.officialReleased) return { ok: false, error: '正式 MV 已经上线过（重拍 MV 请用「Maxi Remix / 返工」）' };
+  if (plan.officialReleased || (rel.mvList ?? []).some((m) => !m.isLyric)) return { ok: false, error: '正式 MV 已经上线过（重拍 MV 请用「Maxi Remix / 返工」）' };
   const tier = clamp(Math.round(mvTier), 1, 4) as 1 | 2 | 3 | 4;
   const td = mvTierDef(tier);
   const artist = findArtistById(d, rel.artistId);
@@ -199,6 +199,18 @@ export function applyPlannedMvsOnLaunch(d: GameState, rng: Rng, rel: Release): v
     if ((rel.mvList ?? []).some((m) => m.trackId === pm.trackId && !m.isLyric)) continue;
     const mv = addTrackMv(d, rng, rel, artist, track, pm.tier, pm.style, Math.round(mvTierDef(pm.tier).costBase * dollarScale(d.date.year)), '预拍 MV');
     lines.push(`《${track.title}》「${mv.style}」（${mvTierDef(mv.tier).name}）`);
+  }
+  // r50：单曲在发行方案里预拍的官方 MV 上线后同步写入 mvPlan，避免发行后「MV 与宣传」里再次出现「未发正式 MV」而重复发一支
+  if (rel.kind === 'single') {
+    const official = (rel.mvList ?? []).find((m) => !m.isLyric);
+    if (official) {
+      const mp = rel.mvPlan ?? (rel.mvPlan = {});
+      if (!mp.officialReleased) {
+        mp.officialReleased = true; mp.officialAbsWeek = official.absWeek; mp.officialTier = official.tier;
+        mp.officialQuality = official.quality; mp.style = official.style;
+        mp.views = (mp.views ?? 0) + (official.views ?? 0);
+      }
+    }
   }
   if (lines.length) {
     news(d, `🎬 ${artist.name}《${rel.title}》同步上线 ${lines.length} 支 MV`, 'good', `${lines.join('、')} 随作品发行同步首播：MV 点击与热度为发行周加码，后续数周继续带动流媒体与销量。`, 'player', '🎬');
@@ -337,7 +349,7 @@ export function releaseRemixAlbum(d: GameState, rng: Rng, originalId: string, ti
 
 /* ------------------------------- 演唱会现场 DVD（必须由真实巡演选定录制场衍生） ------------------------------- */
 
-export function releaseTourDvd(d: GameState, rng: Rng, tourId: string, opts: { title?: string; tier?: number; extras?: string[] } = {}): { ok: boolean; error?: string; message?: string; releaseId?: string } {
+export function releaseTourDvd(d: GameState, rng: Rng, tourId: string, opts: { title?: string; tier?: number; extras?: string[]; cfg?: ReleaseConfig } = {}): { ok: boolean; error?: string; message?: string; releaseId?: string } {
   const tour = d.tours.find((t) => t.id === tourId);
   if (!tour) return { ok: false, error: '找不到该巡演' };
   if (tour.status !== 'completed') return { ok: false, error: '巡演收官后才能衍生发行现场 DVD' };
@@ -362,11 +374,15 @@ export function releaseTourDvd(d: GameState, rng: Rng, tourId: string, opts: { t
   const quality = clamp(log.rating * 0.74 + (tour.liveRep ?? 65) * 0.14 + td.qualityBonus + extrasBonus - incidentPenalty + rng.range(-3, 3), 12, 98);
   const year = d.date.year;
   const title = (opts.title && opts.title.trim()) || `${tour.name} Live`;
+  const cfg = opts.cfg ?? {};
   const rel = baseRelease(d, 'album', {
-    artistId: artist.id, projectId: '', trackIds: [], title, genre: artist.genre, formats: ['cdvd'], prices: { cdvd: Math.round(24 * scale) }, streaming: false,
-    onSale: true, salesPlan: 'wide', cover: randCover(rng), heat: clamp(18 + quality * 0.3, 10, 85), launched: false, category: 'dvd',
+    artistId: artist.id, projectId: '', trackIds: [], title, genre: artist.genre, formats: ['cdvd'], prices: cfg.prices ?? { cdvd: Math.round(24 * scale) }, streaming: false,
+    onSale: true, salesPlan: 'wide', cover: cfg.cover ?? randCover(rng), heat: clamp(18 + quality * 0.3, 10, 85), launched: false, category: 'dvd',
     dvdInfo: { tourId: tour.id, tourName: tour.name, tourAttendance: Math.round(tour.totalAttendance), tourRating: tour.avgRating, tourDates: tour.totalDates, tourGross: Math.round(tour.totalGross), vocalMode: log.vocalMode },
-    videoQuality: Math.round(quality), dvdExtras: extras, certMult: 1, explicitLevel: 'clean', campaign: { auto: true, levels: {} }, totalCost: cost,
+    videoQuality: Math.round(quality), dvdExtras: extras, certMult: 1, explicitLevel: 'clean',
+    webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
+    distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
+    campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} }, totalCost: cost,
   });
   d.label.cash -= cost; d.label.totalCosts += cost; rel.totalCost += cost;
   d.releases.push(rel);
@@ -384,7 +400,7 @@ export const VIDEO_WORK_TYPES: { id: 'mv_collection' | 'documentary' | 'live_fil
   { id: 'documentary', name: '纪录片', icon: '🎥', desc: '深度纪录片：成本最高，媒体与路人关注度最大，适合有故事的艺人。', costMult: 1.5 },
 ];
 
-export function releaseVideoWork(d: GameState, rng: Rng, artistId: string, vtype: 'mv_collection' | 'documentary' | 'live_film', opts: { title?: string; tier?: number; extras?: string[] } = {}): { ok: boolean; error?: string; message?: string; releaseId?: string } {
+export function releaseVideoWork(d: GameState, rng: Rng, artistId: string, vtype: 'mv_collection' | 'documentary' | 'live_film', opts: { title?: string; tier?: number; extras?: string[]; cfg?: ReleaseConfig } = {}): { ok: boolean; error?: string; message?: string; releaseId?: string } {
   const artist = d.artists.find((a) => a.id === artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   const def = VIDEO_WORK_TYPES.find((x) => x.id === vtype);
@@ -408,10 +424,14 @@ export function releaseVideoWork(d: GameState, rng: Rng, artistId: string, vtype
   const baseQ = vtype === 'documentary' ? 52 + artist.fame * 0.22 + st.stage * 0.08 : vtype === 'live_film' ? 40 + st.stage * 0.26 + st.vocal * 0.14 : 36 + artist.fame * 0.18;
   const quality = clamp(baseQ + td.qualityBonus + extrasBonus + rng.range(-5, 5), 15, 97);
   const title = (opts.title && opts.title.trim()) || `${artist.name} ${vtype === 'documentary' ? '纪录片' : vtype === 'live_film' ? '现场精选' : 'MV 合集'}`;
+  const cfg = opts.cfg ?? {};
   const rel = baseRelease(d, 'album', {
-    artistId: artist.id, projectId: '', trackIds: [], title, genre: artist.genre, formats: ['cdvd'], prices: { cdvd: Math.round(20 * scale) }, streaming: false,
-    onSale: true, salesPlan: 'wide', cover: randCover(rng), heat: clamp(15 + quality * 0.25, 10, 80), launched: false, category: 'dvd',
-    videoQuality: Math.round(quality), dvdExtras: extras, certMult: 1, explicitLevel: 'clean', campaign: { auto: true, levels: {} }, totalCost: cost,
+    artistId: artist.id, projectId: '', trackIds: [], title, genre: artist.genre, formats: ['cdvd'], prices: cfg.prices ?? { cdvd: Math.round(20 * scale) }, streaming: false,
+    onSale: true, salesPlan: 'wide', cover: cfg.cover ?? randCover(rng), heat: clamp(15 + quality * 0.25, 10, 80), launched: false, category: 'dvd',
+    videoQuality: Math.round(quality), dvdExtras: extras, certMult: 1, explicitLevel: 'clean',
+    webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
+    distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
+    campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} }, totalCost: cost,
   });
   d.label.cash -= cost; d.label.totalCosts += cost; rel.totalCost += cost;
   d.releases.push(rel);
