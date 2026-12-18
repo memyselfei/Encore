@@ -3,6 +3,7 @@ import type { LocalSceneState } from './localscene';
 import type { RenpatsuPlan } from './renpatsu';
 import type { IdolShowStore } from './companyplus';
 import type { MarketPlayStore } from './marketplays';
+import type { ReleaseUsRadio } from './radiopromo';
 import type { CriticsPoll, LocalBlurb } from './revieweco';
 
 export type GenreId =
@@ -980,6 +981,7 @@ export interface Release {
   clubCampaign?: { weeksLeft: number; totalWeeks: number; baseUnits: number }; // 唱片俱乐部铺货
   clubDone?: boolean;
   radioDealWeeks?: number; // 电台首周强推合约后的“听天由命”周数（衰减加速）
+  usRadio?: ReleaseUsRadio; // r42：美国单曲拍台情况 & 逐台表现（51 家电台 + 自有联播台，逐周演化）
   stuntsUsed?: Record<string, number>; // 营销活动使用记录（冷却用）
   awardsPushYear?: number; // 格莱美/奖项公关年份（当年学院分加成）
   regionMarketing?: Record<string, { level: number; weeksLeft: number }>; // 海外各地区营销投放状态

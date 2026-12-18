@@ -25,6 +25,7 @@ import { applyCheat } from '../src/game/cheats';
 import { getVenuePool } from '../src/game/venues';
 import { getUSArchivedYear, getRegionArchivedYear, listUSWeeks, chartRetentionStats } from '../src/game/chartarchive';
 import { MARKET_PLAYS, marketPlayStatus, ensureMarketPlays } from '../src/game/marketplays';
+import { RADIO_VISIT_PACKAGES, usRadioStationUniverse, radioPromoStatus, activeRadioStationCount } from '../src/game/radiopromo';
 import { hasPhysicalFormat } from '../src/game/regioncharts';
 import type { GameState, Project, Release } from '../src/game/types';
 
@@ -485,6 +486,23 @@ function tryMarketPlays() {
   }
 }
 
+/* ---------------- 美国单曲拍台（r42）：三档拍台在长线各年代实际预约并由周结算产出逐台表现 ---------------- */
+function tryRadioPromo() {
+  for (const pkg of RADIO_VISIT_PACKAGES) {
+    const key = 'radioPromo:' + pkg.id;
+    if (covered(key) || !throttle(key, 3)) continue;
+    const cands = d.releases.filter((r: any) => {
+      if (r.kind !== 'single' || !r.launched || r.soldCatalog) return false;
+      if (!d.artists.some((a: any) => a.id === r.artistId)) return false;
+      return radioPromoStatus(d, r, pkg.id).ok;
+    });
+    if (!cands.length) continue;
+    const rel = pickRot(key, cands)!;
+    const res = A.scheduleUsRadioVisitAction(d, rel.id, pkg.id);
+    hit(key, res);
+  }
+}
+
 /* ---------------- 员工/地区/巡演/周边/日本/单位/选秀/艺人生命周期 ---------------- */
 let lastReinventionTry = false, lastIdolTrainTried = false, lastBuyoutTried = false;
 const createdUnits = new Set<string>();
@@ -779,6 +797,7 @@ const expectedKeys: string[] = (() => {
     'tour:club', 'tour:theater', 'tour:arena', 'tour:stadium', 'tour:residency', 'tour:sponsor', 'tour:price', 'tour:vocalMode', 'tour:recordShow', 'tour:liveAlbum', 'tour:dvd', ...(MERCH_PRODUCTS as any[]).map((p: any) => 'merch:' + p.id),
     'region:partner', 'region:marketing', 'region:collab', 'region:branch', 'region:close', 'company:mfgUpgrade', 'channel:distributor', 'channel:platform', 'channel:ecommerce', 'radio:buy', 'acq:due', 'acq:acquire', 'acq:divest', 'catalog:sell', 'sync:accept', 'booking:accept', 'project:abandon', 'japan:plan', 'unit:create', 'unit:record', 'idol:start', 'idol:train', 'idol:send');
   for (const p of MARKET_PLAYS as any[]) keys.push('play:' + p.id);
+  for (const pkg of RADIO_VISIT_PACKAGES as any[]) keys.push('radioPromo:' + pkg.id);
   return keys;
 })();
 
@@ -866,6 +885,36 @@ function checkInvariants() {
       if (m.status === 'pending' && absWeek - m.appliedAbsWeek > 20) anomalies.push(`pending matchup stuck ${m.id}`);
     }
   }
+  // r42：美国单曲拍台 & 逐台表现不变量（对最近一周完成结算的单曲精确校验逐台合计 = 单曲 metrics.airplay）
+  {
+    const radioUni = usRadioStationUniverse(d);
+    for (const r of d.releases as any[]) {
+      if (r.kind !== 'single' || !r.usRadio) continue;
+      const ur = r.usRadio;
+      if ((ur.history?.length ?? 0) > 16) anomalies.push(`${y}W${d.date.week}: usRadio history overflow ${r.id}`);
+      if ((ur.totalVisits ?? 0) < 0 || (ur.totalAdds ?? 0) < 0) anomalies.push(`${y}W${d.date.week}: usRadio totals negative ${r.id}`);
+      const log = ur.currentWeek;
+      if (!log || ur.lastProcessedAbs !== absWeek - 1) continue;
+      let aud = 0, spins = 0, active = 0, bad = 0;
+      for (const st of radioUni) {
+        const p = ur.stations?.[st.id];
+        if (!p) continue;
+        if (!Number.isFinite(p.spins) || !Number.isFinite(p.audienceM) || !Number.isFinite(p.share) || p.spins < 0 || p.audienceM < 0) bad++;
+        aud += p.audienceM || 0; spins += p.spins || 0;
+        if (p.status === 2 || p.status === 3) active++;
+      }
+      const tol = 1e-6 * Math.max(1, Math.abs(r.metrics.airplay));
+      if (bad) anomalies.push(`${y}W${d.date.week}: usRadio non-finite station perf ${r.id}`);
+      if (Math.abs(aud - r.metrics.airplay) > tol) anomalies.push(`${y}W${d.date.week}: usRadio audience sum ${aud.toFixed(4)} != airplay ${(r.metrics.airplay ?? 0).toFixed(4)} (${r.id})`);
+      if (spins !== log.spins) anomalies.push(`${y}W${d.date.week}: usRadio spins ${spins} != log ${log.spins} (${r.id})`);
+      if (active !== log.activeStations) anomalies.push(`${y}W${d.date.week}: usRadio active ${active} != log ${log.activeStations} (${r.id})`);
+      if (activeRadioStationCount(r) !== active) anomalies.push(`${y}W${d.date.week}: usRadio active count stale (${r.id})`);
+      if (log.visits !== log.trips.reduce((t: number, x: any) => t + x.visitsDone, 0)) anomalies.push(`${y}W${d.date.week}: usRadio trip visits mismatch (${r.id})`);
+      if (log.adds !== log.trips.reduce((t: number, x: any) => t + x.adds, 0) + (log.organicAdds ?? 0)) anomalies.push(`${y}W${d.date.week}: usRadio trip adds mismatch (${r.id})`);
+      const lastH = ur.history?.[ur.history.length - 1];
+      if (!lastH || lastH.absWeek !== log.absWeek || ur.lastProcessedAbs !== log.absWeek) anomalies.push(`${y}W${d.date.week}: usRadio log/history desync (${r.id})`);
+    }
+  }
   // 巡演、周边、日本、行业
   for (const t of d.tours as any[]) if (t.status !== 'completed' && t.datesDone > t.totalDates) anomalies.push(`tour dates overflow ${t.id}`);
   for (const m of d.merch as any[]) if (m.stock < 0 || m.sold < 0) anomalies.push(`merch negative ${m.id}`);
@@ -908,6 +957,7 @@ for (let w = 0; w < years * 52; w++) {
   for (const a of d.artists as any[]) createForArtist(a);
   trySpecialEtc();
   tryMarketPlays();
+  tryRadioPromo();
   tryToursMerchRegions(year);
   tryCompany(year);
   tryArtistLifecycle(year);
@@ -940,6 +990,9 @@ try {
 if (reinventionTarget && !reinventionTarget.completed) anomalies.push('reinvention did not progress beyond preparing');
 if (d.tours.some((t: any) => t.status === 'completed' && t.recorded && !t.liveAlbumProjectId)) { /* 若最后一轮刚收官来不及处理则允许 */ }
 console.log('tours/merch/live:', JSON.stringify({ tours: d.tours.length, completedTours: d.tours.filter((t: any) => t.status === 'completed').length, liveAlbums: d.releases.filter((r: any) => r.category === 'live').length, dvds: d.releases.filter((r: any) => r.category === 'dvd').length, merchLines: d.merch.length, reinvention: reinventionTarget }));
+const radioRels = d.releases.filter((r: any) => r.usRadio?.currentWeek);
+const radioTrips = radioRels.reduce((t: number, r: any) => t + ((r.usRadio.currentWeek.trips as any[])?.length ?? 0), 0);
+console.log('radio (r42):', JSON.stringify({ releasesWithRadio: radioRels.length, totalVisits: radioRels.reduce((t: number, r: any) => t + (r.usRadio.totalVisits ?? 0), 0), totalAdds: radioRels.reduce((t: number, r: any) => t + (r.usRadio.totalAdds ?? 0), 0), activeStationsNow: radioRels.reduce((t: number, r: any) => t + activeRadioStationCount(r), 0), tripsLogged: radioTrips, historyMax: Math.max(0, ...radioRels.map((r: any) => r.usRadio.history?.length ?? 0)) }));
 const topSizes = Object.entries(d as any).map(([k, v]) => [k, (JSON.stringify(v) ?? '').length] as [string, number]).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${k}:${(n / 1024 / 1024).toFixed(2)}MB`);
 console.log('top state sizes:', topSizes.join(' | '));
 console.log('\nCoverage:', `${expectedKeys.length - missing.length}/${expectedKeys.length}`);

@@ -15,6 +15,7 @@ import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
 import { addFans, hasTrait, isTeenIdol, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
+import { processUsRadioWeek } from './radiopromo';
 import { imprintMatch, producerMatch, projectQualitySummary } from './projects';
 import { ensureProjectCredit } from './credits';
 import { applyPlannedMvsOnLaunch } from './releaseextras';
@@ -1265,7 +1266,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
     const radioFitF = genreFitLabel(release.genre, year);
     const radioLift = clamp(release.radioMomentum, 0, 1.25);
-    const airplayMult = (1 + 0.04 * ownedRadio) * (1 + 0.015 * (s.friendlyStations ?? 0)) * (banned ? 0.08 : 1) * (1 + (criticLift - 1) * 0.8) * (isHoliday ? 1 + 0.5 * season : 1) * world.airplayMult * explicitRadioMult * headBonus.revenueMult * fatigueMult
+    // r42：电台封杀期间正式电台全部停播（逐台零播放，因此 airplay 归零，与逐台听众合计保持严格一致）
+    const airplayMult = (1 + 0.04 * ownedRadio) * (1 + 0.015 * (s.friendlyStations ?? 0)) * (banned ? 0 : 1) * (1 + (criticLift - 1) * 0.8) * (isHoliday ? 1 + 0.5 * season : 1) * world.airplayMult * explicitRadioMult * headBonus.revenueMult * fatigueMult
       * ownedRadioPref.airplayMult * (teenIdol ? 0.72 : 1) * (countryFamily ? 1.16 : 1);
     const airplay = refs.airplay * 0.56 * Math.pow(fameIdx, 1.08) * Math.pow(appealIdx, 0.9) * release.radioMomentum * Math.pow(heatIdx, 0.35) * genreF * radioFitF * chartBoost * airplayMult * rng.range(0.94, 1.06);
 
@@ -1785,6 +1787,18 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const mk = release.regionMarketing[rid];
       mk.weeksLeft -= 1;
       if (mk.weeksLeft <= 0) delete release.regionMarketing[rid];
+    }
+  }
+
+  // r42：美国单曲拍台 & 逐台表现（在 metrics/heat/周计数器之后处理；拍台会提高下周 radioMomentum 并写 DJ 余温）
+  if (!isAlbum && !release.soldCatalog) {
+    const radioRes = processUsRadioWeek(s, release, artist, rng, { absWeek, year, week, airplay: metrics.airplay });
+    if (radioRes?.manualTrip) {
+      const trip = radioRes.manualTrip;
+      const log = radioRes.log;
+      news(s, `🎙️ 拍台周报：${artist.name}《${release.title}》${log.planLabel ?? '电台拍台'}`, log.adds > 0 ? 'good' : 'info',
+        `本周走访 ${log.visits} 家电台（${trip.label}）：拍台新增加播 ${trip.adds} 家、有机加播 ${log.organicAdds} 家；当前 ${log.activeStations} 家电台在播，本周电台听众 ${log.audienceM.toFixed(1)} M。${log.momentumBoost ? `电台 momentum 额外 +${(log.momentumBoost * 100).toFixed(1)}%。` : ''}逐台表现与本周拍台行程见作品页「📻 电台拍台」。`,
+        'player', '🎙️');
     }
   }
 

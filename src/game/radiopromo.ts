@@ -1,0 +1,735 @@
+/* r42 美国单曲拍台 & 逐台表现系统：
+ * - 51 家虚构呼号的美国电台（覆盖 34 种电台格式、纽约/洛杉矶/纳什维尔/亚特兰大/迈阿密等核心市场）+ 玩家收购的自有电台集团（自动作为联播台加入）。
+ * - 拍台（电台扫台/节目总监会面/直播访谈/送宣传碟）：玩家可按周预约 区域扫台 / 重点市场拍台 / 全国电台周 三档；宣传主管随技能打折并多跑电台。
+ *   渠道投放中的「电台推广」档位与在岗宣传主管还会自动安排常规扫台（费用已含在渠道投放），可与手动拍台同周叠加。
+ * - 逐台表现：每家台独立记录状态（未接触→已投递→已加播→重点轮播→已降温）、本周/上周播放次数、本周听众（百万，逐台加总 = 单曲本周电台听众）、峰值、
+ *   拍台次数、首次加播周、最近拍台结果；每周根据曲风口味、知名度、热度、momentum、渠道档位、DJ 余温、自有电台联动与随机波动演化。
+ * - 拍台会提高下周电台 momentum，重点/全国拍台还附带 DJ 余温（djSupportWeeks）；所有数据随存档保存，旧存档懒初始化。
+ */
+import type { Artist, GameState, GenreId, Release } from './types';
+import { Rng, clamp } from './rng';
+import { dollarScale } from './eras';
+import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
+import { roleStaff } from './roles';
+
+export type RadioStationTier = 'flagship' | 'major' | 'regional' | 'college' | 'niche';
+export type StationStatus = 0 | 1 | 2 | 3 | 4; // 未接触 / 已投递 / 已加播 / 重点轮播 / 已降温
+export type TripOutcome = 'added' | 'heavy' | 'increased' | 'kept' | 'no_add' | 'dropped';
+export type RadioVisitTier = 'regional' | 'major' | 'national';
+
+export interface UsRadioStationDef {
+  id: string;
+  callSign: string;
+  freq: string;
+  brand: string;
+  city: string;
+  region: string;
+  format: string;
+  audienceM: number; // 每周潜在听众（百万，用于规模/排序权重；实际本周听众见逐台表现）
+  tier: RadioStationTier;
+}
+
+export interface ResolvedRadioStation extends UsRadioStationDef {
+  group: string;
+  likes: GenreId[];
+  dislikes: GenreId[];
+  owned?: boolean; // 玩家自有电台集团（联播台）
+}
+
+export interface UsRadioStationPerf {
+  status: StationStatus;
+  spins: number;
+  spinsPrev: number;
+  audienceM: number;
+  audiencePrev: number;
+  addsWeek: boolean; // 是否本周新加播（拍台 Add 或有机加播）
+  weeksOn: number; // 累计在播周数（加播状态下逐周累加）
+  visits: number; // 累计拍台次数
+  lastVisitAbsWeek?: number;
+  firstAddAbsWeek?: number;
+  peakSpins: number;
+  promoBoost?: number; // 拍台带来的短期播放加成（随后逐周衰减）
+  share?: number; // 占本周全美电台听众比例 0-1
+  lastOutcome?: TripOutcome | 'organic';
+  lastOutcomeWeek?: number;
+}
+
+export interface UsRadioItineraryItem {
+  stationId: string;
+  stationName: string;
+  city: string;
+  format: string;
+  tier: RadioStationTier;
+  owned?: boolean;
+  outcome: TripOutcome;
+  note: string;
+  spins?: number;
+  audienceM?: number;
+}
+
+export interface UsRadioTrip {
+  id: string;
+  source: 'manual' | 'auto';
+  label: string;
+  planId?: RadioVisitTier;
+  cost: number;
+  visitsTarget: number;
+  visitsDone: number;
+  adds: number;
+  items: UsRadioItineraryItem[];
+}
+
+export interface UsRadioPlan {
+  tier: RadioVisitTier;
+  label: string;
+  icon: string;
+  cost: number;
+  visitsTarget: number;
+  bookedWeekAbs: number;
+  bookedYear: number;
+  bookedWeek: number;
+}
+
+export interface UsRadioWeekLog {
+  absWeek: number;
+  year: number;
+  week: number;
+  trips: UsRadioTrip[];
+  organicAdds: number;
+  organicDrops: number;
+  visits: number;
+  adds: number;
+  spins: number;
+  audienceM: number;
+  activeStations: number;
+  totalStations: number;
+  momentumBoost?: number;
+  planLabel?: string;
+  cost?: number;
+}
+
+export interface UsRadioHistoryPoint {
+  absWeek: number;
+  year: number;
+  week: number;
+  visits: number;
+  adds: number;
+  organicAdds: number;
+  spins: number;
+  audienceM: number;
+  activeStations: number;
+  cost: number;
+  planLabel?: string;
+}
+
+export interface ReleaseUsRadio {
+  stations: Record<string, UsRadioStationPerf>;
+  plan?: UsRadioPlan | null;
+  currentWeek?: UsRadioWeekLog | null;
+  history?: UsRadioHistoryPoint[]; // 最近 16 周汇总
+  totalVisits?: number;
+  totalAdds?: number;
+  lastProcessedAbs?: number;
+}
+
+export const RADIO_TIER_LABELS: Record<RadioStationTier, string> = {
+  flagship: '全国旗舰', major: '大市场主力', regional: '区域重点', college: '校园/独立', niche: '小众/公共',
+};
+
+export const STATION_STATUS_LABELS: Record<StationStatus, string> = {
+  0: '未接触', 1: '已投递', 2: '已加播', 3: '重点轮播', 4: '已降温',
+};
+
+export const TRIP_OUTCOME_LABELS: Record<TripOutcome | 'organic', string> = {
+  added: '✅ 本周加播（Add）',
+  heavy: '🔥 升为重点轮播',
+  increased: '📈 播放频次上调',
+  kept: '🤝 维持当前档位',
+  no_add: '❌ 暂未加播',
+  dropped: '📉 已降温',
+  organic: '✨ 电台主动发现',
+};
+
+/* ------------------------------- 51 家美国电台（虚构呼号，取材现实市场/格式格局） ------------------------------- */
+type StationSeed = [id: string, callSign: string, freq: string, brand: string, city: string, region: string, format: string, audienceM: number, tier: RadioStationTier];
+
+const STATION_SEEDS: StationSeed[] = [
+  // Top 40 / 流行
+  ['st_top40_ny', 'WNYZ', '102.7 FM', 'Z102.7', '纽约', '东北', 'Top 40 流行电台', 21, 'flagship'],
+  ['st_top40_la', 'KQLA', '96.5 FM', 'Power 96.5', '洛杉矶', '西海岸', 'Top 40 流行电台', 18, 'flagship'],
+  ['st_top40_chi', 'WCHI', '103.5 FM', '103.5 The Beat', '芝加哥', '中西部', 'Top 40 流行电台', 11, 'major'],
+  ['st_top40_dal', 'KDAL', '100.3 FM', '100.3 Now', '达拉斯', '南部', 'Top 40 流行电台', 6.5, 'regional'],
+  ['st_ac_ny', 'WLTY', '106.7 FM', 'Lite 106.7', '纽约', '东北', '成人流行 (AC) 电台', 12, 'major'],
+  ['st_ac_la', 'KLTE', '101.3 FM', 'Soft 101.3', '洛杉矶', '西海岸', '成人流行 (AC) 电台', 9.5, 'major'],
+  ['st_hotac_sf', 'KSFH', '99.7 FM', 'Mix 99.7', '旧金山', '西海岸', 'Hot AC 电台', 8, 'major'],
+  ['st_hotac_bos', 'WBHT', '104.1 FM', '104.1 The Mix', '波士顿', '东北', 'Hot AC 电台', 5.5, 'regional'],
+  ['st_clpop_phi', 'WPHL', '98.1 FM', 'Rewind 98.1', '费城', '东北', '经典流行电台', 7, 'major'],
+  ['st_oldies_det', 'WOLD', '104.3 FM', 'Oldies 104.3', '底特律', '中西部', '怀旧金曲 (Oldies) 电台', 6, 'regional'],
+  // 摇滚 / 另类
+  ['st_crock_ny', 'WRKQ', '104.3 FM', 'Q104.3 Rock', '纽约', '东北', '经典摇滚电台', 15, 'flagship'],
+  ['st_crock_la', 'KRCK', '95.5 FM', 'Rock 95.5', '洛杉矶', '西海岸', '经典摇滚电台', 12.5, 'flagship'],
+  ['st_crock_chi', 'WRCK', '97.9 FM', '97.9 The Loop', '芝加哥', '中西部', '经典摇滚电台', 9.5, 'major'],
+  ['st_arock_dal', 'KAKR', '97.1 FM', '97.1 The Edge', '达拉斯', '南部', '主动摇滚电台', 7.5, 'major'],
+  ['st_alt_la', 'KALT', '106.7 FM', 'Alt 106.7', '洛杉矶', '西海岸', '另类摇滚电台', 12, 'flagship'],
+  ['st_alt_sea', 'KALW', '107.7 FM', '107.7 The End', '西雅图', '西北', '另类摇滚电台', 8, 'major'],
+  ['st_indie_pdx', 'KPDX', '94.7 FM', '94.7 Independent', '波特兰', '西北', '独立 / 校园电台', 3.5, 'regional'],
+  ['st_campus_atx', 'KAMP', '101.5 FM', 'KAMP 101.5', '奥斯汀', '南部', '高校电台', 2.5, 'college'],
+  ['st_campus_nhm', 'WAMP', '92.5 FM', '92.5 The Voice', '北安普顿', '东北', '高校电台', 1.2, 'college'],
+  ['st_metal_chi', 'WMTL', '105.5 FM', '105.5 Metal Zone', '芝加哥', '中西部', '金属电台', 5, 'major'],
+  ['st_punk_la', 'KPUK', '96.1 FM', '96.1 Punk Radio', '洛杉矶', '西海岸', '朋克电台', 3, 'regional'],
+  ['st_grunge_sea', 'KGRN', '99.9 FM', '99.9 Grunge', '西雅图', '西北', '垃圾摇滚电台', 6, 'major'],
+  // 乡村 / 根源
+  ['st_country_nash', 'WNSV', '97.9 FM', '97.9 Nash Country', '纳什维尔', '南部', '乡村电台', 16, 'flagship'],
+  ['st_country_dal', 'KCTY', '99.5 FM', '99.5 The Wolf', '达拉斯', '南部', '乡村电台', 13, 'flagship'],
+  ['st_country_hou', 'KCTH', '102.9 FM', '102.9 Country', '休斯敦', '南部', '乡村电台', 10, 'major'],
+  ['st_country_atl', 'WCTY', '101.5 FM', '101.5 Bull Country', '亚特兰大', '南部', '乡村电台', 9, 'major'],
+  ['st_ccountry_knx', 'WKCV', '107.7 FM', '107.7 Classic Country', '诺克斯维尔', '南部', '经典乡村电台', 4.5, 'regional'],
+  ['st_americana_atx', 'KAMR', '98.9 FM', '98.9 Americana', '奥斯汀', '南部', '美式民谣 (Americana) 电台', 3.5, 'regional'],
+  ['st_bluegrass_knx', 'WBLG', '91.7 FM', '91.7 Bluegrass', '诺克斯维尔', '南部', '蓝草电台', 1.8, 'college'],
+  // 灵魂 / 节奏 / 嘻哈
+  ['st_urban_ny', 'WUNY', '97.1 FM', 'Hot 97.1', '纽约', '东北', '都市当代 (Urban) 电台', 15, 'flagship'],
+  ['st_urban_la', 'KURB', '105.9 FM', '105.9 Urban', '洛杉矶', '西海岸', '都市当代 (Urban) 电台', 13, 'flagship'],
+  ['st_urban_atl', 'WATL', '107.9 FM', '107.9 The A', '亚特兰大', '南部', '都市当代 (Urban) 电台', 13.5, 'flagship'],
+  ['st_rnb_chi', 'WRBZ', '106.3 FM', '106.3 Smooth R&B', '芝加哥', '中西部', 'R&B / 灵魂乐电台', 9, 'major'],
+  ['st_funk_nol', 'WFNK', '100.3 FM', '100.3 Funk City', '新奥尔良', '南部', '放克电台', 3.8, 'regional'],
+  ['st_hiphop_hou', 'KHIP', '97.9 FM', '97.9 The Box', '休斯敦', '南部', '嘻哈电台', 12, 'flagship'],
+  ['st_hiphop_chi', 'WHIP', '107.5 FM', '107.5 Hip-Hop', '芝加哥', '中西部', '嘻哈电台', 10, 'major'],
+  ['st_gospel_mem', 'WGSP', '95.7 FM', '95.7 Praise', '孟菲斯', '南部', '福音电台', 5, 'major'],
+  ['st_reggae_mia', 'WREG', '96.5 FM', '96.5 Reggae Vibes', '迈阿密', '南部', '雷鬼电台', 4, 'regional'],
+  // 拉丁
+  ['st_latinpop_la', 'KLPZ', '105.7 FM', '105.7 Latin Pop', '洛杉矶', '西海岸', '拉丁流行电台', 13, 'flagship'],
+  ['st_latinpop_mia', 'WLPM', '98.3 FM', '98.3 Latino', '迈阿密', '南部', '拉丁流行电台', 11, 'flagship'],
+  ['st_rmex_sat', 'KRMX', '98.5 FM', '98.5 La Mexicana', '圣安东尼奥', '南部', '区域墨西哥 (Regional Mexican) 电台', 7, 'major'],
+  ['st_rmex_hou', 'KRGM', '104.9 FM', '104.9 Regional', '休斯敦', '南部', '区域墨西哥 (Regional Mexican) 电台', 7.5, 'major'],
+  ['st_tropical_sju', 'WTSJ', '99.5 FM', '99.5 Tropical', '圣胡安', '加勒比', '热带拉丁电台', 5.5, 'major'],
+  // 舞曲 / 电子 / 爵士 / 公共 / 其他
+  ['st_dance_mia', 'WDNC', '93.5 FM', '93.5 Club Hits', '迈阿密', '南部', '舞曲 (Dance) 电台', 9, 'flagship'],
+  ['st_edm_las', 'KEDM', '101.7 FM', '101.7 Electric', '拉斯维加斯', '西海岸', '电子舞曲 (EDM) 电台', 7, 'major'],
+  ['st_synth_la', 'KSYN', '98.7 FM', '98.7 Neon Wave', '洛杉矶', '西海岸', '合成器流行电台', 6, 'major'],
+  ['st_jazz_ny', 'WJZZ', '101.9 FM', '101.9 Smooth Jazz', '纽约', '东北', '爵士 / Smooth Jazz 电台', 6, 'major'],
+  ['st_aaa_den', 'KAAA', '101.1 FM', '101.1 AAA', '丹佛', '山地', '成人专辑另类 (AAA) 电台', 5.5, 'major'],
+  ['st_public_bos', 'WPBX', '90.9 FM', '90.9 Public Radio', '波士顿', '东北', '公共广播电台', 4, 'major'],
+  ['st_bigband_ny', 'WBBJ', '1560 AM', '1560 Big Band', '纽约', '东北', '大乐队 / 经典爵士电台', 1.5, 'niche'],
+  ['st_christian_nash', 'WCAC', '94.1 FM', '94.1 Faith FM', '纳什维尔', '南部', '基督教 AC 电台', 5.5, 'major'],
+];
+
+export const US_RADIO_STATIONS: UsRadioStationDef[] = STATION_SEEDS.map(([id, callSign, freq, brand, city, region, format, audienceM, tier]) => ({
+  id, callSign, freq, brand, city, region, format, audienceM, tier,
+}));
+
+export const US_RADIO_STATION_MAP: Record<string, UsRadioStationDef> = Object.fromEntries(US_RADIO_STATIONS.map((s) => [s.id, s]));
+
+export function stationDisplayName(st: Pick<UsRadioStationDef, 'brand' | 'freq' | 'callSign' | 'city'>): string {
+  return `${st.brand} ${st.freq}（${st.callSign} · ${st.city}）`;
+}
+
+/** 当前年份可用的全部电台：固定 51 家（按格式出现年代过滤）+ 玩家收购的自有电台集团（联播台，始终可用） */
+export function usRadioStationUniverse(s: GameState): ResolvedRadioStation[] {
+  const year = s.date.year;
+  const out: ResolvedRadioStation[] = [];
+  for (const st of US_RADIO_STATIONS) {
+    const prof = radioProfile(st.format);
+    if (prof && !radioFormatAvailable(prof, year)) continue;
+    const likes = (prof?.likes ?? []) as GenreId[];
+    const dislikes = (prof?.dislikes ?? []) as GenreId[];
+    out.push({ ...st, group: prof?.group ?? '其他', likes, dislikes });
+  }
+  for (const o of s.radioMarket?.owned ?? []) {
+    const baseProfile = radioProfile(o.format) ?? RADIO_FORMAT_PROFILES[0];
+    const taste = radioStationTaste(o);
+    const tier: RadioStationTier = o.tier === 2 ? 'flagship' : o.tier === 1 ? 'major' : 'regional';
+    out.push({
+      id: `owned_${o.id}`,
+      callSign: '自有',
+      freq: o.tier === 2 ? '全国联播' : o.tier === 1 ? '区域联播' : '本地频率',
+      brand: o.name,
+      city: o.tier === 2 ? '全美' : o.tier === 1 ? '区域' : '本地',
+      region: '自有电台',
+      format: baseProfile.name,
+      audienceM: o.tier === 2 ? 12 : o.tier === 1 ? 7 : 3.5,
+      tier,
+      group: baseProfile.group,
+      likes: (taste.likes.length ? taste.likes : baseProfile.likes) as GenreId[],
+      dislikes: (taste.dislikes.length ? taste.dislikes : baseProfile.dislikes) as GenreId[],
+      owned: true,
+    });
+  }
+  return out;
+}
+
+export function stationFit(st: Pick<ResolvedRadioStation, 'likes' | 'dislikes'>, genre: GenreId): -1 | 0 | 1 {
+  if (st.likes.includes(genre)) return 1;
+  if (st.dislikes.includes(genre)) return -1;
+  return 0;
+}
+
+/* ------------------------------- 拍台套餐 ------------------------------- */
+
+export interface RadioVisitPackageDef {
+  id: RadioVisitTier;
+  name: string;
+  icon: string;
+  baseCost: number;
+  baseVisits: number;
+  momentumBoost: number;
+  djSupportWeeks: number;
+  addBase: number;
+  desc: string;
+}
+
+export const RADIO_VISIT_PACKAGES: RadioVisitPackageDef[] = [
+  {
+    id: 'regional', name: '区域扫台', icon: '🚐', baseCost: 1800, baseVisits: 4, momentumBoost: 0.04, djSupportWeeks: 0, addBase: 0.36,
+    desc: '宣传小组开车/飞去同区域 4 家区域、校园与小众电台：送宣传碟、做 DJ 访谈、争取本周加播；成本低，适合新歌试水或持续维护。',
+  },
+  {
+    id: 'major', name: '重点市场拍台', icon: '🎙️', baseCost: 5500, baseVisits: 8, momentumBoost: 0.075, djSupportWeeks: 2, addBase: 0.52,
+    desc: '锁定 8 家核心市场主力/区域电台（Top 40、乡村、Urban、摇滚等）：节目总监会面 + 电台直播访谈 + 现场清唱；加播率更高，并留下 2 周 DJ 主动加播余温。',
+  },
+  {
+    id: 'national', name: '全国电台周', icon: '📡', baseCost: 13000, baseVisits: 14, momentumBoost: 0.115, djSupportWeeks: 3, addBase: 0.66,
+    desc: '一周跑遍全美 14 家旗舰/主力电台：早间秀连线、卫星联播、现场清唱与全国媒体通稿；直接抬升下周 momentum，留下 3 周 DJ 余温，是冲 Hot 100 电台分的重武器。',
+  },
+];
+
+export const RADIO_VISIT_PACKAGE_MAP: Record<RadioVisitTier, RadioVisitPackageDef> = Object.fromEntries(
+  RADIO_VISIT_PACKAGES.map((p) => [p.id, p]),
+) as Record<RadioVisitTier, RadioVisitPackageDef>;
+
+export function ensureUsRadio(rel: Release): ReleaseUsRadio {
+  if (!rel.usRadio) rel.usRadio = { stations: {}, plan: null, currentWeek: null, history: [], totalVisits: 0, totalAdds: 0 };
+  const ur = rel.usRadio;
+  if (!ur.stations) ur.stations = {};
+  if (!ur.history) ur.history = [];
+  if (ur.plan === undefined) ur.plan = null;
+  if (ur.currentWeek === undefined) ur.currentWeek = null;
+  if (!Number.isFinite(ur.totalVisits)) ur.totalVisits = 0;
+  if (!Number.isFinite(ur.totalAdds)) ur.totalAdds = 0;
+  return ur;
+}
+
+function blankStationPerf(): UsRadioStationPerf {
+  return { status: 0, spins: 0, spinsPrev: 0, audienceM: 0, audiencePrev: 0, addsWeek: false, weeksOn: 0, visits: 0, peakSpins: 0 };
+}
+
+/** 拍台套餐报价：按年代通胀缩放；在岗宣传主管按星级打折（每星 -6%，上限 -30%）并多跑电台（每 2 星 +1 家） */
+export function radioVisitPackageQuote(s: GameState, pkgId: RadioVisitTier) {
+  const pkg = RADIO_VISIT_PACKAGE_MAP[pkgId] ?? RADIO_VISIT_PACKAGES[0];
+  const promo = roleStaff(s, 'promo');
+  const skill = promo?.skill ?? 0;
+  const discountPct = Math.min(0.3, skill * 0.06);
+  const cost = Math.max(100, Math.round(pkg.baseCost * dollarScale(s.date.year) * (1 - discountPct) / 100) * 100);
+  const visits = pkg.baseVisits + (promo ? Math.ceil(skill / 2) : 0);
+  return { pkg, cost, visits, discountPct, promoName: promo?.name ?? '', promoSkill: skill };
+}
+
+export interface RadioPromoStatus {
+  ok: boolean;
+  reason?: string;
+  cost: number;
+  visits: number;
+  discountPct: number;
+  promoName: string;
+}
+
+export function radioPromoStatus(s: GameState, rel: Release, pkgId: RadioVisitTier): RadioPromoStatus {
+  const q = radioVisitPackageQuote(s, pkgId);
+  const base = { cost: q.cost, visits: q.visits, discountPct: q.discountPct, promoName: q.promoName };
+  const fail = (reason: string): RadioPromoStatus => ({ ok: false, reason, ...base });
+  if (rel.kind !== 'single') return fail('仅美国单曲提供拍台与逐台表现（专辑不走单曲电台打单）');
+  if (rel.soldCatalog) return fail('曲库已出售，无法再安排拍台');
+  if (!rel.launched) return fail('单曲正式上线后才能安排拍台（含 radio_first 电台预热期）');
+  const artist = s.artists.find((a) => a.id === rel.artistId);
+  if (!artist) return fail('找不到旗下艺人（艺人已离开公司）');
+  if ((artist.radioBanWeeks ?? 0) > 0) return fail(`艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无法安排拍台`);
+  const curPlan = rel.usRadio?.plan;
+  if (curPlan && curPlan.bookedWeekAbs === s.date.absWeek) return fail(`本周已预约拍台：${curPlan.label}（${curPlan.visitsTarget} 家），推进一周后结算；下周可再安排`);
+  if (s.label.cash < q.cost) return fail(`现金不足：还差 $${Math.max(0, Math.ceil(q.cost - s.label.cash)).toLocaleString()}（需要 $${q.cost.toLocaleString()}）`);
+  return { ok: true, ...base };
+}
+
+/** 玩家预约本周拍台（立即扣费；下一次推进周结算拍台行程、加播与逐台表现） */
+export function scheduleUsRadioVisit(d: GameState, releaseId: string, pkgId: RadioVisitTier): { ok: boolean; error?: string; message?: string; cost?: number; visits?: number } {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到作品' };
+  const pkg = RADIO_VISIT_PACKAGE_MAP[pkgId];
+  if (!pkg) return { ok: false, error: '找不到拍台套餐' };
+  const st = radioPromoStatus(d, rel, pkgId);
+  if (!st.ok) return { ok: false, error: st.reason ?? '当前无法安排拍台' };
+  const ur = ensureUsRadio(rel);
+  d.label.cash -= st.cost;
+  d.label.totalCosts += st.cost;
+  rel.totalCost += st.cost;
+  ur.plan = {
+    tier: pkg.id, label: pkg.name, icon: pkg.icon, cost: st.cost, visitsTarget: st.visits,
+    bookedWeekAbs: d.date.absWeek, bookedYear: d.date.year, bookedWeek: d.date.week,
+  };
+  return {
+    ok: true, cost: st.cost, visits: st.visits,
+    message: `已预约本周「${pkg.name}」拍台：将走访 ${st.visits} 家电台（花费 $${st.cost.toLocaleString()}${st.discountPct > 0 ? `，含宣传主管 ${st.promoName} 折扣 -${Math.round(st.discountPct * 100)}%` : ''}）。推进一周后结算拍台行程、加播与逐台表现；同期电台 momentum 将提升。`,
+  };
+}
+
+/* ------------------------------- 每周推演：拍台行程 + 逐台表现 ------------------------------- */
+
+export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; }
+export interface UsRadioWeekResult {
+  log: UsRadioWeekLog;
+  manualTrip?: UsRadioTrip;
+  autoTrip?: UsRadioTrip;
+  momentumBoost: number;
+}
+
+function tierSpinMul(tier: RadioStationTier): number {
+  return tier === 'flagship' ? 1.3 : tier === 'major' ? 1.1 : tier === 'regional' ? 0.9 : tier === 'college' ? 0.75 : 0.75;
+}
+
+function tierVisitPref(pkgId: RadioVisitTier | null, source: 'manual' | 'auto', tier: RadioStationTier): number {
+  if (source === 'auto') return tier === 'regional' ? 10 : tier === 'major' ? 12 : tier === 'flagship' ? 8 : tier === 'college' ? 12 : 4;
+  if (pkgId === 'regional') return tier === 'regional' ? 22 : tier === 'college' ? 20 : tier === 'niche' ? 10 : tier === 'major' ? 0 : -18;
+  if (pkgId === 'major') return tier === 'major' ? 22 : tier === 'flagship' ? 14 : tier === 'regional' ? 8 : tier === 'college' ? -4 : -8;
+  return tier === 'flagship' ? 24 : tier === 'major' ? 18 : tier === 'regional' ? 4 : -6; // national
+}
+
+/** 渠道投放中的「电台推广」档位 + 在岗宣传主管带来的每周自动常规扫台（费用已包含在渠道投放中） */
+export function autoRadioVisitCount(s: GameState, rel: Release, artist: Artist): number {
+  if ((artist.radioBanWeeks ?? 0) > 0) return 0;
+  const lvl = rel.campaign.levels.radio ?? 0;
+  if (lvl <= 0) return 0;
+  const promo = roleStaff(s, 'promo');
+  return clamp(lvl + (promo ? 1 : 0), 0, 4);
+}
+
+/**
+ * 每周单曲结算调用（在 metrics/heat 算完、周计数器递减之后）：
+ * - 消费本周拍台预约 + 自动常规扫台，产出 trips 行程与逐台结果；
+ * - 未拍台的台按 momentum/热度/口味有机加播；momentum 过低或封杀则逐步降温（status 4）；
+ * - 所有在播台分配本周播放次数 & 本周听众（逐台听众加总 = 单曲本周 metrics.airplay）；
+ * - 拍台提升下周 radioMomentum 并写入 DJ 余温；清理过期预约。
+ */
+export function processUsRadioWeek(s: GameState, release: Release, artist: Artist, rng: Rng, ctx: UsRadioWeekCtx): UsRadioWeekResult {
+  const { absWeek, year, week } = ctx;
+  const ur = ensureUsRadio(release);
+  const universe = usRadioStationUniverse(s);
+  const promo = roleStaff(s, 'promo');
+  const banned = (artist.radioBanWeeks ?? 0) > 0;
+  const genre = release.genre;
+  const weekAirplay = Number.isFinite(ctx.airplay) ? Math.max(0, ctx.airplay) : 0;
+
+  const perfOf = (id: string): UsRadioStationPerf => {
+    let p = ur.stations[id];
+    if (!p) { p = blankStationPerf(); ur.stations[id] = p; }
+    if (!Number.isFinite(p.spins)) p.spins = 0;
+    if (!Number.isFinite(p.audienceM)) p.audienceM = 0;
+    if (!Number.isFinite(p.spinsPrev)) p.spinsPrev = 0;
+    if (!Number.isFinite(p.audiencePrev)) p.audiencePrev = 0;
+    if (!Number.isFinite(p.weeksOn)) p.weeksOn = 0;
+    if (!Number.isFinite(p.visits)) p.visits = 0;
+    if (!Number.isFinite(p.peakSpins)) p.peakSpins = 0;
+    return p;
+  };
+
+  // 新一期开始：记录上周播放/听众作为对比基准，重置本周加播标记
+  for (const st of universe) {
+    const p = perfOf(st.id);
+    p.spinsPrev = p.spins ?? 0;
+    p.audiencePrev = p.audienceM ?? 0;
+    p.addsWeek = false;
+  }
+  // 已退出当前年代电台池的旧格式台（例如 1962 年后的大乐队电台）：停播清零，避免残留「在播」状态
+  const universeIds = new Set(universe.map((st) => st.id));
+  for (const id of Object.keys(ur.stations)) {
+    if (universeIds.has(id)) continue;
+    const p = ur.stations[id];
+    if (!p) continue;
+    p.spinsPrev = p.spins ?? 0;
+    p.audiencePrev = p.audienceM ?? 0;
+    p.addsWeek = false;
+    if (p.status === 2 || p.status === 3) { p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; }
+    p.spins = 0; p.audienceM = 0; p.share = 0; delete p.promoBoost;
+  }
+
+  // 处理本周预约（过期预约清除；若艺人被封杀则退款并取消）
+  let plan = ur.plan && ur.plan.bookedWeekAbs === absWeek ? ur.plan : null;
+  if (ur.plan && ur.plan.bookedWeekAbs !== absWeek) {
+    if (ur.plan.bookedWeekAbs < absWeek) ur.plan = null;
+    else plan = null; // 尚未到预约周（正常不会出现未来预约）
+  }
+  if (plan && banned) {
+    // 预约后突发封杀：退回拍台费用并取消预约
+    s.label.cash += plan.cost;
+    s.label.totalCosts = Math.max(0, s.label.totalCosts - plan.cost);
+    release.totalCost = Math.max(0, release.totalCost - plan.cost);
+    ur.plan = null;
+    plan = null;
+  }
+
+  const visitedThisWeek = new Set<string>();
+  const visitedStationIds: string[] = [];
+  const pendingBoostByStation = new Map<string, number>();
+
+  const addTripVisit = (trip: UsRadioTrip, st: ResolvedRadioStation, pkgId: RadioVisitTier | null, source: 'manual' | 'auto'): void => {
+    const perf = perfOf(st.id);
+    visitedThisWeek.add(st.id);
+    visitedStationIds.push(st.id);
+    const fit = stationFit(st, genre);
+    const skill = promo?.skill ?? 0;
+    const alreadyActive = perf.status === 2 || perf.status === 3;
+    let outcome: TripOutcome;
+    let note = '';
+    if (alreadyActive) {
+      const heavyChance = clamp((source === 'manual' ? 0.34 : 0.12) + (pkgId === 'national' ? 0.16 : 0) + (fit === 1 ? 0.12 : fit === -1 ? -0.16 : 0), 0.02, 0.85);
+      if (perf.status === 2 && rng.chance(heavyChance)) {
+        perf.status = 3; outcome = 'heavy';
+        note = '节目总监把本曲升入重点轮播（Power Rotation），全天高频循环';
+        pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.35));
+      } else if (rng.chance(clamp(0.55 + skill * 0.03, 0.3, 0.9))) {
+        outcome = 'increased';
+        note = 'DJ 认可本周拍台互动，节目单播放频次上调';
+        pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.18));
+      } else {
+        outcome = 'kept';
+        note = '维持当前播放档位，约定下周继续观察';
+        pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.04));
+      }
+    } else {
+      const base = source === 'auto' ? 0.20 : (pkgId === 'regional' ? 0.36 : pkgId === 'major' ? 0.52 : pkgId === 'national' ? 0.66 : 0.4);
+      const fitBonus = fit === 1 ? 0.20 : fit === -1 ? -0.24 : 0.02;
+      const chance = clamp(
+        base + fitBonus + (artist.fame / 100) * 0.12 + release.radioMomentum * 0.18 + skill * 0.022
+        + (st.owned ? 0.16 : 0) + (release.campaign.levels.radio ?? 0) * 0.02 + (perf.status === 4 ? 0.10 : 0),
+        0.03, 0.96,
+      );
+      if (rng.chance(chance)) {
+        perf.status = 2;
+        perf.firstAddAbsWeek = perf.firstAddAbsWeek ?? absWeek;
+        perf.addsWeek = true;
+        outcome = 'added';
+        note = st.owned ? '自有电台全力配合：本周直接加入播放列表并安排全天推荐' : '节目总监当场答应加入本周播放列表（Add）';
+        pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.25));
+      } else {
+        perf.status = 1;
+        outcome = 'no_add';
+        note = '与 DJ / 节目总监会面并投递宣传碟，暂未加播（约定下周再跟进）';
+      }
+    }
+    perf.visits = (perf.visits ?? 0) + 1;
+    perf.lastVisitAbsWeek = absWeek;
+    if (outcome === 'added' || outcome === 'heavy' || outcome === 'increased' || outcome === 'kept') {
+      perf.lastOutcome = outcome;
+      perf.lastOutcomeWeek = absWeek;
+    }
+    trip.items.push({
+      stationId: st.id, stationName: stationDisplayName(st), city: st.city, format: st.format, tier: st.tier, owned: st.owned,
+      outcome, note,
+    });
+  };
+
+  const runTrip = (source: 'manual' | 'auto', label: string, cost: number, visitsTarget: number, pkgId: RadioVisitTier | null): UsRadioTrip | null => {
+    if (visitsTarget <= 0) return null;
+    const scored = universe
+      .filter((st) => !visitedThisWeek.has(st.id))
+      .map((st) => {
+        const p = perfOf(st.id);
+        const fit = stationFit(st, genre);
+        let score = fit === 1 ? 50 : fit === 0 ? 10 : -36;
+        score += tierVisitPref(pkgId, source, st.tier);
+        if (p.status === 0) score += 14; else if (p.status === 4) score += 18; else if (p.status === 1) score += 4; else score -= 24;
+        if (st.owned) score += 8;
+        score += rng.range(0, 9);
+        return { st, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, visitsTarget);
+    const trip: UsRadioTrip = {
+      id: `rt${s.seq++}`, source, label, planId: pkgId ?? undefined, cost, visitsTarget, visitsDone: 0, adds: 0, items: [],
+    };
+    for (const { st } of scored) {
+      addTripVisit(trip, st, pkgId, source);
+      trip.visitsDone += 1;
+      if (trip.items.length && trip.items[trip.items.length - 1].outcome === 'added') trip.adds += 1;
+    }
+    return trip.visitsDone > 0 ? trip : null;
+  };
+
+  // 1) 手动拍台（预约套餐）+ 2) 渠道/宣传主管自动常规扫台（同周可叠加）
+  let manualTrip: UsRadioTrip | null = null;
+  if (plan) {
+    const pkg = RADIO_VISIT_PACKAGE_MAP[plan.tier];
+    manualTrip = runTrip('manual', `${plan.icon ?? pkg.icon} ${plan.label}`, plan.cost, plan.visitsTarget, plan.tier);
+  }
+  const autoN = banned ? 0 : autoRadioVisitCount(s, release, artist);
+  const autoTrip = autoN > 0
+    ? runTrip('auto', promo ? `宣传主管 ${promo.name} 常规扫台（电台渠道档位 ${release.campaign.levels.radio ?? 0}）` : '宣传组常规电台维护', 0, autoN, null)
+    : null;
+
+  // 3) 有机加播：未拍台/未加播的电台也会根据 momentum、热度、口碑与口味主动发现好歌
+  let organicAdds = 0;
+  if (!banned) {
+    for (const st of universe) {
+      if (visitedThisWeek.has(st.id)) continue;
+      const p = perfOf(st.id);
+      if (p.status === 2 || p.status === 3) continue;
+      const fit = stationFit(st, genre);
+      let chance = (fit === 1 ? 0.085 : fit === 0 ? 0.02 : 0)
+        + release.radioMomentum * 0.08 + (release.heat / 100) * 0.035
+        + (release.djSupportWeeks ?? 0) * 0.025 + (st.owned ? 0.10 : 0)
+        + ((release.viralBoost?.weeksLeft ?? 0) > 0 ? 0.03 : 0)
+        + (release.campaign.levels.radio ?? 0) * 0.008;
+      if (p.status === 1) chance *= 1.15; else if (p.status === 4) chance *= 0.7;
+      chance = clamp(chance, 0, 0.5);
+      if (rng.chance(chance)) {
+        p.status = 2;
+        p.firstAddAbsWeek = p.firstAddAbsWeek ?? absWeek;
+        p.addsWeek = true;
+        p.lastOutcome = 'organic';
+        p.lastOutcomeWeek = absWeek;
+        pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.10));
+        organicAdds++;
+      }
+    }
+  }
+
+  // 4) 降温/掉落：封杀立即停播；momentum 崩塌时重点轮播降档、加播台转入已降温
+  let organicDrops = 0;
+  for (const st of universe) {
+    const p = perfOf(st.id);
+    if (p.addsWeek || visitedThisWeek.has(st.id)) continue;
+    if (p.status === 3 && !banned && release.radioMomentum < 0.18) {
+      p.status = 2; // 重点轮播降档为普通加播（不算掉榜）
+    }
+    if ((p.status === 2 || p.status === 3) && !banned && release.radioMomentum < 0.09 && release.weeksSinceRelease > 3) {
+      p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; organicDrops++;
+    }
+  }
+  if (banned) {
+    for (const st of universe) {
+      const p = perfOf(st.id);
+      if (p.status === 2 || p.status === 3) { p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; organicDrops++; }
+    }
+  }
+
+  // 5) 保证 airplay>0 时至少有 1 家台在播（避免顶层有听众但逐台全空）
+  const hasActive = () => universe.some((st) => { const p = perfOf(st.id); return p.status === 2 || p.status === 3; });
+  if (!banned && weekAirplay > 0 && !hasActive() && universe.length > 0) {
+    const best = [...universe].sort((a, b) => {
+      const fa = stationFit(a, genre), fb = stationFit(b, genre);
+      return (fb - fa) || (b.owned ? 1 : 0) - (a.owned ? 1 : 0) || (b.tier === 'flagship' ? 1 : 0) - (a.tier === 'flagship' ? 1 : 0) || b.audienceM - a.audienceM;
+    })[0];
+    if (best) {
+      const p = perfOf(best.id);
+      p.status = 2; p.firstAddAbsWeek = p.firstAddAbsWeek ?? absWeek; p.addsWeek = true;
+      p.lastOutcome = 'organic'; p.lastOutcomeWeek = absWeek;
+      pendingBoostByStation.set(best.id, Math.max(pendingBoostByStation.get(best.id) ?? 1, 1.08));
+      organicAdds++;
+    }
+  }
+
+  // 6) 逐台周表现：在播台计算播放次数与听众分配（逐台听众加总 = 单曲本周 listeners）
+  const activeStations = universe.map((st) => ({ st, p: perfOf(st.id) })).filter(({ p }) => p.status === 2 || p.status === 3);
+  const weights = activeStations.map(({ st, p }) => {
+    const fit = stationFit(st, genre);
+    const fitMul = fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9;
+    const w = st.audienceM * fitMul * (p.status === 3 ? 1.5 : 1) * (p.promoBoost ?? 1) * (st.owned ? 1.2 : 1)
+      * (0.65 + 0.35 * clamp(release.radioMomentum / 0.9, 0, 1)) * rng.range(0.93, 1.07);
+    return Number.isFinite(w) && w > 0 ? w : 0.01;
+  });
+  const totalW = weights.reduce((t, v) => t + v, 0);
+  let activeCount = 0, totalSpins = 0, totalAudience = 0;
+  for (let i = 0; i < activeStations.length; i++) {
+    const { st, p } = activeStations[i];
+    const fit = stationFit(st, genre);
+    const fitMul = fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9;
+    const promoBoost = pendingBoostByStation.get(st.id) ?? p.promoBoost ?? 1;
+    p.promoBoost = promoBoost;
+    let spins = Math.round(
+      (14 + clamp(artist.fame, 0, 100) * 0.12 + clamp(release.heat, 0, 100) * 0.16 + clamp(release.radioMomentum, 0, 1.25) * 34)
+      * tierSpinMul(st.tier) * fitMul * (p.status === 3 ? 1.75 : 1) * (st.owned ? 1.3 : 1) * promoBoost * rng.range(0.9, 1.1),
+    );
+    if (!Number.isFinite(spins) || spins < 1) spins = 1;
+    p.spins = spins;
+    p.weeksOn = (p.weeksOn ?? 0) + 1;
+    p.peakSpins = Math.max(p.peakSpins ?? 0, spins);
+    const share = totalW > 0 ? weights[i] / totalW : 0;
+    p.share = share;
+    p.audienceM = weekAirplay * share;
+    // 口碑/热度够强时，口味对口的在播台自然升级为重点轮播
+    if (p.status === 2 && fit === 1 && !banned && release.radioMomentum >= 0.5 && spins >= 58 && rng.chance(0.16)) {
+      p.status = 3;
+      if (p.lastOutcomeWeek !== absWeek) { p.lastOutcome = 'heavy'; p.lastOutcomeWeek = absWeek; }
+    }
+    activeCount++; totalSpins += spins; totalAudience += p.audienceM;
+  }
+  for (const st of universe) {
+    const p = perfOf(st.id);
+    if (p.status === 2 || p.status === 3) {
+      // 拍台加成逐周衰减；未在播的台不保留加成
+      if ((p.promoBoost ?? 1) > 1) {
+        const next = 1 + ((p.promoBoost ?? 1) - 1) * 0.5;
+        if (next < 1.02) delete p.promoBoost; else p.promoBoost = next;
+      } else {
+        delete p.promoBoost;
+      }
+    } else {
+      p.spins = 0; p.audienceM = 0; p.share = 0; delete p.promoBoost;
+    }
+  }
+
+  // 把本周最终播放/听众写回拍台行程条目
+  for (const trip of [manualTrip, autoTrip]) {
+    if (!trip) continue;
+    for (const item of trip.items) {
+      const p = ur.stations[item.stationId];
+      if (p) { item.spins = p.spins; item.audienceM = p.audienceM; }
+    }
+  }
+
+  // 7) 拍台对下周 momentum 与 DJ 余温的奖励
+  let momentumBoost = 0;
+  if (manualTrip && plan) {
+    const pkg = RADIO_VISIT_PACKAGE_MAP[plan.tier];
+    momentumBoost += pkg.momentumBoost;
+    if (pkg.djSupportWeeks > 0) release.djSupportWeeks = Math.max(release.djSupportWeeks ?? 0, pkg.djSupportWeeks);
+  }
+  if (autoTrip && autoTrip.visitsDone > 0) momentumBoost += Math.min(0.025, autoTrip.visitsDone * 0.008);
+  if (!banned && momentumBoost > 0) release.radioMomentum = clamp(release.radioMomentum + momentumBoost, 0, 1.25);
+
+  // 8) 记录本周日志 & 历史汇总（仅保留最近 16 周）
+  const trips: UsRadioTrip[] = [];
+  if (manualTrip) trips.push(manualTrip);
+  if (autoTrip) trips.push(autoTrip);
+  const manualAdds = manualTrip?.adds ?? 0;
+  const autoAdds = autoTrip?.adds ?? 0;
+  const log: UsRadioWeekLog = {
+    absWeek, year, week, trips, organicAdds, organicDrops,
+    visits: (manualTrip?.visitsDone ?? 0) + (autoTrip?.visitsDone ?? 0),
+    adds: manualAdds + autoAdds + organicAdds,
+    spins: totalSpins, audienceM: totalAudience, activeStations: activeCount, totalStations: universe.length,
+    momentumBoost: momentumBoost > 0 ? momentumBoost : undefined,
+    planLabel: plan?.label, cost: plan?.cost ?? 0,
+  };
+  ur.currentWeek = log;
+  ur.history = [...(ur.history ?? []), {
+    absWeek, year, week, visits: log.visits, adds: log.adds, organicAdds, spins: totalSpins, audienceM: totalAudience,
+    activeStations: activeCount, cost: log.cost ?? 0, planLabel: log.planLabel,
+  }].slice(-16);
+  ur.totalVisits = (ur.totalVisits ?? 0) + log.visits;
+  ur.totalAdds = (ur.totalAdds ?? 0) + log.adds;
+  ur.lastProcessedAbs = absWeek;
+  if (plan) ur.plan = null;
+  return { log, manualTrip: manualTrip ?? undefined, autoTrip: autoTrip ?? undefined, momentumBoost };
+}
+
+/** UI 用：单个电台的本周表现（无数据时返回空白默认值） */
+export function stationPerfOf(rel: Release, stationId: string): UsRadioStationPerf {
+  return rel.usRadio?.stations?.[stationId] ?? blankStationPerf();
+}
+
+/** UI 用：统计当前活跃（已加播/重点轮播）的电台数 */
+export function activeRadioStationCount(rel: Release): number {
+  const stations = rel.usRadio?.stations;
+  if (!stations) return 0;
+  let n = 0;
+  for (const p of Object.values(stations)) if (p && (p.status === 2 || p.status === 3)) n++;
+  return n;
+}

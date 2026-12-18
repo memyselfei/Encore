@@ -34,6 +34,7 @@ import { changePersona, doAppearance, personaName } from './artistplus';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
 import { applyMarketPlay, type MarketPlayResult } from './marketplays';
+import { scheduleUsRadioVisit, type RadioVisitTier } from './radiopromo';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
 import { pressingOrder, clearanceStock, setPressingPlan } from './pressing';
 import { startDiscount, type StartDiscountOpts } from './discounts';
@@ -1127,6 +1128,12 @@ export function applyMarketPlayAction(d: GameState, releaseId: string, playId: s
 /** 模拟器统一入口（供脚本/测试直接调用，避免依赖 UI） */
 export function simulateMarketPlay(d: GameState, releaseId: string, playId: string): MarketPlayResult {
   return applyMarketPlay(d, releaseId, playId);
+}
+
+/* ------------------------------- 美国单曲拍台（r42） ------------------------------- */
+export function scheduleUsRadioVisitAction(d: GameState, releaseId: string, tier: RadioVisitTier): ActionResult {
+  const res = scheduleUsRadioVisit(d, releaseId, tier);
+  return res.ok ? ok(res.message ?? '拍台已预约：推进一周后结算拍台行程与逐台表现') : fail(res.error ?? '拍台预约失败');
 }
 
 export function startIdolShowAction(d: GameState, budgetLevel: number): ActionResult {

@@ -30,6 +30,7 @@ import { roleStaff } from '../game/roles';
 import { WIND_MARKETS, marketWindScore } from '../game/marketwind';
 import { CoverArt, CoverDesigner, Modal, Tabs, Seg, Bar, BarRow, Sparkline, Stars, fmtMoney, fmtNum, fmtFans, fmtStreams, pct, TrendArrow } from './components';
 import { TrendChart, SequenceLine } from './TrendChart';
+import { RadioPromoPanel } from './RadioPromoPanel';
 
 /* ============================ 发行向导 ============================ */
 
@@ -545,12 +546,16 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   }, [s, rel]);
   const tabs = [
     { id: 'control', label: '🎛️ 商业发售与概览' }, { id: 'campaign', label: '📣 渠道投放' }, { id: 'specials', label: '✨ 特别企划' },
-    { id: 'stunts', label: '🎪 营销活动' }, { id: 'overseas', label: '🌍 海外营销' }, { id: 'charts', label: '📈 走势与数据' }, { id: 'finance', label: '💰 财务历史' }, { id: 'pricing', label: '🏷️ 定价与版本' },
+    { id: 'stunts', label: '🎪 营销活动' }, { id: 'overseas', label: '🌍 海外营销' },
+    ...(isSingle ? [{ id: 'radio', label: '📻 电台拍台' }] : []),
+    { id: 'charts', label: '📈 走势与数据' }, { id: 'finance', label: '💰 财务历史' }, { id: 'pricing', label: '🏷️ 定价与版本' },
   ];
   const runPerform = (fn: (d: any) => any, fallback?: string) => reportResult(perform(fn), fallback);
   const m = rel.metrics;
   const chartPos = isSingle ? rel.lastSinglePos : rel.lastAlbumPos;
   const chartLabel = isSingle ? (year < 1958 ? '畅销单曲榜' : 'Hot 100') : 'Billboard 200';
+  const prevHistPos = rel.history.length >= 2 ? (isSingle ? (rel.history[rel.history.length - 2].singlePos ?? null) : (rel.history[rel.history.length - 2].albumPos ?? null)) : null;
+  const rankDiff = chartPos != null && prevHistPos != null ? prevHistPos - chartPos : null;
 
   return (
     <Modal title={<span className="row" style={{ gap: 8 }}><CoverArt cover={rel.cover} title={rel.title} size={38} /> <span>{rel.title}</span></span>}
@@ -564,7 +569,9 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 15 }}>📊 当前状态</div>
               <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
-                <span className={`chip ${chartPos === 1 ? 'gold' : chartPos && chartPos <= 10 ? 'red' : chartPos ? 'blue' : ''}`}>{chartLabel}：{chartPos ? `#${chartPos}` : rel.recurrent ? 'Recurrent（已转出）' : '未上榜'}</span>
+                <span className={`chip ${chartPos === 1 ? 'gold' : chartPos && chartPos <= 10 ? 'red' : chartPos ? 'blue' : ''}`}>本周 {chartLabel}：{chartPos ? `#${chartPos}` : rel.recurrent ? 'Recurrent（已转出）' : '未上榜'}{rankDiff != null && rankDiff !== 0 ? ` · 较上周${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : chartPos && prevHistPos == null ? ' · 新上榜' : ''}</span>
+                {chartPos != null && <span className="chip">上周 {prevHistPos ? `#${prevHistPos}` : '—'}</span>}
+                {isSingle && <span className="chip">本周点数 {fmtNum((m.breakdown ?? []).reduce((t, b) => t + b.points, 0))}</span>}
                 <span className="chip">最高 #{isSingle ? rel.peakSingle ?? '—' : rel.peakAlbum ?? '—'}</span>
                 <span className="chip">在榜 {rel.weeksOnChart} 周</span>
                 <span className="chip">冠军周数 {rel.weeksAtNo1}</span>
@@ -907,6 +914,12 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
         </div>
         );
       })()}
+
+      {tab === 'radio' && isSingle && (
+        <div style={{ marginTop: 10 }}>
+          <RadioPromoPanel rel={rel} />
+        </div>
+      )}
 
       {tab === 'finance' && (
         <div className="grid" style={{ gridTemplateColumns: '.9fr 1.1fr' }}>

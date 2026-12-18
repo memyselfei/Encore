@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 1.2MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r41**（ATRL 二轮深挖版：新增 NHK 红白歌会、英国专辑深度战、美国音乐节压轴、官网 D2C 独家预售、巴西葡语版、可重复的专辑后追加单曲/粉丝呼声曲、Record Store Day 独立店彩胶共 7 种新打法（总计 44 种），并实装「版本通胀 / SPV 过低」口碑反噬；研究来源扩充至 49 条（ATRL 2026 折算新规逐条解读、UK 前两首热单中立化实录、SPV 公式、日本 Diva Rate 第 10 页 First Love 补发同名曲等）；完整保留 r40 的市场规则图鉴、37 种打法、精选正撞/档期对撞与制造网络升级/压片漏洞修复，以及 r39/r38/r37/r36/r35/r34 全部内容；网页资源已同步进 `ios/App/App/public/`）：
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.41.0 (41)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r42**（美国单曲拍台与逐台表现版：51 家虚构真实感呼号美国电台（覆盖 34 种格式、按年代出现/消失）+ 自有电台联播台；三档拍台（区域扫台 / 重点市场拍台 / 全国电台周），按年代通胀报价、宣传主管折扣与多跑台、渠道电台档位自动扫台同周叠加；每首单曲逐台记录状态（未接触→已投递→已加播→重点轮播→已降温）、本周播放/听众/周环比/峰值/拍台次数/最近结果，逐台听众合计严格等于本周电台听众与 Hot 100 电台分；歌曲详细页显著展示本周 Hot 100 排名与涨跌，点开「📻 电台拍台」看本周行程与每家电台的具体表现；完整保留 r41（44 种商战打法、版本通胀/SPV 反噬、49 条研究来源）及 r40–r34 全部内容；网页资源已同步进 `ios/App/App/public/`）：
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.42.0 (42)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 

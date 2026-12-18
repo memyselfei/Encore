@@ -13,6 +13,8 @@ import { eraForYear } from '../../game/eras';
 import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtStreams } from '../components';
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel } from '../WorkExtras';
+import { RadioPromoPanel } from '../RadioPromoPanel';
+import { activeRadioStationCount } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 
@@ -25,7 +27,7 @@ export function WorkPage() {
   const [coverEdit, setCoverEdit] = useState(false);
   const [trendN, setTrendN] = useState(26);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
-  const [tab, setTab] = useState<'overview' | 'charts' | 'media' | 'finance' | 'ops'>('overview');
+  const [tab, setTab] = useState<'overview' | 'charts' | 'media' | 'radio' | 'finance' | 'ops'>('overview');
   if (!state) return null;
   const s = state;
   const rel = s.releases.find((r) => r.id === activeReleaseId);
@@ -45,6 +47,11 @@ export function WorkPage() {
   const pos = isSingle ? rel.lastSinglePos : rel.lastAlbumPos;
   const peak = isSingle ? rel.peakSingle : rel.peakAlbum;
   const hist = rel.history.slice();
+  const prevChartPos = hist.length >= 2 ? (isSingle ? (hist[hist.length - 2].singlePos ?? null) : (hist[hist.length - 2].albumPos ?? null)) : null;
+  const rankDiff = pos != null && prevChartPos != null ? prevChartPos - pos : null;
+  const radioLog = rel.usRadio?.currentWeek ?? null;
+  const activeStations = activeRadioStationCount(rel);
+  const radioPlan = rel.usRadio?.plan && rel.usRadio.plan.bookedWeekAbs === s.date.absWeek ? rel.usRadio.plan : null;
   const sparkPos = rel.chartRun.map((p) => p.pos);
   const sparkUnits = hist.map((h) => h.units);
   const sparkRev = hist.map((h) => h.revenue);
@@ -76,6 +83,7 @@ export function WorkPage() {
         { id: 'overview', label: '📋 作品概览' },
         { id: 'charts', label: '📈 走势与数据' },
         { id: 'media', label: isSingle ? '📣 收听与媒体' : '📝 乐评与荣誉' },
+        ...(isSingle ? [{ id: 'radio', label: '📻 电台拍台' }] : []),
         { id: 'finance', label: '💰 财务与荣誉' },
         { id: 'ops', label: '🛠️ 发行与操作' },
       ]} />
@@ -121,7 +129,7 @@ export function WorkPage() {
 
       {/* KPI 行 */}
       <div className="grid g4" style={{ marginBottom: 14 }}>
-        <Kpi k={isSingle ? era.singleChartName : era.albumChartName} v={pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'} s={`最高 #${peak ?? '—'} · 在榜 ${rel.weeksOnChart} 周 · 冠军 ${rel.weeksAtNo1} 周`} />
+        <Kpi k={`本周 ${isSingle ? era.singleChartName : era.albumChartName} 排名`} v={pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'} s={`上周 ${prevChartPos ? `#${prevChartPos}` : '—'}${rankDiff != null && rankDiff !== 0 ? (rankDiff > 0 ? ` · ↑${rankDiff}` : ` · ↓${-rankDiff}`) : (pos && prevChartPos == null ? ' · 新上榜' : '')} · 最高 #${peak ?? '—'} · 在榜 ${rel.weeksOnChart} 周 · 冠军 ${rel.weeksAtNo1} 周`} />
         <Kpi k="累计总销量（美国口径）" v={fmtNum(rel.totalUnits)} s={`本周 ${fmtNum(m.units)}${(m.clubUnits ?? 0) > 0 ? `（含俱乐部 ${fmtNum(m.clubUnits ?? 0)}，不计榜）` : ''} · 首周 ${fmtNum(hist[0]?.units ?? 0)}${(rel.totalClubUnits ?? 0) > 0 ? ` · 俱乐部累计 ${fmtNum(rel.totalClubUnits ?? 0)} 张（仅认证/累计）` : ''}`} />
         <Kpi k="累计收入 / 成本 / 盈利" v={fmtMoney(rel.totalRevenue)} s={`成本 ${fmtMoney(rel.totalCost)} · 盈利 ${fmtMoney(profit)}`} tone={profit >= 0 ? 'good' : 'bad'} />
         {isSingle ? (
@@ -130,6 +138,35 @@ export function WorkPage() {
           <Kpi k="乐评" v={rel.review ? `${rel.review.mediaScore} 分` : '—'} s={rel.review ? `用户 ${rel.review.userScore.toFixed(1)} / 10 · ${rel.review.mediaLabel}` : '暂无评分'} />
         )}
       </div>
+
+      {/* 单曲本周战报：本周排名 / 电台拍台入口 */}
+      {isSingle && (
+        <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid #2f6f68' }}>
+          <div className="card-title">📊 本周单曲战报 <span className="more">本周排名 · 本周电台听众 · 拍台情况 · 点开看逐台表现</span></div>
+          <div className="grid g4" style={{ gap: 10 }}>
+            <div className="kpi" style={{ borderLeft: '4px solid var(--accent)' }}>
+              <div className="k">本周 {era.singleChartName} 排名</div>
+              <div className="v" style={{ fontSize: 28 }}>{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'}</div>
+              <div className="s">上周 {prevChartPos ? `#${prevChartPos}` : '—'}{rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : ''} · 最高 #{peak ?? '—'} · 本周点数 {fmtNum((m.breakdown ?? []).reduce((t, b) => t + b.points, 0))}</div>
+            </div>
+            <div className="kpi">
+              <div className="k">本周电台听众 / 在播台数</div>
+              <div className="v" style={{ fontSize: 24 }}>{(m.airplay ?? 0).toFixed(1)} M</div>
+              <div className="s">在播 {activeStations} 家 · 本周拍台 {radioLog?.visits ?? 0} 家 · 新增加播 {radioLog?.adds ?? 0} 家</div>
+            </div>
+            <div className="kpi">
+              <div className="k">本周拍台情况</div>
+              <div className="v" style={{ fontSize: 17 }}>{radioPlan ? `已预约：${radioPlan.label}` : radioLog && radioLog.visits > 0 ? `${radioLog.trips[0]?.label ?? `${radioLog.visits} 家电台`}` : '本周未安排拍台'}</div>
+              <div className="s">{radioPlan ? `将走访 ${radioPlan.visitsTarget} 家 · 推进一周后结算` : radioLog ? `拍台加播 ${radioLog.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 有机加播 ${radioLog.organicAdds} 家 · 下周 momentum +${((radioLog.momentumBoost ?? 0) * 100).toFixed(1)}%` : '可在电台面板预约扫台，或开启电台渠道投放自动扫台'}</div>
+            </div>
+            <div className="col" style={{ justifyContent: 'center', gap: 7 }}>
+              <button className="btn primary" onClick={() => setTab('radio')}>📻 点开电台：拍台情况 &amp; 逐台表现 →</button>
+              <button className="btn small" onClick={() => setTab('media')}>📣 收听与媒体 →</button>
+              <div className="tiny muted">逐台查看 51 家格式电台 + 自有联播台的加播状态、本周播放、听众、拍台次数与最近结果。</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 评价卡：专辑四维 / 单曲洗脑与对口 */}
       {singleCard && (
@@ -394,13 +431,22 @@ export function WorkPage() {
               <div className="notice small" style={{ marginTop: 8 }}>MV 分档位（无 MV / 低预算 DIY / 标准 / 高预算 / 顶级大片）与「歌词版先导 → 正式 MV 压后（期待值兑现/反噬）→ 现场接棒」路线见本页下方「作品扩展」面板；此处展示 MV 累计点击量、周视频播放与视频平台收入。</div>
             </div>
             <div className="card">
-              <div className="card-title">📻 电台表现</div>
+              <div className="card-title">📻 电台表现 <span className="more">逐台明细与拍台见「📻 电台拍台」页签</span></div>
               <div className="grid g3" style={{ gap: 8 }}>
                 <Kpi k="累计电台听众" v={`${(rel.totalAirplay ?? 0).toFixed(0)} M`} s="人次（百万）" />
-                <Kpi k="本周听众" v={`${m.airplay.toFixed(1)} M`} s={`约合电台点数 ${fmtNum((m.breakdown ?? []).find((b) => b.key === 'airplay')?.points ?? 0)}`} />
+                <Kpi k="本周听众" v={`${(m.airplay ?? 0).toFixed(1)} M`} s={`约合电台点数 ${fmtNum((m.breakdown ?? []).find((b) => b.key === 'airplay')?.points ?? 0)}`} />
                 <Kpi k="电台 momentum" v={`${(rel.radioMomentum * 100).toFixed(0)}%`} s={artist?.radioBanWeeks ? `📵 封杀剩余 ${artist.radioBanWeeks} 周` : '需数周累积，停投回落'} />
               </div>
               <div style={{ marginTop: 8 }}><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /></div>
+              <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
+                <span className="chip">在播 {activeStations} 家</span>
+                <span className="chip">本周拍台 {radioLog?.visits ?? 0} 家</span>
+                <span className="chip">新增加播 {radioLog?.adds ?? 0} 家</span>
+                {radioPlan && <span className="chip gold">本周已预约：{radioPlan.label}</span>}
+              </div>
+              <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
+                <button className="btn primary small" onClick={() => setTab('radio')}>📻 点开电台：拍台 &amp; 逐台表现 →</button>
+              </div>
             </div>
           </div>
         ) : (
@@ -430,6 +476,8 @@ export function WorkPage() {
             </div>
           </div>
         ))}
+
+      {tab === 'radio' && isSingle && <RadioPromoPanel rel={rel} />}
 
       {tab === 'finance' && (
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
