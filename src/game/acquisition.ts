@@ -6,6 +6,7 @@ import { news } from './releases';
 import { generateStaffCandidates, staffToMember } from './staff';
 import { stateRng } from './rng';
 import { findArtistById } from './releases';
+import { rivalLabelTier, RIVAL_COMPANY_TIER_LABEL } from './rivals';
 
 export interface AcquisitionTarget {
   id: string;
@@ -105,9 +106,10 @@ export function acquisitionTargets(s: GameState): AcquisitionTarget[] {
     const id = `label:${lb.id}`;
     if (owned.has(id)) continue;
     const arts = s.rivals.artists.filter((a) => a.labelId === lb.id).map((a) => a.name).slice(0, 5);
+    const lbTier = rivalLabelTier(lb);
     out.push({
-      id, name: lb.name, kind: 'label', kindLabel: '对手厂牌 · 整包收购', icon: '🏢',
-      desc: `${lb.bio} 收购后继承其全部艺人合约、曲库母带权与词曲版权、发行与赞助合约，并将其在榜作品与厂牌从对手名单中移除。`,
+      id, name: lb.name, kind: 'label', kindLabel: `对手厂牌 · ${RIVAL_COMPANY_TIER_LABEL[lbTier]} · 整包收购`, icon: lbTier === 3 ? '👑' : '🏢',
+      desc: `【${RIVAL_COMPANY_TIER_LABEL[lbTier]}${lb.region ? ` · ${lb.region}` : ''}】${lb.bio} 收购后继承其全部艺人合约、曲库母带权与词曲版权、发行与赞助合约，并将其在榜作品与厂牌从对手名单中移除。`,
       price: r2((90000 + lb.prestige * 11000 + lb.albumsWon * 16000) * scale),
       debt: r2((lb.prestige > 70 ? 30000 : 0) * scale),
       catalogIncome: r2((260 + lb.prestige * 14 + lb.albumsWon * 20) * scale),

@@ -51,7 +51,7 @@ check('周结算后公司累计销量 label.totalUnits 随作品累加', (d.labe
 // 旧存档修复：清零 label.totalUnits 后按作品回填
 const beforeLife = companyLifetimeUnits(d);
 d.label.totalUnits = 0; healStuckProjects(d);
-check('旧存档累计销量按作品回填', (d.label.totalUnits ?? 0) >= beforeLife, { restored: d.label.totalUnits, beforeLife });
+check('旧存档累计销量按作品回填', (d.label.totalUnits ?? 0) >= beforeLife - 1 && Math.abs((d.label.totalUnits ?? 0) - beforeLife) < 1, { restored: d.label.totalUnits, beforeLife });
 // 制造升级：即使 label.totalUnits 缺失，只要作品累计销量 >=20 万也能升 Lv2
 singleRel.totalUnits = Math.max(singleRel.totalUnits, 260_000); d.label.totalUnits = 0;
 const up1 = upgradeManufacturingAction(d);

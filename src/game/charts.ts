@@ -12,7 +12,7 @@ import { addFans, hasTrait } from './artists';
 import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost, emptyMetrics, nextCertAt } from './releases';
 import { fillChartRows } from './chartfill';
 import { imprintNameOf } from './projects';
-import { findRivalRelease, rivalArtistName, rivalLabelOf } from './rivals';
+import { findRivalRelease, rivalArtistName, rivalLabelOf, rivalLabelTier, rivalTierBasePrestige } from './rivals';
 
 const SINGLE_ROWS = 100;
 const ALBUM_ROWS = 200; // Billboard 200：完整 200 张专辑
@@ -385,8 +385,11 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       if (label) label.prestige = clamp(label.prestige + 0.08, 20, 100);
     }
   }
-  // 对手厂牌声望自然回落
-  for (const l of s.rivals.labels) l.prestige = clamp(l.prestige + (50 - l.prestige) * 0.0025, 20, 100);
+  // 对手厂牌声望自然回落（r46：回落到各自公司档位基准，巨无霸不会几十年后自动沦为小厂）
+  for (const l of s.rivals.labels) {
+    const base = rivalTierBasePrestige(rivalLabelTier(l));
+    l.prestige = clamp(l.prestige + (base - l.prestige) * 0.0025, 20, 100);
+  }
 
   // ---------- 累计：年榜 / 十年榜 / 历史总榜 ----------
   for (const row of singles) {

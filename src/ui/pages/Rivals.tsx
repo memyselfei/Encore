@@ -1,12 +1,14 @@
-/* 竞争公司 & 旗下艺人页：8 大对手厂牌的行业榜分份额、声望、曲风构成、阵容、在宣/近期作品、历史总榜与艺人个人档案 */
+/* 竞争公司 & 旗下艺人页（r46）：随机数量/名单的梯队化对手公司（巨无霸 4–6 / 大型 8–12 / 中等地区 17–23 / 初创 27–33，约 65 家）的行业榜分份额、声望、阵容、在宣/近期作品、历史总榜与艺人档案 */
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store';
 import { GENRE_MAP } from '../../game/genres';
 import type { AllTimeEntry, RivalRelease } from '../../game/types';
 import {
   computeIndustryStandings, computeRivalLabelDetail, computeRivalArtistDetail, RIVAL_TIER_LABEL,
-  type RivalLabelDetail,
+  RIVAL_COMPANY_TIER_ICON, RIVAL_COMPANY_TIER_LABEL, RIVAL_COMPANY_TIER_ORDER, RIVAL_COMPANY_TIER_SHORT,
+  computeRivalLabelSummaries, rivalLabelTier, type RivalCompanyTier, type RivalLabelSummary,
 } from '../../game/rivalsview';
+import { rivalCompetitionInfo } from '../../game/rivals';
 import { Avatar, CoverArt, Modal, Bar, fmtNum } from '../components';
 
 function ReleaseStatus({ r }: { r: RivalRelease }) {
@@ -35,7 +37,7 @@ function ReleaseTable({ list, emptyText, onArtist }: { list: RivalRelease[]; emp
                     <CoverArt cover={r.cover} title={r.title} artist={artist?.name} size={26} />
                     <div style={{ minWidth: 0 }}>
                       <b className="small">{r.title}</b>
-                      <div className="tiny muted">{r.kind === 'single' ? '单曲' : '专辑'}{r.isHoliday ? ' · 🎄 节日经典' : ''}{r.everNo1 ? ' · 👑 曾夺冠' : ''}</div>
+                      <div className="tiny muted">{r.kind === 'single' ? '单曲' : '专辑'}{r.isHoliday ? ' · 🎄 节日经典' : ''}{r.phenom ? ' · 🌟 紫微星首作' : ''}{r.everNo1 ? ' · 👑 曾夺冠' : ''}</div>
                     </div>
                   </div>
                 </td>
@@ -95,6 +97,7 @@ function RivalArtistModal({ artistId, onClose }: { artistId: string; onClose: ()
             <div className="row wrap" style={{ gap: 6 }}>
               <span className="artist-name" style={{ fontSize: 20 }}>{artist.name}</span>
               <span className={`chip ${artist.tier === 3 ? 'gold' : artist.tier === 2 ? 'red' : artist.tier === 1 ? 'blue' : ''}`}>{tierLabel}艺人</span>
+              {artist.prodigy && <span className="chip gold">🌟 紫微星</span>}
               <span className="chip">{GENRE_MAP[artist.genre]?.name}</span>
               {label && <span className="chip" style={{ borderColor: label.color, color: label.color }}>{label.short}</span>}
             </div>
@@ -136,19 +139,37 @@ export function RivalsPage() {
   const [artistId, setArtistId] = useState<string | null>(null);
   const [workKind, setWorkKind] = useState<'single' | 'album'>('single');
   const [showEnded, setShowEnded] = useState(false);
+  const [tierFilter, setTierFilter] = useState<'all' | RivalCompanyTier>('all');
+  const [showAllStandings, setShowAllStandings] = useState(false);
 
   const standings = useMemo(() => computeIndustryStandings(s), [s]);
   const labelDetails = useMemo(() => {
-    const list = (s.rivals?.labels ?? []).map((l) => computeRivalLabelDetail(s, l.id)).filter(Boolean) as RivalLabelDetail[];
+    const list: RivalLabelSummary[] = computeRivalLabelSummaries(s, standings);
     return list.sort((a, b) => (a.standing?.weeklyRank ?? 99) - (b.standing?.weeklyRank ?? 99));
-  }, [s]);
+  }, [s, standings]);
   const activeId = (s.rivals?.labels ?? []).some((l) => l.id === selected) ? selected : (labelDetails[0]?.label.id ?? '');
-  const detail = useMemo(() => (activeId ? computeRivalLabelDetail(s, activeId) : null), [s, activeId]);
+  const detail = useMemo(() => (activeId ? computeRivalLabelDetail(s, activeId, standings) : null), [s, activeId, standings]);
   const player = standings.find((x) => x.isPlayer);
   const rivals = standings.filter((x) => !x.isPlayer);
   const rivalSinglesOnChart = rivals.reduce((t, x) => t + x.singlesOnChart, 0);
   const rivalAlbumsOnChart = rivals.reduce((t, x) => t + x.albumsOnChart, 0);
   const topLabel = standings[0];
+  const tierStats = useMemo(() => {
+    const map: Record<RivalCompanyTier, { count: number; share: number; points: number }> = {
+      3: { count: 0, share: 0, points: 0 }, 2: { count: 0, share: 0, points: 0 }, 1: { count: 0, share: 0, points: 0 }, 0: { count: 0, share: 0, points: 0 },
+    };
+    for (const st of standings) {
+      if (st.isPlayer || st.tier == null) continue;
+      map[st.tier].count += 1; map[st.tier].share += st.share; map[st.tier].points += st.weeklyPoints;
+    }
+    return map;
+  }, [standings]);
+  const totalOpp = (s.rivals?.labels ?? []).length;
+  const comp = useMemo(() => rivalCompetitionInfo(s), [s]);
+  const filteredLabelDetails = tierFilter === 'all' ? labelDetails : labelDetails.filter((d) => rivalLabelTier(d.label) === tierFilter);
+  const visibleStandings = showAllStandings || standings.length <= 20
+    ? standings
+    : (player && player.weeklyRank > 20 ? [...standings.slice(0, 20), player] : standings.slice(0, 20));
 
   const selectLabel = (id: string) => {
     setSelected(id); setShowEnded(false);
@@ -167,27 +188,33 @@ export function RivalsPage() {
       <div className="page-head">
         <div>
           <h2>⚔️ 竞争公司</h2>
-          <div className="sub">8 大对手厂牌与旗下艺人：本周行业榜分份额（Hot 100 + Billboard 200）、年度累计、声望、阵容、在宣作品与历史总榜；点击厂牌卡片查看它的专属档案，点击艺人查看个人档案</div>
+          <div className="sub">对手公司梯队：👑 巨无霸 {tierStats[3].count} 家 · 🏢 大型公司 {tierStats[2].count} 家 · 🏙️ 中等地区公司 {tierStats[1].count} 家 · 🌱 初创公司 {tierStats[0].count} 家（共 {totalOpp} 家）——本周行业榜分份额（Hot 100 + Billboard 200）、年度累计、声望、阵容、在宣作品与历史总榜；点击公司卡片查看专属档案，点击艺人查看个人档案</div>
         </div>
       </div>
 
       {/* 行业 KPI */}
       <div className="grid g4" style={{ marginBottom: 14 }}>
-        <div className="kpi"><div className="k">仍在市场的对手厂牌</div><div className="v">{s.rivals.labels.length} 家</div><div className="s">被并购的对手会退出竞争</div></div>
+        <div className="kpi"><div className="k">仍在市场的对手公司</div><div className="v">{totalOpp} 家</div><div className="s">👑{tierStats[3].count} 巨无霸 · 🏢{tierStats[2].count} 大型 · 🏙️{tierStats[1].count} 中等地区 · 🌱{tierStats[0].count} 初创（每局随机数量与名单；被并购会退出竞争）</div></div>
         <div className="kpi"><div className="k">对手本周占榜</div><div className="v" style={{ fontSize: 17 }}>单曲 {rivalSinglesOnChart} / 100 · 专辑 {rivalAlbumsOnChart} / 200</div><div className="s">其余席位由你的厂牌与在榜作品占据</div></div>
         <div className="kpi"><div className="k">你的厂牌本周行业排名</div><div className="v">{player ? `#${player.weeklyRank} / ${standings.length}` : '—'}</div><div className="s">{player ? `本周榜分 ${fmtNum(Math.round(player.weeklyPoints))} · 份额 ${(player.share * 100).toFixed(1)}% · 年度 #${player.yearRank}` : '暂无榜单数据'}</div></div>
         <div className="kpi"><div className="k">本周行业榜分冠军</div><div className="v" style={{ fontSize: 16 }}>{topLabel ? topLabel.short : '—'}</div><div className="s">{topLabel ? `${fmtNum(Math.round(topLabel.weeklyPoints))} 分 · 份额 ${(topLabel.share * 100).toFixed(1)}%${topLabel.isPlayer ? ' · 正是你的厂牌！' : ''}` : '推进一周后生成榜单'}</div></div>
       </div>
 
+      {/* 对手 AI 军备竞赛说明 */}
+      <div className={`notice small`} style={{ marginBottom: 12, borderLeft: `4px solid ${comp.dominance > 0.05 ? 'var(--accent)' : 'var(--line-2)'}` }}>
+        ⚔️ <b>对手 AI 军备竞赛：</b>{totalOpp} 家公司按档位拥有不同阵容深度、发片份额（巨无霸 36% / 大型 28% / 中等地区 24% / 初创 12%）与打榜实力；你的厂牌行业统治力越高，对手越会加大投入（当前压力 <b>{Math.round(comp.dominance * 100)}%</b> → 对手整体竞争力 <b>+{comp.boostPct}%</b>，上限 +32%），并由巨无霸对位你的热门曲风发动「王牌反击」新作。小公司也可能天降紫微星：初创/中等地区公司有低概率签下世代级天才新人，首作直接冲冠并带飞厂牌声望。想一人打遍天下？先问问这 {totalOpp} 家答不答应。
+      </div>
+
       {/* 行业份额榜 */}
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="card-title">📊 本周行业榜分份额 <span className="more">Hot 100 + Billboard 200 点数合计 · 你的厂牌与对手同场比较</span></div>
-        {standings.map((st) => (
+        <div className="card-title">📊 本周行业榜分份额 <span className="more">Hot 100 + Billboard 200 点数合计 · 你的厂牌与对手同场比较 · {showAllStandings ? '显示全部' : '默认显示前 20 名'}</span></div>
+        {visibleStandings.map((st) => (
           <div key={st.id} className="rival-share-row">
             <span className="mono b" style={{ width: 24 }}>#{st.weeklyRank}</span>
             <span style={{ width: 10, height: 10, borderRadius: 99, background: st.color, flex: 'none' }} />
-            <span className="rival-share-name" style={{ width: 156, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="rival-share-name" style={{ width: 198, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               <b className="small">{st.short}</b>{st.isPlayer && <span className="chip red" style={{ fontSize: 10, padding: '0 4px', marginLeft: 4 }}>你的厂牌</span>}
+              {!st.isPlayer && st.tier != null && <span className="chip" style={{ fontSize: 10, padding: '0 4px', marginLeft: 4 }}>{RIVAL_COMPANY_TIER_ICON[st.tier]} {RIVAL_COMPANY_TIER_SHORT[st.tier]}</span>}
             </span>
             <span className="grow"><Bar value={Math.min(100, st.share * 100)} color={st.isPlayer ? '#b5442c' : st.color} /></span>
             <span className="mono small" style={{ width: 124, textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtNum(Math.round(st.weeklyPoints))} 分 · {(st.share * 100).toFixed(1)}%</span>
@@ -196,14 +223,28 @@ export function RivalsPage() {
             </span>
           </div>
         ))}
+        {standings.length > 20 && (
+          <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
+            <button className="btn small ghost" onClick={() => setShowAllStandings((v) => !v)}>{showAllStandings ? '收起，仅显示前 20 名（含你的厂牌）' : `展开全部 ${standings.length} 家公司排行（含你的厂牌）`}</button>
+          </div>
+        )}
       </div>
 
-      {/* 厂牌卡片 */}
-      <div className="card-title" style={{ fontSize: 16, margin: '4px 2px 8px' }}>🏢 对手厂牌一览 <span className="tiny muted" style={{ fontWeight: 400 }}>按本周榜分排序 · 点击卡片查看该厂牌专属档案与旗下艺人</span></div>
-      {labelDetails.length === 0 && <div className="card empty">目前没有仍在市场的对手厂牌（可能都已被并购）。</div>}
+      {/* 公司卡片 */}
+      <div className="card-title" style={{ fontSize: 16, margin: '4px 2px 8px' }}>🏢 对手公司一览 <span className="tiny muted" style={{ fontWeight: 400 }}>🏆 行业结构：👑 巨无霸 {tierStats[3].count} 家 · 🏢 大型公司 {tierStats[2].count} 家 · 🏙️ 中等地区公司 {tierStats[1].count} 家 · 🌱 初创公司 {tierStats[0].count} 家（共 {totalOpp} 家） · 按本周榜分排序 · 点击卡片查看专属档案</span></div>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
+        <button className={`opt-btn ${tierFilter === 'all' ? 'sel' : ''}`} onClick={() => setTierFilter('all')}>全部（{totalOpp}）</button>
+        {RIVAL_COMPANY_TIER_ORDER.map((t) => (
+          <button key={t} className={`opt-btn ${tierFilter === t ? 'sel' : ''}`} onClick={() => setTierFilter(t)} title={`${RIVAL_COMPANY_TIER_LABEL[t]}：本周 ${tierStats[t].count} 家 · 合计份额 ${(tierStats[t].share * 100).toFixed(1)}%`}>
+            {RIVAL_COMPANY_TIER_ICON[t]} {RIVAL_COMPANY_TIER_SHORT[t]}（{tierStats[t].count}）<span className="muted"> · 份额 {(tierStats[t].share * 100).toFixed(1)}%</span>
+          </button>
+        ))}
+      </div>
+      {filteredLabelDetails.length === 0 && <div className="card empty">当前筛选下没有仍在市场的对手公司（可能都已被并购）。</div>}
       <div className="grid g2" style={{ marginBottom: 14 }}>
-        {labelDetails.map((d) => {
+        {filteredLabelDetails.map((d) => {
           const l = d.label; const st = d.standing;
+          const tier = rivalLabelTier(l);
           const topSingles = [...d.activeSingles].sort((a, b) => (a.lastPos ?? 999) - (b.lastPos ?? 999) || b.points - a.points).slice(0, 2);
           const topAlbums = [...d.activeAlbums].sort((a, b) => (a.lastPos ?? 999) - (b.lastPos ?? 999) || b.points - a.points).slice(0, 1);
           const topArtists = d.roster.slice(0, 4);
@@ -214,7 +255,9 @@ export function RivalsPage() {
                   <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
                     <span style={{ width: 12, height: 12, borderRadius: 99, background: l.color, display: 'inline-block' }} />
                     <b className="artist-name" style={{ fontSize: 17 }}>{l.name}</b>
+                    <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>{RIVAL_COMPANY_TIER_ICON[tier]} {RIVAL_COMPANY_TIER_SHORT[tier]}</span>
                     <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>{l.short}</span>
+                    {l.region && <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>📍 {l.region}</span>}
                     {l.albumsWon > 0 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>🏆 年度专辑 ×{l.albumsWon}</span>}
                   </div>
                   <div className="tiny muted" style={{ marginTop: 3, lineHeight: 1.55 }}>{l.bio}</div>
@@ -244,7 +287,7 @@ export function RivalsPage() {
                   return (
                     <span key={a.id} className="chip" title={`${a.name} · ${GENRE_MAP[a.genre]?.name} · ${RIVAL_TIER_LABEL[a.tier]} · ${a.debutYear} 年出道 · Hot 100 冠军周数 ${a.hits}`}>
                       <Avatar look={a.look} size={16} /> {a.name}
-                      <span className="muted"> · {RIVAL_TIER_LABEL[a.tier]}·{GENRE_MAP[a.genre]?.name}</span>
+                      <span className="muted"> · {RIVAL_TIER_LABEL[a.tier]}·{GENRE_MAP[a.genre]?.name}{a.prodigy ? '·🌟紫微星' : ''}</span>
                       {wk && <b style={{ color: 'var(--good)' }}> · 本周 #{wk.pos}</b>}
                     </span>
                   );
@@ -272,7 +315,9 @@ export function RivalsPage() {
                 <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
                   <span style={{ width: 14, height: 14, borderRadius: 99, background: detail.label.color, display: 'inline-block' }} />
                   <span className="artist-name" style={{ fontSize: 21 }}>{detail.label.name}</span>
+                  {(() => { const t = rivalLabelTier(detail.label); return <span className="chip gold">{RIVAL_COMPANY_TIER_ICON[t]} {RIVAL_COMPANY_TIER_LABEL[t]}</span>; })()}
                   <span className="chip">{detail.label.short}</span>
+                  {detail.label.region && <span className="chip">📍 {detail.label.region}</span>}
                   {detail.topGenres.map((g) => <span key={g.genre} className="chip blue" style={{ fontSize: 10 }}>{GENRE_MAP[g.genre]?.name}系主力</span>)}
                 </div>
                 <div className="small muted" style={{ marginTop: 4, lineHeight: 1.6 }}>{detail.label.bio}</div>
@@ -311,6 +356,7 @@ export function RivalsPage() {
                           <div className="row wrap" style={{ gap: 4, alignItems: 'center' }}>
                             <b className="small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 118 }}>{a.name}</b>
                             <span className={`chip ${a.tier === 3 ? 'gold' : a.tier === 2 ? 'red' : a.tier === 1 ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{RIVAL_TIER_LABEL[a.tier]}</span>
+                            {a.prodigy && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>🌟 紫微星</span>}
                           </div>
                           <div className="tiny muted">{GENRE_MAP[a.genre]?.name} · {a.debutYear} 年出道 · 冠军周 {a.hits}</div>
                         </div>

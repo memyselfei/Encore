@@ -1161,6 +1161,8 @@ export interface RivalLabel {
   prestige: number; // 0-100
   albumsWon: number;
   bio: string;
+  tier?: 0 | 1 | 2 | 3; // r46 公司档位：3 巨无霸 / 2 大型公司 / 1 中等地区公司 / 0 初创公司
+  region?: string; // 主要根据地 / 市场
 }
 
 export interface RivalArtist {
@@ -1172,6 +1174,7 @@ export interface RivalArtist {
   debutYear: number;
   look: AvatarLook;
   hits: number;
+  prodigy?: boolean; // r46 天降紫微星：小公司（初创/中等地区）签下的世代级天才新人，后续作品也有加成
 }
 
 export interface RivalRelease {
@@ -1202,6 +1205,7 @@ export interface RivalRelease {
   run: { absWeek: number; pos: number; points: number }[];
   weeksAtNo1: number;
   isHoliday?: boolean; // 节日经典：每年 11–12 月回归
+  phenom?: boolean; // r46 天降紫微星首作：小公司新人横空出世，强度/在榜寿命大涨并拉升厂牌声望
 }
 
 /* --------------------------------- 员工 --------------------------------- */
@@ -1615,6 +1619,9 @@ export interface GameState {
     activeSingles: RivalRelease[];
     activeAlbums: RivalRelease[];
     season: number;
+    worldVersion?: number; // r46：对手世界版本（2 = 5 巨无霸 / 10 大型 / 20 中等地区 / 30 初创 梯队世界，用于旧存档一次迁移）
+    dominance?: number; // r46：对手 AI 对玩家行业统治力的响应压力 EMA（0-1，越高越会加大投入并由巨无霸发动王牌反击）
+    lastCounterAbs?: number; // r46：上次巨无霸王牌反击的绝对周（冷却用）
   };
   reviews: ReviewRecord[];
   news: NewsItem[];

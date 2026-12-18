@@ -2,6 +2,7 @@
 import { newGame, advanceWeek } from '../src/game/sim';
 import { applyCheat } from '../src/game/cheats';
 import { computeIndustryStandings, computeRivalLabelDetail, computeRivalArtistDetail, RIVAL_TIER_LABEL } from '../src/game/rivalsview';
+import { RIVAL_COMPANY_TIER_RANGE, rivalCompanyTierCounts } from '../src/game/rivals';
 
 let fails = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`${cond ? 'OK ' : 'FAIL'} ${name}${extra !== undefined ? ' :: ' + JSON.stringify(extra) : ''}`); if (!cond) fails++; };
@@ -13,7 +14,9 @@ for (let i = 0; i < 4; i++) advanceWeek(s);
 
 // 1) 行业榜分份额
 const standings = computeIndustryStandings(s);
-check('行业排行包含玩家厂牌 + 8 大对手厂牌', standings.length === 1 + s.rivals.labels.length && standings.filter((x) => x.isPlayer).length === 1 && standings.filter((x) => !x.isPlayer).length === 8, { n: standings.length, labels: s.rivals.labels.length });
+const tc = rivalCompanyTierCounts(s.rivals.labels);
+const inRange = (t: 0 | 1 | 2 | 3) => tc[t] >= RIVAL_COMPANY_TIER_RANGE[t][0] && tc[t] <= RIVAL_COMPANY_TIER_RANGE[t][1];
+check('行业排行包含玩家厂牌 + 随机数量梯队对手公司（巨无霸 4–6 / 大型 8–12 / 中等地区 17–23 / 初创 27–33）', standings.length === 1 + s.rivals.labels.length && standings.filter((x) => x.isPlayer).length === 1 && standings.filter((x) => !x.isPlayer).length === s.rivals.labels.length && inRange(3) && inRange(2) && inRange(1) && inRange(0), { n: standings.length, labels: s.rivals.labels.length, tc });
 check('份额合计约等于 100% 且榜分/排名非负有限', Math.abs(standings.reduce((t, x) => t + x.share, 0) - 1) < 1e-6 && standings.every((x) => x.weeklyPoints >= 0 && Number.isFinite(x.weeklyPoints) && x.weeklyRank >= 1 && x.yearRank >= 1), { shareSum: standings.reduce((t, x) => t + x.share, 0) });
 check('本周榜分排名 1..N 唯一连续', new Set(standings.map((x) => x.weeklyRank)).size === standings.length && Math.min(...standings.map((x) => x.weeklyRank)) === 1 && Math.max(...standings.map((x) => x.weeklyRank)) === standings.length);
 const player = standings.find((x, i) => x.isPlayer)!;
@@ -60,7 +63,7 @@ s.rivals.artists = s.rivals.artists.filter((a) => a.labelId !== lid);
 s.rivals.activeSingles = s.rivals.activeSingles.filter((r) => r.labelId !== lid);
 s.rivals.activeAlbums = s.rivals.activeAlbums.filter((r) => r.labelId !== lid);
 const afterStand = computeIndustryStandings(s);
-check('被并购厂牌退出行业排行与档案', afterStand.length === 9 - 1 && !afterStand.some((x) => x.id === lid) && computeRivalLabelDetail(s, lid) === null, { n: afterStand.length });
+check('被并购厂牌退出行业排行与档案', afterStand.length === standings.length - 1 && !afterStand.some((x) => x.id === lid) && computeRivalLabelDetail(s, lid) === null, { n: afterStand.length });
 
 // 5) 长期推进后数据依然有限（对手梯队成长/新面孔/榜单）
 for (let i = 0; i < 60; i++) advanceWeek(s);

@@ -30,7 +30,7 @@ import {
   type ReleaseConfig, type WeekCtx, type WorldAgg,
   physicalCostMult, suggestedUnitPrice, unitCostFor, priceElasticityFactor, certLevelFromUnits, certLabelFromLevel, releaseAvgHook, PUB_RATE,
 } from './releases';
-import { computeRivalPoints, initRivals, refreshRivals, rivalArtistName, rivalLabelOf } from './rivals';
+import { computeRivalPoints, ensureRivalsUpgraded, initRivals, refreshRivals, rivalArtistName, rivalLabelOf } from './rivals';
 import { applyEffects, autoResolveEvents, resolveEventChoice, triggerWeeklyEvents } from './events';
 import { archiveRegionYear, processRegionCharts, processRegionOps } from './regioncharts';
 import { archiveCriticsYear } from './revieweco';
@@ -249,6 +249,8 @@ function autoTourPass(s: GameState, rng: Rng): void {
 /** 在每周推进时执行回归企划排期：专辑发行日、单曲打单时间表、重点宣传节点、巡演启动 */
 /** 修复旧存档：已完成且已经有发行记录（专辑 releaseId / 单曲 singleReleaseId）的企划统一标记为 released，避免一直卡在「待发行」 */
 export function healStuckProjects(s: GameState): void {
+  // r46：旧存档（8 家老厂牌时代）一次性迁移为 65 家梯队竞争公司世界；新存档/已迁移存档无操作
+  try { ensureRivalsUpgraded(s); } catch { /* 迁移失败不阻塞读档，推进周时 refreshRivals 会再次尝试 */ }
   for (const p of s.projects) {
     if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
   }

@@ -1,6 +1,7 @@
-/* 对手世界：竞争厂牌、AI 艺人、AI 发行品与每周榜单竞争力 */
+/* 对手世界（r46 重构）：65 家梯队化竞争公司 —— 5 家巨无霸 / 10 家大型公司 / 20 家中等地区公司 / 30 家初创公司，
+ * AI 按公司档位决定阵容、发片频率与打榜强度；玩家庭牌行业统治力过高时，对手会进入军备竞赛并由巨无霸发动王牌反击，避免一家独大。 */
 import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan } from './types';
-import { Rng, clamp, evalCurve, round } from './rng';
+import { Rng, clamp, evalCurve, makeRng, round } from './rng';
 import { GENRES, genreFit } from './genres';
 import { refPointScale, refsFor, genreFitLabel } from './eras';
 import { holidaySeasonStrengthFor } from './season';
@@ -8,25 +9,168 @@ import { randomCover, randomLook } from './avatar';
 import { genAlbumTitle, genArtistName, genPersonName, genSongTitle } from './names';
 import { news } from './releases';
 
+export type RivalCompanyTier = 0 | 1 | 2 | 3; // 0 初创公司 / 1 中等地区公司 / 2 大型公司 / 3 巨无霸公司
+
+export const RIVAL_COMPANY_TIER_ORDER: RivalCompanyTier[] = [3, 2, 1, 0];
+export const RIVAL_COMPANY_TIER_LABEL: Record<RivalCompanyTier, string> = {
+  3: '巨无霸公司', 2: '大型公司', 1: '中等地区公司', 0: '初创公司',
+};
+export const RIVAL_COMPANY_TIER_SHORT: Record<RivalCompanyTier, string> = {
+  3: '巨无霸', 2: '大型', 1: '中等地区', 0: '初创',
+};
+export const RIVAL_COMPANY_TIER_ICON: Record<RivalCompanyTier, string> = {
+  3: '👑', 2: '🏢', 1: '🏙️', 0: '🌱',
+};
+export const RIVAL_COMPANY_TIER_TARGET: Record<RivalCompanyTier, number> = { 3: 5, 2: 10, 1: 20, 0: 30 };
+/** r46：每局随机公司数量区间（以 5 / 10 / 20 / 30 为中心；合计约 56–74 家，平均 65 家） */
+export const RIVAL_COMPANY_TIER_RANGE: Record<RivalCompanyTier, [number, number]> = { 3: [4, 6], 2: [8, 12], 1: [17, 23], 0: [27, 33] };
+export const RIVAL_COMPANY_TIER_BASE_PRESTIGE: Record<RivalCompanyTier, number> = { 3: 91, 2: 77, 1: 53, 0: 26 };
+export const RIVAL_COMPANY_WORLD_VERSION = 2;
+export const RIVAL_DOMINANCE_MAX_BOOST = 0.32; // 玩家统治力拉满时对手竞争力最多 +32%
+
 interface RivalLabelSeed {
   id: string; name: string; short: string; color: string; bio: string;
   genres: GenreId[]; prestige: number;
+  tier: RivalCompanyTier; region: string;
 }
 
-const LABEL_SEEDS: RivalLabelSeed[] = [
-  { id: 'crown', name: '皇冠唱片 Crown Records', short: '皇冠唱片', color: '#c9a23a', bio: '纽约老牌主流大厂，手握一堆流行与成人抒情巨星，财大气粗。', genres: ['pop', 'rnb', 'soul', 'synthpop', 'jazz'], prestige: 72 },
-  { id: 'bluebird', name: '蓝鸟音乐 Bluebird Music', short: '蓝鸟音乐', color: '#3b6fb0', bio: '纳什维尔乡村巨头，也做民谣与创作歌手，基本盘稳如磐石。', genres: ['country', 'folk', 'rock'], prestige: 62 },
-  { id: 'vanguard', name: '先锋之声 Vanguard Sound', short: '先锋之声', color: '#7a4a9e', bio: '洛杉矶摇滚与另类音乐圣地，乐评人的宠儿。', genres: ['rock', 'metal', 'punk', 'grunge', 'synthpop'], prestige: 60 },
-  { id: 'starlight', name: '星光娱乐 Starlight Entertainment', short: '星光娱乐', color: '#d6538f', bio: '青少年偶像与舞曲制造机，电视与电台资源无人能敌。', genres: ['pop', 'disco', 'synthpop', 'edm', 'rnb'], prestige: 68 },
-  { id: 'orbit', name: '轨道唱片 Orbit Records', short: '轨道唱片', color: '#2f8f7a', bio: '从底特律与芝加哥地下走出的嘻哈/R&B 帝国。', genres: ['hiphop', 'rnb', 'funk', 'soul'], prestige: 64 },
-  { id: 'velvet', name: '丝绒铁锤 Velvet Hammer', short: '丝绒铁锤', color: '#8a3b2e', bio: '硬摇滚与重金属的铁血厂牌，巡演票房惊人。', genres: ['metal', 'rock', 'punk'], prestige: 52 },
-  { id: 'monarch', name: '君主集团 Monarch Group', short: '君主集团', color: '#4d5b8a', bio: '横跨多厂牌的国际娱乐巨头，什么火做什么。', genres: ['pop', 'latin', 'edm', 'hiphop', 'rock'], prestige: 74 },
-  { id: 'tidalwave', name: '潮汐音乐 Tidal Wave', short: '潮汐音乐', color: '#d6832c', bio: '迈阿密起家的拉丁、雷鬼与舞曲专家。', genres: ['latin', 'reggae', 'disco', 'funk', 'edm'], prestige: 50 },
+export const LABEL_SEEDS: RivalLabelSeed[] = [
+  /* ---------------- 👑 巨无霸公司（5 家）：全球发行机器、顶级巨星与海量宣发预算 ---------------- */
+  { id: 'monarch', name: '君主集团 Monarch Group', short: '君主集团', color: '#4d5b8a', tier: 3, region: '洛杉矶 · 全球', prestige: 96, genres: ['pop', 'latin', 'edm', 'hiphop', 'rock', 'reggaeton'], bio: '横跨影视、流媒体与多厂牌的全球娱乐巨头，什么火做什么，国际电台与榜单机器。' },
+  { id: 'crown', name: '皇冠唱片 Crown Records', short: '皇冠唱片', color: '#c9a23a', tier: 3, region: '纽约 · 全球', prestige: 94, genres: ['pop', 'rnb', 'soul', 'synthpop', 'jazz'], bio: '纽约老牌主流大厂，手握一堆流行与成人抒情巨星，财大气粗，格莱美公关机器。' },
+  { id: 'starlight', name: '星光娱乐 Starlight Entertainment', short: '星光娱乐', color: '#d6538f', tier: 3, region: '纽约/首尔 · 全球', prestige: 92, genres: ['pop', 'disco', 'synthpop', 'edm', 'rnb', 'kpop'], bio: '青少年偶像与舞曲制造机，电视、电台与短视频资源无人能敌。' },
+  { id: 'orbit', name: '轨道唱片 Orbit Records', short: '轨道唱片', color: '#2f8f7a', tier: 3, region: '亚特兰大/底特律 · 全球', prestige: 90, genres: ['hiphop', 'rnb', 'funk', 'soul', 'trap'], bio: '从底特律与芝加哥地下走出的嘻哈/R&B 帝国，流媒体时代最大赢家之一。' },
+  { id: 'bluebird', name: '蓝鸟音乐 Bluebird Music', short: '蓝鸟音乐', color: '#3b6fb0', tier: 3, region: '纳什维尔 · 全球', prestige: 89, genres: ['country', 'folk', 'rock', 'americana', 'rockabilly'], bio: '纳什维尔乡村巨头，也做民谣与创作歌手，美国电台与卖场基本盘稳如磐石。' },
+  { id: 'zenith', name: '天顶娱乐 Zenith Entertainment', short: '天顶娱乐', color: '#8c5a3a', tier: 3, region: '伦敦/洛杉矶 · 全球', prestige: 88, genres: ['pop', 'hiphop', 'rnb', 'latin', 'edm', 'rock'], bio: '跨大西洋的全球综合娱乐巨头，靠流媒体数据与全球巡演帝国起家，专抢各国顶流。' },
+
+  /* ---------------- 🏢 大型公司（12 家）：全国一线大厂，偶尔掀翻巨无霸 ---------------- */
+  { id: 'vanguard', name: '先锋之声 Vanguard Sound', short: '先锋之声', color: '#7a4a9e', tier: 2, region: '洛杉矶', prestige: 82, genres: ['rock', 'metal', 'punk', 'grunge', 'altrock', 'synthpop'], bio: '洛杉矶摇滚与另类音乐圣地，乐评人的宠儿，巡演与电台双强。' },
+  { id: 'ember', name: '余烬唱片 Ember Records', short: '余烬唱片', color: '#b5562e', tier: 2, region: '波特兰/西雅图', prestige: 80, genres: ['indie', 'altrock', 'emo', 'grunge', 'folk'], bio: '独立与另类摇滚重镇，擅长把地下乐队捧成体育场巨星。' },
+  { id: 'horizon', name: '地平线娱乐 Horizon Entertainment', short: '地平线娱乐', color: '#c08a2e', tier: 2, region: '亚特兰大', prestige: 80, genres: ['hiphop', 'trap', 'rnb', 'reggae'], bio: '嘻哈与节奏蓝调新贵，流媒体与短视频嗅觉极快。' },
+  { id: 'meridian', name: '子午线音乐 Meridian Music', short: '子午线音乐', color: '#4a7a8c', tier: 2, region: '纽约/伦敦', prestige: 79, genres: ['pop', 'rnb', 'soul', 'smoothjazz', 'jazz'], bio: '跨大西洋的成人流行与灵魂乐厂牌，格莱美与深夜秀常客。' },
+  { id: 'velvet', name: '丝绒铁锤 Velvet Hammer', short: '丝绒铁锤', color: '#8a3b2e', tier: 2, region: '西雅图', prestige: 78, genres: ['metal', 'rock', 'punk', 'grunge'], bio: '硬摇滚与重金属的铁血厂牌，巡演票房惊人。' },
+  { id: 'redwood', name: '红杉音乐 Redwood Records', short: '红杉音乐', color: '#7a5a2a', tier: 2, region: '纳什维尔/丹佛', prestige: 77, genres: ['country', 'folk', 'americana', 'bluegrass', 'rockabilly'], bio: '乡村与 Americana 实力派，靠长线磨榜和巡演卖场立足。' },
+  { id: 'tidalwave', name: '潮汐音乐 Tidal Wave', short: '潮汐音乐', color: '#d6832c', tier: 2, region: '迈阿密', prestige: 76, genres: ['latin', 'reggae', 'reggaeton', 'disco', 'funk', 'edm'], bio: '迈阿密起家的拉丁、雷鬼与舞曲专家，拉美与英语市场通吃。' },
+  { id: 'neon', name: '霓虹唱片 Neon Records', short: '霓虹唱片', color: '#d43b8a', tier: 2, region: '迈阿密/洛杉矶', prestige: 74, genres: ['edm', 'house', 'disco', 'synthpop', 'citypop'], bio: '夜店与电音节拍制造者，舞曲电台与短视频热单的专业户。' },
+  { id: 'aurora', name: '极光音乐 Aurora Music', short: '极光音乐', color: '#5a8ac0', tier: 2, region: '东京/首尔/洛杉矶', prestige: 73, genres: ['pop', 'kpop', 'jpop', 'citypop', 'synthpop'], bio: '泛亚流行娱乐公司，偶像团体与城市流行矩阵横跨东亚与欧美。' },
+  { id: 'granite', name: '花岗岩唱片 Granite Records', short: '花岗岩唱片', color: '#6b6b6b', tier: 2, region: '芝加哥', prestige: 73, genres: ['rock', 'metal', 'blues', 'grunge', 'punk'], bio: '芝加哥老牌硬摇滚与蓝调厂牌，现场演出与经典摇滚电台的常青树。' },
+  { id: 'silverline', name: '银线唱片 Silverline Records', short: '银线唱片', color: '#7b8fa3', tier: 2, region: '纽约/纳什维尔', prestige: 75, genres: ['pop', 'rock', 'rnb', 'country'], bio: '横跨东西两岸的成人流行与乡村跨界大厂，拥有成熟的电台与卖场发行管线。' },
+  { id: 'polaris', name: '北极星音乐 Polaris Music', short: '北极星音乐', color: '#3a6f9c', tier: 2, region: '伦敦/纽约', prestige: 72, genres: ['indie', 'altrock', 'synthpop', 'emo', 'citypop'], bio: '面向全球独立与另类青年的品味制造机，擅长把地下乐队推向体育场。' },
+
+  /* ---------------- 🏙️ 中等地区公司（24 家）：盘踞一方市场与垂类曲风，偶有黑马冲进前列 ---------------- */
+  { id: 'empire_beat', name: '帝国节拍 Empire Beat', short: '帝国节拍', color: '#8c3b3b', tier: 1, region: '纽约 · 东北', prestige: 62, genres: ['hiphop', 'trap', 'rnb'], bio: '纽约街头说唱与 R&B 的中坚力量，东海岸电台与俱乐部根基深厚。' },
+  { id: 'lone_star', name: '孤星唱片 Lone Star Records', short: '孤星唱片', color: '#b5652c', tier: 1, region: '达拉斯/奥斯汀 · 德州', prestige: 61, genres: ['country', 'americana', 'rockabilly', 'folk'], bio: '德州乡村与红土摇滚代表，酒吧巡演与乡村电台网络四通八达。' },
+  { id: 'delta_soul', name: '三角洲灵魂 Delta Soul Records', short: '三角洲灵魂', color: '#8a5a2b', tier: 1, region: '孟菲斯 · 美国南部', prestige: 58, genres: ['soul', 'gospel', 'rnb', 'blues'], bio: '孟菲斯灵魂乐与福音老字号，录音室乐手与教会合唱资源一流。' },
+  { id: 'sunshine', name: '阳光唱片 Sunshine Records', short: '阳光唱片', color: '#d98a2b', tier: 1, region: '洛杉矶 · 西海岸', prestige: 57, genres: ['latin', 'reggaeton', 'reggae', 'pop'], bio: '洛杉矶西语流行与夏日雷鬼专家，拉美电台与西语电视网常客。' },
+  { id: 'bayou', name: '沼泽之声 Bayou Sound', short: '沼泽之声', color: '#3f6b4a', tier: 1, region: '新奥尔良 · 美国南部', prestige: 56, genres: ['funk', 'soul', 'blues', 'jazz', 'reggae'], bio: '新奥尔良放克、铜管与沼泽布鲁斯的根据地，现场即兴气息浓厚。' },
+  { id: 'motor_city', name: '汽车城节奏 Motor City Groove', short: '汽车城节奏', color: '#375a8c', tier: 1, region: '底特律 · 五大湖', prestige: 55, genres: ['rnb', 'funk', 'soul', 'hiphop'], bio: '底特律节奏蓝调与放克传人，中西部城市电台与舞厅的常驻厂牌。' },
+  { id: 'gulf_coast', name: '墨西哥湾音乐 Gulf Coast Música', short: '墨西哥湾音乐', color: '#c06a3b', tier: 1, region: '休斯敦/圣安东尼奥 · 南部', prestige: 55, genres: ['latin', 'reggaeton', 'reggae', 'americana'], bio: '德州—墨西哥边境的拉丁与 Regional Mexican 劲旅，西南电台霸主。' },
+  { id: 'lakeshore', name: '湖岸音乐 Lakeshore Music', short: '湖岸音乐', color: '#2f6f7a', tier: 1, region: '芝加哥 · 中西部', prestige: 54, genres: ['house', 'edm', 'pop', 'disco'], bio: '芝加哥浩室与电台流行厂牌，俱乐部 DJ 网络与混音文化发源地之一。' },
+  { id: 'philly_groove', name: '费城灵魂 Philly Groove', short: '费城灵魂', color: '#8c5a8c', tier: 1, region: '费城 · 东北', prestige: 54, genres: ['soul', 'funk', 'disco', 'swing'], bio: '费城灵魂乐与华丽编曲传统守护者，成人 R&B 电台的稳定供应商。' },
+  { id: 'northwest', name: '西北独立 Northwest Indie', short: '西北独立', color: '#4c6b57', tier: 1, region: '西雅图/波特兰 · 西北', prestige: 53, genres: ['indie', 'altrock', 'grunge', 'emo'], bio: '西雅图与波特兰独立摇滚中坚，大学电台与乐评圈影响力惊人。' },
+  { id: 'praise', name: '赞美之声 Praise Records', short: '赞美之声', color: '#b58c3b', tier: 1, region: '亚特兰大 · 东南', prestige: 53, genres: ['gospel', 'soul', 'rnb', 'pop'], bio: '福音与灵歌大厂，教会合唱团与南方基督教电台的忠实盟友。' },
+  { id: 'pacific', name: '太平洋唱片 Pacific Records', short: '太平洋唱片', color: '#3b6f8c', tier: 1, region: '旧金山 · 西海岸', prestige: 52, genres: ['rock', 'folk', 'indie', 'jazz'], bio: '旧金山民谣摇滚与迷幻遗产继承者，湾区电台与音乐节常客。' },
+  { id: 'coral', name: '珊瑚唱片 Coral Discos', short: '珊瑚唱片', color: '#d47a7a', tier: 1, region: '迈阿密 · 拉丁', prestige: 52, genres: ['latin', 'reggaeton', 'reggae', 'disco'], bio: '迈阿密拉丁舞曲与热带流行厂牌，佛罗里达与加勒比市场根基深厚。' },
+  { id: 'heartland', name: '中心地带唱片 Heartland Records', short: '中心地带唱片', color: '#946b3b', tier: 1, region: '堪萨斯城 · 中西部', prestige: 51, genres: ['country', 'rock', 'gospel', 'pop'], bio: '中部乡村与家庭友好流行老厂，卖场铺货与乡村电台网络稳固。' },
+  { id: 'appalachia', name: '阿巴拉契亚之声 Appalachian Folk', short: '阿巴拉契亚之声', color: '#7a5b3a', tier: 1, region: '纳什维尔/山区 · 南部', prestige: 50, genres: ['bluegrass', 'folk', 'country', 'gospel'], bio: '蓝草、民谣与山区福音的守门人，原声乐器与和声传统纯正。' },
+  { id: 'desert_rock', name: '沙漠摇滚 Desert Rock Records', short: '沙漠摇滚', color: '#a85a3b', tier: 1, region: '菲尼克斯 · 西南', prestige: 50, genres: ['rock', 'metal', 'blues', 'altrock'], bio: '西南沙漠摇滚与重型布鲁斯厂牌，公路电台与硬核摇滚节常客。' },
+  { id: 'boston_sound', name: '波士顿之声 Boston Sound', short: '波士顿之声', color: '#4a5f8c', tier: 1, region: '波士顿 · 东北', prestige: 49, genres: ['indie', 'altrock', 'folk', 'emo'], bio: '波士顿学院电台与独立民谣圈的代表，文艺青年与乐评人偏爱。' },
+  { id: 'rocky_mtn', name: '落基山音乐 Rocky Mountain Records', short: '落基山音乐', color: '#6b7a4a', tier: 1, region: '丹佛 · 山地', prestige: 48, genres: ['americana', 'country', 'folk', 'indie'], bio: '山地 Americana 与创作歌手厂牌，户外音乐节与滑雪小镇巡演发达。' },
+  { id: 'midwest_indie', name: '中西部独立 Midwest Indie', short: '中西部独立', color: '#5a6b7a', tier: 1, region: '明尼阿波利斯 · 中西部', prestige: 47, genres: ['altrock', 'punk', 'indie', 'emo'], bio: '明尼阿波利斯朋克与另类独立厂牌，DIY 车库文化底蕴深厚。' },
+  { id: 'harbor', name: '港湾唱片 Harbor Records', short: '港湾唱片', color: '#3b7a6f', tier: 1, region: '波特兰 · 西北', prestige: 45, genres: ['indie', 'citypop', 'synthpop', 'folk'], bio: '波特兰港口城市气质的小而美厂牌，独立流行与合成器复古风见长。' },
+  { id: 'steel_city', name: '钢城唱片 Steel City Records', short: '钢城唱片', color: '#7a6b5a', tier: 1, region: '匹兹堡 · 五大湖', prestige: 46, genres: ['rock', 'metal', 'punk', 'grunge'], bio: '匹兹堡钢铁厂区走出的蓝领硬摇滚厂牌，重吉他现场与中西部电台铁杆基本盘。' },
+  { id: 'bay_area', name: '湾区之声 Bay Area Sound', short: '湾区之声', color: '#3b6a5a', tier: 1, region: '旧金山/奥克兰 · 西海岸', prestige: 50, genres: ['hiphop', 'rnb', 'house', 'trap'], bio: '旧金山湾区说唱与电子节拍的中坚厂牌，独立气质与街头声望兼具。' },
+  { id: 'lowcountry', name: '低地之声 Lowcountry Records', short: '低地之声', color: '#8a6a4a', tier: 1, region: '查尔斯顿/萨凡纳 · 东南', prestige: 47, genres: ['country', 'soul', 'gospel', 'rockabilly'], bio: '南卡罗来纳与佐治亚海岸的低地之声，南方灵魂、乡村与福音音乐的老派传承者。' },
+  { id: 'prairie', name: '草原唱片 Prairie Records', short: '草原唱片', color: '#a0854a', tier: 1, region: '奥马哈/堪萨斯 · 中部', prestige: 46, genres: ['country', 'americana', 'folk', 'rock'], bio: '大平原上的家庭式乡村与 Americana 厂牌，歌手创作营与乡村集市巡演扎根很深。' },
+
+  /* ---------------- 🌱 初创公司（34 家）：预算有限但偶尔凭一首爆款改写行业格局 ---------------- */
+  { id: 'glow', name: '微光音乐 Glow Music', short: '微光音乐', color: '#e0b05a', tier: 0, region: '首尔 · 偶像', prestige: 34, genres: ['kpop', 'edm', 'house'], bio: '首尔新锐偶像与舞曲工作室，靠短视频编舞与大厂牌抢热搜。' },
+  { id: 'midnight', name: '午夜唱片 Midnight Records', short: '午夜唱片', color: '#4a4a7a', tier: 0, region: '亚特兰大 · 夜店', prestige: 33, genres: ['hiphop', 'trap', 'rnb'], bio: '亚特兰大地下说唱与夜店厂牌，新人多、出歌快、爆红也快。' },
+  { id: 'prism', name: '棱镜唱片 Prism Records', short: '棱镜唱片', color: '#8a9ad4', tier: 0, region: '首尔 · 偶像', prestige: 31, genres: ['kpop', 'jpop', 'pop'], bio: '首尔偶像企划公司，练习生体系与粉丝社群运营灵活。' },
+  { id: 'bassline', name: '低音线 Bassline Records', short: '低音线', color: '#5a6ab0', tier: 0, region: '伦敦/芝加哥 · 浩室', prestige: 30, genres: ['house', 'edm', 'disco'], bio: '芝加哥与伦敦地下浩室小厂，DJ 混音与舞池口碑发酵见长。' },
+  { id: 'cloud9', name: '九号云唱片 Cloud Nine Records', short: '九号云', color: '#8ab5d9', tier: 0, region: '互联网 · 流行', prestige: 30, genres: ['pop', 'rnb', 'synthpop'], bio: '互联网起家的卧室流行厂牌，靠歌单算法与社媒热梗迅速成长。' },
+  { id: 'jazzcat', name: '爵士猫俱乐部 Jazz Cat Club', short: '爵士猫', color: '#6a6a8a', tier: 0, region: '纽约 · 爵士', prestige: 29, genres: ['jazz', 'smoothjazz', 'swing'], bio: '纽约地下室爵士俱乐部自营厂牌，小厂但乐手水准极高。' },
+  { id: 'stardust', name: '星尘音乐 Stardust Music', short: '星尘音乐', color: '#b08ad0', tier: 0, region: '洛杉矶 · 电子', prestige: 28, genres: ['edm', 'synthpop', 'house'], bio: '洛杉矶电子音乐新生代，合成器音色与视觉美学前卫。' },
+  { id: 'rosewater', name: '玫瑰水音乐 Rosewater Music', short: '玫瑰水', color: '#e08a8a', tier: 0, region: '洛杉矶 · 流行', prestige: 28, genres: ['pop', 'rnb', 'synthpop'], bio: '洛杉矶独立流行小厂，擅长把网络歌手包装成 Z 世代新星。' },
+  { id: 'sunburst', name: '日出唱片 Sunburst Records', short: '日出唱片', color: '#d98a3a', tier: 0, region: '迈阿密 · 拉丁', prestige: 27, genres: ['latin', 'reggae', 'reggaeton'], bio: '迈阿密西语新厂，靠短视频舞蹈挑战与夏日单曲突围。' },
+  { id: 'honey', name: '蜂蜜唱片 Honey Records', short: '蜂蜜唱片', color: '#d4a03a', tier: 0, region: '纳什维尔 · 流行乡村', prestige: 27, genres: ['country', 'pop', 'folk'], bio: '纳什维尔年轻创作歌手扎堆的小厂，旋律甜、故事感强。' },
+  { id: 'bedroom', name: '卧室流行社 Bedroom Pop Club', short: '卧室流行社', color: '#e08a9a', tier: 0, region: '互联网 · 独立', prestige: 26, genres: ['indie', 'synthpop', 'pop'], bio: '一人卧室录音计划集合体，低预算、高辨识度、产出极快。' },
+  { id: 'paperplane', name: '纸飞机唱片 Paper Plane Records', short: '纸飞机', color: '#8ab0c8', tier: 0, region: '波特兰 · 独立流行', prestige: 26, genres: ['indie', 'pop', 'folk'], bio: '波特兰独立流行小厂，手绘封面与治愈系旋律是招牌。' },
+  { id: 'soulfood', name: '灵魂食堂 Soul Food Records', short: '灵魂食堂', color: '#a86a4a', tier: 0, region: '孟菲斯 · 灵魂', prestige: 26, genres: ['soul', 'funk', 'gospel'], bio: '孟菲斯家庭式灵魂乐小厂，现场录音与真乐器质感浓厚。' },
+  { id: 'vhs', name: 'VHS 梦境 VHS Dreams', short: 'VHS 梦境', color: '#d46a9c', tier: 0, region: '洛杉矶 · 复古', prestige: 25, genres: ['synthpop', 'citypop', 'disco'], bio: '沉迷 80 年代录像带美学的合成器复古厂牌，流媒体算法宠儿。' },
+  { id: 'rhythm', name: '节奏实验室 Rhythm Lab', short: '节奏实验室', color: '#c06a6a', tier: 0, region: '新奥尔良 · 放克', prestige: 25, genres: ['funk', 'soul', 'jazz'], bio: '新奥尔良放克实验室，铜管采样与律动混音在 TikTok 意外走红。' },
+  { id: 'sunset', name: '日落大道音乐 Sunset Strip Music', short: '日落大道', color: '#d47a4a', tier: 0, region: '洛杉矶 · 摇滚', prestige: 25, genres: ['rock', 'punk', 'altrock'], bio: '洛杉矶日落大道车库摇滚新厂，俱乐部演出与地下电台积累口碑。' },
+  { id: 'lofi', name: '低保真公社 Lofi Collective', short: '低保真公社', color: '#9a8cb8', tier: 0, region: '互联网 · 学习电台', prestige: 24, genres: ['indie', 'jazz', 'smoothjazz'], bio: '面向学习与通勤歌单的低保真节拍公社，节奏舒缓、更新频繁。' },
+  { id: 'garage_days', name: '车库时光 Garage Days', short: '车库时光', color: '#7a8a6a', tier: 0, region: '奥斯汀 · 车库', prestige: 24, genres: ['rock', 'blues', 'rockabilly'], bio: '奥斯汀车库蓝调与复古摇滚二人组聚集地，现场生猛。' },
+  { id: 'coldwave', name: '冷波唱片 Coldwave Records', short: '冷波唱片', color: '#5a8ab0', tier: 0, region: '明尼阿波利斯 · 合成器', prestige: 24, genres: ['synthpop', 'citypop', 'edm'], bio: '寒冷北地的合成器浪潮小厂，冷峻贝斯线与霓虹氛围自成一派。' },
+  { id: 'cloud9b', name: '云端唱片 Cloudline Records', short: '云端唱片', color: '#7aa8c8', tier: 0, region: '西雅图 · 独立', prestige: 23, genres: ['indie', 'folk', 'pop'], bio: '西雅图独立民谣与梦幻流行小厂，靠大学电台与巡演慢慢长大。' },
+  { id: 'wolfpack', name: '狼群音乐 Wolfpack Music', short: '狼群音乐', color: '#7a5a6a', tier: 0, region: '芝加哥 · 嘻哈', prestige: 23, genres: ['hiphop', 'trap', 'punk'], bio: '芝加哥地下说唱团体自营厂牌，狼群式集体创作产量惊人。' },
+  { id: 'tape_deck', name: '磁带机唱片 Tape Deck Records', short: '磁带机唱片', color: '#d9a066', tier: 0, region: '底特律 · 车库', prestige: 22, genres: ['rock', 'punk', 'indie'], bio: '底特律车库摇滚小厂，实体磁带与 DIY 巡演是他们的浪漫。' },
+  { id: 'static', name: '静电唱片 Static Records', short: '静电唱片', color: '#6a8a9a', tier: 0, region: '芝加哥 · 朋克', prestige: 22, genres: ['punk', 'emo', 'altrock'], bio: '芝加哥朋克与情绪摇滚小厂，三分钟快歌与地下现场文化。' },
+  { id: 'echo', name: '回声唱片 Echo Records', short: '回声唱片', color: '#6a9a8a', tier: 0, region: '旧金山 · 另类', prestige: 22, genres: ['altrock', 'indie', 'emo'], bio: '旧金山另类摇滚小厂，空间感吉他与自赏氛围是标签。' },
+  { id: 'rocksteady', name: '稳拍唱片 Rocksteady Records', short: '稳拍唱片', color: '#8a6a3a', tier: 0, region: '新奥尔良 · 雷鬼', prestige: 22, genres: ['reggae', 'latin', 'soul'], bio: '新奥尔良与加勒比海之间的雷鬼小厂，反拍律动与阳光气息。' },
+  { id: 'bassment', name: '地下低音 Bassment Records', short: '地下低音', color: '#4a5a6a', tier: 0, region: '底特律 · 电子', prestige: 22, genres: ['house', 'edm', 'trap'], bio: '底特律地下室电子音乐厂牌，Techno 与 Bass 圈子的秘密基地。' },
+  { id: 'banjo', name: '班卓小屋 Banjo Shack', short: '班卓小屋', color: '#8c7a3b', tier: 0, region: '纳什维尔 · 蓝草', prestige: 20, genres: ['bluegrass', 'folk', 'country'], bio: '纳什维尔蓝草与老式乡村小屋厂牌，家庭录音与音乐节市集起家。' },
+  { id: 'basement', name: '地下室摇滚 Basement Rock Club', short: '地下室摇滚', color: '#7a6a5a', tier: 0, region: '西雅图 · 车库', prestige: 20, genres: ['grunge', 'punk', 'altrock'], bio: '西雅图车库垃圾摇滚小厂，失真吉他、法兰绒与地下室现场。' },
+  { id: 'cassette', name: '卡带小厂 Cassette Tapes', short: '卡带小厂', color: '#c98a4a', tier: 0, region: '纳什维尔 · 独立', prestige: 19, genres: ['folk', 'country', 'americana'], bio: '纳什维尔独立民谣夫妻店，限量卡带与手工歌词本是特色。' },
+  { id: 'campfire', name: '篝火音乐 Campfire Tunes', short: '篝火音乐', color: '#b5753a', tier: 0, region: '丹佛 · 民谣', prestige: 18, genres: ['folk', 'americana', 'country'], bio: '丹佛山地露营民谣小厂，靠国家公园巡演与口耳相传活着。' },
+  { id: 'latenight', name: '深夜卧室 Late Night Bedroom', short: '深夜卧室', color: '#5a5a8c', tier: 0, region: '互联网 · 独立', prestige: 23, genres: ['indie', 'rnb', 'soul'], bio: '午夜失眠时写歌的卧室音乐人联盟，低保真氛围与私密歌词在流媒体深夜歌单走红。' },
+  { id: 'pixel', name: '像素唱片 Pixel Records', short: '像素唱片', color: '#4a9a8a', tier: 0, region: '互联网 · 电子', prestige: 22, genres: ['synthpop', 'edm', 'house', 'citypop'], bio: '由游戏主播与芯片音乐玩家组成的像素风电子小厂，复古 8-bit 音色与直播社群是招牌。' },
+  { id: 'mosh', name: '摩什地下 Mosh Pit Records', short: '摩什地下', color: '#8c4a4a', tier: 0, region: '费城 · 朋克', prestige: 21, genres: ['punk', 'metal', 'rock'], bio: '费城地下室硬核朋克与金属小厂，靠现场拼盘巡演与 DIY 磁带培养死忠。' },
+  { id: 'golden', name: '金箔唱片 Golden Foil Records', short: '金箔唱片', color: '#c9a04a', tier: 0, region: '洛杉矶 · 流行', prestige: 24, genres: ['pop', 'disco', 'house', 'rnb'], bio: '洛杉矶新潮流行与舞曲小厂，擅长把复古迪斯科与 House 采样做成分手快乐神曲。' },
 ];
 
+const SEED_BY_ID: Record<string, RivalLabelSeed> = Object.fromEntries(LABEL_SEEDS.map((s) => [s.id, s]));
+
+/** 公司档位（兼容旧存档：没有 tier 字段时按种子或现有声望推断） */
+export function rivalLabelTier(label: Pick<RivalLabel, 'id' | 'tier' | 'prestige'>): RivalCompanyTier {
+  if (label.tier === 0 || label.tier === 1 || label.tier === 2 || label.tier === 3) return label.tier;
+  const seed = SEED_BY_ID[label.id];
+  if (seed) return seed.tier;
+  const p = Number.isFinite(label.prestige) ? (label.prestige as number) : 50;
+  return p >= 84 ? 3 : p >= 66 ? 2 : p >= 42 ? 1 : 0;
+}
+
+export function rivalTierBasePrestige(tier: RivalCompanyTier): number {
+  return RIVAL_COMPANY_TIER_BASE_PRESTIGE[tier] ?? 50;
+}
+
+/** 每局随机抽取各档位公司数量（巨无霸 4–6 / 大型 8–12 / 中等地区 17–23 / 初创 27–33），具体名单也从 76 家种子公司库随机抽取 */
+export function rollRivalCompanyCounts(rng: Rng): Record<RivalCompanyTier, number> {
+  const out: Record<RivalCompanyTier, number> = { 3: 0, 2: 0, 1: 0, 0: 0 };
+  for (const t of RIVAL_COMPANY_TIER_ORDER) {
+    const [lo, hi] = RIVAL_COMPANY_TIER_RANGE[t];
+    out[t] = rng.int(lo, hi);
+  }
+  return out;
+}
+
+function shuffledSeedsOfTier(rng: Rng, tier: RivalCompanyTier, excludeIds?: Set<string>): RivalLabelSeed[] {
+  const pool = LABEL_SEEDS.filter((s) => s.tier === tier && !(excludeIds?.has(s.id)));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+  }
+  return pool;
+}
+
+export function rivalCompanyTierCounts(labels: Pick<RivalLabel, 'id' | 'tier' | 'prestige'>[]): Record<RivalCompanyTier, number> {
+  const out: Record<RivalCompanyTier, number> = { 3: 0, 2: 0, 1: 0, 0: 0 };
+  for (const l of labels) out[rivalLabelTier(l)] += 1;
+  return out;
+}
+
+/* 旧版 8 家对手使用过的结构强度（保留供参考/旧存档声望推断；r46 起按公司档位 + 艺人档次双重计算） */
 const TIER_STRENGTH: Record<number, [number, number]> = {
-  0: [0.34, 0.58], 1: [0.52, 0.8], 2: [0.72, 1.0], 3: [0.92, 1.24],
+  0: [0.38, 0.62], 1: [0.58, 0.86], 2: [0.80, 1.08], 3: [1.02, 1.30],
 };
+const COMPANY_STRENGTH_MULT: Record<RivalCompanyTier, number> = { 3: 1.06, 2: 1.0, 1: 0.94, 0: 0.88 };
+const RELEASE_TIER_WEIGHT: Record<RivalCompanyTier, number> = { 3: 36, 2: 28, 1: 24, 0: 12 };
+const ARTIST_TIER_WEIGHTS: Record<RivalCompanyTier, [number, number, number, number]> = {
+  3: [8, 20, 40, 32], 2: [14, 28, 38, 20], 1: [28, 37, 27, 8], 0: [56, 32, 11, 1],
+};
+const ROSTER_MIN: Record<RivalCompanyTier, number> = { 3: 10, 2: 6, 1: 3, 0: 1 };
+const ROSTER_MAX: Record<RivalCompanyTier, number> = { 3: 12, 2: 7, 1: 4, 0: 2 };
 
 export function findRivalRelease(s: GameState, kind: 'single' | 'album', id: string): RivalRelease | undefined {
   const arr = kind === 'single' ? s.rivals.activeSingles : s.rivals.activeAlbums;
@@ -41,7 +185,7 @@ export function rivalLabelOf(s: GameState, labelId: string): RivalLabel | undefi
   return s.rivals.labels.find((l) => l.id === labelId);
 }
 
-function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGenres: GenreId[], year = s.date.year): RivalArtist {
+function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGenres: GenreId[], year = s.date.year, forceTier?: 0 | 1 | 2 | 3, prodigy = false): RivalArtist {
   const used = new Set<string>([...s.rivals.artists.map((a) => a.name), ...s.artists.map((a) => a.name), ...s.alumni.map((a) => a.name)]);
   let name = '';
   const lang = rng.chance(0.9) ? 'en' : 'zh';
@@ -51,15 +195,15 @@ function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGen
   }
   if (!name) name = `${genPersonName(rng, 'en')} ${rng.int(2, 99)}`;
   const genre = rng.weighted(labelSeedGenres.map((g) => ({ value: g, weight: 1 })));
-  // 厂牌声望越高，越容易签下高档次艺人
-  const tier = rng.weighted([
-    { value: 0 as const, weight: 42 - label.prestige * 0.25 },
-    { value: 1 as const, weight: 28 },
-    { value: 2 as const, weight: 20 + label.prestige * 0.12 },
-    { value: 3 as const, weight: 4 + label.prestige * 0.13 },
+  const companyTier = rivalLabelTier(label);
+  const w = ARTIST_TIER_WEIGHTS[companyTier];
+  // 档位决定新签艺人的成色：巨无霸更容易签下巨星/一线，初创公司以新人为主（但保留 1% 天才黑马）
+  const tier = forceTier != null ? forceTier : rng.weighted([
+    { value: 0 as const, weight: w[0] }, { value: 1 as const, weight: w[1] }, { value: 2 as const, weight: w[2] }, { value: 3 as const, weight: w[3] },
   ]);
   const artist: RivalArtist = {
     id: `ra${s.seq++}`, name, labelId: label.id, genre, tier, debutYear: year, look: randomLook(rng), hits: 0,
+    prodigy: prodigy || undefined,
   };
   s.rivals.artists.push(artist);
   return artist;
@@ -74,19 +218,76 @@ function genHolidayTitle(rng: Rng, used: Set<string>): string {
   return base;
 }
 
+export interface RivalReleaseOpts {
+  labelId?: string;
+  holiday?: boolean;
+  holidayClassic?: boolean;
+  age?: number;
+  tier?: RivalCompanyTier; // 指定公司档位（初始榜单填充用；正常发片按 36/28/24/12 的档位份额随机）
+  counter?: boolean; // 巨无霸王牌反击新作：优先顶流艺人、更高基础强度
+}
+
+function labelsOfTier(labels: RivalLabel[], tier: RivalCompanyTier): RivalLabel[] {
+  return labels.filter((l) => rivalLabelTier(l) === tier);
+}
+
+function weightedLabelPick(rng: Rng, list: RivalLabel[]): RivalLabel {
+  return rng.weighted(list.map((l) => ({ value: l, weight: 0.7 + clamp(l.prestige, 10, 100) / 100 })));
+}
+
+function pickLabelForRelease(s: GameState, rng: Rng, preferTier?: RivalCompanyTier): RivalLabel {
+  const labels = s.rivals.labels;
+  if (!labels.length) throw new Error('rivals.labels is empty');
+  if (preferTier != null) {
+    const same = labelsOfTier(labels, preferTier);
+    if (same.length) return weightedLabelPick(rng, same);
+  }
+  const activeTiers = RIVAL_COMPANY_TIER_ORDER
+    .map((t) => ({ tier: t, list: labelsOfTier(labels, t) }))
+    .filter((x) => x.list.length > 0);
+  if (!activeTiers.length) return rng.pick(labels);
+  // 按 巨无霸 36% / 大型 28% / 中等地区 24% / 初创 12% 的份额抽新作归属档位
+  const tier = rng.weighted(activeTiers.map((x) => ({ value: x.tier, weight: RELEASE_TIER_WEIGHT[x.tier] })));
+  return weightedLabelPick(rng, labelsOfTier(labels, tier));
+}
+
 export function makeRivalRelease(
-  s: GameState, rng: Rng, kind: 'single' | 'album', opts: { labelId?: string; holiday?: boolean; holidayClassic?: boolean; age?: number } = {},
+  s: GameState, rng: Rng, kind: 'single' | 'album', opts: RivalReleaseOpts = {},
 ): RivalRelease {
   const labels = s.rivals.labels;
-  const label = opts.labelId ? labels.find((l) => l.id === opts.labelId) ?? rng.pick(labels) : rng.weighted(labels.map((l) => ({ value: l, weight: 0.7 + l.prestige / 60 })));
-  const seed = LABEL_SEEDS.find((x) => x.id === label.id);
-  const labelGenres = seed?.genres ?? ['pop'];
-  // 60% 用现有同厂牌艺人，40% 新面孔/他人
+  let label: RivalLabel;
+  if (opts.labelId) label = labels.find((l) => l.id === opts.labelId) ?? pickLabelForRelease(s, rng, opts.tier);
+  else label = pickLabelForRelease(s, rng, opts.tier);
+  const seed = SEED_BY_ID[label.id];
+  const labelGenres: GenreId[] = seed?.genres ?? ['pop'];
+  const companyTier = rivalLabelTier(label);
+  // r46 天降紫微星：初创/中等地区小公司发片时，有低概率签下一位世代级天才新人（z 世代新星）并横空出世
+  // 仅在正常每周发片时触发（初始铺池/节日经典/反击新作不触发），让 40 年长线里小厂也有翻身机会
+  const phenomChance = companyTier === 0 ? 0.024 : companyTier === 1 ? 0.010 : 0;
+  const phenom = opts.age == null && !opts.holiday && !opts.counter && phenomChance > 0 && rng.chance(phenomChance);
+  // 用现有同厂牌艺人；r46 起大厂阵容深厚，新面孔比例约 9%，让各家都有自己的台柱与新人梯队
   const fitArtists = s.rivals.artists.filter((a) => a.labelId === label.id);
   let artist: RivalArtist;
-  if (fitArtists.length && rng.chance(0.62)) artist = rng.pick(fitArtists);
-  else if (!opts.holiday && (s.rivals.artists.length < 70 || rng.chance(0.25))) artist = makeRivalArtist(s, rng, label, labelGenres, s.date.year);
-  else artist = fitArtists.length ? rng.pick(fitArtists) : makeRivalArtist(s, rng, label, labelGenres, s.date.year);
+  if (phenom) {
+    // 紫微星：小厂挖到的素人天才，直接以顶流档次出道
+    artist = makeRivalArtist(s, rng, label, labelGenres, s.date.year, 3, true);
+  } else if (opts.counter) {
+    // 巨无霸反击：优先派出该厂牌最高档的顶流艺人（必要时提拔/签下一位超级新星）
+    const topFit = [...fitArtists].sort((a, b) => b.tier - a.tier || b.hits - a.hits);
+    if (topFit.length && rng.chance(0.78)) {
+      const pool = topFit.slice(0, Math.max(2, Math.ceil(topFit.length / 2)));
+      artist = rng.weighted(pool.map((a) => ({ value: a, weight: 1 + a.tier * 2.5 })));
+    } else {
+      artist = makeRivalArtist(s, rng, label, labelGenres, s.date.year, 3);
+    }
+  } else if (fitArtists.length && rng.chance(0.68)) {
+    // 旗下有紫微星的公司更常让紫微星继续发片
+    artist = rng.weighted(fitArtists.map((a) => ({ value: a, weight: 1 + (a.prodigy ? 2 : 0) + a.tier * 0.25 })));
+  } else if (!opts.holiday && (s.rivals.artists.length < 45 || rng.chance(0.28))) {
+    artist = makeRivalArtist(s, rng, label, labelGenres, s.date.year);
+  } else {
+    artist = fitArtists.length ? rng.pick(fitArtists) : makeRivalArtist(s, rng, label, labelGenres, s.date.year);
+  }
 
   const used = new Set<string>([...s.rivals.activeSingles.map((r) => r.title), ...s.rivals.activeAlbums.map((r) => r.title), ...s.releases.map((r) => r.title)]);
   const lang = 'en';
@@ -95,21 +296,28 @@ export function makeRivalRelease(
   else if (kind === 'single') title = genSongTitle(rng, { used, lang, genre: artist.genre });
   else title = genAlbumTitle(rng, { used, lang, artistName: artist.name });
 
-  // 流派趋势：对手也会踩中时代风口
+  // 流派趋势：对手也会踩中时代风口；公司档位 + 艺人档次 + 厂牌声望共同决定基本强度
   const gf = genreFit(artist.genre, s.date.year);
   const [lo, hi] = TIER_STRENGTH[artist.tier];
-  let strength = rng.range(lo, hi) * (0.86 + 0.14 * gf) * (0.92 + label.prestige / 380);
-  if (kind === 'album') strength *= 0.98; // 对手专辑不再额外打折：大厂牌年度大片照样能压过玩家
-  if (opts.holidayClassic) strength = rng.range(0.88, 1.08);
-  strength = clamp(strength, 0.26, 1.3);
+  let strength = rng.range(lo, hi) * (0.86 + 0.14 * gf) * (0.92 + clamp(label.prestige, 10, 100) / 380) * COMPANY_STRENGTH_MULT[companyTier];
+  // r46：新梯队体系下巨头云集，若专辑沿用单曲强度会让 Billboard 200 前 40 门槛虚高（无宣发一线专辑进不了前 15）；统一按 0.62 折算专辑基准，单曲仍是主战场
+  if (kind === 'album') strength *= 0.62;
+  if (opts.counter) strength *= rng.range(1.06, 1.14);
+  if (!phenom && artist.prodigy) strength *= 1.14; // 紫微星后续作品同样自带光环
+  if (opts.holidayClassic) strength = rng.range(0.88, 1.08) * (0.94 + clamp(label.prestige, 10, 100) / 500);
+  if (phenom) {
+    // 天降紫微星首作：无视小厂低倍率，直接具备冲冠级强度（专辑按 0.74 折算），并把小厂声望一次性拉高
+    strength = rng.range(1.18, 1.42) * (0.9 + 0.1 * gf) * (kind === 'album' ? 0.74 : 1);
+    label.prestige = clamp(clamp(label.prestige, 10, 100) + rng.range(5, 10), 20, 100);
+  }
+  strength = clamp(strength, 0.26, 1.55);
 
   const peakWeek = kind === 'album' ? rng.int(0, 3) : rng.int(1, 6);
-  const hot = strength > 0.78;
-  const decayTau = hot ? rng.range(5.5, 11) : rng.range(2.6, 6.2); // 大热单曲在榜更久
-  const accent = clamp((acclaimBase(artist.genre) + rng.range(-13, 15) + (artist.tier === 0 ? 5 : 0) - (hot ? 2 : 0)), 38, 96);
+  const hot = phenom || strength > (companyTier >= 2 ? 0.80 : 0.88);
+  const decayTau = phenom ? rng.range(9, 15) : hot ? rng.range(5.5, 11) : rng.range(2.6, 6.2); // 大热单曲/紫微星在榜更久
+  const accent = clamp((acclaimBase(artist.genre) + rng.range(-13, 15) + (artist.tier === 0 ? 5 : 0) + (companyTier >= 2 ? 2 : 0) + (phenom ? 8 : 0) - (hot ? 2 : 0)), 38, 96);
 
   const year = s.date.year;
-  const refScale = refPointScale(year);
   const rel: RivalRelease = {
     id: `rr${s.seq++}`, kind, title, artistId: artist.id, genre: artist.genre, labelId: label.id,
     releaseAbsWeek: s.date.absWeek - (opts.age ?? 0), releaseYear: year, age: opts.age ?? 0, peakWeek, decayTau, strength,
@@ -119,9 +327,8 @@ export function makeRivalRelease(
     },
     stamina: rng.range(0.8, 1.2), lastPos: null, peak: null, weeksOnChart: 0, points: 0, totalPoints: 0, everNo1: false, ended: false,
     cover: randomCover(rng), acclaim: Math.round(accent), run: [], weeksAtNo1: 0,
-    isHoliday: !!opts.holiday,
+    isHoliday: !!opts.holiday, phenom: phenom || undefined,
   };
-  void refScale;
   return rel;
 }
 
@@ -154,28 +361,194 @@ export function computeRivalPoints(r: RivalRelease, year: number, week: number, 
   return refScale * r.strength * shapeOf(r) * r.noise * (0.86 + 0.14 * genreFit(r.genre, year));
 }
 
-/** 新游戏：生成竞争厂牌、对手艺人与初始在榜作品 */
+/* ------------------------------- 玩家统治力信号 & 对手军备竞赛 ------------------------------- */
+
+function isPlayerRow(r: { isPlayer?: boolean; labelId?: string } | undefined | null): boolean {
+  return !!r && (r.isPlayer === true || r.labelId === 'PLAYER');
+}
+
+/** 从最近一周 Hot 100 + Billboard 200 计算玩家庭牌统治力信号（0-1）：榜分份额、Top10 占比与双榜冠军 */
+export function computePlayerDominanceSignal(s: GameState): number {
+  const cs = s.charts?.lastSingles ?? [];
+  const ca = s.charts?.lastAlbums ?? [];
+  let total = 0, player = 0;
+  for (const r of cs) { const p = Number.isFinite(r.points) ? r.points : 0; total += p; if (isPlayerRow(r)) player += p; }
+  for (const r of ca) { const p = Number.isFinite(r.points) ? r.points : 0; total += p; if (isPlayerRow(r)) player += p; }
+  if (total <= 0) return 0;
+  const share = player / total;
+  let top10Total = 0, top10Player = 0;
+  for (const rows of [cs, ca]) {
+    for (let i = 0; i < Math.min(10, rows.length); i++) {
+      const r = rows[i]; const p = Number.isFinite(r.points) ? r.points : 0;
+      top10Total += p; if (isPlayerRow(r)) top10Player += p;
+    }
+  }
+  const top10Share = top10Total > 0 ? top10Player / top10Total : 0;
+  // 份额 8%→32% 线性、Top10 占比 12%→62% 线性，加双榜冠军奖励；独霸双榜或长期霸榜会更快触发军备竞赛
+  let sig = clamp((share - 0.08) / 0.24, 0, 1) * 0.50 + clamp((top10Share - 0.12) / 0.50, 0, 1) * 0.25;
+  if (isPlayerRow(cs[0])) sig += 0.15;
+  if (isPlayerRow(ca[0])) sig += 0.10;
+  return clamp(sig, 0, 1);
+}
+
+export interface RivalCompetitionInfo {
+  dominance: number; // 0-1 对手 AI 军备压力（EMA）
+  boostPct: number; // 对手当前竞争力加成百分比（0-32）
+  playerShare: number; // 最近一周玩家行业榜分份额 0-1
+  signal: number; // 最近一周统治力信号 0-1
+}
+
+export function rivalCompetitionInfo(s: GameState): RivalCompetitionInfo {
+  const cs = s.charts?.lastSingles ?? [];
+  const ca = s.charts?.lastAlbums ?? [];
+  let total = 0, player = 0;
+  for (const r of cs) { const p = Number.isFinite(r.points) ? r.points : 0; total += p; if (isPlayerRow(r)) player += p; }
+  for (const r of ca) { const p = Number.isFinite(r.points) ? r.points : 0; total += p; if (isPlayerRow(r)) player += p; }
+  const dominance = clamp(Number.isFinite(s.rivals?.dominance) ? (s.rivals.dominance as number) : 0, 0, 1);
+  return {
+    dominance, boostPct: Math.round(RIVAL_DOMINANCE_MAX_BOOST * dominance * 100),
+    playerShare: total > 0 ? player / total : 0, signal: computePlayerDominanceSignal(s),
+  };
+}
+
+/* ------------------------------- 旧存档迁移：8 家旧厂牌 → 65 家梯队世界 ------------------------------- */
+
+function rosterSizeForTier(tier: RivalCompanyTier, rng: Rng): number {
+  return rng.int(ROSTER_MIN[tier], ROSTER_MAX[tier]);
+}
+
+/**
+ * 旧存档兼容迁移（幂等）：worldVersion < 2 的旧存档（只有 8 家老厂牌）补齐为 65 家梯队公司、补齐档位/地区与基本艺人阵容，
+ * 并为新增公司生成少量初始作品；已并购的旧厂牌不会复活。迁移完成后 worldVersion=2，后续正常并购不会再触发补回。
+ */
+export function ensureRivalsUpgraded(s: GameState): boolean {
+  const rv = s.rivals;
+  if (!rv) return false;
+  const version = rv.worldVersion ?? 0;
+  if (version >= RIVAL_COMPANY_WORLD_VERSION) {
+    let changed = false;
+    for (const l of rv.labels ?? []) {
+      if (l.tier == null) { l.tier = rivalLabelTier(l); changed = true; }
+      const seed = SEED_BY_ID[l.id];
+      if (seed && !l.region) { l.region = seed.region; changed = true; }
+    }
+    return changed;
+  }
+  if (!Array.isArray(rv.labels)) rv.labels = [];
+  if (!Array.isArray(rv.artists)) rv.artists = [];
+  if (!Array.isArray(rv.activeSingles)) rv.activeSingles = [];
+  if (!Array.isArray(rv.activeAlbums)) rv.activeAlbums = [];
+  const rng = makeRng(((s.seed ?? 1) * 7919 + ((s.date?.absWeek ?? 0) * 131) + 20260413) >>> 0);
+  const acquired = new Set((s.acquisitions ?? []).map((a: any) => a.targetId));
+  const existedIds = new Set(rv.labels.map((l) => l.id));
+  // 1) 老厂牌补档位与地区
+  for (const l of rv.labels) {
+    const seed = SEED_BY_ID[l.id];
+    if (seed) {
+      if (l.tier == null) l.tier = seed.tier;
+      if (!l.region) l.region = seed.region;
+      if (!Number.isFinite(l.prestige)) l.prestige = seed.prestige;
+    } else if (l.tier == null) l.tier = rivalLabelTier(l);
+  }
+  // 2) 补齐缺失的新公司：本次迁移也按随机目标数量补齐（老厂牌全部保留；跳过已在旧存档里被玩家并购掉的种子）
+  const newlyAdded: RivalLabel[] = [];
+  const migrateCounts = rollRivalCompanyCounts(rng);
+  const blockedSeedIds = new Set<string>(existedIds);
+  for (const tid of acquired) if (typeof tid === 'string' && tid.startsWith('label:')) blockedSeedIds.add(tid.slice(6));
+  for (const tier of RIVAL_COMPANY_TIER_ORDER) {
+    const haveExisting = rv.labels.filter((l) => rivalLabelTier(l) === tier).length;
+    const need = Math.max(0, migrateCounts[tier] - haveExisting);
+    if (need <= 0) continue;
+    const pool = shuffledSeedsOfTier(rng, tier, blockedSeedIds).slice(0, need);
+    for (const seed of pool) {
+      if (blockedSeedIds.has(seed.id)) continue;
+      blockedSeedIds.add(seed.id);
+      const label: RivalLabel = { id: seed.id, name: seed.name, short: seed.short, color: seed.color, prestige: seed.prestige, albumsWon: 0, bio: seed.bio, tier: seed.tier, region: seed.region };
+      rv.labels.push(label);
+      newlyAdded.push(label);
+      const n = rosterSizeForTier(seed.tier, rng);
+      for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 8));
+    }
+  }
+  // 3) 老厂牌阵容补到档位下限（旧版每家约 5–7 人；巨无霸/大型需要更厚的阵容）
+  for (const label of rv.labels) {
+    const seed = SEED_BY_ID[label.id];
+    if (!seed) continue;
+    const have = rv.artists.filter((a) => a.labelId === label.id).length;
+    const min = ROSTER_MIN[rivalLabelTier(label)];
+    for (let i = have; i < min; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 8));
+  }
+  // 4) 给新增公司补少量初始作品，避免旧存档读入后新公司全部空白；其余随每周新作自然进入榜单
+  for (const label of newlyAdded) {
+    const seed = SEED_BY_ID[label.id];
+    if (!seed) continue;
+    const tier = rivalLabelTier(label);
+    const nS = tier === 3 ? 2 : tier === 2 ? 1 : tier === 1 && rng.chance(0.5) ? 1 : 0;
+    for (let i = 0; i < nS; i++) {
+      const rel = makeRivalRelease(s, rng, 'single', { labelId: label.id, age: rng.int(0, 10) });
+      rel.noise = rng.range(0.93, 1.07);
+      rv.activeSingles.push(rel);
+    }
+    const nA = tier === 3 ? 2 : tier === 2 ? 1 : tier === 1 && rng.chance(0.4) ? 1 : 0;
+    for (let i = 0; i < nA; i++) {
+      const rel = makeRivalRelease(s, rng, 'album', { labelId: label.id, age: rng.int(0, 14) });
+      rel.noise = rng.range(0.93, 1.07);
+      rv.activeAlbums.push(rel);
+    }
+  }
+  rv.worldVersion = RIVAL_COMPANY_WORLD_VERSION;
+  if (!Number.isFinite(rv.dominance)) rv.dominance = 0;
+  if (rv.lastCounterAbs == null) rv.lastCounterAbs = -9999;
+  return true;
+}
+
+/** 新游戏：每局随机抽取各档位公司数量与名单（从 76 家种子公司库中按 4–6 / 8–12 / 17–23 / 27–33 抽取），生成对手艺人、初始在榜作品 */
 export function initRivals(s: GameState, rng: Rng): void {
-  s.rivals.labels = LABEL_SEEDS.map((l) => ({ id: l.id, name: l.name, short: l.short, color: l.color, prestige: l.prestige, albumsWon: 0, bio: l.bio }));
+  const counts = rollRivalCompanyCounts(rng);
+  const chosenSeeds: RivalLabelSeed[] = [];
+  for (const tier of RIVAL_COMPANY_TIER_ORDER) {
+    const pool = shuffledSeedsOfTier(rng, tier);
+    chosenSeeds.push(...pool.slice(0, Math.min(counts[tier], pool.length)));
+  }
+  s.rivals.labels = chosenSeeds.map((l) => ({
+    id: l.id, name: l.name, short: l.short, color: l.color, prestige: l.prestige, albumsWon: 0, bio: l.bio, tier: l.tier, region: l.region,
+  }));
   s.rivals.artists = [];
   s.rivals.activeSingles = [];
   s.rivals.activeAlbums = [];
+  s.rivals.worldVersion = RIVAL_COMPANY_WORLD_VERSION;
+  s.rivals.dominance = 0;
+  s.rivals.lastCounterAbs = -9999;
+
+  // 1) 各档位公司初始艺人阵容：巨无霸 10–12 人、大型 6–7 人、中等地区 3–4 人、初创 1–2 人
   for (const label of s.rivals.labels) {
-    const seed = LABEL_SEEDS.find((x) => x.id === label.id)!;
-    const n = 5 + rng.int(0, 2);
-    for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 8));
+    const seed = SEED_BY_ID[label.id];
+    const genres = (seed?.genres ?? ['pop']) as GenreId[];
+    const n = rosterSizeForTier(rivalLabelTier(label), rng);
+    for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, genres, s.date.year - rng.int(0, 8));
   }
-  // 初始在榜作品池：要撑满 Hot 100 与 Billboard 200 的真实尾部（#200 不是 1 张，而是数千张量级），
-  // 所以对手在榜单曲 ~94 首、在榜专辑 ~190 张，处于不同生命阶段，之后每周持续补新作。
-  for (let i = 0; i < 108; i++) {
-    const rel = makeRivalRelease(s, rng, 'single', { age: rng.int(0, 17) });
-    rel.noise = rng.range(0.93, 1.07);
-    s.rivals.activeSingles.push(rel);
+  // 2) 初始在榜作品池：按 36/28/24/12 的公司档位份额精确配额铺开，让 Hot 100 与 Billboard 200 头尾在开局就是真实量级竞争
+  const tierQuota = (total: number): Record<RivalCompanyTier, number> => {
+    const q: Record<RivalCompanyTier, number> = { 3: 0, 2: 0, 1: 0, 0: 0 };
+    for (const t of RIVAL_COMPANY_TIER_ORDER) q[t] = Math.round(total * RELEASE_TIER_WEIGHT[t] / 100);
+    q[0] += total - (q[3] + q[2] + q[1] + q[0]);
+    return q;
+  };
+  const singleQuota = tierQuota(128);
+  for (const tier of RIVAL_COMPANY_TIER_ORDER) {
+    for (let i = 0; i < singleQuota[tier]; i++) {
+      const rel = makeRivalRelease(s, rng, 'single', { age: rng.int(0, 17), tier });
+      rel.noise = rng.range(0.93, 1.07);
+      s.rivals.activeSingles.push(rel);
+    }
   }
-  for (let i = 0; i < 206; i++) {
-    const rel = makeRivalRelease(s, rng, 'album', { age: rng.int(0, 24) });
-    rel.noise = rng.range(0.93, 1.07);
-    s.rivals.activeAlbums.push(rel);
+  const albumQuota = tierQuota(206);
+  for (const tier of RIVAL_COMPANY_TIER_ORDER) {
+    for (let i = 0; i < albumQuota[tier]; i++) {
+      const rel = makeRivalRelease(s, rng, 'album', { age: rng.int(0, 24), tier });
+      rel.noise = rng.range(0.93, 1.07);
+      s.rivals.activeAlbums.push(rel);
+    }
   }
   // 史前经典节日单曲（1958 前也可以有，冬季回归）
   for (let i = 0; i < 4; i++) {
@@ -188,38 +561,45 @@ export function initRivals(s: GameState, rng: Rng): void {
   }
 }
 
-/** 每周刷新对手世界：计算分数、淘汰过气作品、生成新作与新面孔 */
+/** 每周刷新对手世界：计算分数、淘汰过气作品、生成新作与新面孔；玩家统治力过高时触发军备竞赛与巨无霸王牌反击 */
 export function refreshRivals(s: GameState, rng: Rng): void {
+  ensureRivalsUpgraded(s);
   const year = s.date.year;
   const week = s.date.week;
+  const absWeek = s.date.absWeek;
   const refScale = refPointScale(year);
-  // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算，
-  // 不再直接用含电台/流媒体的综合点数乘 0.8（那样 1984 年冠军专辑会被高估到 40 万张、2024 年高估到 40 万消费量）
+  // r46 对手 AI：根据玩家上周行业统治力更新军备压力 EMA，并等比提高对手的投入/竞争力（0% → 最高 +32%）
+  const dominanceSignal = computePlayerDominanceSignal(s);
+  const prevDominance = clamp(Number.isFinite(s.rivals.dominance) ? (s.rivals.dominance as number) : 0, 0, 1);
+  const dominance = clamp(prevDominance * 0.84 + dominanceSignal * 0.16, 0, 1);
+  s.rivals.dominance = dominance;
+  const aiBoost = 1 + RIVAL_DOMINANCE_MAX_BOOST * dominance;
+  const refScaleAi = refScale * aiBoost;
+  // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算
   const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.85, 0.22, 0.84);
   const labelPrestige = (labelId: string) => s.rivals.labels.find((l) => l.id === labelId)?.prestige ?? 55;
   const singleUsed = new Set<string>(s.rivals.activeSingles.map((r) => r.title));
   const albumUsed = new Set<string>(s.rivals.activeAlbums.map((r) => r.title));
 
-  // 1) 已存在作品的走势
+  // 1) 已存在作品的走势（r46：叠加上周结算后的对手竞争力加成 refScaleAi）
   for (const r of s.rivals.activeSingles) {
     if (r.ended) { r.points = 0; continue; }
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 1.1) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
-      // 刷新作品时长的流派趋势（保持静态）
-      r.points = computeRivalPoints(r, year, week, refScale * (0.94 + labelPrestige(r.labelId) / 600) * 0.92);
+      r.points = computeRivalPoints(r, year, week, refScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * 0.92);
     } else {
-      r.points = refScale * 0.4 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
+      r.points = refScaleAi * 0.4 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
     }
   }
   for (const r of s.rivals.activeAlbums) {
     if (r.ended) { r.points = 8; continue; }
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 609 / 540) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
-      r.points = computeRivalPoints(r, year, week, refScale * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
+      r.points = computeRivalPoints(r, year, week, refScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
       // 流媒体时代专辑长尾极厚：老专辑靠流媒体仍能排在榜尾（第 200 名也是上万消费量），给尾部一个平台期地板
       if (year >= 2013) r.points = Math.max(r.points, refsFor(year).album * 0.15);
     } else {
-      r.points = refScale * 0.42 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
+      r.points = refScaleAi * 0.42 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
     }
   }
 
@@ -246,11 +626,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   pruneList(s.rivals.activeSingles, 86, 'single');
   pruneList(s.rivals.activeAlbums, 48, 'album');
 
-  // 3) 生成新作
+  // 3) 生成新作（按公司档位份额；使用 aiBoost 后的 refScale 计算发行周点数）
   const activeSingles = () => s.rivals.activeSingles.filter((r) => !r.ended).length;
   const activeAlbums = () => s.rivals.activeAlbums.filter((r) => !r.ended).length;
-  // 候选池略大于榜位（100/200）：每周末位会被挤出主榜并结束，留出余量后尾部仍由真实对手作品构成
-  // Recurrent 规则会定期让一批 20+ 周的对手单曲同时下榜；候选池留足余量，保证 Hot 100 不靠虚构补位填尾
   const targetSingles = 140;
   const targetAlbums = 208;
 
@@ -260,22 +638,58 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     const rel = makeRivalRelease(s, rng, 'single');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.05);
-    rel.points = computeRivalPoints(rel, year, week, refScale * (0.94 + labelPrestige(rel.labelId) / 600) * 0.92);
+    rel.points = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * 0.92);
     s.rivals.activeSingles.push(rel);
     newSingles.push(rel);
   }
-  // 对手新专辑持续补货：行业每周都有新专辑发行，维持活跃在榜专辑池（此前 guard 逻辑写错导致新专辑永远不会生成，
-  // 对手专辑池逐年枯竭 → 榜首点数跌到几千、玩家随便一张旧专辑都能长期霸榜，严重失真）
   let newAlbums: RivalRelease[] = [];
   guard = 0;
   while (activeAlbums() < targetAlbums && guard++ < 16) {
     const rel = makeRivalRelease(s, rng, 'album');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.055);
-    rel.points = computeRivalPoints(rel, year, week, refScale * (0.94 + labelPrestige(rel.labelId) / 600) * albumFactor);
+    rel.points = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * albumFactor);
     if (year >= 2013) rel.points = Math.max(rel.points, refsFor(year).album * 0.15);
     s.rivals.activeAlbums.push(rel);
     newAlbums.push(rel);
+  }
+
+  // 3.5) r46 军备竞赛 / 巨无霸王牌反击：玩家统治力高时，巨无霸（或大型）公司投入顶流资源正面狙击
+  let counterRelId: string | null = null;
+  const lastCounterAbs = s.rivals.lastCounterAbs ?? -9999;
+  if (dominance >= 0.25 && absWeek - lastCounterAbs >= 5 && rng.chance(clamp(0.16 + dominance * 0.5, 0.16, 0.62))) {
+    const cs = s.charts?.lastSingles ?? [];
+    const ca = s.charts?.lastAlbums ?? [];
+    const playerTopS = isPlayerRow(cs[0]);
+    const playerTopA = isPlayerRow(ca[0]);
+    const hotPlayerRow = [...cs.filter((r) => isPlayerRow(r)).slice(0, 3), ...ca.filter((r) => isPlayerRow(r)).slice(0, 2)][0];
+    const hotGenre = hotPlayerRow?.genre as GenreId | undefined;
+    // 优先由巨无霸出马；若该流派有对口巨无霸则精准对位（没有则从大型公司里挑对口的）
+    const giants = labelsOfTier(s.rivals.labels, 3);
+    const larges = labelsOfTier(s.rivals.labels, 2);
+    let pool = giants.length ? giants : larges;
+    const match = hotGenre ? pool.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
+    if (match.length) pool = match;
+    if (pool.length) {
+      const label = weightedLabelPick(rng, pool);
+      const kind: 'single' | 'album' = (playerTopA && !playerTopS) || (playerTopA && rng.chance(0.5)) ? 'album' : 'single';
+      const rel = makeRivalRelease(s, rng, kind, { labelId: label.id, counter: true });
+      rel.age = 0;
+      rel.noise = rng.range(0.99, 1.04);
+      // 确保王牌反击的强度确实能冲冠：随玩家统治力提高下限（最高约 1.5+）
+      const floor = clamp(1.08 + dominance * 0.28 + rng.range(0, 0.08), 1.08, 1.50);
+      rel.strength = clamp(Math.max(rel.strength, floor), 1.0, 1.58);
+      const pts = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * (kind === 'single' ? 0.92 : albumFactor));
+      rel.points = kind === 'album' && year >= 2013 ? Math.max(pts, refsFor(year).album * 0.15) : pts;
+      if (kind === 'single') { s.rivals.activeSingles.push(rel); newSingles.push(rel); }
+      else { s.rivals.activeAlbums.push(rel); newAlbums.push(rel); }
+      s.rivals.lastCounterAbs = absWeek;
+      counterRelId = rel.id;
+      const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
+      const pShare = rivalCompetitionInfo(s).playerShare;
+      news(s, `⚔️ 巨头反击：${label.short} 推出 ${artist?.name ?? '顶流歌手'} 王牌新${kind === 'single' ? '单曲' : '专辑'}《${rel.title}》`, 'info',
+        `你的厂牌本周拿走 ${(pShare * 100).toFixed(1)}% 的行业榜分——${label.name} 坐不住了：集结顶级制作、电台与流媒体资源正面狙击，《${rel.title}》来势汹汹。`, 'rival', '⚔️');
+    }
   }
 
   // 4) 节日经典：每年秋末确保对手拥有足够的节日名曲
@@ -283,9 +697,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   if (week >= 43 && week <= 48 && holidaySingles < 6 && rng.chance(0.7)) {
     const rel = makeRivalRelease(s, rng, 'single', { holiday: true, holidayClassic: true });
     rel.age = 30;
-    rel.points = refScale * 0.42 * rel.strength * holidayShapeOf(week) * (0.86 + 0.14 * genreFit(rel.genre, year));
+    rel.points = refScaleAi * 0.42 * rel.strength * holidayShapeOf(week) * (0.86 + 0.14 * genreFit(rel.genre, year));
     s.rivals.activeSingles.push(rel);
-    news(s, `🎄 ${rel.title !== '' ? (s.rivals.labels.find((l) => l.id === rel.labelId)?.short ?? '') : ''} 推出圣诞单曲《${rel.title}》`, 'info', `${rivalArtistName(s, rel.artistId)} 的节日新单《${rel.title}》赶在节日季发行，直奔节日榜单。`, 'rival', '🎁', );
+    news(s, `🎄 ${rel.title !== '' ? (s.rivals.labels.find((l) => l.id === rel.labelId)?.short ?? '') : ''} 推出圣诞单曲《${rel.title}》`, 'info', `${rivalArtistName(s, rel.artistId)} 的节日新单《${rel.title}》赶在节日季发行，直奔节日榜单。`, 'rival', '🎁');
   }
   const holidayAlbums = s.rivals.activeAlbums.filter((r) => r.isHoliday).length;
   if (week >= 44 && week <= 48 && holidayAlbums < 4 && rng.chance(0.5)) {
@@ -298,9 +712,16 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   for (const r of s.rivals.activeSingles) if (!r.ended && !r.isHoliday) r.age += 1;
   for (const r of s.rivals.activeAlbums) if (!r.ended && !r.isHoliday) r.age += 1;
 
-  // 6) 新闻：偶尔报道对手重磅新作
+  // 6) 新闻：偶尔报道对手重磅新作（r46：门槛提高，只有真正顶级强度的新作才上新闻；反击新作与紫微星走专属新闻）
+  for (const rel of [...newSingles, ...newAlbums]) {
+    if (!rel.phenom || rel.id === counterRelId) continue;
+    const label = s.rivals.labels.find((l) => l.id === rel.labelId);
+    const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
+    news(s, `🌟 天降紫微星！${label?.short ?? '小厂'} 天才新人 ${artist?.name ?? '神秘新人'} 首${rel.kind === 'single' ? '单' : '专'}《${rel.title}》横空出世`, 'good',
+      `${label?.name ?? '小公司'} 签下的素人新人 ${artist?.name ?? ''} 一鸣惊人：首${rel.kind === 'single' ? '支单曲' : '张专辑'}《${rel.title}》口碑与热度炸裂，大厂牌纷纷侧目；小公司也能天降紫微星！`, 'rival', '🌟');
+  }
   for (const rel of newSingles) {
-    if (rel.strength > 0.86 && rng.chance(0.55)) {
+    if (rel.strength > 1.05 && rng.chance(0.45) && rel.id !== counterRelId && !rel.phenom) {
       const label = s.rivals.labels.find((l) => l.id === rel.labelId);
       const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
       news(s, `🎙️ ${label?.short ?? '对手厂牌'} 推出 ${artist?.name ?? '神秘歌手'} 新单《${rel.title}》`, 'info', `${label?.name ?? ''} 旗下${artist?.tier === 3 ? '巨星' : '当红'}艺人 ${artist?.name ?? ''} 发布全新单曲《${rel.title}》，来势汹汹。`, 'rival', '📻');
