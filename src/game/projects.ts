@@ -1037,6 +1037,7 @@ export function addTrackToProject(s: GameState, rng: Rng, projectId: string, opt
   if (!project) return { ok: false, error: '找不到企划' };
   const guard = addTrackGuard(s, project);
   if (guard) return { ok: false, error: guard };
+  if (project.collection) return { ok: false, error: '新版合集专辑不直接加录歌曲：请用「🎙️ 录一首新歌」单独录制后收进专辑' };
   const artist = s.artists.find((a) => a.id === project.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   if (!genreAvailable(opts.genre, s.date.year)) return { ok: false, error: `「${GENRE_MAP[opts.genre]?.name ?? opts.genre}」在 ${s.date.year} 年尚未出现` };
@@ -1071,6 +1072,11 @@ export function collectTrackToProject(s: GameState, projectId: string, releaseId
   if (!project) return { ok: false, error: '找不到企划' };
   const guard = addTrackGuard(s, project);
   if (guard) return { ok: false, error: guard };
+  // r49：新版合集专辑统一走「旧作新收」（保留原单曲发行与榜单、付费、重置母带与规格判定）
+  if (project.collection) {
+    const res = addReleasedSingleToAlbum(s, releaseId, project.id);
+    return res.ok ? { ok: true, track: res.track, cost: res.cost } : { ok: false, error: res.error };
+  }
   const srcRel = s.releases.find((r) => r.id === releaseId);
   if (!srcRel || srcRel.kind !== 'single' || !srcRel.launched) return { ok: false, error: '只能收入已经发行的独立单曲' };
   const srcProj = s.projects.find((p) => p.id === srcRel.projectId);
@@ -1079,8 +1085,7 @@ export function collectTrackToProject(s: GameState, projectId: string, releaseId
   if (s.projects.some((p) => p.tracks.some((t) => t.fromReleaseId === releaseId))) return { ok: false, error: '这首单曲已经收进其他专辑了' };
   const srcTrack = srcProj.tracks.find((t) => t.id === srcRel.trackIds[0]) ?? srcProj.tracks[0];
   if (!srcTrack) return { ok: false, error: '找不到单曲曲目' };
-  const scale = dollarScale(s.date.year);
-  const cost = Math.round(450 * scale / 50) * 50;
+  const cost = collectReleasedSingleCost(s);
   if (s.label.cash < cost) return { ok: false, error: `现金不足：收录旧作需要 $${cost.toLocaleString()}` };
   s.label.cash -= cost; s.label.totalCosts += cost; project.totalCost += cost;
   const producer = s.producers.find((p) => p.id === srcProj.producerId);
@@ -1141,6 +1146,7 @@ export function removeTrackToVault(s: GameState, projectId: string, trackId: str
   if (project.status === 'finished' || project.openEnded) project.trackCount = project.tracks.length;
   if (project.cohesion != null) project.cohesion = clamp(Math.round(project.cohesion + 1), 30, 98); // 去掉不合拍曲目，整体更紧凑
   s.songVault ??= [];
+  if (project.collection) normalizeCollectionType(s, project, true);
   const vt: VaultTrack = {
     id: `vt${s.seq++}`, artistId: project.artistId, title: track.title, genre: g, quality: track.quality, hook: track.hook,
     durationSec: track.durationSec, note: track.note,
@@ -1148,6 +1154,7 @@ export function removeTrackToVault(s: GameState, projectId: string, trackId: str
     spark: track.spark, sparkTier: track.sparkTier, sparkNote: track.sparkNote,
     fromProjectId: project.id, fromProjectTitle: project.title,
     addedAbsWeek: track.addedAbsWeek ?? project.createdAbsWeek, vaultAbsWeek: s.date.absWeek, year: s.date.year,
+    theme: track.theme ?? project.theme,
   };
   s.songVault.push(vt);
   project.notes.push({
@@ -1179,11 +1186,11 @@ export function addVaultTrackToProject(s: GameState, projectId: string, vaultTra
   const track: Track = {
     id: `tk${s.seq++}`, title: vt.title, trackNo: project.tracks.length + 1, quality: vt.quality, hook: vt.hook,
     durationSec: vt.durationSec, note: vt.note, genre: vt.genre, producerId: vt.producerId ?? project.producerId, producerName: vt.producerName,
-    spark: vt.spark, sparkTier: vt.sparkTier, sparkNote: vt.sparkNote, addedAbsWeek: s.date.absWeek,
+    spark: vt.spark, sparkTier: vt.sparkTier, sparkNote: vt.sparkNote, addedAbsWeek: s.date.absWeek, theme: vt.theme,
   };
   project.tracks.push(track);
   if (project.status === 'finished' || project.openEnded) project.trackCount = project.tracks.length;
-  if (project.collection) project.mastered = false;
+  if (project.collection) { project.mastered = false; normalizeCollectionType(s, project, true); }
   project.notes.push({
     absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
     text: `🗄️ 从曲库收歌：把《${vt.title}》（${GENRE_MAP[vt.genre]?.name ?? vt.genre}，质 ${vt.quality} / 钩 ${vt.hook}）重新收进《${project.title}》（母带重制与排期费 $${cost.toLocaleString()}）。`,
@@ -1200,6 +1207,33 @@ export function artistVaultTracks(s: GameState, artistId: string): VaultTrack[] 
 /* ============================ r48 单曲先行工作流：每首歌单独录制 → 发单曲 / 收进专辑 / 放入曲库 ============================ */
 
 export const COLLECTION_ALBUM_MAX_TRACKS = 24;
+/** r49：专辑最少 8 首歌——合集/标准专辑不足 8 首一律按 EP 判定（EP 收满 8 首自动升为专辑） */
+export const ALBUM_MIN_TRACKS = 8;
+
+/** 合集规格判定：收满 8 首 = 专辑，1–7 首 = EP；空合集（0 首）保持创建时选择 */
+export function collectionTypeForCount(count: number, fallback: 'album' | 'ep' = 'ep'): 'album' | 'ep' {
+  if (count <= 0) return fallback;
+  return count >= ALBUM_MIN_TRACKS ? 'album' : 'ep';
+}
+
+/** 按已收曲目数自动判定合集企划规格（≥8 首专辑 / <8 首 EP），规格变化时写入日志；幂等 */
+export function normalizeCollectionType(s: GameState, project: Project, log = true): 'album' | 'ep' {
+  if (!project.collection) return project.type === 'ep' ? 'ep' : 'album';
+  const judged = collectionTypeForCount(project.tracks.length, project.type === 'ep' ? 'ep' : 'album');
+  if (project.tracks.length > 0 && project.type !== judged) {
+    project.type = judged;
+    if (log) {
+      project.notes.push({
+        absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+        text: judged === 'ep'
+          ? `💽 规格判定：合集当前只收进 ${project.tracks.length} 首歌（专辑至少 ${ALBUM_MIN_TRACKS} 首）——按行业标准，本作自动按 EP 判定（收满 ${ALBUM_MIN_TRACKS} 首后自动升为专辑）。`
+          : `💿 规格判定：合集已收满 ${project.tracks.length} 首歌（≥${ALBUM_MIN_TRACKS} 首）——自动升格为专辑。`,
+      });
+      if (project.notes.length > 60) project.notes.shift();
+    }
+  }
+  return project.type === 'ep' ? 'ep' : 'album';
+}
 
 /** 一首已经单独录完、尚未决定去向（未发行）的歌曲（以单曲企划为录制单元） */
 export function isRecordedSongProject(s: GameState, project: Project | undefined | null): boolean {
@@ -1233,7 +1267,7 @@ export function createAlbumCollection(s: GameState, rng: Rng, params: { artistId
     createdAbsWeek: s.date.absWeek, createdYear: s.date.year, weeksTotal: 0, weeksLeft: 0, progress: 100,
     producerId: s.producers[0]?.id ?? '', studioTier: 1, ghostWriter: false, approach: 'standard', explicitPlan: 'clean',
     cohesion: 80, funnel: 0, weeklyCost: Math.round(1800 * scale / 50) * 50, totalCost: 0, energyDrain: 0,
-    notes: [{ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `📀 新建${typeLabel}企划《${title}》：每首歌单独录制、单独计费；把已录好的歌曲收进来，凑齐曲目后整体筹备${typeLabel}发行。不想要的歌可在「待发行歌曲」里直接放入曲库。` }],
+    notes: [{ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `📀 新建${typeLabel}企划《${title}》：每首歌单独录制、单独计费；把已录好的歌曲（含已发行的独立单曲「旧作新收」）收进来，凑齐曲目后整体筹备发行——专辑至少 ${ALBUM_MIN_TRACKS} 首，不足 ${ALBUM_MIN_TRACKS} 首自动按 EP 判定。不想要的歌可在「待发行歌曲」里直接放入曲库。` }],
     trackCount: 0, tracks: [], finishedAbsWeek: s.date.absWeek, mastered: false, preHype: 0, autoRelease: false, preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
   };
   s.projects.push(project);
@@ -1247,7 +1281,7 @@ export function addRecordedSongToAlbum(s: GameState, songProjectId: string, albu
   if (!source) return { ok: false, error: '找不到这首已录歌曲（可能已收进专辑或放入曲库）' };
   if (!isRecordedSongProject(s, source)) {
     const main = source.tracks[0];
-    if (source.type === 'single' && main?.singleReleaseId) return { ok: false, error: `《${main.title}》已经作为单曲发行，不能再收进专辑企划（已发行的独立单曲可在旧式专辑的「收入已发行单曲」里收录）` };
+    if (source.type === 'single' && main?.singleReleaseId) return { ok: false, error: `《${main.title}》已经作为单曲发行，不能再按“待发行歌曲”方式收进专辑——请在已发行单曲卡片点「📀 收进专辑…」，或在专辑的「收进歌曲」里按「旧作新收」收录` };
     return { ok: false, error: '只有录制完成且尚未发行的歌曲才能收进专辑' };
   }
   const target = s.projects.find((p) => p.id === albumProjectId);
@@ -1261,25 +1295,29 @@ export function addRecordedSongToAlbum(s: GameState, songProjectId: string, albu
   if (target.tracks.some((t) => t.id === song.id)) return { ok: false, error: '这首歌已经在这张专辑里了' };
   const srcCost = source.totalCost || 0;
   const srcCohesion = source.cohesion ?? 80;
-  // 从原单曲企划移出主曲目并清理空壳单曲企划；歌曲对象（含 Feat./制作人/火花/曲风）原样移入专辑
+  const srcTheme = source.theme ?? '';
+  // 从原单曲企划移出主曲目并清理空壳单曲企划；歌曲对象（含 Feat./制作人/火花/曲风）原样移入专辑（自带主题保留，供取消专辑时退回）
   source.tracks = []; source.trackCount = 0;
   const srcIdx = s.projects.findIndex((p) => p.id === source.id);
   if (srcIdx >= 0) s.projects.splice(srcIdx, 1);
+  if (song.theme == null) song.theme = srcTheme;
   song.trackNo = target.tracks.length + 1;
   target.tracks.push(song);
   target.trackCount = target.tracks.length;
   target.totalCost += srcCost;
   target.mastered = false;
-  if (target.tracks.length === 1) { target.genre = song.genre ?? source.genre; target.theme = source.theme ?? ''; }
+  if (target.tracks.length === 1) { target.genre = song.genre ?? source.genre; target.theme = srcTheme; }
   const oldCohesion = target.cohesion ?? 80;
   target.cohesion = clamp(Math.round(((oldCohesion * (target.tracks.length - 1)) + srcCohesion) / target.tracks.length), 55, 97);
+  const judged = normalizeCollectionType(s, target, true);
   const g = song.genre ?? source.genre;
   target.notes.push({
     absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
-    text: `💿 收进已录歌曲《${song.title}》（${GENRE_MAP[g]?.name ?? g} · 原单独录制主题「${source.theme || '无'}」· 质 ${song.quality} / 钩 ${song.hook}）：作为第 ${song.trackNo} 首；原单独录制成本 $${Math.round(srcCost).toLocaleString()} 已并入本专辑累计投入。`,
+    text: `💿 收进已录歌曲《${song.title}》（${GENRE_MAP[g]?.name ?? g} · 原单独录制主题「${srcTheme || '无'}」· 质 ${song.quality} / 钩 ${song.hook}）：作为第 ${song.trackNo} 首；原单独录制成本 $${Math.round(srcCost).toLocaleString()} 已并入本企划累计投入。`,
   });
   if (target.notes.length > 60) target.notes.shift();
-  return { ok: true, track: song, message: `《${song.title}》已收进《${target.title}》第 ${song.trackNo} 首（专辑现有 ${target.tracks.length} 首，累计投入 $${Math.round(target.totalCost).toLocaleString()}）。` };
+  const typeLabel = judged === 'ep' ? 'EP' : '专辑';
+  return { ok: true, track: song, message: `《${song.title}》已收进${typeLabel}《${target.title}》第 ${song.trackNo} 首（现有 ${target.tracks.length} 首，累计投入 $${Math.round(target.totalCost).toLocaleString()}）。` };
 }
 
 /** 把一首已录完未发行的歌曲放入该艺人的曲库（以后可在专辑企划里「从曲库收歌」重新收录，或用于精选集 / 厂牌合辑） */
@@ -1325,4 +1363,176 @@ export function renameAlbumCollection(s: GameState, projectId: string, rawTitle:
   project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `✏️ 专辑企划改名：《${old}》→《${newTitle}》。` });
   if (project.notes.length > 60) project.notes.shift();
   return { ok: true, message: `专辑企划已改名为《${newTitle}》` };
+}
+
+/* ============================ r49：已发单曲「旧作新收」进专辑 + 规格判定 + 取消企划 ============================ */
+
+/** 已发行独立单曲收进合集专辑的母带重制与排期费（旧作新收，与旧式专辑收录价同档） */
+export function collectReleasedSingleCost(s: GameState): number {
+  return Math.round(450 * dollarScale(s.date.year) / 50) * 50;
+}
+
+/** 某首已发行的独立单曲目前被收进了哪张合集专辑（用于 UI 显示「已收进《…》」与防重复收录） */
+export function collectedSingleAlbum(s: GameState, releaseId: string): Project | undefined {
+  return s.projects.find((p) => p.collection && p.tracks.some((t) => t.fromReleaseId === releaseId));
+}
+
+/** 已发行的独立单曲能否收进合集专辑（曲目数上限在 add 时按目标专辑判断；这里只检查单曲本身） */
+export function releasedSingleCollectBlocker(s: GameState, releaseId: string): string | null {
+  const rel = s.releases.find((r) => r.id === releaseId);
+  if (!rel || rel.kind !== 'single') return '只能收录已发行的独立单曲';
+  if (!rel.launched) return '这首单曲尚未正式上线（仍在定档备产中），等发行上线后才能收进专辑';
+  const srcProj = s.projects.find((p) => p.id === rel.projectId);
+  if (!srcProj || srcProj.type !== 'single') return '只能收录由独立单曲企划发行的单曲（专辑的先行曲/后续曲已属于专辑企划）';
+  if (rel.singleRole && rel.singleRole !== 'standalone') return '只能收录以独立单曲身份发行的作品（先行曲/后续曲已属于专辑企划）';
+  const used = collectedSingleAlbum(s, releaseId);
+  if (used) return `这首单曲已经收进《${used.title}》了，不能重复收进第二张专辑`;
+  return null;
+}
+
+/** r49：把已发行的独立单曲以「旧作新收」收进同艺人的合集专辑 / EP 企划
+ *  - 原独立单曲企划、发行记录、销量与榜单全部保留不动；专辑里新增一首曲目（带 fromReleaseId / singleReleaseId 标记，防止重复打单或移出曲库）
+ *  - 需付母带重制与排期费（collectReleasedSingleCost）；录制成本早已在单曲录制时结算
+ *  - 收满 8 首自动升为专辑，不足 8 首自动按 EP 判定；再收歌会重置母带精修状态
+ *  - 专辑正式发行时，launchRelease 会带动这些旧单曲回温（热度 +6、流媒体加成 2 周） */
+export function addReleasedSingleToAlbum(s: GameState, releaseId: string, albumProjectId: string): { ok: boolean; error?: string; message?: string; track?: Track; cost?: number } {
+  const target = s.projects.find((p) => p.id === albumProjectId);
+  if (!target) return { ok: false, error: '找不到目标专辑企划' };
+  if (!target.collection) return { ok: false, error: '只能收进新版「专辑企划 / EP 企划」；旧式边录边收企划请用其「收歌/加录」按钮' };
+  if (target.releaseId || target.status !== 'finished') return { ok: false, error: '这张专辑已经定档 / 发行或已不可编辑，不能再收歌' };
+  const blocker = releasedSingleCollectBlocker(s, releaseId);
+  if (blocker) return { ok: false, error: blocker };
+  const rel = s.releases.find((r) => r.id === releaseId)!;
+  const srcProj = s.projects.find((p) => p.id === rel.projectId)!;
+  if (rel.artistId !== target.artistId || srcProj.artistId !== target.artistId) return { ok: false, error: '只能把同一艺人的已发行单曲收进 TA 的专辑' };
+  if (target.tracks.length >= COLLECTION_ALBUM_MAX_TRACKS) return { ok: false, error: `这张专辑最多收进 ${COLLECTION_ALBUM_MAX_TRACKS} 首歌` };
+  if (!s.artists.some((a) => a.id === target.artistId)) return { ok: false, error: '找不到该艺人（可能已离队），无法继续收歌' };
+  const srcTrack = srcProj.tracks.find((t) => t.id === rel.trackIds[0]) ?? srcProj.tracks[0];
+  if (!srcTrack) return { ok: false, error: '找不到这首单曲的曲目' };
+  const cost = collectReleasedSingleCost(s);
+  if (s.label.cash < cost) return { ok: false, error: `现金不足：把已发行单曲收进专辑需要母带重制与排期费 $${cost.toLocaleString()}` };
+  // 扣费：只付旧作新收的母带重制与排期费
+  s.label.cash -= cost; s.label.totalCosts += cost; target.totalCost += cost;
+  const producer = s.producers.find((p) => p.id === srcProj.producerId);
+  const g = srcTrack.genre ?? srcProj.genre ?? target.genre;
+  const srcTheme = srcProj.theme ?? '';
+  const track: Track = {
+    ...srcTrack,
+    id: `tk${s.seq++}`,
+    trackNo: target.tracks.length + 1,
+    genre: g,
+    theme: srcTrack.theme ?? srcTheme,
+    producerId: srcTrack.producerId ?? srcProj.producerId,
+    producerName: srcTrack.producerName ?? producer?.name ?? '—',
+    note: srcTrack.note ? `${srcTrack.note}（原为 ${rel.releaseYear} 年独立单曲《${rel.title}》，旧作新收）` : `旧作新收自 ${rel.releaseYear} 年独立单曲《${rel.title}》`,
+    fromReleaseId: rel.id,
+    singleReleaseId: rel.id,
+    addedAbsWeek: s.date.absWeek,
+  };
+  target.tracks.push(track);
+  target.trackCount = target.tracks.length;
+  target.mastered = false;
+  if (target.tracks.length === 1) { target.genre = g; target.theme = srcTheme; }
+  const srcCohesion = srcProj.cohesion ?? 80;
+  const oldCohesion = target.cohesion ?? 80;
+  target.cohesion = clamp(Math.round(((oldCohesion * (target.tracks.length - 1)) + srcCohesion) / target.tracks.length), 55, 97);
+  const judged = normalizeCollectionType(s, target, true);
+  target.notes.push({
+    absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+    text: `📼 旧作新收：把 ${rel.releaseYear} 年发行的独立单曲《${rel.title}》收进《${target.title}》作为第 ${track.trackNo} 首（${GENRE_MAP[g]?.name ?? g} · 质 ${track.quality} / 钩 ${track.hook}）；原单曲的发行记录与榜单保留，专辑发行时还会带动这首旧单曲回温。母带重制与排期费 $${cost.toLocaleString()}。`,
+  });
+  if (target.notes.length > 60) target.notes.shift();
+  const typeLabel = judged === 'ep' ? 'EP' : '专辑';
+  return {
+    ok: true, track, cost,
+    message: `已把《${rel.title}》以「旧作新收」收进${typeLabel}《${target.title}》第 ${track.trackNo} 首（现有 ${target.tracks.length} 首，累计投入 $${Math.round(target.totalCost).toLocaleString()}；单曲原发行与榜单保留）。`,
+  };
+}
+
+export interface ProjectCancelInfo {
+  ok: boolean;
+  error?: string;
+  pendingLaunch?: boolean;      // 有已定档但尚未正式上线/发行的方案——取消会撤回该方案
+  restoresSongs?: number;       // 合集专辑取消后退回「待发行 · 已录完的歌曲」的曲目数
+  dropsRolledSingles?: number;  // 合集专辑取消后随专辑移除的「已发行单曲旧作新收副本」数（原单曲发行不受影响）
+}
+
+/** 预览某企划能否取消（已正式上线的作品不可取消；合集取消会把未发行的已录歌曲退回待发行池） */
+export function projectCancelInfo(s: GameState, project: Project | undefined | null): ProjectCancelInfo {
+  if (!project) return { ok: false, error: '找不到企划' };
+  if (project.status === 'abandoned') return { ok: false, error: '企划已经取消' };
+  const rels = (s.releases ?? []).filter((r) => r.projectId === project.id);
+  if (rels.some((r) => r.launched)) return { ok: false, error: '企划已经正式发行，不能取消（已上线作品会保留在曲库、榜单与历史里）' };
+  if (project.status === 'recording') return { ok: true };
+  const pendingLaunch = rels.length > 0 || !!project.releaseId || (project.type === 'single' && !!project.tracks[0]?.singleReleaseId);
+  if (project.collection) {
+    const restore = project.tracks.filter((t) => !t.fromReleaseId).length;
+    return { ok: true, pendingLaunch, restoresSongs: restore, dropsRolledSingles: project.tracks.length - restore };
+  }
+  return { ok: true, pendingLaunch };
+}
+
+/** r49：取消企划（录制中 / 已录完待发行 / 未上线定档 / 合集专辑均可）
+ *  - 已正式上线（release.launched）的作品不可取消；
+ *  - 未正式上线的定档方案会被撤回（移除未上线 Release、解除曲目 singleReleaseId；已扣费用不退回）；
+ *  - 合集专辑取消：未发行的已录歌曲全部退回「待发行 · 已录完的歌曲」为独立单曲企划（可重新决定去向），
+ *    「旧作新收」的已发行单曲副本随专辑移除但原独立单曲的发行/榜单/企划完全保留；已投入费用不退回；
+ *  - 单曲 / 旧式专辑 / 混音专辑 / 现场专辑：标为 abandoned（不进入待发行/已发行列表，保留在「全部」里可查日志）。 */
+export function cancelProject(s: GameState, projectId: string): { ok: boolean; error?: string; message?: string; restoredProjectIds?: string[] } {
+  const project = s.projects.find((p) => p.id === projectId);
+  const info = projectCancelInfo(s, project);
+  if (!info.ok || !project) return { ok: false, error: info.error ?? '企划不能取消' };
+  const rels = (s.releases ?? []).filter((r) => r.projectId === project.id);
+  const relIds = new Set(rels.map((r) => r.id));
+  const wasRolledBack = rels.length > 0 || !!project.releaseId || (project.type === 'single' && !!project.tracks[0]?.singleReleaseId);
+  if (relIds.size > 0) s.releases = s.releases.filter((r) => !relIds.has(r.id));
+  if (project.releaseId) project.releaseId = undefined;
+  // 撤回未上线的定档方案时，解除这些方案占用的 singleReleaseId（不会碰已发行独立单曲的标记）
+  for (const p of s.projects) {
+    for (const t of p.tracks) if (t.singleReleaseId && relIds.has(t.singleReleaseId)) delete t.singleReleaseId;
+  }
+  const head = project.type === 'single' ? '单曲企划' : project.collection ? (project.type === 'ep' ? 'EP 合集企划' : '专辑合集企划') : project.type === 'ep' ? 'EP 企划' : project.variant === 'remix' ? '混音专辑企划' : project.variant === 'live' ? '现场专辑企划' : '专辑企划';
+  let message = '';
+  let restoredProjectIds: string[] = [];
+  if (project.collection) {
+    const restored: Project[] = [];
+    let dropped = 0;
+    for (const t of project.tracks) {
+      if (t.fromReleaseId) { dropped += 1; continue; } // 旧作新收副本：原独立单曲与发行保留
+      if (t.singleReleaseId) { dropped += 1; continue; } // 兜底：仍挂着独立单曲发行的曲目不复制，避免重复
+      const { singleReleaseId: _sr, fromReleaseId: _fr, ...clean } = t;
+      const prodSkill = s.producers.find((x) => x.id === (t.producerId ?? project.producerId))?.skill ?? 2;
+      const sp: Project = {
+        id: `pr${s.seq++}`, artistId: project.artistId, title: t.title, type: 'single',
+        genre: t.genre ?? project.genre, theme: t.theme ?? project.theme ?? '', cover: project.cover,
+        status: 'finished', createdAbsWeek: s.date.absWeek, createdYear: s.date.year, weeksTotal: 0, weeksLeft: 0, progress: 100,
+        producerId: t.producerId ?? project.producerId, studioTier: project.studioTier, ghostWriter: false, approach: 'standard', explicitPlan: project.explicitPlan ?? 'clean',
+        cohesion: 80, funnel: 0, weeklyCost: projectWeeklyCost(s, 'single', project.studioTier, prodSkill, 'standard'),
+        totalCost: 0, energyDrain: 0,
+        notes: [{ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `↩️ 原合集企划《${project.title}》已取消：这首单独录制的歌退回「待发行 · 已录完的歌曲」，可重新决定 💿 发单曲 / 📀 收进专辑 / 🗄️ 放入曲库（原录制投入已沉没，不退回现金）。` }],
+        trackCount: 1, tracks: [{ ...clean, trackNo: 1 }], mastered: false, preHype: 0, autoRelease: false, preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
+      };
+      restored.push(sp);
+    }
+    if (restored.length > 0) s.projects.push(...restored);
+    restoredProjectIds = restored.map((x) => x.id);
+    project.tracks = []; project.trackCount = 0;
+    project.status = 'abandoned'; delete project.eraPlan; project.autoRelease = false; project.paused = false;
+    const notes = [
+      `🗑️ 企划取消：${head}《${project.title}》已取消（已投入 $${Math.round(project.totalCost).toLocaleString()} 不退回${wasRolledBack ? '，未上线的定档方案已撤回' : ''}）。`,
+      restored.length > 0 ? `已录完的 ${restored.length} 首歌曲已退回「待发行 · 已录完的歌曲」，可重新决定发单曲 / 收进专辑 / 放入曲库。` : '',
+      dropped > 0 ? `${dropped} 首「旧作新收」的已发行单曲副本随专辑移除——原独立单曲的企划、发行记录与榜单不受影响。` : '',
+    ].filter(Boolean).join('');
+    project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: notes });
+    message = `已取消${head}《${project.title}》` + (restored.length > 0 ? `：${restored.length} 首已录歌曲退回「待发行」池` : '') + (dropped > 0 ? `；${dropped} 首旧作新收副本已移除（原独立单曲不受影响）` : '') + `。已投入费用不退回${wasRolledBack ? '；未上线的定档方案已撤回' : ''}。`;
+  } else {
+    project.status = 'abandoned'; delete project.eraPlan; project.autoRelease = false; project.paused = false;
+    project.notes.push({
+      absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+      text: `🗑️ 企划取消：${head}《${project.title}》已取消（已投入 $${Math.round(project.totalCost).toLocaleString()} 不退回${wasRolledBack ? '，未上线的定档方案已撤回' : ''}）。`,
+    });
+    message = `已取消${head}《${project.title}》。已投入费用不退回${wasRolledBack ? '；未上线的定档方案已撤回' : ''}。`;
+  }
+  if (project.notes.length > 60) project.notes.shift();
+  return { ok: true, message, restoredProjectIds };
 }

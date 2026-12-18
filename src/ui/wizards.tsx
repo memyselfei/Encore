@@ -191,7 +191,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
             <div>
               <div className="section-label">录制内容</div>
               <Seg options={[{ value: 'single', label: '🎙️ 录制一首歌' }, ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => setType(v as WizType)} />
-              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '🎙️ 每首歌单独录制（1–2 周）：歌名、流派、主题、制作人、录音棚、脏标、封面一次录好；完成后由你决定去向——💿 直接筹备单曲发行、📀 收进某张专辑 / EP 企划，或 🗄️ 不需要就放入曲库留待以后用。录制时可选择是否同时录 Remix 版。' : '混音专辑：不选主题；把艺人已发行的旧作、之前单曲做过的混音版本拿来重混（不是写新歌），并可选择合作 DJ（可多选，也可只选一位）。不预设曲目数：录制期间每周出一首新 Mix，曲目越多每周成本越高，录到满意点「完成录制」；制作周期约 -25%，进专辑榜 / 日本 O 榜。'}</div>
+              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '🎙️ 每首歌单独录制（1–2 周）：歌名、流派、主题、制作人、录音棚、脏标、封面一次录好；完成后由你决定去向——💿 直接筹备单曲发行、📀 收进某张专辑 / EP 企划，或 🗄️ 不需要就放入曲库留待以后用；已发行的独立单曲之后也能「旧作新收」进专辑（付母带重制与排期费，原单曲与榜单保留）。专辑至少 8 首，不足 8 首自动按 EP 判定；未发行的企划随时可取消。录制时可选择是否同时录 Remix 版。' : '混音专辑：不选主题；把艺人已发行的旧作、之前单曲做过的混音版本拿来重混（不是写新歌），并可选择合作 DJ（可多选，也可只选一位）。不预设曲目数：录制期间每周出一首新 Mix，曲目越多每周成本越高，录到满意点「完成录制」；制作周期约 -25%，进专辑榜 / 日本 O 榜。成品 Mix 曲目都会列在制作企划卡片与作品页的曲目列表里。'}</div>
               {type === 'remix' && (
                 <div className={`notice small`} style={{ marginTop: 6 }}>
                   {s.date.year < 1980

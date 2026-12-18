@@ -3,10 +3,10 @@ import React, { useState } from 'react';
 import { useStore, reportResult } from '../../store';
 import { computeEraState } from '../../game/era';
 import { GENRE_MAP } from '../../game/genres';
-import { projectQualitySummary, pickLeadTrack } from '../../game/projects';
+import { projectQualitySummary, pickLeadTrack, projectCancelInfo, ALBUM_MIN_TRACKS } from '../../game/projects';
 import {
   masterProjectAction, putSingleOnSaleAction, suspendSingleSaleAction, setSingleLimitedAction, reworkSingleAction,
-  applyRegionMarketingAction, regionCollabAction,
+  applyRegionMarketingAction, regionCollabAction, cancelProjectAction,
 } from '../../game/actions';
 import { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionCollabCost, regionPopOf, regionTaste, regionFansOf, regionScale, BRANCH_DEF, PARTNER_DEF } from '../../game/global';
 import { dollarScale } from '../../game/eras';
@@ -171,7 +171,8 @@ export function ArtistEraPage() {
               <div className="row between wrap" style={{ gap: 6 }}>
                 <div className="row" style={{ gap: 8 }}><CoverArt cover={p.cover} title={p.title} artist={artist.name} size={46} /><div><b>{p.title}</b> <span className="chip blue">{p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑'}</span> <span className="chip">{GENRE_MAP[p.genre]?.name} · {p.theme}</span><div className="tiny muted">录制中 · 剩 {p.weeksLeft} / {p.weeksTotal} 周 · 每周 {fmtMoney(p.weeklyCost)} · 已投入 {fmtMoney(p.totalCost)}{p.preSinglesReleased > 0 ? ` · 已发先行曲 ${p.preSinglesReleased} 首` : ''}</div></div></div>
                 <div className="row wrap" style={{ gap: 4 }}>
-                  <button className="btn tiny" onClick={() => openModal({ type: 'era', projectId: p.id })}>📅 回归企划</button>
+                  {p.type !== 'single' && !p.collection && p.variant !== 'live' && <button className="btn tiny" onClick={() => openModal({ type: 'era', projectId: p.id })}>📅 回归企划</button>}
+                  <button className="btn tiny ghost" title="取消录制中的企划（已投入费用不退回）" onClick={() => { if (confirm(`确定取消企划《${p.title}》吗？已投入的 ${fmtMoney(p.totalCost)} 不退回。`)) doAct((d) => cancelProjectAction(d, p.id)); }}>🗑️ 取消企划</button>
                 </div>
               </div>
               <div style={{ marginTop: 8 }}><div className="row between tiny muted"><span>进度 {Math.round(p.progress)}%</span><span>与宣传并行会消耗艺人精力</span></div><Bar value={p.progress} color="#2f6f68" thin /></div>
@@ -186,16 +187,18 @@ export function ArtistEraPage() {
                 <div className="row top wrap" style={{ gap: 8 }}>
                   <CoverArt cover={p.cover} title={p.title} artist={artist.name} size={46} />
                   <div className="grow">
-                    <b>{p.title}</b> <span className="chip">{p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑'}</span> <span className="chip green">已完成 · 待发行</span>{p.mastered && <span className="chip gold">✨ 已精修母带</span>}
+                    <b>{p.title}</b> <span className="chip">{p.type === 'single' ? '单曲' : p.collection ? `🎼 ${p.type === 'ep' ? 'EP' : '专辑'}合集` : p.type === 'ep' ? 'EP' : p.variant === 'remix' ? '混音专辑' : '专辑'}</span> <span className="chip green">已完成 · 待发行</span>{p.collection && <span className="chip purple">{p.tracks.length} 首 · 按 {p.type === 'ep' ? 'EP' : '专辑'} 判定{p.tracks.length > 0 && p.tracks.length < ALBUM_MIN_TRACKS ? `（不足 ${ALBUM_MIN_TRACKS} 首）` : ''}</span>}{p.mastered && <span className="chip gold">✨ 已精修母带</span>}
                     <div className="tiny muted">制作人 {s.producers.find((x) => x.id === p.producerId)?.name ?? '—'} · {q ? `平均质量 ${q.avgQ} / 抓耳 ${q.avgH}` : ''} · 共 {p.trackCount} 首 · 总投入 {fmtMoney(p.totalCost)}{lead ? ` · 主打候选《${lead.title}》（质 ${lead.quality} / 钩 ${lead.hook}）` : ''}</div>
+                    {p.collection && p.tracks.length === 0 && <div className="tiny muted" style={{ marginTop: 3 }}>空合集还不能发行：到「制作企划」点「🎼 收进歌曲 / 已发单曲 / 曲库」收歌（专辑至少 {ALBUM_MIN_TRACKS} 首，否则按 EP 判定）；也可在这里直接取消企划。</div>}
                     <div className="row wrap" style={{ gap: 5, marginTop: 6 }}>
-                      {!p.mastered && <button className="btn tiny teal" onClick={() => doAct((d) => masterProjectAction(d, p.id))}>✨ 精修母带（{fmtMoney(masterCost)}）</button>}
+                      {!p.mastered && p.tracks.length > 0 && <button className="btn tiny teal" onClick={() => doAct((d) => masterProjectAction(d, p.id))}>✨ 精修母带（{fmtMoney(masterCost)}）</button>}
                       {p.type === 'single' ? (
                         <button className="btn tiny primary" disabled={!!p.tracks[0]?.singleReleaseId} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: p.tracks[0]?.id })}>{p.tracks[0]?.singleReleaseId ? '已筹备发行' : '📀 筹备单曲发行'}</button>
                       ) : (
-                        <button className="btn tiny primary" disabled={!!p.releaseId} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'album' })}>{p.releaseId ? '专辑已发行' : '💿 筹备专辑发行 / 先发先行曲'}</button>
+                        <button className="btn tiny primary" disabled={!!p.releaseId || (!!p.collection && p.tracks.length === 0)} title={p.collection && p.tracks.length === 0 ? '空合集还不能发行：先收歌，或取消企划' : ''} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'album' })}>{p.releaseId ? `${p.type === 'ep' ? 'EP' : '专辑'}已发行` : p.collection && p.tracks.length === 0 ? '先收歌再筹备发行' : `💿 筹备${p.type === 'ep' ? ' EP' : '专辑'}发行 / 先发先行曲`}</button>
                       )}
-                      <button className="btn tiny" onClick={() => openModal({ type: 'era', projectId: p.id })}>📅 回归企划</button>
+                      {p.type !== 'single' && !p.collection && p.variant !== 'live' && <button className="btn tiny" onClick={() => openModal({ type: 'era', projectId: p.id })}>📅 回归企划</button>}
+                      {projectCancelInfo(s, p).ok && <button className="btn tiny ghost" title={p.collection ? '取消合集企划：未发行的已录歌曲退回待发行池；旧作新收副本移除（原独立单曲不受影响）' : '取消企划（已投入费用不退回）'} onClick={() => { const info = projectCancelInfo(s, p); const extra = info.restoresSongs ? `\n已收进的 ${info.restoresSongs} 首未发行歌曲会退回「待发行」池。` : ''; if (confirm(`确定取消企划《${p.title}》吗？${extra}\n已投入的 ${fmtMoney(p.totalCost)} 不退回。`)) doAct((d) => cancelProjectAction(d, p.id)); }}>🗑️ 取消企划</button>}
                     </div>
                   </div>
                 </div>

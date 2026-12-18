@@ -87,13 +87,14 @@ export function ReleasesPage() {
               {list.slice(0, 80).map((r) => {
                 const a = s.artists.find((x) => x.id === r.artistId) ?? s.alumni.find((x) => x.id === r.artistId);
                 const isSingle = r.kind === 'single';
+                const projOfRel = s.projects.find((x) => x.id === r.projectId);
                 const pos = isSingle ? r.lastSinglePos : r.lastAlbumPos;
                 const peak = isSingle ? r.peakSingle : r.peakAlbum;
                 const pending = !r.launched;
                 return (
                   <tr key={r.id} className={`clickable ${pos === 1 ? 'top1' : ''}`} onClick={() => openWork(r.id)}>
                     <td><div className="track-cell"><CoverArt cover={r.cover} title={r.title} artist={a?.name} size={44} /><div><div className="tt">{r.title}</div><div className="ta">{a?.name} · {GENRE_MAP[r.genre]?.name}</div></div></div></td>
-                    <td><span className={`chip ${isSingle ? 'red' : 'blue'}`}>{isSingle ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? (r.compilation.kind === 'greatest' ? '精选集' : '厂牌合集') : (r.certMult && r.certMult > 1 ? `${r.certMult}CD 专辑` : '专辑')}</span></td>
+                    <td><span className={`chip ${isSingle ? 'red' : 'blue'}`}>{isSingle ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? (r.compilation.kind === 'greatest' ? '精选集' : '厂牌合集') : (r.certMult && r.certMult > 1 ? `${r.certMult}CD 专辑` : (projOfRel?.type === 'ep' && !projOfRel.variant ? 'EP' : '专辑'))}</span></td>
                     <td className="small">{pending ? <span className="chip gold">第 {Math.max(1, (r.scheduledLaunchAbsWeek != null && r.prepWeeks ? r.scheduledLaunchAbsWeek : r.releaseAbsWeek) - s.date.absWeek)} 周后发行{r.prepWeeks ? ' · 备货中' : ''}</span> : `${r.releaseYear} 年`}</td>
                     <td className="right mono b">{pending ? '—' : pos ? `#${pos}` : '—'}</td>
                     <td className="right mono small">{peak ? `#${peak}` : '—'}</td>

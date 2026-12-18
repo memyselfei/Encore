@@ -17,6 +17,7 @@ import { RadioPromoPanel } from '../RadioPromoPanel';
 import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
+import type { GameState, Release } from '../../game/types';
 
 function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
   return <div className="kpi"><div className="k">{k}</div><div className={`v ${tone ?? ''}`}>{v}</div>{s && <div className="s">{s}</div>}</div>;
@@ -60,11 +61,11 @@ export function WorkPage() {
   const parent = rel.originalReleaseId ? s.releases.find((r) => r.id === rel.originalReleaseId) : undefined;
   const cert = honors.cert;
   const profit = rel.totalRevenue - rel.totalCost;
-  const label = releaseKindLabel(rel);
   const fmt = fmtNum;
   const albumCard = !isSingle ? albumScorecard(s, rel) : null;
   const singleCard = isSingle ? singleScorecard(s, rel) : null;
   const creditProj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  const label = rel.kind === 'album' && !rel.category && !rel.compilation && !rel.editionType && creditProj?.type === 'ep' ? 'EP' : releaseKindLabel(rel);
   const creditText = creditProj ? (creditProj.credit ? creditSummary(s, creditProj) : '歌手本人写歌（词曲池分成 100%）→ 企划合作制作人预付制（0 点版税）') : '';
 
   return (
@@ -326,6 +327,7 @@ export function WorkPage() {
             </>
           );
         })()}
+      <WorkTrackListCard s={s} rel={rel} />
       </>)}
 
       {tab === 'charts' && (
@@ -541,34 +543,7 @@ export function WorkPage() {
 
       <WorkExtrasPanel rel={rel} onEditCover={() => { setCoverEdit(true); }} />
 
-      {(() => {
-        const proj = s.projects.find((p) => p.id === rel.projectId);
-        const tracks = proj?.tracks ?? [];
-        if (tracks.length === 0) return null;
-        return (
-          <div className="card">
-            <div className="card-title">🎵 曲目列表 <span className="more">{tracks.length} 首 · {new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre)).size} 种曲风 · 总时长约 {Math.round(tracks.reduce((t, x) => t + x.durationSec, 0) / 60)} 分钟{proj?.bundledRemix ? ` · 含预录 Remix 版《${proj.bundledRemix.title}》` : ''}</span></div>
-            <div className="tracklist-grid">
-              {tracks.map((t) => {
-                const stars = Math.max(1, Math.min(5, Math.round(t.quality / 20)));
-                const tg = trackGenreOf(proj, t);
-                return (
-                  <div key={t.id} className="tracklist-row">
-                    <span className="tracklist-no">{t.trackNo}</span>
-                    <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="row wrap" style={{ gap: 5 }}><b className="small">{t.title}</b>{t.feat && <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🤝 Feat. {t.feat.name}</span>}{t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}{t.singleReleaseId && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>已打单</span>}{tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}{t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}</div>
-                      <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
-                    </div>
-                    <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
-                    <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
-                  </div>
-                );
-              })}
-            </div>
-            {proj?.bundledRemix && <div className="notice small" style={{ marginTop: 8 }}>🎛️ 预录 Remix 版《{proj.bundledRemix.title}》· 质 {proj.bundledRemix.quality} / 钩 {proj.bundledRemix.hook} · 随单曲发行（流媒体 3 周 ×1.12、销量 2 周 ×1.06），也可作为混音专辑的取材。</div>}
-          </div>
-        );
-      })()}
+      <WorkTrackListCard s={s} rel={rel} />
 
       {/* 版本谱系 */}
       <div className="card">
@@ -666,5 +641,77 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
       )}
       <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；「OUT」= 当周不在榜单。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
     </Modal>
+  );
+}
+
+/* r49：曲目列表卡片——作品概览与「发行与操作」都直接显示（含预录 Remix 版单独一行、旧作新收标记、附赠曲目），
+ * 单曲页不再只显示「1 首」却没有曲目列表；混音专辑的多首 Mix 也一目了然。 */
+function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
+  const proj = s.projects.find((p) => p.id === rel.projectId);
+  const tracks = proj?.tracks ?? [];
+  const bonus = rel.bonusTracks ?? [];
+  const br = proj?.bundledRemix;
+  if (tracks.length === 0 && !br && bonus.length === 0) return null;
+  const genres = new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre));
+  const totalDur = tracks.reduce((t, x) => t + x.durationSec, 0) + (br?.durationSec ?? 0) + bonus.reduce((t, x) => t + x.durationSec, 0);
+  return (
+    <div className="card" style={{ marginTop: 14, marginBottom: 14 }}>
+      <div className="card-title">🎵 曲目列表 <span className="more">{tracks.length}{br ? ' + 预录 Remix 1' : ''}{bonus.length ? ` + 附赠 ${bonus.length}` : ''} 首 · {genres.size} 种曲风 · 总时长约 {Math.round(totalDur / 60)} 分钟{br ? ` · 含预录 Remix 版《${br.title}》` : ''}</span></div>
+      {tracks.length === 0 && <div className="tiny muted">本作没有在企划里登记常驻曲目{br ? '，仅含预录 Remix 版' : ''}。</div>}
+      <div className="tracklist-grid">
+        {tracks.map((t) => {
+          const stars = Math.max(1, Math.min(5, Math.round(t.quality / 20)));
+          const tg = proj ? trackGenreOf(proj, t) : (t.genre ?? rel.genre);
+          return (
+            <div key={t.id} className="tracklist-row">
+              <span className="tracklist-no">{t.trackNo}</span>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="row wrap" style={{ gap: 5 }}>
+                  <b className="small">{t.title}</b>
+                  {t.feat && <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🤝 Feat. {t.feat.name}</span>}
+                  {t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}
+                  {t.fromReleaseId && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="原为已发行的独立单曲，后来收进这张专辑；原单曲发行与榜单保留">📼 旧作新收（已发单曲）</span>}
+                  {!t.fromReleaseId && t.singleReleaseId && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>已打单</span>}
+                  {tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}
+                  {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
+                </div>
+                <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
+              </div>
+              <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
+              <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+            </div>
+          );
+        })}
+        {br && (() => {
+          const stars = Math.max(1, Math.min(5, Math.round(br.quality / 20)));
+          return (
+            <div key={br.id || 'bundled-remix'} className="tracklist-row">
+              <span className="tracklist-no">R</span>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="row wrap" style={{ gap: 5 }}>
+                  <b className="small">{br.title}</b>
+                  <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🎛️ 预录 Remix 版</span>
+                  <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>随单曲发行 · 流媒体 3 周 ×1.12 / 销量 2 周 ×1.06</span>
+                </div>
+                <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{br.producerName ? `制作人 ${br.producerName} · ` : ''}{br.note}</div>
+              </div>
+              <span className="tiny muted mono">{Math.floor(br.durationSec / 60)}:{String(br.durationSec % 60).padStart(2, '0')}</span>
+              <span className="tracklist-stars" title={`质量 ${br.quality} · 抓耳 ${br.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+            </div>
+          );
+        })()}
+        {bonus.map((b, i) => (
+          <div key={`bonus-${i}`} className="tracklist-row">
+            <span className="tracklist-no">B{i + 1}</span>
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="row wrap" style={{ gap: 5 }}><b className="small">{b.title}</b><span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>附赠曲目</span></div>
+              <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.note ?? '特别版本附赠曲目'}</div>
+            </div>
+            <span className="tiny muted mono">{Math.floor(b.durationSec / 60)}:{String(b.durationSec % 60).padStart(2, '0')}</span>
+            <span className="tracklist-stars">—</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

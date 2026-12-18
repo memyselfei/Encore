@@ -273,6 +273,25 @@ export function healStuckProjects(s: GameState): void {
       if (p.bundledRemix) p.bundledRemix.title = `${p.title} (${p.bundledRemix.remixStyle ?? 'Remix'})`;
     }
   }
+  // r49：旧存档里的合集企划按曲目数自动判定规格（专辑至少 8 首，不足 8 首为 EP；已正式发行的不再改规格）；补齐合集曲目自带主题以便取消专辑时退回
+  for (const p of s.projects ?? []) {
+    if (!p.collection || !p.tracks?.length) continue;
+    for (const t of p.tracks) { if (t.theme == null && p.theme) t.theme = p.theme; }
+    const launched = (s.releases ?? []).some((r) => r.projectId === p.id && r.launched);
+    if (launched) continue;
+    const judged: 'album' | 'ep' = p.tracks.length >= 8 ? 'album' : 'ep';
+    if (p.type !== judged) {
+      p.type = judged;
+      p.notes ??= [];
+      p.notes.push({
+        absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+        text: judged === 'ep'
+          ? `💽 规格判定：合集当前只收进 ${p.tracks.length} 首歌（专辑至少 8 首）——按行业标准，本作自动按 EP 判定（收满 8 首后自动升为专辑）。`
+          : `💿 规格判定：合集已收满 ${p.tracks.length} 首歌（≥8 首）——自动升格为专辑。`,
+      });
+      if (p.notes.length > 60) p.notes.shift();
+    }
+  }
   // 旧存档修复：此前公司累计销量 label.totalUnits 从未随作品销量累加（保持 0）或旧导入存档出现 NaN，导致制造升级门槛永远无法达成；
   // 先修复非有限数作品累计值，再按「全球累计销量（美国 + 海外各地区）」回填，并修正非法制造等级。
   for (const r of s.releases ?? []) {

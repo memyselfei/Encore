@@ -1063,3 +1063,107 @@ table.plain th.center, table.plain td.center, .chart-table th.center, .chart-tab
 tr.total-row td, tr.sum-row td, tr.grand-total-row td { background: var(--card-2); font-weight: 700; border-top: 2px solid var(--line-strong, var(--line)); }
 tr.total-row:hover td, tr.sum-row:hover td, tr.grand-total-row:hover td { background: var(--card-2); }
 .chip.purple { background: rgba(90,52,133,.14); color: #5a3485; }
+
+/* ============================== r49：iPad mini 7 适配重做（竖屏 744×1133 / 横屏 1133×744） ============================== */
+/* —— 一、竖屏 / 窄屏（≤1140）：顶栏两行更规整、不再显示截断的副标题；第二行三个推进按钮铺满整行 —— */
+@media (max-width: 1140px) {
+  .topbar { gap: 6px 8px; padding-top: calc(6px + env(safe-area-inset-top, 0px)); padding-bottom: 7px; min-height: calc(50px + env(safe-area-inset-top, 0px)); }
+  .topbar .top-date { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+  .topbar .top-date .d1 { font-size: 16px; }
+  .topbar .top-date .d2 { display: none; }
+  .topbar .money-pill { padding: 4px 8px; }
+  .topbar .money-pill .m1 { font-size: 13.5px; }
+  .adv-group { flex: 1 1 100%; margin-left: 0; gap: 6px; }
+  .adv-group .btn.primary { flex: 1.15 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
+  .adv-group .btn-auto-select { flex: 1.2 1 0; min-width: 0; max-width: none; width: auto; }
+  .adv-group .btn.teal { flex: .8 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
+
+  /* 卡片标题右侧的说明文字换行显示，但按钮（如「不再显示」）保持紧凑靠右，不再浮成居中一行 */
+  .card-title .more { margin-left: auto; width: auto; }
+  .card-title .more:not(button) { margin-left: 0; width: 100%; }
+  .card-title button.more { flex: none; }
+
+  /* 制作企划页头五个按钮：不再出现 4+1 的参差换行——主操作（录一首新歌 / 新建专辑）各占半行，次要操作三等分一行 */
+  .studio-actions { display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; gap: 6px !important; }
+  .studio-actions .btn { width: 100%; min-width: 0; padding-left: 8px; padding-right: 8px; white-space: normal; line-height: 1.25; }
+  .studio-actions .pa-primary, .studio-actions .pa-album { grid-column: span 3; }
+  .studio-actions .pa-sec { grid-column: span 2; }
+  .studio-actions .pa-primary { order: 1; }
+  .studio-actions .pa-album { order: 2; }
+  .studio-actions .pa-sec { order: 3; }
+
+  /* 独立窗口（页面窗口）压紧标题栏与工具栏：隐藏重复的「总览工作台」面包屑，让内容区多出约 40px */
+  .sw-chrome { height: 40px; padding: 0 6px 0 9px; gap: 6px; }
+  .sw-app-ico { width: 24px; height: 24px; font-size: 13px; border-radius: 7px; }
+  .sw-zh { font-size: 13.5px; }
+  .sw-en { font-size: 10.5px; letter-spacing: 1.1px; }
+  .sw-close { width: 34px; height: 34px; border-radius: 10px; font-size: 15px; }
+  .sw-toolbar { min-height: 38px; padding: 4px 6px; gap: 5px; }
+  .sw-back { height: 32px; padding: 0 10px 0 6px; font-size: 12px; gap: 5px; border-radius: 9px; }
+  .sw-back-arrow { font-size: 18px; }
+  .sw-crumb-home, .sw-crumb-home + .sw-crumb-sep { display: none; }
+  .sw-crumb { font-size: 12px; }
+  .sw-body { padding: 10px 12px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .sw-body .page-head { margin-bottom: 9px; padding-bottom: 8px; gap: 6px; }
+  .sw-body .page-head .sub { font-size: 12px; line-height: 1.5; }
+
+  .shelf-grid { grid-template-columns: 1fr !important; gap: 10px !important; }
+}
+
+/* —— 二、iPad mini 7 横屏（1133×744）及 10.2/10.9 寸横屏（1024×768 / 1080×810）：恢复固定侧栏 + 全高页面窗口（不再用抽屉 + 底部标签栏） —— */
+@media (orientation: landscape) and (min-width: 1000px) and (max-width: 1140px) and (max-height: 840px) {
+  .app { display: grid; grid-template-columns: 196px minmax(0, 1fr); }
+  .sidebar { position: relative; left: auto; top: auto; bottom: auto; width: auto; max-width: none; z-index: auto; transform: none !important; transition: none; overflow: hidden; gap: 2px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px calc(6px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px)); }
+  .drawer-mask, .mobile-tabbar, .menu-btn { display: none !important; }
+  /* 侧栏紧凑：品牌区与底部按钮缩小，导航列表可滚动，一屏能看全主要入口 */
+  .brand { gap: 7px; padding: 2px 2px 6px; margin-bottom: 2px; }
+  .brand-vinyl { width: 30px; height: 30px; }
+  .brand-name { font-size: 15.5px; }
+  .brand-sub { font-size: 9.5px; letter-spacing: .5px; }
+  .brand-era { font-size: 9px; padding: 1px 5px; margin-left: 0 !important; margin-bottom: 2px; }
+  .nav { gap: 1px; margin-top: 2px; min-height: 0; flex: 1 1 auto; overflow-y: auto; }
+  .nav-sep { font-size: 9px; padding: 4px 6px 1px; letter-spacing: 1px; }
+  .nav-item { min-height: 34px !important; padding: 4px 7px !important; font-size: 12.5px !important; gap: 7px; border-radius: 8px; }
+  .nav-item .ico { font-size: 14px; width: 17px; }
+  .sidebar-foot { padding-top: 5px; gap: 3px; flex: none; }
+  .side-btn { min-height: 28px !important; padding: 3px 6px !important; font-size: 11px !important; gap: 5px; border-radius: 7px; }
+  .sidebar-foot .tiny { font-size: 9.5px; padding-top: 1px; }
+  /* 顶栏单行紧凑 */
+  .topbar { min-height: calc(46px + env(safe-area-inset-top, 0px)); flex-wrap: nowrap; gap: 6px;
+    padding: calc(4px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 4px 10px; }
+  .topbar .top-date { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+  .topbar .top-date .d1 { font-size: 15.5px; }
+  .topbar .top-date .d2 { display: none; }
+  .topbar .top-label-dot { display: inline-block; }
+  .topbar .money-pill { padding: 3px 8px; flex: none; }
+  .topbar .money-pill .m1 { font-size: 13px; }
+  .topbar .music-pill { height: 34px; flex: none; }
+  .topbar .theme-toggle { flex: none; padding: 5px 8px; }
+  .topbar .adv-group { flex: none; margin-left: auto; gap: 5px; }
+  .topbar .adv-group .btn.primary { flex: none; padding: 7px 10px; min-height: 38px; }
+  .topbar .btn-auto-select { flex: none; max-width: 140px; width: auto; height: 38px; min-height: 38px; padding: 0 4px; }
+  .topbar .adv-group .btn.teal { flex: none; padding: 7px 10px; min-height: 38px; }
+  .content { padding: 10px calc(12px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) 10px; }
+  /* 页面窗口铺满右侧全高（不再被底部标签栏挤掉 60px） */
+  .standalone-layer { bottom: 0; }
+  .sw-window { inset: 8px 10px 10px 10px; border-radius: 15px; }
+  .sw-chrome { height: 40px; }
+  .sw-toolbar { min-height: 38px; padding: 4px 8px; }
+  .sw-back { height: 32px; }
+  .sw-body { padding: 10px 12px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .page-head h2 { font-size: 20px; }
+  .toasts { left: auto; right: 14px; bottom: 14px; align-items: flex-end; }
+}
+
+/* —— 三、触屏目标（仅粗指针设备生效，iPad 实际点击更舒服） —— */
+@media (pointer: coarse) {
+  .menu-btn { width: 44px; height: 44px; }
+  .music-pill { height: 40px; padding: 0 10px; }
+  .theme-toggle { min-height: 40px; }
+  .topbar .adv-group .btn.primary, .topbar .adv-group .btn.teal { min-height: 44px; }
+  .topbar .btn-auto-select { height: 44px; }
+  .sw-close { min-width: 38px; min-height: 38px; }
+  .sw-back { min-height: 36px; }
+  .studio-actions .btn { min-height: 44px; }
+}

@@ -16,7 +16,7 @@ import { effectiveStats, hasCondition, conditionMods, addCondition } from './con
 import { addFans, hasTrait, isTeenIdol, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek } from './radiopromo';
-import { imprintMatch, producerMatch, projectQualitySummary } from './projects';
+import { ALBUM_MIN_TRACKS, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
 import { ensureProjectCredit } from './credits';
 import { applyPlannedMvsOnLaunch } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
@@ -622,6 +622,18 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   if (project.collection && project.tracks.length === 0) return { ok: false, error: '专辑里还没有歌曲：先把已录好的歌曲收进这张专辑，再筹备发行。' };
   if (project.status !== 'finished') return { ok: false, error: '企划尚未完成' };
   if (project.releaseId) return { ok: false, error: '该企划已经发行过专辑' };
+  // r49：专辑最少 8 首歌，否则判定为 EP——合集按曲目数自动判定；旧式标准专辑不足 8 首也自动按 EP 发行（混音/现场专辑保持原规格）
+  if (!project.variant) {
+    if (project.collection) {
+      normalizeCollectionType(s, project, true);
+    } else if (project.type === 'album' && project.tracks.length < ALBUM_MIN_TRACKS) {
+      project.type = 'ep';
+      project.notes.push({
+        absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+        text: `💽 规格判定：当前只有 ${project.tracks.length} 首歌（专辑至少 ${ALBUM_MIN_TRACKS} 首）——按行业标准，本作自动按 EP 判定发行。`,
+      });
+    }
+  }
   const artist = s.artists.find((a) => a.id === project.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   const year = s.date.year;
@@ -1981,11 +1993,15 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
     artist.buzz = clamp((artist.buzz ?? 20) + 2, 0, 100);
   }
 
-  // 专辑发行：带动先行单曲
+  // 专辑发行：带动先行单曲 + r49 旧作新收进专辑的已发行独立单曲（collectable 的 fromReleaseId）
   if (isAlbum && !release.editionType) {
+    const collectedSingleIds = new Set((project?.tracks ?? []).map((t) => t.fromReleaseId).filter((x): x is string => !!x));
     for (const r of s.releases) {
-      if (r.id === release.id || r.kind !== 'single' || r.projectId !== release.projectId || !r.launched) continue;
-      applyStreamBoost(r, { weeks: 2, mult: 1.12, label: '专辑发行带动' });
+      if (r.id === release.id || r.kind !== 'single' || !r.launched) continue;
+      const isPre = r.projectId === release.projectId;
+      const isCollected = collectedSingleIds.has(r.id);
+      if (!isPre && !isCollected) continue;
+      applyStreamBoost(r, { weeks: 2, mult: 1.12, label: isCollected ? '专辑发行带动（旧作新收）' : '专辑发行带动' });
       r.heat = clamp(r.heat + 6, 0, 100);
     }
   }

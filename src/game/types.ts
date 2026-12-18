@@ -520,6 +520,7 @@ export interface Track {
   feat?: { name: string; artistId?: string; bonusQ: number; bonusH: number; fee: number; external?: boolean }; // 合唱/Feat 嘉宾
   isRemixVersion?: boolean; // 预录 Remix 版（随单曲发行或作为混音专辑素材）
   remixStyle?: string;
+  theme?: string; // r49：独立录制的歌曲收进合集专辑时保留自己的主题（取消专辑退回待发行时还原）
 }
 
 export interface ProjectNote {

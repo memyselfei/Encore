@@ -98,6 +98,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
 
   const certMult = mode === 'album' && project ? discTierForDuration(project.tracks.reduce((t, x) => t + x.durationSec, 0)) : 1;
   const unsingled = project ? project.tracks.filter((t) => !t.singleReleaseId && !s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === t.id)) : [];
+  const epTypeLabel = project?.type === 'ep' ? 'EP' : '专辑';
+  const noSingleCandidate = !!project && project.type !== 'single' && unsingled.length === 0;
 
   const cfg = useMemo(() => ({
     formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
@@ -188,12 +190,12 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   };
 
   return (
-    <Modal title={`📀 筹备发行 · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : '专辑'}《${project.title}》`}`} sub={`${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
+    <Modal title={`📀 筹备发行 · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : epTypeLabel}《${project.title}》`}`} sub={`${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
       footer={
         <>
           <div className="grow small muted">预估前 6 周：销量 {fmtNum(forecast.firstUnits)}（首周） · 最高名次 {forecast.peakPos ? `#${forecast.peakPos}` : '—'} · 收入 {fmtMoney(forecast.totalRevenue)} · 利润 {fmtMoney(forecast.totalProfit)}</div>
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary big" disabled={alreadyReleased || modesExcluded(project, mode, s)} onClick={submit}>✓ 敲定发行方案（{mode === 'single' ? `《${releaseTitle}》` : `《${project.title}》`}）</button>
+          <button className="btn primary big" disabled={alreadyReleased || modesExcluded(project, mode, s) || (mode === 'single' && noSingleCandidate)} title={mode === 'single' && noSingleCandidate ? '这张专辑/EP 的曲目都已作为单曲发行过，没有可再发的单曲；请切换到「发行专辑/EP」整体发行，或继续收歌' : ''} onClick={submit}>✓ 敲定发行方案（{mode === 'single' ? `《${releaseTitle}》` : `《${project.title}》`}）</button>
         </>
       }>
       <div className="grid" style={{ gridTemplateColumns: '1.25fr .75fr', gap: 16 }}>
@@ -211,6 +213,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
           {mode === 'single' && (
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 15 }}>🎵 选择曲目</div>
+              {noSingleCandidate && <div className="notice small" style={{ marginBottom: 8 }}>这张{epTypeLabel}的曲目都已经作为单曲发行过了（含「旧作新收」收录的已发行单曲），没有可再作为单曲发行的曲目：请直接切到「💿 发行专辑/EP」整体发行，或继续收歌后再打单。</div>}
               <div className="grid g2" style={{ gap: 7 }}>
                 {singleTracks.map((t) => {
                   const used = !!t.singleReleaseId;

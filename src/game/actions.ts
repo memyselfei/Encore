@@ -11,7 +11,7 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addRecordedSongToAlbum, addTrackToProject, addVaultTrackToProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
@@ -340,8 +340,54 @@ export function createAlbumCollectionAction(d: GameState, params: { artistId: st
   const p = res.project;
   const artist = d.artists.find((a) => a.id === p.artistId);
   const typeLabel = p.type === 'ep' ? 'EP' : '专辑';
-  news(d, `📀 ${artist?.name ?? '艺人'} 新建${typeLabel}企划《${p.title}》`, 'good', `把单独录好的歌曲收进这张${typeLabel}，凑齐曲目后即可整体筹备发行；专辑本身不自动录歌、不产生周成本，每首歌的录制费与周期都在录歌时单独结算。`, 'player', '📀');
-  return { ok: true, message: `已新建${typeLabel}企划《${p.title}》：在专辑卡片点「收进已录歌曲」把待发行歌曲收进来。`, projectId: p.id };
+  news(d, `📀 ${artist?.name ?? '艺人'} 新建${typeLabel}企划《${p.title}》`, 'good', `把单独录好的歌曲、已发行的独立单曲（旧作新收）或曲库歌曲收进这张企划，凑齐曲目后即可整体筹备发行；专辑至少 8 首，不足 8 首自动按 EP 判定。企划本身不自动录歌、不产生周成本，每首歌的录制费都在录歌时单独结算。`, 'player', '📀');
+  return { ok: true, message: `已新建${typeLabel}企划《${p.title}》：在专辑卡片点「收进歌曲 / 已发单曲 / 曲库」把歌曲收进来。`, projectId: p.id };
+}
+
+/** r49：把已发行的独立单曲以「旧作新收」收进合集专辑（原单曲发行与榜单保留） */
+export function addReleasedSingleToAlbumAction(d: GameState, releaseId: string, albumProjectId: string): ActionResult & { trackId?: string; cost?: number } {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  const title = rel?.title ?? '';
+  const res = addReleasedSingleToAlbum(d, releaseId, albumProjectId);
+  if (!res.ok || !res.track) return fail(res.error ?? '收进专辑失败');
+  const album = d.projects.find((p) => p.id === albumProjectId);
+  const artist = album ? findArtistById(d, album.artistId) : undefined;
+  news(d, `📼 ${artist?.name ?? '艺人'} 把已发单曲《${title}》以「旧作新收」收进《${album?.title ?? '专辑'}》`, 'info', `${res.message ?? ''} 原独立单曲的发行记录与榜单保留；专辑正式发行时会带动这首旧单曲回温。`, 'player', '📼');
+  return { ok: true, message: res.message, trackId: res.track.id, cost: res.cost };
+}
+
+/** r49：新建合集专辑 / EP 并立即旧作新收一首已发行的独立单曲（原子操作：扣费失败回滚空专辑） */
+export function createAlbumAndCollectSingleAction(d: GameState, releaseId: string, params: { type: 'album' | 'ep'; title?: string }): ActionResult & { projectId?: string } {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel || rel.kind !== 'single' || !rel.launched) return fail('找不到可收录的已发行独立单曲（尚未上线或不存在）');
+  const srcProj = d.projects.find((p) => p.id === rel.projectId);
+  if (!srcProj || srcProj.type !== 'single') return fail('只能收录由独立单曲企划发行的单曲');
+  const c = createAlbumCollection(d, stateRng(d), { artistId: rel.artistId, type: params.type, title: params.title });
+  if (!c.ok || !c.project) return fail(c.error ?? '新建专辑失败');
+  const cp = c.project;
+  const added = addReleasedSingleToAlbum(d, releaseId, cp.id);
+  if (!added.ok) {
+    const idx = d.projects.findIndex((p) => p.id === cp.id);
+    if (idx >= 0) d.projects.splice(idx, 1);
+    return fail(added.error ?? '收进专辑失败');
+  }
+  const artist = findArtistById(d, cp.artistId);
+  const typeLabel = cp.type === 'ep' ? 'EP' : '专辑';
+  news(d, `📼 ${artist?.name ?? '艺人'} 新建${typeLabel}《${cp.title}》并旧作新收《${added.track?.title ?? ''}》`, 'info', `${added.message ?? ''} 可继续收歌，凑齐后筹备${typeLabel}发行。`, 'player', '📼');
+  return { ok: true, message: `已新建${typeLabel}《${cp.title}》并以「旧作新收」收进《${added.track?.title ?? ''}》（第 1 首，母带重制与排期费 $${(added.cost ?? 0).toLocaleString()}）。`, projectId: cp.id };
+}
+
+/** r49：取消企划（录制中 / 已录完待发行 / 未上线定档 / 合集专辑均可；已正式上线的作品不可取消） */
+export function cancelProjectAction(d: GameState, projectId: string): ActionResult & { restoredProjectIds?: string[] } {
+  const p = d.projects.find((x) => x.id === projectId);
+  const title = p?.title ?? '';
+  const artistId = p?.artistId;
+  const isCollection = !!p?.collection;
+  const res = cancelProject(d, projectId);
+  if (!res.ok) return fail(res.error ?? '取消企划失败');
+  const artist = artistId ? findArtistById(d, artistId) : undefined;
+  news(d, `🗑️ ${artist?.name ?? '艺人'} 的${isCollection ? '合集' : ''}企划《${title}》已取消`, 'info', res.message ?? '', 'player', '🗑️');
+  return { ok: true, message: res.message, restoredProjectIds: res.restoredProjectIds };
 }
 
 export function addRecordedSongToAlbumAction(d: GameState, songProjectId: string, albumProjectId: string): ActionResult {
