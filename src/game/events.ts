@@ -1,6 +1,6 @@
 /* 戏剧性事件系统：艺人丑闻/酒驾/入狱/赎买/重录旧作/包装露馅、世界事件、选择结算与自动化处理 */
 import {
-  Artist, EventEffect, GameState, NewsTone, PendingChoice, PendingEvent, Release, StaffMember, WorldModifier,
+  Artist, EventEffect, FinanceReport, GameState, NewsTone, PendingChoice, PendingEvent, Release, StaffMember, WorldModifier,
 } from './types';
 import { Rng, clamp, round } from './rng';
 import { dollarScale, genreFitLabel } from './eras';
@@ -13,13 +13,19 @@ import { scandalHitRegions } from './global';
 
 /* ------------------------------- 效果执行 ------------------------------- */
 
-export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?: string): void {
+export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?: string, report?: FinanceReport): void {
   const year = s.date.year;
   for (const eff of effects) {
     switch (eff.kind) {
       case 'cash':
-        s.label.cash += eff.amount;
-        if (eff.amount > 0) s.label.totalRevenue += eff.amount; else s.label.totalCosts += -eff.amount;
+        // r47：周推进中自动结算的事件现金收支记入当周财报（公司总部）；玩家手动拍板（无 report）仍立即入账
+        if (report) {
+          if (eff.amount > 0) { report.revenueTotal += eff.amount; report.divisions.corporate.revenue += eff.amount; }
+          else { report.otherCosts += -eff.amount; report.costTotal += -eff.amount; report.divisions.corporate.costs += -eff.amount; }
+        } else {
+          s.label.cash += eff.amount;
+          if (eff.amount > 0) s.label.totalRevenue += eff.amount; else s.label.totalCosts += -eff.amount;
+        }
         break;
       case 'artistStat': {
         const a = findArtistById(s, eff.artistId);
@@ -163,7 +169,10 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
         const a = findArtistById(s, eff.artistId);
         if (a) {
           a.rerecordedAbsWeek = s.date.absWeek;
-          if (eff.labelCash) s.label.cash += eff.labelCash;
+          if (eff.labelCash) {
+            if (report) { report.revenueTotal += eff.labelCash; report.divisions.label.revenue += eff.labelCash; }
+            else { s.label.cash += eff.labelCash; s.label.totalRevenue += eff.labelCash; }
+          }
         }
         break;
       }
@@ -632,14 +641,14 @@ function capPending(s: GameState): void {
 }
 
 /** 结算一个待决事件的选择（玩家或自动），返回结果文本 */
-export function resolveEventChoice(s: GameState, eventId: string, choiceId: string, auto = false, autoByName?: string): { ok: boolean; error?: string; outcomeText?: string } {
+export function resolveEventChoice(s: GameState, eventId: string, choiceId: string, auto = false, autoByName?: string, report?: FinanceReport): { ok: boolean; error?: string; outcomeText?: string } {
   const idx = s.pendingEvents.findIndex((e) => e.id === eventId);
   if (idx < 0) return { ok: false, error: '事件不存在或已处理' };
   const ev = s.pendingEvents[idx];
   const choice = ev.choices.find((c) => c.id === choiceId);
   if (!choice) return { ok: false, error: '无效选项' };
   s.pendingEvents.splice(idx, 1);
-  applyEffects(s, choice.effects, choice.outcomeText);
+  applyEffects(s, choice.effects, choice.outcomeText, report);
   // 入狱等特殊 payload
   const payload = (choice as unknown as { payload?: { jail?: number } }).payload;
   if (payload?.jail) {
@@ -662,26 +671,27 @@ export function resolveEventChoice(s: GameState, eventId: string, choiceId: stri
 }
 
 /** 每周自动处理：属于已授权部门的“安全类”事件由主管代劳；其余留给老板拍板 */
-export function autoResolveEvents(s: GameState): void {
+export function autoResolveEvents(s: GameState, report?: FinanceReport): void {
   const keep: PendingEvent[] = [];
   for (const ev of s.pendingEvents) {
     if (ev.autoRole && ev.autoChoiceId) {
       const st = s.staff.find((x) => x.role === ev.autoRole && x.enabled);
       const flagOk = roleEnabled(s, ev.autoRole);
-      // 需要花钱的选项：确保现金充足再自动执行（否则留给老板）
+      // 需要花钱的选项：确保现金充足再自动执行（否则留给老板）；r47：把当周已入账的报表收支一并计入可用现金
       const choice = ev.choices.find((c) => c.id === ev.autoChoiceId);
       const cashCost = choice ? choice.effects.reduce((t, e) => t + (e.kind === 'cash' && e.amount < 0 ? -e.amount : 0), 0) : 0;
-      const allowSpend = flagOk && s.label.cash > cashCost * 3 + 5000 * dollarScale(s.date.year);
+      const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+      const allowSpend = flagOk && availCash > cashCost * 3 + 5000 * dollarScale(s.date.year);
       const addr = (s.automation as unknown as Record<string, boolean>)[`${ev.autoRole}AutoResolve` as never];
       void addr;
       if (st && flagOk) {
         if (ev.autoRole === 'manager' && s.automation.managerEnabled) {
           if (cashCost <= 0 || allowSpend) {
-            resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name);
+            resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name, report);
             continue;
           }
         } else if (ev.autoRole === 'booking' && s.automation.bookingEnabled) {
-          resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name);
+          resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name, report);
           continue;
         }
       }

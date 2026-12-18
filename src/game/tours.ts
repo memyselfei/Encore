@@ -542,7 +542,6 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     report.tourRevenue = (report.tourRevenue ?? 0) + companyRevenue;
     report.costTotal += cost; report.otherCosts += cost; report.divisions.management.costs += cost;
     if (sponsorAmt > 0) { report.sponsorRevenue += sponsorAmt; report.revenueTotal += sponsorAmt; report.divisions.management.revenue += sponsorAmt; tour.companyRevenue += sponsorAmt; tour.companyProfit += sponsorAmt; }
-    s.label.cash += 0; // 现金在 sim 的总账中统一结算
     artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRevenue;
 
     tour.totalAttendance += attendance;
@@ -593,8 +592,10 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
         news(s, `😱 ${artist.name}「${tour.name}」假唱被抓包！`, 'drama', `现场观众拍到 ${artist.name} 全程对口型，视频疯传登上热搜。公众口碑 -3.2、粉圈口碑 -2.2，实时巡演口碑重创。`, 'player', '😱');
         if (tour.sponsor) {
           const claim = Math.round(tour.sponsor.upfront * 0.5);
-          s.label.cash -= claim; tour.totalCost += claim; tour.companyProfit -= claim;
-          news(s, `🚫 赞助商「${tour.sponsor.name}」因假唱风波撤资并索赔`, 'bad', `假唱丑闻违反代言条款，赞助商宣布立即终止「${tour.name}」的赞助合约，并索赔 $${claim.toLocaleString()}（已从公司账户扣除）。`, 'player', '🚫');
+          // r47：赞助商索赔记入当周财报其他费用 / 管理事业部（周终统一结算现金）
+          report.otherCosts += claim; report.costTotal += claim; report.divisions.management.costs += claim;
+          tour.totalCost += claim; tour.companyProfit -= claim;
+          news(s, `🚫 赞助商「${tour.sponsor.name}」因假唱风波撤资并索赔`, 'bad', `假唱丑闻违反代言条款，赞助商宣布立即终止「${tour.name}」的赞助合约，并索赔 $${claim.toLocaleString()}（已计入本周财务结算）。`, 'player', '🚫');
           tour.sponsor = null;
         }
       } else if (inc === 'slack_viral') {

@@ -104,7 +104,7 @@ export interface RivalLabelSummary {
   artistWeek: Record<string, { pos: number; kind: 'single' | 'album' }>;
 }
 
-/** r46 性能：65 家公司卡片列表只构建轻量摘要（一次分组遍历，不逐家扫描历史总榜/周榜）；
+/** r46 性能：全部对手公司卡片列表只构建轻量摘要（一次分组遍历，不逐家扫描历史总榜/周榜）；
  *  完整档案（含历史总榜与逐艺人映射）只在玩家选中某家公司时用 computeRivalLabelDetail 计算 */
 export function computeRivalLabelSummaries(s: GameState, standings?: LabelStanding[]): RivalLabelSummary[] {
   const labels = s.rivals?.labels ?? [];
@@ -152,7 +152,7 @@ export function computeRivalLabelSummaries(s: GameState, standings?: LabelStandi
 }
 
 /** 单个对手公司的完整档案：阵容、在宣/近期作品、本周上榜、历史总榜、曲风构成
- *  r46：可传入已算好的 standings 避免批量查看 65 家公司时重复计算行业榜 */
+ *  r46：可传入已算好的 standings 避免批量查看所有公司时重复计算行业榜 */
 export function computeRivalLabelDetail(s: GameState, labelId: string, standings?: LabelStanding[]): RivalLabelDetail | null {
   const label = (s.rivals?.labels ?? []).find((l) => l.id === labelId);
   if (!label) return null;

@@ -60,7 +60,7 @@ export function merchUnitCost(s: GameState, product: MerchProductDef): number {
   return Math.max(0.5, product.cost2020 * clamp(dollarScale(s.date.year) / (s.date.year >= 2000 ? 1.05 : 1), 0.35, 1.6));
 }
 
-export function createMerchLine(s: GameState, params: { artistId: string; productId: string; price: number; stock: number; limited: boolean; name?: string }): { ok: boolean; error?: string; line?: MerchLine } {
+export function createMerchLine(s: GameState, params: { artistId: string; productId: string; price: number; stock: number; limited: boolean; name?: string }, report?: FinanceReport): { ok: boolean; error?: string; line?: MerchLine } {
   const artist = s.artists.find((a) => a.id === params.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   const product = MERCH_MAP[params.productId];
@@ -70,9 +70,11 @@ export function createMerchLine(s: GameState, params: { artistId: string; produc
   const stock = clamp(Math.round(params.stock), 100, 500000);
   const unitCost = merchUnitCost(s, product);
   const upfront = Math.round(stock * unitCost);
-  if (s.label.cash < upfront) return { ok: false, error: `现金不足：备货 ${stock.toLocaleString()} 件需预付生产成本 $${upfront.toLocaleString()}` };
-  s.label.cash -= upfront;
-  s.label.totalCosts += upfront;
+  // r47：周推进中的自动周边上新记入当周财报（制造/备货成本）；玩家手动上新（无 report）仍立即扣款
+  const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+  if (availCash < upfront) return { ok: false, error: `现金不足：备货 ${stock.toLocaleString()} 件需预付生产成本 $${upfront.toLocaleString()}` };
+  if (report) { report.manufacturing += upfront; report.costTotal += upfront; report.divisions.label.costs += upfront; }
+  else { s.label.cash -= upfront; s.label.totalCosts += upfront; }
   const price = Math.max(1, params.price);
   const weeksTotal = params.limited ? 6 : 10;
   const line: MerchLine = {
@@ -89,7 +91,7 @@ export function createMerchLine(s: GameState, params: { artistId: string; produc
 
 /** 巡演与周边总监：自动周边运营——为开启自动方针的全约 / 经纪约艺人定期上新畅销周边（按死忠盘估算备货，避免压货）
  *  没有巡演与周边总监在岗（且未开启托管）时不自动上新，由老板亲自在「巡演与周边」页手动上架。 */
-export function autoMerchPass(s: GameState, rng: Rng): void {
+export function autoMerchPass(s: GameState, rng: Rng, report?: FinanceReport): void {
   if (!roleEnabled(s, 'live')) return;
   const staff = roleStaff(s, 'live');
   const skill = staff?.skill ?? 1;
@@ -116,8 +118,9 @@ export function autoMerchPass(s: GameState, rng: Rng): void {
     const sixWeek = weekly * (touring ? 1.85 : 1) * (1 + (skill - 1) * 0.04) * 4.9;
     const stock = clamp(Math.round(Math.max(200, Math.min(sixWeek * 0.9, diehard * 0.08 + 300)) / 50) * 50, 100, 60000);
     const upfront = Math.round(stock * merchUnitCost(s, picked));
-    if (s.label.cash < upfront + 6000) continue;
-    const res = createMerchLine(s, { artistId: artist.id, productId: picked.id, price, stock, limited: false });
+    const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+    if (availCash < upfront + 6000) continue;
+    const res = createMerchLine(s, { artistId: artist.id, productId: picked.id, price, stock, limited: false }, report);
     if (res.ok) {
       artist.cooldowns = { ...(artist.cooldowns ?? {}), autoMerchAbs: s.date.absWeek };
       if (staff) news(s, `🛍️ 巡演与周边总监 ${staff.name} 为 ${artist.name} 安排周边上新：《${res.line?.name ?? picked.name}》`, 'info', `按当前死忠盘与${touring ? '巡演热度' : '近期人气'}预估约 6 周销量，备货 ${stock.toLocaleString()} 件、定价 $${price}（建议价）；每星周边销量 +4%，滞销积压风险由总监按保守备货控制。`, 'staff', picked.icon);
@@ -226,15 +229,16 @@ export function generateSyncOffers(s: GameState, rng: Rng): void {
   s.syncOffers.push(offer);
 }
 
-export function applySyncOffer(s: GameState, offerId: string, auto = false): { ok: boolean; error?: string; message?: string } {
+export function applySyncOffer(s: GameState, offerId: string, auto = false, report?: FinanceReport): { ok: boolean; error?: string; message?: string } {
   const idx = s.syncOffers.findIndex((o) => o.id === offerId);
   if (idx < 0) return { ok: false, error: '该邀约已失效' };
   const offer = s.syncOffers[idx];
   s.syncOffers.splice(idx, 1);
   const rel = findReleaseById(s, offer.releaseId);
   const artist = findArtistById(s, offer.artistId);
-  s.label.cash += offer.fee;
-  s.label.totalRevenue += offer.fee;
+  // r47：周推进中自动接洽的同步许可授权费记入当周财报（其他收入 / 管理事业部）；玩家手动接受（无 report）仍立即入账
+  if (report) { report.revenueTotal += offer.fee; report.divisions.management.revenue += offer.fee; }
+  else { s.label.cash += offer.fee; s.label.totalRevenue += offer.fee; }
   if (artist) {
     artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + offer.fee;
     artist.happiness = clamp(artist.happiness + 3, 0, 100);

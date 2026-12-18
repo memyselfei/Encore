@@ -32,7 +32,7 @@ export function GameModals() {
     case 'era': return <EraPlanModal projectId={modal.projectId} onClose={closeModal} />;
     case 'releaseWizard': return <ReleaseWizardModal projectId={modal.projectId} kind={modal.kind} trackId={modal.trackId} onClose={closeModal} />;
     case 'releaseDetail': return <ReleaseDetailModal releaseId={modal.releaseId} onClose={closeModal} />;
-    case 'edition': return <EditionModal originalReleaseId={modal.originalReleaseId} onClose={() => { if (confirmCloseEditions()) closeModal(); else closeModal(); }} />;
+    case 'edition': return <EditionModal originalReleaseId={modal.originalReleaseId} onClose={closeModal} />;
     case 'compilation': return <CompilationModal kind={modal.kind} artistId={modal.artistId} onClose={closeModal} />;
     case 'help': return <HelpModal onClose={closeModal} section={modal.section} />;
     case 'saves': return <SavesModal onClose={closeModal} />;
@@ -41,7 +41,6 @@ export function GameModals() {
     default: return null;
   }
 }
-function confirmCloseEditions() { return true; }
 
 /* ============================ 谈判签约 ============================ */
 

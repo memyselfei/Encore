@@ -249,7 +249,7 @@ function autoTourPass(s: GameState, rng: Rng): void {
 /** 在每周推进时执行回归企划排期：专辑发行日、单曲打单时间表、重点宣传节点、巡演启动 */
 /** 修复旧存档：已完成且已经有发行记录（专辑 releaseId / 单曲 singleReleaseId）的企划统一标记为 released，避免一直卡在「待发行」 */
 export function healStuckProjects(s: GameState): void {
-  // r46：旧存档（8 家老厂牌时代）一次性迁移为 65 家梯队竞争公司世界；新存档/已迁移存档无操作
+  // r46：旧存档（8 家老厂牌时代）一次性迁移为随机数量的梯队竞争公司世界；新存档/已迁移存档无操作
   try { ensureRivalsUpgraded(s); } catch { /* 迁移失败不阻塞读档，推进周时 refreshRivals 会再次尝试 */ }
   for (const p of s.projects) {
     if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
@@ -309,7 +309,7 @@ export function healStuckProjects(s: GameState): void {
   }
 }
 
-export function executeEraPlans(s: GameState, rng: Rng): void {
+export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport): void {
   const { absWeek, year } = s.date;
   // r40 修复：此前关闭开关是空块（eraAutoMode=false 仍会自动发行/扣费），现在真正停用回归企划执行器
   if (s.automation.eraAutoMode === false) return;
@@ -375,7 +375,7 @@ export function executeEraPlans(s: GameState, rng: Rng): void {
         if (!targetRel && allowed.includes('album') && project.releaseId) targetRel = findReleaseById(s, project.releaseId);
       }
       if (!targetRel) { spc.targetAbsWeek = absWeek + 1; spc.resultNote = '等待对应的单曲/专辑上线，自动顺延'; continue; }
-      const res = applySpecial(s, targetRel.id, spc.specialId, { auto: true });
+      const res = applySpecial(s, targetRel.id, spc.specialId, { auto: true, report });
       if (res.ok) { spc.done = true; spc.resultNote = res.message; }
       else if ((res.error ?? '').includes('冷却') || (res.error ?? '').includes('现金') || (res.error ?? '').includes('不足')) { spc.targetAbsWeek = absWeek + 1; spc.resultNote = res.error; }
       else { spc.failed = true; spc.resultNote = res.error; }
@@ -593,11 +593,13 @@ function autoPromoPass(s: GameState, ctx: WeekCtx): void {
   }
 }
 
-function autoProducePass(s: GameState, rng: Rng): void {
+function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
   if (!roleEnabled(s, 'production')) return;
   const prodStaff = roleStaff(s, 'production');
   const skill = prodStaff?.skill ?? 2;
   const scale = dollarScale(s.date.year);
+  // r47：本周已记入财报但尚未在周终结算的支出/收入也要计入可用现金，避免自动立项透支
+  const availCash = () => s.label.cash + report.revenueTotal - report.costTotal;
   for (const artist of s.artists) {
     if (!artist.autoProduce || artist.policy === 'manual' || artist.policy === 'recover') continue;
     if (artist.contract.type === 'management' || artist.rehab || artist.tourId) continue;
@@ -630,13 +632,13 @@ function autoProducePass(s: GameState, rng: Rng): void {
     for (const p of s.producers) {
       const match = p.genres.includes(genre) ? 1.35 : (artist.secondaryGenre && p.genres.includes(artist.secondaryGenre)) ? 1.1 : 0.55;
       for (const studioTier of [0, 1]) {
-        if (studioTier === 1 && (skill < 3 || s.label.cash < 320000 * scale)) continue;
+        if (studioTier === 1 && (skill < 3 || availCash() < 320000 * scale)) continue;
         const weekly = Math.round(4400 * STUDIO_TIERS[studioTier].costMult * (type === 'single' ? 0.32 : type === 'ep' ? 0.6 : 1) * (0.86 + p.skill * 0.055) * scale / 50) * 50;
         const upfront = computeUpfrontCost(s, p, type, false);
         const total = upfront + weekly * weeks;
         if (total > managerBudget) continue; // 超出经理人的企划预算：不选
         const runway = cashFloor + upfront + weekly * weeks * 2;
-        if (s.label.cash < runway) continue;
+        if (availCash() < runway) continue;
         // 在预算内兼顾流派契合、制作人星级、录音棚加成与性价比（花掉预算比例越高略扣分，鼓励精打细算）
         const score = p.skill * match * 10 + (studioTier === 1 ? 1.6 : 0) - (total / Math.max(1, managerBudget)) * 2.4;
         cands.push({ producer: p, studioTier, weekly, upfront, total, score });
@@ -648,7 +650,7 @@ function autoProducePass(s: GameState, rng: Rng): void {
     const res = createProject(s, rng, {
       artistId: artist.id, type, genre, theme: theme.name, producerId: pick.producer.id, studioTier: pick.studioTier, ghostWriter: false, approach,
       trackCount: type === 'single' ? 1 : defaultTrackCount(type, rng), autoRelease: true,
-    });
+    }, report);
     if (res.ok && res.project) {
       const p = res.project;
       news(s, `🎚️ ${prodStaff?.name ?? '规划经理人'} 为 ${artist.name} 启动新企划《${p.title}》`, 'info', `${prodStaff?.name ?? '制作主管'} 精打细算：在每张企划预算 $${managerBudget.toLocaleString()} 内，为 ${artist.name} 挑选了制作人 ${pick.producer.name}（${pick.producer.title}，${starsText(pick.producer.skill)}）、${STUDIO_TIERS[pick.studioTier].name}与「${theme.name}」主题，本张预计总成本约 $${pick.total.toLocaleString()}（占预算 ${Math.round((pick.total / Math.max(1, managerBudget)) * 100)}%），${p.weeksTotal} 周后完成并自动发行。`, 'staff', '🎚️');
@@ -759,9 +761,11 @@ function autoReleasePass(s: GameState, rng: Rng): void {
 
 /* ------------------------------- 合约到期 / 续约 ------------------------------- */
 
-function autoRenewOrPrompt(s: GameState, rng: Rng): void {
+function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void {
   const absWeek = s.date.absWeek;
   const scale = dollarScale(s.date.year);
+  // r47：自动续约预付金记入当周财报（艺人版税/预付 / 唱片事业部），周终统一结算现金
+  const availCash = () => s.label.cash + report.revenueTotal - report.costTotal;
   for (const artist of [...s.artists]) {
     const remain = artist.contract.endAbsWeek - absWeek;
     if (remain > 10) continue;
@@ -778,11 +782,10 @@ function autoRenewOrPrompt(s: GameState, rng: Rng): void {
     const agent = agentOf(s, artist);
     const staff = agent ?? roleStaff(s, 'manager') ?? roleStaff(s, 'head');
     // 自动续约：经纪 enabled + autoRenew + 艺人愿意留 + 现金充足
-    if (s.automation.autoRenew && managerOn && artist.happiness >= 34 && artist.loyalty >= 32 && s.label.cash > terms.advance * 1.6 + 6 * scale * Math.max(1, s.staff.reduce((t, x) => t + x.salary, 0))) {
-      s.label.cash -= terms.advance; s.label.totalCosts += terms.advance;
+    if (s.automation.autoRenew && managerOn && artist.happiness >= 34 && artist.loyalty >= 32 && availCash() > terms.advance * 1.6 + 6 * scale * Math.max(1, s.staff.reduce((t, x) => t + x.salary, 0))) {
+      if (terms.advance > 0) { report.royalties += terms.advance; report.costTotal += terms.advance; report.divisions.label.costs += terms.advance; }
       artist.contract.advance += terms.advance; artist.contract.royalty = terms.royalty; artist.contract.publishingShare = terms.publishingShare; artist.contract.bookingShare = terms.bookingShare;
       artist.contract.endAbsWeek = absWeek + terms.years * 52; artist.contract.recouped = 0; artist.contract.startYear = s.date.year; artist.contract.type = terms.type;
-      artist.contract.totalPaid += 0; artist.contract.totalEarned += 0;
       artist.loyalty = clamp(artist.loyalty + 8, 0, 100); artist.happiness = clamp(artist.happiness + 6, 0, 100);
       news(s, `📝 【自动续约】${artist.name} 与公司续签 ${terms.years} 年`, 'good', `${staff?.name ?? '经纪人'} 按自动续约授权与 ${artist.name} 完成续约：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.type === 'full360' ? `，词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%，商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : ''}。`, 'staff', '📝');
       continue;
@@ -944,7 +947,7 @@ export function advanceWeek(state: GameState): GameState {
   let __t = profStart();
 
   // 1) 回归企划执行器（排期到周自动发单/发专/执行宣传节点/启动巡演）
-  executeEraPlans(s, rng);
+  executeEraPlans(s, rng, report);
   // 1b) 独立日本连发企划执行器（日本企划页排期的单曲/专辑/现场/混音多弹连发）
   executeJapanPlans(s, rng);
   processUnits(s);
@@ -956,17 +959,17 @@ export function advanceWeek(state: GameState): GameState {
     for (const o of offers) {
       const artist = s.artists.find((a) => a.id === o.artistId);
       const minFee = Math.round(6000 * dollarScale(year) / 12);
-      if (o.fee >= minFee && (!artist || !(artist.prefs?.artistic && artist.prefs.artistic > 72))) applySyncOffer(s, o.id, true);
+      if (o.fee >= minFee && (!artist || !(artist.prefs?.artistic && artist.prefs.artistic > 72))) applySyncOffer(s, o.id, true, report);
     }
   }
   generateSyncOffers(s, rng);
   generateBookingOffers(s, rng);
   autoAcceptBookings(s);
-  autoRenewOrPrompt(s, rng);
+  autoRenewOrPrompt(s, rng, report);
   autoReleasePass(s, rng);
-  autoProducePass(s, rng);
+  autoProducePass(s, rng, report);
   autoTourPass(s, rng);
-  autoMerchPass(s, rng);
+  autoMerchPass(s, rng, report);
   autoPromoPass(s, ctx);
 
   // 3) 生成广播电台收购邀约（如到期）
@@ -1024,7 +1027,7 @@ export function advanceWeek(state: GameState): GameState {
         assignment = chooseAutoAssignment(s, artist, rng);
         artist.assignment = assignment;
       }
-      applyAssignment(s, artist, assignment, rng);
+      applyAssignment(s, artist, assignment, rng, report);
       // 经纪人技能：降低压力、提高成长（若有专属经纪人）
       const agent = agentOf(s, artist);
       if (agent && agent.enabled) {
@@ -1183,8 +1186,8 @@ export function advanceWeek(state: GameState): GameState {
     if (!r.soldCatalog && ((r.usRadio?.plan && r.usRadio.plan.bookedWeekAbs >= absWeek) || (r.usRadio?.promotedUntilAbs ?? 0) >= absWeek)) return true;
     return false;
   };
-  // r45：先清理无法结算的孤儿拍台预约（预约后艺人离队/被解约）并退款，避免已付拍台费打水漂
-  refundOrphanRadioPlans(s);
+  // r45：先清理无法结算的孤儿拍台预约（预约后艺人离队/被解约）并退款，避免已付拍台费打水漂（r47：退款冲减当周宣传成本，随财报统一结算）
+  refundOrphanRadioPlans(s, report);
   const dueReleases = s.releases.filter(isActiveRelease);
   dueReleases.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'single' ? -1 : 1));
   for (const rel of dueReleases) {
@@ -1209,9 +1212,9 @@ export function advanceWeek(state: GameState): GameState {
   processDiscounts(s);
   processRenpatsu(s);
   processChartTools(s);
-  processPressing(s, rng);
-  processIdolShow(s, rng);
-  processManufacturing(s, rng);
+  processPressing(s, rng, report);
+  processIdolShow(s, rng, report);
+  processManufacturing(s, rng, report);
   processAcquisitions(s, rng);
   updateCycles(s);
   postChartReinventionCheck(s);
@@ -1223,7 +1226,8 @@ export function advanceWeek(state: GameState): GameState {
   const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
   const rent = rentFor(s);
   const branchOverhead = Object.values(s.regionOps ?? {}).filter((o) => o.mode === 'branch').reduce((t, o) => t + regionBranchWeeklyCost(s.date.year), 0);
-  report.salaries += salaries; report.rent += rent; report.costTotal += salaries + rent + branchOverhead;
+  // r47：海外分公司固定开销此前只计入 costTotal 未计入任何成本细项，导致详细财报成本分项之和对不上总成本；现归入其他费用
+  report.salaries += salaries; report.rent += rent; report.otherCosts += branchOverhead; report.costTotal += salaries + rent + branchOverhead;
   for (const st of s.staff) {
     const div = st.role === 'manager' || st.role === 'booking' ? 'management' : st.role === 'finance' || st.role === 'head' ? 'corporate' : 'label';
     report.divisions[div].costs += st.salary;
@@ -1238,24 +1242,45 @@ export function advanceWeek(state: GameState): GameState {
   // 并购继承的曲库/版权净收入（含 12 周整合期爬坡与整合顾问费）
   const acqCatalog = effectiveAcquiredIncome(s);
   if (acqCatalog > 0) { report.salesRevenue += acqCatalog; report.revenueTotal += acqCatalog; report.divisions.label.revenue += acqCatalog; report.catalogIncome = (report.catalogIncome ?? 0) + acqCatalog; }
-  // 现金与利息（报告净额 = 收入 - 成本；本项目内所有现金收支均通过 report 反映）
-  let cashBeforeFinance = s.label.cash + (report.revenueTotal - report.costTotal);
+  // 现金与利息（报告净额 = 收入 - 成本；r47：本周所有收支统一走 report，周终一次结算现金）
+  // 防御：若仍有未走报表的直接现金变动，归入其他收支（正常应为 0），保证现金不丢、报表与现金恒等
+  const cashDrift = s.label.cash - report.cashStart;
+  if (Number.isFinite(cashDrift) && Math.abs(cashDrift) > 0.5) {
+    if (cashDrift > 0) { report.revenueTotal += cashDrift; report.divisions.corporate.revenue += cashDrift; }
+    else { report.otherCosts += -cashDrift; report.costTotal += -cashDrift; report.divisions.corporate.costs += -cashDrift; }
+  }
+  // r47：难度修正（轻松 收入 +12% / 成本 -6%；硬核 收入 -8% / 成本 +8%）此前只改了总收入、成本系数完全没生效；
+  // 现在统一在结算前按比例缩放全部收入/成本细项、总额、事业部与单品明细，保证详细财报各分项之和仍对平总账
+  const diffMod = DIFFICULTY_DEFS[s.difficulty] ?? DIFFICULTY_DEFS.normal;
+  const revMult = diffMod.revMult ?? 1;
+  const costMult = diffMod.costMult ?? 1;
+  if (revMult !== 1) {
+    for (const k of ['salesRevenue', 'streamingRevenue', 'bookingRevenue', 'radioAdRevenue', 'sponsorRevenue', 'merchRevenue', 'tourRevenue', 'bookingFeeRevenue', 'catalogIncome'] as const) {
+      if (typeof report[k] === 'number') report[k] = (report[k] as number) * revMult;
+    }
+    report.revenueTotal *= revMult;
+    for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].revenue *= revMult;
+  }
+  if (costMult !== 1) {
+    for (const k of ['manufacturing', 'royalties', 'promotion', 'production', 'salaries', 'rent', 'otherCosts'] as const) report[k] *= costMult;
+    report.costTotal *= costMult;
+    for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].costs *= costMult;
+  }
+  if (revMult !== 1 || costMult !== 1) {
+    for (const br of report.byRelease) {
+      br.revenue *= revMult; br.manufacturing *= costMult; br.royalties *= costMult; br.promo *= costMult;
+      br.profit = br.revenue - br.manufacturing - br.royalties - br.promo;
+    }
+  }
+  let cashBeforeFinance = report.cashStart + (report.revenueTotal - report.costTotal);
   if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -250001 * scale;
   if (cashBeforeFinance < 0) {
     const interest = Math.min(Math.round(-cashBeforeFinance * 0.015), Math.round(2500 * scale));
     report.interest += interest; report.costTotal += interest; report.divisions.corporate.costs += interest;
   }
   for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].profit = report.divisions[d].revenue - report.divisions[d].costs;
-  // 难度收入修正
-  const diffRevMult = DIFFICULTY_DEFS[s.difficulty]?.revMult ?? 1;
-  if (diffRevMult !== 1 && report.revenueTotal > 0) {
-    const extra = report.revenueTotal * (diffRevMult - 1);
-    report.revenueTotal += extra; report.cashEnd = cashBeforeFinance + extra - (report.costTotal - 0) + (report.costTotal - report.costTotal);
-    void extra;
-  }
   report.net = report.revenueTotal - report.costTotal;
-  report.cashStart = s.label.cash;
-  report.cashEnd = Number.isFinite(s.label.cash + report.net) ? s.label.cash + report.net : -999999999;
+  report.cashEnd = Number.isFinite(report.cashStart + report.net) ? report.cashStart + report.net : -999999999;
   s.label.cash = report.cashEnd;
   s.label.totalRevenue += report.revenueTotal;
   s.label.totalCosts += report.costTotal;
@@ -1277,7 +1302,7 @@ export function advanceWeek(state: GameState): GameState {
   // 10) 世界修正倒计时、事件、随机事件与自动处理
   s.worldMods = s.worldMods.filter((m) => { m.weeksLeft -= 1; return m.weeksLeft > 0; });
   triggerWeeklyEvents(s, rng);
-  autoResolveEvents(s);
+  autoResolveEvents(s, report);
 
   profMark('6_events', __t); __t = profStart();
   // 11) 刷新星探市场、制作人、员工候选池
@@ -1345,7 +1370,7 @@ function chooseAutoAssignment(s: GameState, artist: Artist, rng: Rng): ArtistAss
   return r < 0.42 ? 'write' : r < 0.74 ? 'rehearse' : 'promo';
 }
 
-function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignment, rng: Rng): void {
+function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignment, rng: Rng, report?: FinanceReport): void {
   const agent = agentOf(s, artist);
   const aSkill = agent && agent.enabled ? agent.skill : 0;
   const scale = dollarScale(s.date.year);
@@ -1388,8 +1413,11 @@ function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignm
     }
     case 'vacation': {
       const cost = Math.round(520 * scale);
-      if (s.label.cash > cost * 2) {
-        s.label.cash -= cost; s.label.totalCosts += cost;
+      // r47：休养假期费用记入当周财报（其他费用 / 管理事业部），周终统一结算现金
+      const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+      if (availCash > cost * 2) {
+        if (report) { report.otherCosts += cost; report.costTotal += cost; report.divisions.management.costs += cost; }
+        else { s.label.cash -= cost; s.label.totalCosts += cost; }
         artist.energy = clamp(artist.energy + 13, 0, 100);
         artist.stress = clamp(artist.stress - 11, 0, 100);
         artist.happiness = clamp(artist.happiness + 8, 0, 100);

@@ -119,8 +119,6 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
   const def = STUNT_MAP[id];
   const artist = findArtistById(s, rel.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
-  const rng = () => s.rngState; // placeholder to keep type usage simple
-  void rng;
   // 本地轻量随机（由存档种子与周数、seq 派生）
   let seed = ((s.rngState ^ Math.imul(s.date.absWeek + 17, 2654435761) ^ Math.imul(s.seq + 7, 40503)) >>> 0) || 1;
   s.seq += 1;
@@ -153,7 +151,6 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
       rep(2, 0.5, 8);
       outcome = `公关团队为《${rel.title}》举办了多场学院试听会，在行业媒体投放“For Your Consideration”广告，并安排评委私宴。乐评人与学院成员对这张作品的好感度明显上升（本年度格莱美学院评分 +6），公众口碑与话题度同步走高。`;
       toast = `格莱美公关启动：本年度学院评分加成 +6，热度 +6、话题度 +8`;
-      outcome = outcome; // keep
       break;
     }
     case 'vma_moment': {

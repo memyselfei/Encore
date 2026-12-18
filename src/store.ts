@@ -24,12 +24,9 @@ export type ModalState =
   | { type: 'compilation'; kind: 'greatest' | 'label'; artistId?: string }
   | { type: 'negotiate'; candidateId: string }
   | { type: 'customArtist' }
-  | { type: 'tourCreate'; artistId?: string }
-  | { type: 'merchCreate'; artistId?: string }
   | { type: 'help'; section?: string }
   | { type: 'saves' }
   | { type: 'cheats' }
-  | { type: 'imprintCreate' }
   | { type: 'music'; tab?: 'ost' | 'art' }
   | null;
 

@@ -1,5 +1,5 @@
 /* 音乐制作：制作人、录音棚、制作方式、企划创建与完成（曲目生成） */
-import { Artist, GameState, GenreId, Producer, Project, ProjectApproach, ProjectType, Release, Track, VaultTrack } from './types';
+import { Artist, FinanceReport, GameState, GenreId, Producer, Project, ProjectApproach, ProjectType, Release, Track, VaultTrack } from './types';
 import { Rng, clamp, round } from './rng';
 import { dollarScale } from './eras';
 import { availableGenres, GENRE_MAP, genreAvailable, genreFit } from './genres';
@@ -441,7 +441,7 @@ export function finishOpenProject(s: GameState, rng: Rng, project: Project, arti
   return { ok: true };
 }
 
-export function createProject(s: GameState, rng: Rng, params: CreateProjectParams): { ok: boolean; error?: string; project?: Project } {
+export function createProject(s: GameState, rng: Rng, params: CreateProjectParams, report?: FinanceReport): { ok: boolean; error?: string; project?: Project } {
   const artist = s.artists.find((a) => a.id === params.artistId);
   if (!artist) return { ok: false, error: '找不到该艺人' };
   if (artist.contract.type === 'management') return { ok: false, error: '经纪约艺人没有唱片发行权，无法开启音乐企划。可先为其加签唱片约。' };
@@ -486,9 +486,11 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
     }
   }
   const upfront = computeUpfrontCost(s, producer, type, params.ghostWriter) + coProducerFee + remixAddon + djCost;
-  if (s.label.cash < upfront) return { ok: false, error: `现金不足：需要支付制作人/预付费 $${upfront.toLocaleString()}。` };
-  s.label.cash -= upfront;
-  s.label.totalCosts += upfront;
+  // r47：周推进中的自动立项把预付费记入当周财报（周终统一结算现金）；玩家手动立项（无 report）仍立即扣款
+  const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+  if (availCash < upfront) return { ok: false, error: `现金不足：需要支付制作人/预付费 $${upfront.toLocaleString()}。` };
+  if (report) { report.production += upfront; report.costTotal += upfront; report.divisions.label.costs += upfront; }
+  else { s.label.cash -= upfront; s.label.totalCosts += upfront; }
 
   const lang: NameLang = params.lang ?? (/[\u4e00-\u9fff]/.test(s.label.name) || rng.chance(0.12) ? 'zh' : 'en');
   const usedTitles = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title), ...s.projects.flatMap((p) => p.tracks.map((t) => t.title))]);

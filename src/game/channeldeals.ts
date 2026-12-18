@@ -101,5 +101,3 @@ export function channelSummary(s: GameState): string {
   const d = currentDistributor(s), p = currentPlatform(s), e = currentEcommerce(s);
   return `经销商：${d.name}（实体需求 ×${d.physicalDemand} · 抽成 ${Math.round(d.share * 100)}% · 净收入 ×${distributorNetMult(d).toFixed(2)}）｜ 平台：${p.name}（流媒体收入 ×${p.streamRevMult}）｜ 电商：${e.name}（D2C ×${e.webStoreMult}）`;
 }
-
-export function channelUpkeep(s: GameState): number { void s; return 0; }

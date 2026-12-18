@@ -26,7 +26,7 @@
 - **发行与打单**：全面首发 / 电台预热→择机上架（厚积薄发 +36%）/ 不发售商业单曲；暂停/重新上架、限量控货、同艺人竞争分流；各年代渠道投放；15 种特别企划（电视舞台、打折、Payola、DJ 招待、电台首周强推合约、Remix、网红恶搞视频、流媒体灌水、Feat+Remix、TikTok 挑战、买歌单推荐位、iTunes 包场、多版本捆绑、门票捆绑、死忠冲榜、公关炒作）；三档营销活动（格莱美公关/VMA 名场面/超级碗；晨间新闻/深夜秀/综艺/音乐节；签售/电台扫楼/校园行）；**美国单曲拍台与逐台表现（r42）**——51 家虚构真实感呼号美国电台（覆盖 34 种格式、按年代出现/消失）+ 自有电台联播台，三档拍台（区域扫台 / 重点市场拍台 / 全国电台周）与宣传主管折扣/多跑台，逐台记录加播状态、本周播放/听众/周环比/峰值/拍台次数/结果，歌曲详细页显著展示本周 Hot 100 排名与可展开的逐台具体表现。
 - **巡演与周边**：5 种规格 + 10 档舞美；现实场馆库（纽约 Madison Square Garden、伦敦 Wembley、东京巨蛋、日本武道馆、首尔 KSPO Dome、墨西哥城 Estadio Azteca、悉尼 Accor Stadium 等 200+ 场馆）随规格与地区选取；海外站、嘉宾、排练、延迟开局、预测与每周结算。周边 7 种产品，自定价格与库存，限量版加粉圈口碑。
 - **艺人与剧情**：成员五维数值与组合合成、死忠/路人两档粉丝、三口碑（公众口碑/粉圈口碑/话题度）、公众疲劳、乐坛地位动态判定（潜力新星→爆红→一线→过气/翻红→Icon/传奇）、身心状态与治疗（康复中心/心理咨询/声带手术/长假）、转型企划 8 种模板、包装露馅、赎买/挖角/续约/酒驾/绯闻/重录旧作等 20+ 事件、世界事件与史实年代事件。
-- **公司经营**：办公室 5 级、7 类岗位员工 1–5 星（经纪人最多带 3 组、主理人、商务、宣传、制作、发行、财务）、子厂牌矩阵（单一或混合流派定位 + 主理人加成）、一键托管与权责开关、事业部财务简报、8 周现金预测、曲库交易、电台集团收购、同步许可、商务通告、公司目标；三档难度与沙盒模式。
+- **公司经营**：办公室 5 级、7 类岗位员工 1–5 星（经纪人最多带 3 组、主理人、商务、宣传、制作、发行、财务）、子厂牌矩阵（单一或混合流派定位 + 主理人加成）、一键托管与权责开关、事业部财务简报、8 周现金预测、曲库交易、电台集团收购、同步许可、商务通告、公司目标；三档难度与沙盒模式（r47：难度修正全面生效——收入/成本按难度系数在结算前整体缩放并保持详细财报分项对平，对手强度系数 轻松 0.88 / 标准 1.00 / 硬核 1.10 / 沙盒 0.95 计入对手点数基准）。
 - **竞争公司与对手 AI（r46 重做）**：行业由**每局随机数量与随机名单的梯队化对手公司**组成——从 76 家种子公司库抽取 👑 巨无霸 4–6 家、🏢 大型公司 8–12 家、🏙️ 中等地区公司 17–23 家、🌱 初创公司 27–33 家（合计约 56–74 家，平均 65 家），各有档位、地区、声望基准、专属艺人阵容与发片份额（36%/28%/24%/12%）。对手 AI 监控你的行业统治力（榜分份额、Top 10 占比、双榜冠军），你越垄断对手整体竞争力越高（最高 +32%），并由巨无霸对位你的热门曲风发动「⚔️ 巨头反击」王牌新作；小公司也可能「🌟 天降紫微星」签下世代级天才新人一夜翻身。支持档位筛选/份额统计、公司档案/艺人档案与整包并购（被并购公司退出市场），旧存档首次读档自动迁移到随机梯队世界。详见 `docs/RIVAL_AI_R46.md`。
 
 ## 开发与构建
@@ -151,10 +151,28 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.46.0 (46)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r46 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.47.0 (47)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r46 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`xcode-27` 运行器，Node 24 + Xcode 27 满足 Capacitor 9）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或继续用 PWA 版。
+
+## 2026-12-18 r47：自查加固——全并购边界修复 + 周报财务恒等（统一账本）+ 难度修正落地 + 幽灵功能清理
+
+> 完整审计报告见 `docs/AUDIT_R47.md`。本轮不新增玩法，只做「自我优化」：检查功能互相牵制、幽灵功能与真实 Bug，修复后补回归测试。
+
+- **修复全并购软锁（`rivals.ts`、`Rivals.tsx`）**：把对手公司全部并购后 `rivals.labels` 为空，下一次推进周 `makeRivalRelease → pickLabelForRelease` 抛出 `rivals.labels is empty` 导致存档卡死。现在 `refreshRivals` 检测到 0 家对手时清空残留对手作品、军备压力按信号 0 自然回落并跳过新作/节日曲/反击；竞争公司页显示「你已并购全部对手公司」行业格局说明，不再出现「先问问这 0 家答不答应」。回归覆盖：收购 68 家后连续推进 6 周无异常、行业榜只剩玩家、摘要为空、dominance 0.8 衰减。
+- **修复周报财务失真（系统性，`sim.ts`、`projects.ts`、`extras.ts`、`companyplus.ts`、`pressing.ts`、`tours.ts`、`events.ts`、`specials.ts`、`radiopromo.ts`、`releases.ts`）**：自查实测修复前 3 年（156 周）自动托管有 **148 周**「实际现金变动 ≠ 周报净额」、累计 2,175 万美元成本与 37.8 万美元收入未入账、`cashStart` 被覆盖成周中余额。根因是自动续约预付、休假费用、自动立项预付、自动周边备货、自动同步许可授权费、自动补货开机费、偶像选秀周成本、制造事件加急/返利、巡演赞助索赔、事件自动结算现金、回归企划自动特别企划费用/罚款、拍台孤儿退款共 12 类收支在周内**直接改 `label.cash` 而不写 report**；海外分公司固定开销也只进总成本不进细项。现在这些函数统一接受可选 `report`：周推进内调用记入对应收入/成本细项 + 总额 + 事业部，不直接改现金；玩家周外手动操作（不传 report）完全保持原行为。周末以 report 单一账本结算：`cashEnd = cashStart + net`、`s.label.cash = cashEnd`、`totalRevenue/totalCosts` 由报表统一累加，并保留「未走报表现金变动归入其他收支」的兜底；周内可用现金判断统一改用 `现金 + report收入 − report成本`。修复后 156 周逐周 0 偏差、70 周自动托管（含偶像选秀/周边/自动立项/拍台退款单测/事件入账单测）财务恒等 0 偏差，详细财报分项与事业部合计全部对平。
+- **难度修正真正落地（`sim.ts`、`rivals.ts`）**：`DIFFICULTY_DEFS` 的 `costMult` 与 `rivalMult` 此前从未被读取（轻松「成本 -6%、对手温和」、硬核「成本 +8%、对手更强势」是幽灵描述），`revMult` 只改总收入还落进「其他收入」。现改为结算前统一缩放收入 9 个细项/成本 7 个经营细项（不含利息）+ 总额 + 三事业部 + `byRelease` 单人明细（利息按缩放后现金计），`rivalMult`（轻松 0.88 / 标准 1.00 / 硬核 1.10 / 沙盒 0.95）乘入对手点数基准 `refScaleAi`。实测：轻松成本 ×0.94 / 硬核 ×1.08；收入 ×1.12 / ×0.92 且作用于细项；对手作品点数比精确 0.88 / 1.10；缩放后详细财报仍对平。
+- **幽灵功能 / 死代码清理**：删除从未被引用的 `src/ui/RenpatsuPanel.tsx`（连发旧面板，日本页已内联）；删除 `ModalState` 中从未打开的 `tourCreate / merchCreate / imprintCreate` 三个弹窗类型；删除 `modals.tsx` 恒真空判断 `confirmCloseEditions`、`actions.ts` 无人调用的 `simulateMarketPlay`、`channeldeals.ts` 恒 0 stub `channelUpkeep`；清理多处空操作与死表达式（`charts.ts` 的 `row.pos === 78` 自赋值与 `no1Singles += 0`、`stunts.ts` 占位 rng 与 `outcome = outcome`、`sim.ts` 的 `totalPaid += 0` 与 `report.cashEnd` 死表达式、`tours.ts` 的 `cash += 0`、`rivals.ts` 节日经典无效赋值、`acquisition.ts` 未用变量）；`rivals.ts` 专辑噪声笔误 `rng.range(0.9, 609/540)` 统一为 `rng.range(0.9, 1.1)`；过时「65 家固定」注释更新为随机区间说明。
+- **小修**：王牌反击选公司逻辑与注释对齐（无对口巨无霸时优先对口大型公司，再退回全部巨无霸/大型）；收购目标图标统一使用档位图标 👑/🏢/🏙️/🌱。
+- **文档纠错**：紫微星频率实测约 3–5 位/年（70 周 5 位 / 180 周 16 位），更正 R46 文档「平均每年 1–2 位」的说法；概率参数（初创 2.4% / 中等地区 1.0%）不变。
+- **新增 `scripts/r47test.ts`：11 项断言全过**（全并购边界 ×2、难度成本/收入/对平/对手系数 ×4、70 周自动托管财务恒等 ×2、长跑对手多样性 ×1、事件收支 ×1、拍台孤儿退款 ×1）。
+- **验证**：`tsc --noEmit` 通过；`r46test` 30 项、`rivaltest` 82 项、`r30test` 12 项、`r36test` 17 项、`r37test` 30 项、`r38test` 11 项、`r39test` 7 项、`r40test` 35 项、`r41test` 34 项、`r42test` 221 项、`featuretest` 28、`japantest` 21、`clubtest` 25、`realismtest` 16、`palatetest` 83、`r18test` 55、`r29test` 43、`r31test` 10、`unittest` 8、`status_test` 7、`stress_test`、`chartstest`/`chartstest-run`、`regiontest-run`、`quicktest`–`quicktest6`、`simtest`、`playtest`、`fintest`、`retentiontest` 全部通过。
+  - **40 年长测**（1990→2030 seed 390）：覆盖 **196/196**、异常 0、PASS；平均 `advanceWeek` **49.78ms**；状态 64.77MB（stringify 445ms）；304 发行、276 企划、12,616 历史总榜、3,177 位对手艺人、60 奖项；玩家 No.1 单曲 17 条 / 专辑 119 条；最长非节日单曲在榜 47 周。
+  - **35 年早期开局长测**（1958→1993 seed 389 partial）：覆盖 157/196、异常 0、PASS；平均 39.21ms；状态 55.04MB。
+  - **15 年一键托管长测**（1995→2010 seed 395）：98/98 自动企划完成、67 张专辑/EP、98 首单曲、68 首自动先行曲、26 轮巡演全部完成、40 条周边线售罄 240 万件、异常 0、PASS；平均 38.10ms；现金 $4,546,710,239；奖项 36。
+  - **Electron UI 巡检**：`audit-r47-ui.cjs` 遍历 12 页 + 全部标签页 + 4 弹窗：**0 控制台错误、0 死按钮（每个 button 均绑定 onClick）、0 NaN/undefined**；`audit-r46.cjs` 竞争公司专页本局随机 **65 家（5 巨无霸 / 10 大型 / 22 中等地区 / 28 初创）**，档位筛选 5/10/22/28/65 与卡片一致，榜单 20 → 展开 66 行可收起，详情/艺人弹窗正常，0 控制台错误。
+  - **打包与同步**：`release/Encore-win32-x64` ≈ 2,098.0 MB（209 文件），bundle `assets/index-Dr3-6KqD.js`（2,072,713 B）+ `assets/index-C2eH59p5.css`（68,745 B）；打包 exe 冒烟 `hasR37Bundle/hasR46Copy/hasR47Copy` 全 true；iOS 1.47.0 (47) 已同步；`public/sw.js` `encore-shell-v47`；侧栏显示 **r47**。
 
 ## 2026-12-18 r46：对手 AI 重做——随机数量梯队公司（巨无霸 4–6 / 大型 8–12 / 中等地区 17–23 / 初创 27–33）+ 军备竞赛 + 巨无霸王牌反击 + 小公司「天降紫微星」
 

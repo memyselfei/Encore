@@ -1,5 +1,5 @@
 /* 公司深化：外包代工制造与体量议价、美国偶像式选秀、并购整合/尽调辅助 */
-import type { Artist, AvatarLook, GameState, GenreId, ScoutCandidate } from './types';
+import type { Artist, AvatarLook, FinanceReport, GameState, GenreId, ScoutCandidate } from './types';
 import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
 import { GENRES, availableGenres } from './genres';
@@ -127,7 +127,7 @@ export function upgradeManufacturing(d: GameState): { ok: boolean; error?: strin
 }
 
 /** 每周制造事件（小概率）：产能波动带来额外成本或返利；制造等级与供应链总监都会降低延误风险与加急费 */
-export function processManufacturing(s: GameState, rng: Rng): void {
+export function processManufacturing(s: GameState, rng: Rng, report?: FinanceReport): void {
   const lv = mfgDef(s);
   const supply = roleStaff(s, 'supply');
   const supplySkill = supply?.skill ?? 0;
@@ -137,11 +137,14 @@ export function processManufacturing(s: GameState, rng: Rng): void {
     if (rng.chance(0.5)) {
       // 高等级长约压低保底加急费；供应链总监再按星级减免
       const extra = Math.round((900 - lv.level * 90) * scale * (1 - Math.min(0.5, supplySkill * 0.1)));
-      s.label.cash -= extra; s.label.totalCosts += extra;
+      // r47：周推进中的制造事件记入当周财报（其他费用 / 唱片事业部）；无 report 时保持直接扣款
+      if (report) { report.otherCosts += extra; report.costTotal += extra; report.divisions.label.costs += extra; }
+      else { s.label.cash -= extra; s.label.totalCosts += extra; }
       news(s, `🏭 代工厂排产延误：黑胶/CD 交期延长`, 'info', `合作代工厂${lv.level >= 3 ? '旺季爆仓' : '小厂人手紧张'}，本批实体追加加急费 $${extra.toLocaleString()}${supply ? `（供应链总监 ${supply.name} 协调后已减免）` : ''}。升级制造网络（公司与财务 → 🏭 制造与渠道 → 全球制造网络）或雇佣供应链总监可在延误发生时降低加急费。`, 'player', '🏭');
     } else {
       const rebate = Math.round((500 + lv.level * 300) * scale);
-      s.label.cash += rebate; s.label.totalRevenue += rebate;
+      if (report) { report.revenueTotal += rebate; report.divisions.label.revenue += rebate; }
+      else { s.label.cash += rebate; s.label.totalRevenue += rebate; }
       news(s, `🏭 代工厂产能空闲返利`, 'money', `合作代工厂本季产能空闲，按长约返还开机费差价 $${rebate.toLocaleString()}。`, 'player', '🏭');
     }
   }
@@ -226,13 +229,15 @@ export function startIdolShow(d: GameState, rng: Rng, budgetLevel: number): { ok
   return { ok: true, message: `第 ${st.active.season} 季选秀已启动！${contestants.length} 位选手、8 周赛程，冠军将进入星探池等你签约。` };
 }
 
-export function processIdolShow(s: GameState, rng: Rng): void {
+export function processIdolShow(s: GameState, rng: Rng, report?: FinanceReport): void {
   const st = s.idolShow;
   const show = st?.active;
   if (!st || !show) return;
   const year = s.date.year;
-  // 每周播出成本
-  s.label.cash -= show.weeklyCost; s.label.totalCosts += show.weeklyCost; show.investment += show.weeklyCost;
+  // 每周播出成本（r47：记入当周财报其他费用 / 唱片事业部；周终统一结算现金）
+  if (report) { report.otherCosts += show.weeklyCost; report.costTotal += show.weeklyCost; report.divisions.label.costs += show.weeklyCost; }
+  else { s.label.cash -= show.weeklyCost; s.label.totalCosts += show.weeklyCost; }
+  show.investment += show.weeklyCost;
   show.week += 1;
   const alive = show.contestants.filter((c) => !c.eliminated);
   // 人气滚动

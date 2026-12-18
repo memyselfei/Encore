@@ -5,8 +5,7 @@ import { dollarScale } from './eras';
 import { news } from './releases';
 import { generateStaffCandidates, staffToMember } from './staff';
 import { stateRng } from './rng';
-import { findArtistById } from './releases';
-import { rivalLabelTier, RIVAL_COMPANY_TIER_LABEL } from './rivals';
+import { rivalLabelTier, RIVAL_COMPANY_TIER_ICON, RIVAL_COMPANY_TIER_LABEL } from './rivals';
 
 export interface AcquisitionTarget {
   id: string;
@@ -108,7 +107,7 @@ export function acquisitionTargets(s: GameState): AcquisitionTarget[] {
     const arts = s.rivals.artists.filter((a) => a.labelId === lb.id).map((a) => a.name).slice(0, 5);
     const lbTier = rivalLabelTier(lb);
     out.push({
-      id, name: lb.name, kind: 'label', kindLabel: `对手厂牌 · ${RIVAL_COMPANY_TIER_LABEL[lbTier]} · 整包收购`, icon: lbTier === 3 ? '👑' : '🏢',
+      id, name: lb.name, kind: 'label', kindLabel: `对手厂牌 · ${RIVAL_COMPANY_TIER_LABEL[lbTier]} · 整包收购`, icon: RIVAL_COMPANY_TIER_ICON[lbTier],
       desc: `【${RIVAL_COMPANY_TIER_LABEL[lbTier]}${lb.region ? ` · ${lb.region}` : ''}】${lb.bio} 收购后继承其全部艺人合约、曲库母带权与词曲版权、发行与赞助合约，并将其在榜作品与厂牌从对手名单中移除。`,
       price: r2((90000 + lb.prestige * 11000 + lb.albumsWon * 16000) * scale),
       debt: r2((lb.prestige > 70 ? 30000 : 0) * scale),
@@ -188,14 +187,12 @@ export function acquireTarget(d: GameState, targetId: string): { ok: boolean; er
     // 先记下待继承的艺人，再从对手阵营移除（否则过滤后就取不到了）
     const rArts = d.rivals.artists.filter((a) => a.labelId === lid).slice(0, 3);
     d.rivals.labels = d.rivals.labels.filter((x) => x.id !== lid);
-    const artistIds = new Set(d.rivals.artists.filter((a) => a.labelId === lid).map((a) => a.id));
     d.rivals.artists = d.rivals.artists.filter((a) => a.labelId !== lid);
     d.rivals.activeSingles = d.rivals.activeSingles.filter((r) => r.labelId !== lid);
     d.rivals.activeAlbums = d.rivals.activeAlbums.filter((r) => r.labelId !== lid);
     // 继承艺人合约：对手厂牌旗下核心艺人以「并购继承」身份进入星探池（预付金 -40%）
     const tpl = d.scoutPool[0];
     if (tpl) {
-      const scaleY = dollarScale(d.date.year);
       for (const ra of rArts) {
         const clone = JSON.parse(JSON.stringify(tpl));
         clone.id = `acqinherit${d.seq++}`;
@@ -209,7 +206,6 @@ export function acquireTarget(d: GameState, targetId: string): { ok: boolean; er
       }
       if (d.scoutPool.length > 9) d.scoutPool = d.scoutPool.slice(-9);
     }
-    void artistIds;
   }
   // 继承员工入岗：从目标团队中接收 1–2 名员工（按资产类型匹配岗位），真实加入公司团队
   let inheritedStaffNames: string[] = [];

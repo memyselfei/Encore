@@ -7,7 +7,7 @@
  *   拍台次数、首次加播周、最近拍台结果；每周根据曲风口味、知名度、热度、momentum、渠道档位、DJ 余温、自有电台联动与随机波动演化。
  * - 拍台会提高下周电台 momentum，重点/全国拍台还附带 DJ 余温（djSupportWeeks）；所有数据随存档保存，旧存档懒初始化。
  */
-import type { Artist, GameState, GenreId, Release } from './types';
+import type { Artist, FinanceReport, GameState, GenreId, Release } from './types';
 import { Rng, clamp } from './rng';
 import { dollarScale } from './eras';
 import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
@@ -375,12 +375,16 @@ export function radioPromoStatus(s: GameState, rel: Release, pkgId: RadioVisitTi
   return { ok: true, ...base };
 }
 
-/** r45：退回一笔未结算的拍台预约费（现金、公司 totalCosts、作品 totalCost 一并冲回） */
-function refundRadioPlan(s: GameState, release: Release, plan: UsRadioPlan): void {
+/** r45：退回一笔未结算的拍台预约费（现金、公司 totalCosts、作品 totalCost 一并冲回）；r47：周推进中（带 report）改为冲减当周宣传成本，随财报统一结算现金 */
+function refundRadioPlan(s: GameState, release: Release, plan: UsRadioPlan, report?: FinanceReport): void {
   const refund = Number.isFinite(plan.cost) ? Math.max(0, plan.cost) : 0;
   if (refund <= 0) return;
-  s.label.cash += refund;
-  s.label.totalCosts = Math.max(0, s.label.totalCosts - refund);
+  if (report) {
+    report.promotion -= refund; report.costTotal -= refund; report.divisions.label.costs -= refund;
+  } else {
+    s.label.cash += refund;
+    s.label.totalCosts = Math.max(0, s.label.totalCosts - refund);
+  }
   release.totalCost = Math.max(0, (release.totalCost ?? 0) - refund);
 }
 
@@ -413,7 +417,7 @@ export function scheduleUsRadioVisit(d: GameState, releaseId: string, pkgId: Rad
 
 /* ------------------------------- 每周推演：拍台行程 + 逐台表现 ------------------------------- */
 
-export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; }
+export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; report?: FinanceReport; }
 export interface UsRadioWeekResult {
   log: UsRadioWeekLog;
   manualTrip?: UsRadioTrip;
@@ -482,12 +486,12 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   // 处理本周预约（过期预约原路退款并清除；若艺人被封杀则退款并取消）
   let plan = ur.plan && ur.plan.bookedWeekAbs === absWeek ? ur.plan : null;
   if (ur.plan && ur.plan.bookedWeekAbs !== absWeek) {
-    if (ur.plan.bookedWeekAbs < absWeek) { refundRadioPlan(s, release, ur.plan); ur.plan = null; } // r45：漏结算的过期预约不再吞钱
+    if (ur.plan.bookedWeekAbs < absWeek) { refundRadioPlan(s, release, ur.plan, ctx.report); ur.plan = null; } // r45：漏结算的过期预约不再吞钱
     else plan = null; // 尚未到预约周（正常不会出现未来预约）
   }
   if (plan && banned) {
     // 预约后突发封杀：退回拍台费用并取消预约
-    refundRadioPlan(s, release, plan);
+    refundRadioPlan(s, release, plan, ctx.report);
     ur.plan = null;
     plan = null;
   }
@@ -742,13 +746,13 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
 }
 
 /** r45：清理无法结算的孤儿拍台预约（艺人已离开公司/被解约，或曲库已售）并原路退款；在 advanceWeek 开始时调用 */
-export function refundOrphanRadioPlans(s: GameState): number {
+export function refundOrphanRadioPlans(s: GameState, report?: FinanceReport): number {
   let count = 0;
   for (const r of s.releases) {
     const plan = r.usRadio?.plan;
     if (!plan) continue;
     if (!r.soldCatalog && s.artists.some((a) => a.id === r.artistId)) continue;
-    refundRadioPlan(s, r, plan);
+    refundRadioPlan(s, r, plan, report);
     r.usRadio!.plan = null;
     if (r.usRadio) r.usRadio.promotedUntilAbs = 0;
     count++;

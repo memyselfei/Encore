@@ -279,7 +279,6 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       rel.lastSinglePos = row.pos;
       rel.peakSingle = rel.peakSingle == null ? row.pos : Math.min(rel.peakSingle, row.pos);
       rel.weeksOnChart += 1;
-      if (row.pos === 78) rel.peakSingle = rel.peakSingle;
       if (row.pos === 1) rel.weeksAtNo1 += 1;
       rel.chartPoints = row.points;
       rel.totalPoints += row.points;
@@ -330,7 +329,6 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
           }
         } else {
           if (firstNo1) {
-            artist.history.no1Singles += 0; // 单曲冠军计数独立
             s.records.no1Albums.unshift({ releaseId: rel.id, title: rel.title, artist: artist.name, year, week });
             if (s.records.no1Albums.length > 80) s.records.no1Albums.length = 80;
             s.records.no1AlbumsTotal = (s.records.no1AlbumsTotal ?? 0) + 1;

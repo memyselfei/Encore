@@ -1,5 +1,5 @@
 /* 特别企划（冲榜工具箱）与单曲商业发售控制：付费/免费/高风险操作统一在这里结算 */
-import { GameState, Release, SalesPlan, SpecialId } from './types';
+import { FinanceReport, GameState, Release, SalesPlan, SpecialId } from './types';
 import type { SpecialDef } from './eras';
 import { Rng, clamp, makeRng } from './rng';
 import { dollarScale, genreFitLabel, refsFor, specialAvailable, specialCost, specialStrength, SPECIAL_MAP } from './eras';
@@ -63,9 +63,11 @@ export function specialStatus(s: GameState, release: Release, spId: SpecialId): 
   return { ok: true, ...base };
 }
 
-function charge(s: GameState, amount: number): void {
-  s.label.cash -= amount;
-  s.label.totalCosts += amount;
+function charge(s: GameState, amount: number, report?: FinanceReport, cat: 'promotion' | 'otherCosts' = 'promotion'): void {
+  if (amount <= 0) return;
+  // r47：回归企划自动执行特别企划时把费用/罚款记入当周财报（宣传投放或其他费用 / 唱片事业部），周终统一结算现金
+  if (report) { report[cat] += amount; report.costTotal += amount; report.divisions.label.costs += amount; }
+  else { s.label.cash -= amount; s.label.totalCosts += amount; }
 }
 
 function hookOf(s: GameState, release: Release): number {
@@ -81,7 +83,7 @@ export interface SpecialResult {
 }
 
 /** 执行特别企划（扣钱、结算效果、写新闻） */
-export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, opts: { silent?: boolean; auto?: boolean } = {}): SpecialResult {
+export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, opts: { silent?: boolean; auto?: boolean; report?: FinanceReport } = {}): SpecialResult {
   const release = findReleaseById(s, releaseId);
   if (!release) return { ok: false, error: '找不到该发行品' };
   const st = specialStatus(s, release, spId);
@@ -98,7 +100,7 @@ export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, o
   const stats = effectiveStats(artist);
   const cmod = conditionMods(artist);
 
-  charge(s, st.cost);
+  charge(s, st.cost, opts.report);
   release.specialsUsed[spId] = s.date.absWeek;
   release.specialUseCount = { ...(release.specialUseCount ?? {}), [spId]: prevUses + 1 };
 
@@ -141,7 +143,7 @@ export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, o
       const caught = rng.chance(caughtChance);
       if (caught) {
         const fine = Math.round(st.cost * 0.9);
-        charge(s, fine);
+        charge(s, fine, opts.report, 'otherCosts');
         release.heat = clamp(release.heat - 6, 0, 100);
         release.radioMomentum = Math.max(0, release.radioMomentum - 0.06);
         rep(-7, -1, 10);
@@ -217,7 +219,7 @@ export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, o
       const catchChance = clamp(0.26 + 0.08 * prevUses, 0.26, 0.6);
       if (rng.chance(catchChance)) {
         const fine = Math.round(st.cost * 0.85);
-        charge(s, fine);
+        charge(s, fine, opts.report, 'otherCosts');
         applyStreamBoost(release, { weeks: 1, mult: 1.08, heatBoost: -0.5, label: '刷量被发现' });
         release.heat = clamp(release.heat - 8, 0, 100);
         rep(-3, -2, 8);

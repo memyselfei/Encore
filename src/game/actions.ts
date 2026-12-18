@@ -33,7 +33,7 @@ import { upgradeManufacturing, startIdolShow, trainIdolGraduate, sendGraduateToS
 import { changePersona, doAppearance, personaName } from './artistplus';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
-import { applyMarketPlay, type MarketPlayResult } from './marketplays';
+import { applyMarketPlay } from './marketplays';
 import { scheduleUsRadioVisit, type RadioVisitTier } from './radiopromo';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
 import { pressingOrder, clearanceStock, setPressingPlan } from './pressing';
@@ -1123,11 +1123,6 @@ export function upgradeManufacturingAction(d: GameState): ActionResult {
 export function applyMarketPlayAction(d: GameState, releaseId: string, playId: string): ActionResult {
   const res = applyMarketPlay(d, releaseId, playId);
   return res.ok ? ok(res.message ?? '市场打法已启动') : fail(res.error ?? '市场打法启动失败');
-}
-
-/** 模拟器统一入口（供脚本/测试直接调用，避免依赖 UI） */
-export function simulateMarketPlay(d: GameState, releaseId: string, playId: string): MarketPlayResult {
-  return applyMarketPlay(d, releaseId, playId);
 }
 
 /* ------------------------------- 美国单曲拍台（r42） ------------------------------- */

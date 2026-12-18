@@ -7,7 +7,7 @@
  * - 成本口径：实体单位成本随实际售出计入制造费用；每个生产批次只收一次开机/排产费，不再重复扣单位成本
  * - r40 修复：radio_first/延后上架作品在首次有实体销量的当周初始化台账并收一次开机费；已卖曲库不再占产能/自动补货；自动补货看全厂在途
  */
-import type { FormatId, GameState, Release } from './types';
+import type { FinanceReport, FormatId, GameState, Release } from './types';
 import { clamp, type Rng } from './rng';
 import { news } from './releases';
 import { mfgSetupFee, mfgWeeklyCapacity } from './companyplus';
@@ -201,7 +201,7 @@ export function clearanceStock(d: GameState, releaseId: string): { ok: boolean; 
 }
 
 /** 每周库存维护：清仓倒计时 → 共享周产能交付在途队列 → 欠货老化 → AI/供应链总监自动补货 → 积压提醒 */
-export function processPressing(s: GameState, rng: Rng): void {
+export function processPressing(s: GameState, rng: Rng, report?: FinanceReport): void {
   const absWeek = s.date.absWeek;
   const supply = roleStaff(s, 'supply');
   const managerLabel = supply ? `供应链总监 ${supply.name}` : 'AI 库存管家';
@@ -291,8 +291,12 @@ export function processPressing(s: GameState, rng: Rng): void {
       if (pipeline < target * 0.92 && pendingRoom >= 100) {
         const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, 500_000);
         const fee = mfgSetupFee(s);
-        if (s.label.cash >= fee) {
-          s.label.cash -= fee; s.label.totalCosts += fee; rel.totalCost += fee;
+        // r47：自动补货的开机排产费记入当周财报（制造费用 / 唱片事业部）；周终统一结算现金
+        const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+        if (availCash >= fee) {
+          if (report) { report.manufacturing += fee; report.costTotal += fee; report.divisions.label.costs += fee; }
+          else { s.label.cash -= fee; s.label.totalCosts += fee; }
+          rel.totalCost += fee;
           press.pendingQty = (press.pendingQty ?? 0) + qty;
           factoryPending += qty;
           press.totalOrdered += qty;

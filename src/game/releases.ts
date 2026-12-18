@@ -1792,7 +1792,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
   // r42：美国单曲拍台 & 逐台表现（在 metrics/heat/周计数器之后处理；拍台会提高下周 radioMomentum 并写 DJ 余温）
   if (!isAlbum && !release.soldCatalog) {
-    const radioRes = processUsRadioWeek(s, release, artist, rng, { absWeek, year, week, airplay: metrics.airplay });
+    const radioRes = processUsRadioWeek(s, release, artist, rng, { absWeek, year, week, airplay: metrics.airplay, report: ctx.report });
     if (radioRes?.manualTrip) {
       const trip = radioRes.manualTrip;
       const log = radioRes.log;

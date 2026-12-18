@@ -1,6 +1,8 @@
-/* 对手世界（r46 重构）：65 家梯队化竞争公司 —— 5 家巨无霸 / 10 家大型公司 / 20 家中等地区公司 / 30 家初创公司，
- * AI 按公司档位决定阵容、发片频率与打榜强度；玩家庭牌行业统治力过高时，对手会进入军备竞赛并由巨无霸发动王牌反击，避免一家独大。 */
+/* 对手世界（r46 重构 / r47 自查加固）：每局从 76 家种子库随机抽取梯队化竞争公司 —— 巨无霸 4–6 家 / 大型公司 8–12 家 / 中等地区公司 17–23 家 / 初创公司 27–33 家，
+ * AI 按公司档位决定阵容、发片频率与打榜强度；玩家庭牌行业统治力过高时，对手会进入军备竞赛并由巨无霸发动王牌反击，避免一家独大；
+ * 初创/中等地区公司低概率触发「天降紫微星」；异难度 rivalMult 缩放对手竞争力；玩家把对手全部并购后不再生成新作（r47 修复空名单崩溃）。 */
 import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan } from './types';
+import { DIFFICULTY_DEFS } from './content';
 import { Rng, clamp, evalCurve, makeRng, round } from './rng';
 import { GENRES, genreFit } from './genres';
 import { refPointScale, refsFor, genreFitLabel } from './eras';
@@ -411,15 +413,15 @@ export function rivalCompetitionInfo(s: GameState): RivalCompetitionInfo {
   };
 }
 
-/* ------------------------------- 旧存档迁移：8 家旧厂牌 → 65 家梯队世界 ------------------------------- */
+/* ------------------------------- 旧存档迁移：8 家旧厂牌 → 随机梯度世界 ------------------------------- */
 
 function rosterSizeForTier(tier: RivalCompanyTier, rng: Rng): number {
   return rng.int(ROSTER_MIN[tier], ROSTER_MAX[tier]);
 }
 
 /**
- * 旧存档兼容迁移（幂等）：worldVersion < 2 的旧存档（只有 8 家老厂牌）补齐为 65 家梯队公司、补齐档位/地区与基本艺人阵容，
- * 并为新增公司生成少量初始作品；已并购的旧厂牌不会复活。迁移完成后 worldVersion=2，后续正常并购不会再触发补回。
+ * 旧存档兼容迁移（幂等）：worldVersion < 2 的旧存档（只有 8 家老厂牌）保留全部旧厂牌，并按本次随机目标数量补齐各档位公司、
+ * 补齐档位/地区与基本艺人阵容，并为新增公司生成少量初始作品；已并购的旧厂牌不会复活。迁移完成后 worldVersion=2，后续正常并购不会再触发补回。
  */
 export function ensureRivalsUpgraded(s: GameState): boolean {
   const rv = s.rivals;
@@ -568,13 +570,18 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   const week = s.date.week;
   const absWeek = s.date.absWeek;
   const refScale = refPointScale(year);
+  // r47：玩家已把对手公司全部并购时，行业里只剩玩家——不评分/不生成新作/不触发反击，军备压力按信号 0 自然回落
+  const hasRivals = s.rivals.labels.length > 0;
   // r46 对手 AI：根据玩家上周行业统治力更新军备压力 EMA，并等比提高对手的投入/竞争力（0% → 最高 +32%）
-  const dominanceSignal = computePlayerDominanceSignal(s);
+  const dominanceSignal = hasRivals ? computePlayerDominanceSignal(s) : 0;
   const prevDominance = clamp(Number.isFinite(s.rivals.dominance) ? (s.rivals.dominance as number) : 0, 0, 1);
   const dominance = clamp(prevDominance * 0.84 + dominanceSignal * 0.16, 0, 1);
   s.rivals.dominance = dominance;
+  if (!hasRivals) { s.rivals.activeSingles = []; s.rivals.activeAlbums = []; return; }
   const aiBoost = 1 + RIVAL_DOMINANCE_MAX_BOOST * dominance;
-  const refScaleAi = refScale * aiBoost;
+  // r47：难度设定里的对手强度系数（轻松 0.88 / 标准 1.00 / 硬核 1.10 / 沙盒 0.95）此前未生效，现统一乘入对手点数基准
+  const rivalDiffMult = clamp(DIFFICULTY_DEFS[s.difficulty]?.rivalMult ?? 1, 0.5, 1.5);
+  const refScaleAi = refScale * aiBoost * rivalDiffMult;
   // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算
   const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.85, 0.22, 0.84);
   const labelPrestige = (labelId: string) => s.rivals.labels.find((l) => l.id === labelId)?.prestige ?? 55;
@@ -593,7 +600,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   }
   for (const r of s.rivals.activeAlbums) {
     if (r.ended) { r.points = 8; continue; }
-    r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 609 / 540) * 0.28, 0.82, 1.18);
+    r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 1.1) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
       r.points = computeRivalPoints(r, year, week, refScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
       // 流媒体时代专辑长尾极厚：老专辑靠流媒体仍能排在榜尾（第 200 名也是上万消费量），给尾部一个平台期地板
@@ -607,10 +614,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   const pruneList = <T extends RivalRelease>(arr: T[], targetActive: number, kind: 'single' | 'album') => {
     for (const r of arr) {
       if (r.ended) continue;
-      if (r.isHoliday) {
-        if (r.age > 400) r.ended = false; // 节日经典永存（仅当季上榜）
-        continue;
-      }
+      if (r.isHoliday) continue; // 节日经典永存（仅当季上榜，不参与淘汰与年龄推进）
       // 尾部寿命：在榜末位仍保有约 1–3 千张/份量级的点数（不会出现「第 200 名只卖 1 张」）
       if (r.age >= r.peakWeek + r.decayTau * 3.8 + 2) { r.ended = true; r.points = 0; }
     }
@@ -664,12 +668,14 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     const playerTopA = isPlayerRow(ca[0]);
     const hotPlayerRow = [...cs.filter((r) => isPlayerRow(r)).slice(0, 3), ...ca.filter((r) => isPlayerRow(r)).slice(0, 2)][0];
     const hotGenre = hotPlayerRow?.genre as GenreId | undefined;
-    // 优先由巨无霸出马；若该流派有对口巨无霸则精准对位（没有则从大型公司里挑对口的）
+    // 优先由巨无霸出马；若该流派有对口巨无霸则精准对位，没有则从大型公司里挑对口的，再没有就用全部巨无霸/大型
     const giants = labelsOfTier(s.rivals.labels, 3);
     const larges = labelsOfTier(s.rivals.labels, 2);
     let pool = giants.length ? giants : larges;
-    const match = hotGenre ? pool.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
-    if (match.length) pool = match;
+    const matchG = hotGenre ? giants.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
+    const matchL = hotGenre ? larges.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
+    if (matchG.length) pool = matchG;
+    else if (matchL.length) pool = matchL;
     if (pool.length) {
       const label = weightedLabelPick(rng, pool);
       const kind: 'single' | 'album' = (playerTopA && !playerTopS) || (playerTopA && rng.chance(0.5)) ? 'album' : 'single';
