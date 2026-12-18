@@ -106,7 +106,7 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 
 ## iPad / 平板适配版（PWA）
 - 同一套代码自带 iPad / 平板适配：屏幕宽度 < 1100px 自动切换为「抽屉侧栏 + 底部标签栏（总览/榜单/艺人/发行/公司 + 更多）」；顶栏精简并保留「▶ 推进 1 周 / 连续推进 / 执行」；弹窗在平板上全屏显示且头部吸顶、内容可滚动；表格卡片可横向滑动；触屏设备（pointer: coarse）加大按钮/输入框/开关点击区域，输入框 16px 防 iOS 自动放大，禁用双击缩放；支持刘海/圆角安全区（viewport-fit=cover + env(safe-area-inset-*)）。
-- PWA：`public/manifest.webmanifest` + `public/sw.js`（Service Worker：页面 network-first、静态资源 cache-first，断网也能离线游玩）+ `public/icons/*`（主屏幕图标 180/192/512/1024/maskable）；`index.html` 带 apple-mobile-web-app 系列 meta，iPad Safari「添加到主屏幕」后全屏运行、无地址栏。
+- PWA：`public/manifest.webmanifest` + `public/sw.js`（Service Worker：页面 network-first、静态资源 cache-first，断网也能离线游玩）+ `public/icons/*`（主屏幕图标 180/192/512/1024/maskable）；`index.html` 带 apple-mobile-web-app 系列 meta，iPad Safari「添加到主屏幕」后全屏运行、无地址栏。 **在线版（推荐 iPad 直接玩，无需电脑/侧载）：https://memyselfei.github.io/Encore/** —— `.github/workflows/pages.yml` 每次推送自动构建并发布到 GitHub Pages（PWA）；iPad Safari 打开该地址 → 分享 → 添加到主屏幕，即得像 App 一样全屏离线玩（不签名、不过期、不用电脑；联网打开自动更新；存档在本机 IndexedDB，可在旧 App 里「存档/读档 → 导出」JSON 文件再在网页版「导入存档文件」迁移；与云端 IPA 一样不含 1.7GB WAV 配乐）。
 - 存档：网页 / iPad 模式改用 **IndexedDB**（`encore_saves` 库，直接存结构化对象、容量远大于 localStorage 的 5MB 限制），自动迁移旧的 localStorage 存档；仍支持 4 个存档位与 JSON 导出/导入（可在桌面版与 iPad 版之间搬存档）。
 - 使用步骤（Windows 电脑当临时服务器）：
   1. `npm run build:ipad`（或 `node scripts/package.cjs`，都会产出 `dist/`）
@@ -154,7 +154,7 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.48.0 (48)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r46 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配：横竖屏统一使用抽屉侧栏 + 底部标签栏触屏布局（横屏 1133 宽不再误入桌面侧栏）、横屏压紧顶栏与主菜单双列主视觉、竖屏内容留白与弹窗内边距微调、安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`xcode-27` 运行器，Node 24 + Xcode 27 满足 Capacitor 9）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
-- 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或继续用 PWA 版。
+- 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或直接用在线 PWA 版 https://memyselfei.github.io/Encore/ （iPad Safari → 添加到主屏幕，无需电脑签名、不过期、自动更新）。
 
 ## 2026-12-18 r48：单曲先行工作流——每首歌单独录制 → 再决定发单曲 / 收进专辑 / 放入曲库（歌名三处统一）
 

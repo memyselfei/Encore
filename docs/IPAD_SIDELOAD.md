@@ -7,6 +7,16 @@
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
+## 最省事：直接在 iPad 上装网页版 App（PWA，不用电脑、不用签名）
+
+> 在线地址（每次推送自动更新）：**https://memyselfei.github.io/Encore/**（由 `.github/workflows/pages.yml` 自动发布到 GitHub Pages）
+
+1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
+2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r48）。
+4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
+5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
+
 ## 为什么不能在这里直接给一个 ipa
 Apple 的 iOS 应用必须用 macOS + Xcode 的 iOS SDK 编译。Windows 上没有 iOS 编译器，无法凭空产出能安装的 `.ipa`——所以走「云端 macOS 编译出未签名 ipa → Windows 上用 Sideloadly 用你的 Apple ID 重签名侧载」这条路，全程免费、不需要买 Mac。
 
@@ -47,7 +57,7 @@ Apple 的 iOS 应用必须用 macOS + Xcode 的 iOS SDK 编译。Windows 上没�
 ## 备选方案
 - **有 Mac 的朋友 / 云 Mac**：在 Mac 上打开 `ios/App/App.xcodeproj` → 选 App target → Signing & Capabilities 选你的 Team（免费 Apple ID 的 Personal Team 即可，需把 Bundle ID 改成唯一如 `com.yourname.encore`）→ 连接 iPad 点 Run。效果和 Sideloadly 一样，7 天后重装。
 - **改 UI 后重新出包**：直接提交推送即可——GitHub Actions 构建时会自动执行 `npm run build:ipad` + `npx cap sync ios` 生成最新 ipa。若想在本地提前同步网页资源，可在 Node 24+ 下执行 `npm run build:ipad` 后运行 `npx cap copy ios`（只复制 `dist` 到 iOS 工程，Windows 可用；`cap sync` 会更新 SPM 链接，Windows 未开开发者模式时可能报 symlink 权限错误，交给 macOS CI 即可）。
-- **PWA 方式（无需侧载、无需电脑保持开机/托管）**：把 `dist/` 上传 Netlify Drop / Cloudflare Pages 等 HTTPS 静态托管，iPad Safari 打开后「添加到主屏幕」，同样全屏离线；见 README 的 iPad/PWA 章节。
+- **PWA 方式（无需侧载、无需电脑）**：已自动发布在 **https://memyselfei.github.io/Encore/**，iPad Safari 打开 → 分享 → 添加到主屏幕即可；也可自行把 `dist/` 上传 Netlify Drop / Cloudflare Pages 等 HTTPS 静态托管。
 
 ## 常见问题
 - **签名成功但安装失败**：确认 iPad 已开启开发者模式、iPadOS 版本足够（≥15，mini 7 出厂即 18+）、数据线连接正常；Sideloadly 里可勾选「Use Anisette」或换 USB 口重试。
