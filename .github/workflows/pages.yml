@@ -1,0 +1,75 @@
+name: Deploy web PWA to GitHub Pages (Encore)
+
+# 把「金曲年代 ENCORE」网页版（PWA：可离线、可添加到主屏幕）自动发布到 GitHub Pages。
+# 每次推送到 main 且改动到 src / public / 构建配置时自动重新发布；iPad 用 Safari 打开 Pages 地址 → 分享 → 添加到主屏幕，
+# 即可像 App 一样全屏离线玩，不需要电脑签名、不会 7 天过期；联网打开时自动更新到最新版。
+# 注意：仓库 .gitignore 忽略 public/audio/（1.7GB WAV 配乐），因此 Pages 版与云端 IPA 一样不含 WAV 配乐，玩法与画卷完整。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'index.html'
+      - 'tsconfig.json'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web PWA (tsc + vite build)
+        run: npm run build
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Prepare Pages artifact
+        run: |
+          touch dist/.nojekyll
+          cp dist/index.html dist/404.html
+          ls -la dist | head -20
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
