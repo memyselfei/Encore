@@ -1,6 +1,6 @@
 /* r42 美国单曲：拍台情况 + 逐台表现面板（r43 付费修正：所有拍台行程均需付费预约，无免费/自动拍台）
  * 作品独立页「📻 电台拍台」页签 & 发行档案「📻 电台拍台」页签共用 */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Release } from '../game/types';
 import {
@@ -47,6 +47,9 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
   const [view, setView] = useState<'active' | 'all'>('active');
   const [sortBy, setSortBy] = useState<'audience' | 'spins' | 'visits'>('audience');
   const [expanded, setExpanded] = useState<string | null>(null);
+  // r45 性能：渠道每周宣传费（需汇总世界状态）与电台库仅在游戏状态变化时重算，切换筛选/展开行等本地交互不重复计算
+  const weeklyPromoCost = useMemo(() => (s ? campaignWeeklyCost(s, rel) : 0), [s, rel]);
+  const universe = useMemo(() => (s ? usRadioStationUniverse(s) : []), [s]);
   if (!s) return null;
 
   const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
@@ -57,14 +60,13 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
   const ur = rel.usRadio;
   const log = ur?.currentWeek ?? null;
   const plan = ur?.plan && ur.plan.bookedWeekAbs === s.date.absWeek ? ur.plan : null;
-  const universe = usRadioStationUniverse(s);
-  const activeCount = activeRadioStationCount(rel);
+  const universeIds = new Set(universe.map((st) => st.id));
+  const activeCount = activeRadioStationCount(rel, universeIds);
   const m = rel.metrics;
   const hist = rel.history;
   const prevPos = hist.length >= 2 ? hist[hist.length - 2].singlePos ?? null : null;
   const rankDiff = rel.lastSinglePos != null && prevPos != null ? prevPos - rel.lastSinglePos : null;
   const radioLevel = rel.campaign.levels.radio ?? 0;
-  const weeklyPromoCost = campaignWeeklyCost(s, rel);
   const promoStaff = s.staff.find((x) => x.role === 'promo' && x.enabled);
   const bannedWeeks = Math.ceil(artist?.radioBanWeeks ?? 0);
   const processedWeek = log;
@@ -124,9 +126,9 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
             <div className="s">全美 {universe.length} 家台口径合计 · 在播 {activeCount} 家 · 约合电台点数 {fmtNum(m.breakdown?.find((b) => b.key === 'airplay')?.points ?? 0)}</div>
           </div>
           <div className="kpi">
-            <div className="k">本周拍台 / 加播</div>
+            <div className="k">本周付费拍台 / 加播</div>
             <div className="v" style={{ fontSize: 24 }}>{log ? `${log.visits} 家` : '—'}</div>
-            <div className="s">{log ? `拍台新增加播 ${log.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 有机加播 ${log.organicAdds} 家 · 本周共 ${log.adds} 家新加播` : '尚无拍台记录：所有拍台行程都需先付费预约'}</div>
+            <div className="s">{log ? `付费拍台加播 ${log.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 自然加播 ${log.organicAdds} 家 · 本周共 ${log.adds} 家新加播` : '尚无拍台记录：所有拍台行程都需先付费预约'}</div>
           </div>
           <div className="kpi">
             <div className="k">电台 momentum / DJ 余温</div>
@@ -192,8 +194,8 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           <>
             <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
               <span className="chip gold">本周走访 {log.visits} 家电台</span>
-              <span className="chip green">拍台新增加播 {log.trips.reduce((t, tr) => t + tr.adds, 0)} 家</span>
-              <span className="chip">有机加播 {log.organicAdds} 家</span>
+              <span className="chip green">付费拍台新增加播 {log.trips.reduce((t, tr) => t + tr.adds, 0)} 家</span>
+              <span className="chip">自然加播 {log.organicAdds} 家</span>
               <span className="chip">在播 {log.activeStations} / {log.totalStations} 家</span>
               <span className="chip">总播放 {fmtNum(log.spins)} 次</span>
               <span className="chip">拍台花费 {fmtMoney(log.cost ?? 0, false)}</span>

@@ -37,6 +37,7 @@ import { archiveCriticsYear } from './revieweco';
 import { archiveUSYear } from './chartarchive';
 import { processDiscounts } from './discounts';
 import { executeJapanPlans } from './japanplan';
+import { refundOrphanRadioPlans } from './radiopromo';
 import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from './radioformats';
 import { processRenpatsu } from './renpatsu';
 import { processChartTools } from './charttools';
@@ -1180,6 +1181,8 @@ export function advanceWeek(state: GameState): GameState {
     if (!r.soldCatalog && ((r.usRadio?.plan && r.usRadio.plan.bookedWeekAbs >= absWeek) || (r.usRadio?.promotedUntilAbs ?? 0) >= absWeek)) return true;
     return false;
   };
+  // r45：先清理无法结算的孤儿拍台预约（预约后艺人离队/被解约）并退款，避免已付拍台费打水漂
+  refundOrphanRadioPlans(s);
   const dueReleases = s.releases.filter(isActiveRelease);
   dueReleases.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'single' ? -1 : 1));
   for (const rel of dueReleases) {

@@ -17,7 +17,7 @@ import { sellCatalog, canSellCatalog } from '../src/game/extras';
 import {
   US_RADIO_STATIONS, RADIO_VISIT_PACKAGES, RADIO_VISIT_PACKAGE_MAP, RADIO_TIER_LABELS,
   usRadioStationUniverse, stationFit, ensureUsRadio, radioVisitPackageQuote, radioPromoStatus,
-  scheduleUsRadioVisit, processUsRadioWeek, stationPerfOf, activeRadioStationCount,
+  scheduleUsRadioVisit, processUsRadioWeek, stationPerfOf, activeRadioStationCount, refundOrphanRadioPlans,
   type RadioVisitTier, type ResolvedRadioStation,
 } from '../src/game/radiopromo';
 import type { GameState, Release, StaffMember, OwnedRadioGroup } from '../src/game/types';
@@ -161,6 +161,13 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const q95max = radioVisitPackageQuote(d95, 'regional');
   check('宣传主管折扣封顶 -30%（★5 不无限叠加）、区域扫台 4→7 家', q95max.discountPct === 0.3 && q95max.visits === RADIO_VISIT_PACKAGE_MAP.regional.baseVisits + 3 && q95max.cost > 0, { discount: q95max.discountPct, visits: q95max.visits, cost: q95max.cost });
   check('套餐字段完整：每档有图标/说明/momentum 加成/加播率与 DJ 余温', RADIO_VISIT_PACKAGES.every((p) => p.icon.length > 0 && p.desc.length > 20 && p.momentumBoost > 0 && p.addBase > 0 && p.djSupportWeeks >= 0 && p.baseCost > 0 && p.baseVisits > 0), {});
+  // r45：早期年代可用电台池较少（1955 年 14 家），主管加赠的走访家数不得超过电台池上限（否则报价 17 家实际最多只能跑 14 家）
+  const d55 = makeGame(1955, 4212, 'pop');
+  addPromoStaff(d55, 5, '满星');
+  const q55n = radioVisitPackageQuote(d55, 'national');
+  const q55r = radioVisitPackageQuote(d55, 'regional');
+  const st55n = radioPromoStatus(d55, { kind: 'single', soldCatalog: false, launched: false, artistId: '' } as any, 'national');
+  check('r45：1955 年仅 14 家电台 → 全国拍台 14 + ★5 主管 3 家封顶为 14 家（区域 4+3=7 不受影响）', usRadioStationUniverse(d55).length === 14 && q55n.visits === 14 && q55n.visits <= usRadioStationUniverse(d55).length && q55r.visits === 7 && st55n.visits === 14, { pool: usRadioStationUniverse(d55).length, nationalVisits: q55n.visits, regionalVisits: q55r.visits, statusVisits: st55n.visits });
 }
 
 /* ---------------- 3) 拍台拦截条件：未上线 / 非单曲 / 曲库出售 / 现金不足 / 封杀 ---------------- */
@@ -490,10 +497,12 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   rel.campaign.auto = false; rel.campaign.levels = {};
   const artist = d.artists[0];
   const rng = { range: (a: number, b: number) => (a + b) / 2, chance: () => false } as any;
+  const cashPreStale = d.label.cash, totPreStale = d.label.totalCosts, relTotPreStale = rel.totalCost;
+  d.label.cash -= 100; d.label.totalCosts += 100; rel.totalCost += 100; // 模拟已扣款但漏结算的过期预约
   rel.usRadio = { stations: {}, plan: { tier: 'regional', label: '区域扫台', icon: '🚐', cost: 100, visitsTarget: 2, bookedWeekAbs: d.date.absWeek - 5, bookedYear: d.date.year, bookedWeek: d.date.week }, history: [], currentWeek: null } as any;
   const before = JSON.stringify(rel.usRadio);
   const res = processUsRadioWeek(d, rel, artist, rng, { absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, airplay: Number.NaN });
-  check('异常输入防御：过期预约被清空；NaN airplay 下不产生 NaN 听众/播放（逐台值有限）', res.log && !rel.usRadio.plan && Object.values(rel.usRadio.stations).every((p) => Number.isFinite(p.spins) && Number.isFinite(p.audienceM) && Number.isFinite(p.share)), { plan: rel.usRadio.plan, visits: res.log.visits, stations: Object.keys(rel.usRadio.stations).length });
+  check('r45 异常输入防御：过期预约原路退款并清空（现金/公司 totalCosts/作品 totalCost 全额冲回）；NaN airplay 不产生 NaN 听众/播放', res.log && !rel.usRadio.plan && d.label.cash === cashPreStale && d.label.totalCosts === totPreStale && rel.totalCost === relTotPreStale && Object.values(rel.usRadio.stations).every((p) => Number.isFinite(p.spins) && Number.isFinite(p.audienceM) && Number.isFinite(p.share)), { plan: rel.usRadio.plan, visits: res.log.visits, cashBack: d.label.cash - cashPreStale, stations: Object.keys(rel.usRadio.stations).length });
   void before;
   // 年代切换后旧格式台退出电台池（2020 年的大乐队台已于 1962 年停播）：残留记录应停播清零，不计入在播家数
   rel.usRadio.stations['st_bigband_ny'] = { status: 2, spins: 88, spinsPrev: 12, audienceM: 5, audiencePrev: 1, addsWeek: false, weeksOn: 3, visits: 1, peakSpins: 88, lastOutcome: 'added', lastOutcomeWeek: d.date.absWeek - 1 };
@@ -560,6 +569,36 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   advanceWeek(d);
   const stAfter = radioPromoStatus(d, rel1, 'regional');
   check('曲库出售后推进：已售曲库作品无拍台行程、promotedUntilAbs 清零；再次预约被拒', rel1.usRadio?.currentWeek?.absWeek === cwBefore && (rel1.usRadio?.promotedUntilAbs ?? 0) === 0 && !(rel1.usRadio?.currentWeek?.trips?.length) && !stAfter.ok && (stAfter.reason ?? '').includes('曲库已出售'), { cw: rel1.usRadio?.currentWeek?.absWeek, promoted: rel1.usRadio?.promotedUntilAbs, reason: stAfter.reason });
+}
+
+/* ---------------- 12) r45：覆盖过期预约先退款再扣新费 / 在播家数按当年电台池过滤 ---------------- */
+{
+  const d = makeGame(2020, 4290, 'pop');
+  const rel = makeSingle(d, { launch: true });
+  rel.campaign.auto = false; rel.campaign.levels = {};
+  const ur = ensureUsRadio(rel);
+  // 异常遗留的过期预约（已扣款但未结算）
+  ur.plan = { tier: 'regional', label: '区域扫台', icon: '🚐', cost: 300, visitsTarget: 4, bookedWeekAbs: d.date.absWeek - 2, bookedYear: d.date.year, bookedWeek: d.date.week };
+  d.label.cash -= 300; d.label.totalCosts += 300; rel.totalCost += 300;
+  const cashAfterStale = d.label.cash, costAfterStale = d.label.totalCosts, relCostAfterStale = rel.totalCost;
+  const q = radioVisitPackageQuote(d, 'regional');
+  const res = A.scheduleUsRadioVisitAction(d, rel.id, 'regional');
+  check('r45：覆盖过期未结算预约时先退回旧预约费 $300，再扣新套餐费（不吞钱）', res.ok && ur.plan?.bookedWeekAbs === d.date.absWeek && ur.plan?.cost === q.cost && d.label.cash === cashAfterStale + 300 - q.cost && d.label.totalCosts === costAfterStale - 300 + q.cost && rel.totalCost === relCostAfterStale - 300 + q.cost, { ok: res.ok, err: res.error, cashDelta: d.label.cash - cashAfterStale, expectedDelta: 300 - q.cost, costDelta: d.label.totalCosts - costAfterStale, expectedCostDelta: -300 + q.cost });
+  // 在播家数按当年电台池过滤：手动塞入一个非当年格式台的旧在播记录，不应计入带过滤的数值
+  ur.stations['st_bigband_ny'] = { status: 2, spins: 88, spinsPrev: 0, audienceM: 3, audiencePrev: 0, addsWeek: false, weeksOn: 4, visits: 1, peakSpins: 88 };
+  ur.stations['st_top40_ny'] = { status: 3, spins: 95, spinsPrev: 0, audienceM: 4, audiencePrev: 0, addsWeek: false, weeksOn: 5, visits: 1, peakSpins: 95 };
+  const uni = usRadioStationUniverse(d);
+  const uniIds = new Set(uni.map((st) => st.id));
+  const activeAll = activeRadioStationCount(rel), activeInUni = activeRadioStationCount(rel, uniIds);
+  check('r45：UI 在播家数可按当年电台池过滤，不把已退出年代池旧台的残留状态算进「在播」', activeAll === activeInUni + 1 && activeInUni >= 1 && !uniIds.has('st_bigband_ny') && uniIds.has('st_top40_ny'), { all: activeAll, inUniverse: activeInUni });
+  // 孤儿预约清理：预约后艺人离队 → refundOrphanRadioPlans 退回拍台费并清空 plan
+  ur.plan = { tier: 'regional', label: '区域扫台', icon: '🚐', cost: 250, visitsTarget: 4, bookedWeekAbs: d.date.absWeek, bookedYear: d.date.year, bookedWeek: d.date.week };
+  d.label.cash -= 250; d.label.totalCosts += 250; rel.totalCost += 250;
+  const cashOrphanBase = d.label.cash, totOrphanBase = d.label.totalCosts, relCostOrphanBase = rel.totalCost;
+  const removedArtist = d.artists.shift()!;
+  const cleaned = refundOrphanRadioPlans(d);
+  d.artists.unshift(removedArtist);
+  check('r45：预约后艺人离队/被解约的孤儿预约在推进开始时自动退款并取消（不吞钱）', cleaned === 1 && ur.plan === null && d.label.cash === cashOrphanBase + 250 && d.label.totalCosts === totOrphanBase - 250 && rel.totalCost === relCostOrphanBase - 250, { cleaned, plan: ur.plan, cashBack: d.label.cash - cashOrphanBase });
 }
 
 console.log(fails === 0 ? '\nR42 ALL PASS' : `\nR42 FAILS: ${fails}`);

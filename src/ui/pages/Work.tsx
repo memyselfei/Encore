@@ -14,7 +14,7 @@ import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Mod
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel } from '../WorkExtras';
 import { RadioPromoPanel } from '../RadioPromoPanel';
-import { activeRadioStationCount } from '../../game/radiopromo';
+import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 
@@ -50,7 +50,7 @@ export function WorkPage() {
   const prevChartPos = hist.length >= 2 ? (isSingle ? (hist[hist.length - 2].singlePos ?? null) : (hist[hist.length - 2].albumPos ?? null)) : null;
   const rankDiff = pos != null && prevChartPos != null ? prevChartPos - pos : null;
   const radioLog = rel.usRadio?.currentWeek ?? null;
-  const activeStations = activeRadioStationCount(rel);
+  const activeStations = isSingle ? activeRadioStationCount(rel, new Set(usRadioStationUniverse(s).map((st) => st.id))) : 0;
   const radioPlan = rel.usRadio?.plan && rel.usRadio.plan.bookedWeekAbs === s.date.absWeek ? rel.usRadio.plan : null;
   const sparkPos = rel.chartRun.map((p) => p.pos);
   const sparkUnits = hist.map((h) => h.units);
@@ -152,12 +152,13 @@ export function WorkPage() {
             <div className="kpi">
               <div className="k">本周电台听众 / 在播台数</div>
               <div className="v" style={{ fontSize: 24 }}>{(m.airplay ?? 0).toFixed(1)} M</div>
-              <div className="s">在播 {activeStations} 家 · 本周拍台 {radioLog?.visits ?? 0} 家 · 新增加播 {radioLog?.adds ?? 0} 家</div>
+              <div className="s">在播 {activeStations} 家 · 本周付费拍台 {radioLog?.visits ?? 0} 家 · 本周共新增加播 {radioLog?.adds ?? 0} 家</div>
             </div>
             <div className="kpi">
               <div className="k">本周拍台情况</div>
               <div className="v" style={{ fontSize: 17 }}>{radioPlan ? `已付费预约：${radioPlan.label}` : radioLog && radioLog.visits > 0 ? `${radioLog.trips[0]?.label ?? `${radioLog.visits} 家电台`}` : '本周未付费拍台'}</div>
               <div className="s">{radioPlan ? `将走访 ${radioPlan.visitsTarget} 家 · 已支付 ${fmtMoney(radioPlan.cost, false)} · 推进一周后结算` : radioLog ? `付费拍台加播 ${radioLog.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 自然加播 ${radioLog.organicAdds} 家 · 下周 momentum +${((radioLog.momentumBoost ?? 0) * 100).toFixed(1)}%` : '付费预约拍台即可主动派台；所有拍台行程都要花钱，没有免费派台'}</div>
+              <div className="tiny muted">付费拍台结算后还会保持随后 3 周活跃跟进结算（老歌会被重新激活 4 周）。</div>
             </div>
             <div className="col" style={{ justifyContent: 'center', gap: 7 }}>
               <button className="btn primary" onClick={() => setTab('radio')}>📻 点开电台：拍台情况 &amp; 逐台表现 →</button>

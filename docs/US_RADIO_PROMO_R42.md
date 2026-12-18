@@ -70,7 +70,7 @@
 
 ## 五、统计口径与不变量（测试覆盖）
 
-`scripts/r42test.ts`（**217 项断言全部通过**）覆盖：
+`scripts/r42test.ts`（**221 项断言全部通过**）覆盖：
 - 电台库：51 家 / ID 与呼号唯一 / 34 格式全覆盖 / 旗舰市场覆盖 / 字段完整 / 年代过滤（1955 = 14 家、1965 = 20 家、1995/2020 = 50 家）/ 口味 likes-dislikes / 自有集团并入；
 - 套餐：3 档结构、年代通胀与 $100 取整、宣传主管折扣（-24%、封顶 -30%）与多跑台（14→16、4→7）；
 - 拦截：未上线、非单曲、曲库出售、现金不足（差额提示且不扣款）、封杀（剩余周数）、重复预约、未知作品/套餐；
@@ -80,6 +80,7 @@
 - 封杀：预约后突发封杀退款取消、全部在播台转已降温、逐台播放/听众归零、airplay=0（与逐台合计一致）、解除封杀后恢复拍台与不变量、至少 1 家有机加播兜底；
 - radio_first 预热期拍台；1960 年年代池（18 家）拍台与 10 周长线 + 封杀穿插；历史 16 条滚动裁剪；NaN airplay 防御；退出年代池旧台清零。
 - **r44 审查修复**：沉睡 500 周老歌（热度 0、无投放、无预约）不再每周活跃结算（历史/当前周冻结）；付费区域扫台当周被重新激活并完成 `manual` 行程、写入 `promotedUntilAbs = 结算周 + 3`；随后 3 周保持活跃结算（历史逐周 +1、无未付费行程、airplay 10.21M→12.80M）；窗口结束后未再付费预约则重新休眠；预约重点拍台后出售曲库自动退回等额拍台费、总成本冲回、plan 清空、`promotedUntilAbs` 清零，已售曲库不再活跃/不可再预约。
+- **r45 继续修复**：1955 年仅 14 家可用电台时，全国拍台（14 家）+ ★5 主管（+3 家）报价封顶 14 家（区域 4+3=7 不变，`radioPromoStatus` 同步返回 14）；过期预约被 `processUsRadioWeek` 发现时原路退款（现金/totalCosts/作品 totalCost 全额冲回）；覆盖异常过期预约前先退旧费 $300 再扣新套餐费；`refundOrphanRadioPlans` 清理预约后艺人离队的孤儿预约并退款；`activeRadioStationCount(rel, universeIds)` 按当年电台池过滤，不把退出年代池旧台残留状态计入在播。
 
 `scripts/longtest.ts` 长线不变量新增（每次巡检）：单曲 `usRadio` 历史 ≤16 条、累计非负；对最近一周结算过的单曲精确校验「逐台听众合计 = metrics.airplay」「逐台播放合计 = log.spins」「在播家数 = log.activeStations = activeRadioStationCount」「trips 走访/加播合计与日志一致」「currentWeek 与 history/lastProcessedAbs 同步」「所有 trip 均为 `source='manual'` 且 `cost>0`」「`visits>0 ⇔ cost>0`」「无 0 走访行程」；并新增 `radioPromo:regional/major/national` 三个真实付费预约覆盖键，长线脚本每 13 周三档轮换真实付费预约拍台（40 年长测累计 1,728 次付费走访，全部行程通过付费不变量校验）。
 
@@ -95,4 +96,16 @@
 2. **出售曲库退还未结算拍台费**：此前 `sellCatalog` 只清空 `campaign.levels`，若玩家预约拍台后、推进前卖掉曲库，soldCatalog 会使 `processReleaseWeek` 跳过拍台结算，预约费打水漂且 plan 残留。r44 在 `extras.ts` 的 `sellCatalog` 中对每张作品检查 `usRadio.plan`：退回 plan.cost 到现金、冲回公司 totalCosts 与作品 totalCost、清空 plan 与 `promotedUntilAbs`；同时在 `isActiveRelease` 中禁止已售曲库因拍台窗口被激活。`r42test` 第 11 节验证现金 = 预约前现金 + 曲库售价、成本归零、再次预约提示「曲库已出售」。
 3. **本周点数口径修复**：Work 页本周单曲战报、`RadioPromoPanel` 顶部与 `ReleaseDetailModal` 当前状态原先直接累加 `metrics.breakdown[].points`，在未开卖/无上榜资格年份可能显示非零点数；改为直接使用 `metrics.points`（与 Hot 100 资格口径一致，无资格时为 0）。
 4. **电台库热路径优化**：`usRadioStationUniverse` 此前每次调用对 51 家固定台执行 `radioProfile(st.format)`（34 种格式线性查找）并重建全部对象；40 个活跃单曲 × 每周 × 多次调用下是明显热点。r44 模块加载时预计算 `FORMAT_PROFILE_BY_NAME` / `STATION_FORMAT_PROFILE`，固定 51 家台的 `ResolvedRadioStation` 按年份缓存于 `FIXED_UNIVERSE_CACHE`（`fixed.slice()` 返回防外部改动缓存），自有联播台仍按当前 `radioMarket.owned` 动态追加；行为与年代过滤结果保持不变（r42test 电台库/年代断言全部通过）。
-5. **最终验证**：`r42test` 217 项全过；`r40test`、`r41test` 全过；40 年长测（1990→2030 seed 390）覆盖 196/196、0 异常、平均 `advanceWeek` 44.01ms、状态 63.97MB、累计 1,728 次付费走访；35 年早期长测（1958→1993 seed 389 partial）覆盖 157/196、0 异常、平均 34.17ms、状态 53.92MB、累计 1,501 次付费走访；15 年一键托管长测（1995→2010 seed 395）98 个自动企划全部完成、0 异常、平均 38.57ms、AUTO LONG PASS；Electron UI 端到端巡检 0 控制台错误 / 0 NaN / 0 页面异常，打包 exe 冒烟通过（bundle `index-DCaOvGZW.js`，2,034,804 B）。
+5. **r44 最终验证**：`r42test` 217 项全过；`r40test`、`r41test` 全过；40 年长测（1990→2030 seed 390）覆盖 196/196、0 异常、平均 `advanceWeek` 44.01ms、状态 63.97MB、累计 1,728 次付费走访；35 年早期长测（1958→1993 seed 389 partial）覆盖 157/196、0 异常、平均 34.17ms、状态 53.92MB、累计 1,501 次付费走访；15 年一键托管长测（1995→2010 seed 395）98 个自动企划全部完成、0 异常、平均 38.57ms、AUTO LONG PASS；Electron UI 端到端巡检 0 控制台错误 / 0 NaN / 0 页面异常，打包 exe 冒烟通过（bundle `index-DCaOvGZW.js`，2,034,804 B）。
+
+## 八、r45 继续修复与优化明细
+
+1. **早期年代拍台走访家数封顶当年可用电台总数**：`radioVisitPackageQuote` 增加 `universeCap = usRadioStationUniverse(s).length`，`visits = Math.min(universeCap, baseVisits + ceil(skill/2))`。1955 年可用电台仅 14 家，全国拍台 14 家 + ★5 主管 3 家此前会显示「走访 17 家 / 17 家」却因只有 14 家台最多只能跑 14 家；现统一封顶 14 家，区域扫台 4+3=7 家不受影响；`radioPromoStatus` 与 UI 按钮/报价同步正确。`r42test` 第 2 节新增断言验证（pool 14 / national 14 / regional 7 / status 14）。
+2. **过期、覆盖、孤儿拍台预约一律原路退款**：新增 `refundRadioPlan(s, release, plan)` 统一冲回现金、公司 `totalCosts` 与作品 `totalCost`。
+   - `processUsRadioWeek` 发现 `bookedWeekAbs < absWeek` 的过期未结算预约时不再只清空 plan，而是先退款（第 9 节测试：模拟已扣 $100 的过期预约 → 现金/totalCosts/totalCost 全额冲回、plan 清空，同时保留 NaN airplay 防御）；
+   - `scheduleUsRadioVisit` 覆盖异常残留的过期预约前先退旧费 $300 再扣新套餐费（第 12 节测试：现金增量 = +300 - 新套餐费、成本增量 = -300 + 新套餐费）；
+   - 新增 `refundOrphanRadioPlans(s)` 并在 `sim.advanceWeek` 处理活跃作品前调用：若预约后艺人已离队/被解约，退回拍台费、清空 plan 与活跃窗口（第 12 节测试：移出艺人 → cleaned=1、现金 +250、成本 -250、plan null）；出售曲库路径仍由 `sellCatalog` 即时退款并清窗口。
+3. **在播家数按当年电台池过滤**：`activeRadioStationCount(rel, onlyStationIds?)` 增加可选电台 ID 集合参数；`RadioPromoPanel` 与 Work 页「本周单曲战报」传入当年 `usRadioStationUniverse` 的 ID 集合，避免早年退出年代池的旧格式台（如 1962 年停播的大乐队台）残留的 status 2/3 被算进当前在播家数。`r42test` 第 12 节验证：手动放入 `st_bigband_ny`（非 2020 电台池）与 `st_top40_ny`（在池）→ 全量 3 家（含其他自然在播） vs 过滤后 2 家，差异恰为 1 家旧台。
+4. **UI 性能：面板重渲染缓存**：`RadioPromoPanel` 中 `weeklyPromoCost = campaignWeeklyCost(s, rel)`（内部会 `collectWorld` 汇总世界状态）与 `universe = usRadioStationUniverse(s)` 改为 `useMemo(..., [s, rel])` / `useMemo(..., [s])`，切换格式筛选、排序、展开电台行等本地 state 变化不再重复计算；在游戏状态（周推进/操作）变化时正常刷新。
+5. **文案澄清付费口径**：KPI「本周付费拍台 / 加播」、汇总 chips「付费拍台新增加播 / 自然加播」、Work 战报「本周付费拍台 / 本周共新增加播」以及「付费拍台结算后还会保持随后 3 周活跃跟进结算（老歌会被重新激活 4 周）」说明；规则百科同步「r42 新增，r43 付费修正，r44/r45 优化」，补上走访家数上限、孤儿/过期预约退款、在播台数只统计当年可用电台等说明。
+6. **r45 验证结果**：`r42test` **221 项断言全部通过**；`r40test`、`r41test` 全过；40 年长测（1990→2030 seed 390）覆盖 **196/196**、0 异常、平均 `advanceWeek` 47.46ms、状态 63.97MB（stringify 373ms）、88 首拍台档案、累计 1,728 次付费走访；35 年早期长测（1958→1993 seed 389 partial）覆盖 157/196、0 异常、平均 36.18ms、状态 53.92MB（stringify 357ms）、累计 1,501 次付费走访；15 年一键托管长测（1995→2010 seed 395）101 个自动企划中 99 个完成/已发行（66 张专辑/EP、99 首单曲含 66 自动先行曲）、26 轮巡演全部完成、0 异常、平均 35.08ms、AUTO LONG PASS；Electron UI 端到端巡检 0 控制台错误 / 0 NaN / 0 页面异常（确认 3 档「付费预约拍台」、付费提示、follow-up 文案、`本周付费拍台 / 加播` KPI、规则百科 r44/r45 文案）；打包 exe 冒烟通过（bundle `index-DYuZ1kAe.js`，2,035,871 B，`hasR45Copy: true`）；Windows 包 2,098.0 MB，iOS 1.45.0 (45)，`sw.js` `encore-shell-v45`。

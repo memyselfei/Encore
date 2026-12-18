@@ -337,14 +337,16 @@ function blankStationPerf(): UsRadioStationPerf {
   return { status: 0, spins: 0, spinsPrev: 0, audienceM: 0, audiencePrev: 0, addsWeek: false, weeksOn: 0, visits: 0, peakSpins: 0 };
 }
 
-/** 拍台套餐报价：按年代通胀缩放；在岗宣传主管按星级打折（每星 -6%，上限 -30%）并多跑电台（每 2 星 +1 家） */
+/** 拍台套餐报价：按年代通胀缩放；在岗宣传主管按星级打折（每星 -6%，上限 -30%）并多跑电台（每 2 星 +1 家）
+ *  r45：走访家数上限为当年可用电台总数（早期年代只有 14 家电台，全国拍台 + 高星主管不会被标成走访 17 家却只跑 14 家） */
 export function radioVisitPackageQuote(s: GameState, pkgId: RadioVisitTier) {
   const pkg = RADIO_VISIT_PACKAGE_MAP[pkgId] ?? RADIO_VISIT_PACKAGES[0];
   const promo = roleStaff(s, 'promo');
   const skill = promo?.skill ?? 0;
   const discountPct = Math.min(0.3, skill * 0.06);
   const cost = Math.max(100, Math.round(pkg.baseCost * dollarScale(s.date.year) * (1 - discountPct) / 100) * 100);
-  const visits = pkg.baseVisits + (promo ? Math.ceil(skill / 2) : 0);
+  const universeCap = Math.max(1, usRadioStationUniverse(s).length);
+  const visits = Math.min(universeCap, pkg.baseVisits + (promo ? Math.ceil(skill / 2) : 0));
   return { pkg, cost, visits, discountPct, promoName: promo?.name ?? '', promoSkill: skill };
 }
 
@@ -373,6 +375,15 @@ export function radioPromoStatus(s: GameState, rel: Release, pkgId: RadioVisitTi
   return { ok: true, ...base };
 }
 
+/** r45：退回一笔未结算的拍台预约费（现金、公司 totalCosts、作品 totalCost 一并冲回） */
+function refundRadioPlan(s: GameState, release: Release, plan: UsRadioPlan): void {
+  const refund = Number.isFinite(plan.cost) ? Math.max(0, plan.cost) : 0;
+  if (refund <= 0) return;
+  s.label.cash += refund;
+  s.label.totalCosts = Math.max(0, s.label.totalCosts - refund);
+  release.totalCost = Math.max(0, (release.totalCost ?? 0) - refund);
+}
+
 /** 玩家预约本周拍台（立即扣费；下一次推进周结算拍台行程、加播与逐台表现） */
 export function scheduleUsRadioVisit(d: GameState, releaseId: string, pkgId: RadioVisitTier): { ok: boolean; error?: string; message?: string; cost?: number; visits?: number } {
   const rel = d.releases.find((r) => r.id === releaseId);
@@ -382,6 +393,11 @@ export function scheduleUsRadioVisit(d: GameState, releaseId: string, pkgId: Rad
   const st = radioPromoStatus(d, rel, pkgId);
   if (!st.ok) return { ok: false, error: st.reason ?? '当前无法安排拍台' };
   const ur = ensureUsRadio(rel);
+  // r45：若存在异常遗留的过期未结算预约（例如预约后艺人离队/其他路径跳过了结算周），先原路退款再覆盖为新预约
+  if (ur.plan && ur.plan.bookedWeekAbs !== d.date.absWeek) {
+    if (ur.plan.bookedWeekAbs < d.date.absWeek) refundRadioPlan(d, rel, ur.plan);
+    ur.plan = null;
+  }
   d.label.cash -= st.cost;
   d.label.totalCosts += st.cost;
   rel.totalCost += st.cost;
@@ -463,17 +479,15 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     p.spins = 0; p.audienceM = 0; p.share = 0; delete p.promoBoost;
   }
 
-  // 处理本周预约（过期预约清除；若艺人被封杀则退款并取消）
+  // 处理本周预约（过期预约原路退款并清除；若艺人被封杀则退款并取消）
   let plan = ur.plan && ur.plan.bookedWeekAbs === absWeek ? ur.plan : null;
   if (ur.plan && ur.plan.bookedWeekAbs !== absWeek) {
-    if (ur.plan.bookedWeekAbs < absWeek) ur.plan = null;
+    if (ur.plan.bookedWeekAbs < absWeek) { refundRadioPlan(s, release, ur.plan); ur.plan = null; } // r45：漏结算的过期预约不再吞钱
     else plan = null; // 尚未到预约周（正常不会出现未来预约）
   }
   if (plan && banned) {
     // 预约后突发封杀：退回拍台费用并取消预约
-    s.label.cash += plan.cost;
-    s.label.totalCosts = Math.max(0, s.label.totalCosts - plan.cost);
-    release.totalCost = Math.max(0, release.totalCost - plan.cost);
+    refundRadioPlan(s, release, plan);
     ur.plan = null;
     plan = null;
   }
@@ -727,16 +741,35 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   return { log, manualTrip: manualTrip ?? undefined, momentumBoost };
 }
 
+/** r45：清理无法结算的孤儿拍台预约（艺人已离开公司/被解约，或曲库已售）并原路退款；在 advanceWeek 开始时调用 */
+export function refundOrphanRadioPlans(s: GameState): number {
+  let count = 0;
+  for (const r of s.releases) {
+    const plan = r.usRadio?.plan;
+    if (!plan) continue;
+    if (!r.soldCatalog && s.artists.some((a) => a.id === r.artistId)) continue;
+    refundRadioPlan(s, r, plan);
+    r.usRadio!.plan = null;
+    if (r.usRadio) r.usRadio.promotedUntilAbs = 0;
+    count++;
+  }
+  return count;
+}
+
 /** UI 用：单个电台的本周表现（无数据时返回空白默认值） */
 export function stationPerfOf(rel: Release, stationId: string): UsRadioStationPerf {
   return rel.usRadio?.stations?.[stationId] ?? blankStationPerf();
 }
 
-/** UI 用：统计当前活跃（已加播/重点轮播）的电台数 */
-export function activeRadioStationCount(rel: Release): number {
+/** UI 用：统计当前活跃（已加播/重点轮播）的电台数。r45：可传当年可用电台 ID 集合，避免把早已退出年代池的旧格式台残留状态算进「在播」 */
+export function activeRadioStationCount(rel: Release, onlyStationIds?: ReadonlySet<string>): number {
   const stations = rel.usRadio?.stations;
   if (!stations) return 0;
   let n = 0;
-  for (const p of Object.values(stations)) if (p && (p.status === 2 || p.status === 3)) n++;
+  for (const [id, p] of Object.entries(stations)) {
+    if (!p || (p.status !== 2 && p.status !== 3)) continue;
+    if (onlyStationIds && !onlyStationIds.has(id)) continue;
+    n++;
+  }
   return n;
 }
