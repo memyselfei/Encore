@@ -1,7 +1,9 @@
-/* r42 回归：美国单曲拍台系统 & 逐台表现
+/* r42/r43 回归：美国单曲拍台系统 & 逐台表现（r43 付费修正：打单没有免费午餐）
  * - 51 家虚构呼号美国电台（覆盖 34 种电台格式、按年代出现/消失）+ 玩家自有电台集团联播台
  * - 三档拍台（区域扫台 / 重点市场拍台 / 全国电台周）：按年代通胀报价、宣传主管折扣与多跑台、每周限 1 档、封杀/现金/未上线拦截
- * - 每周结算：手动拍台 + 渠道电台档位/宣传主管自动常规扫台同周叠加；逐台状态（未接触→已投递→已加播→重点轮播→已降温）、
+ * - 付费原则：所有拍台行程都必须先付费预约（立即扣现金并计入成本）；没有任何免费/自动行程；渠道投放按档位每周收宣传费（promoCost>0），
+ *   只影响 momentum 与有机加播概率，绝不产生免费拍台行程
+ * - 每周结算：仅已付费预约的拍台产生 trips 行程；逐台状态（未接触→已投递→已加播→重点轮播→已降温）、
  *   播放/听众/周环比/拍台次数/最近结果；逐台听众合计严格等于 metrics.airplay；封杀停播、预约后封杀退款
  * - 本周单曲排名数据链路（lastSinglePos / history.singlePos / 逐周 history 与 currentWeek 同步）、旧存档懒初始化
  * 运行：quicktest-run.mjs r42test */
@@ -14,7 +16,7 @@ import { RADIO_FORMAT_PROFILES, radioProfile, radioFormatAvailable, availableRad
 import {
   US_RADIO_STATIONS, RADIO_VISIT_PACKAGES, RADIO_VISIT_PACKAGE_MAP, RADIO_TIER_LABELS,
   usRadioStationUniverse, stationFit, ensureUsRadio, radioVisitPackageQuote, radioPromoStatus,
-  scheduleUsRadioVisit, processUsRadioWeek, stationPerfOf, activeRadioStationCount, autoRadioVisitCount,
+  scheduleUsRadioVisit, processUsRadioWeek, stationPerfOf, activeRadioStationCount,
   type RadioVisitTier, type ResolvedRadioStation,
 } from '../src/game/radiopromo';
 import type { GameState, Release, StaffMember, OwnedRadioGroup } from '../src/game/types';
@@ -179,12 +181,17 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const artist = d.artists[0];
   artist.radioBanWeeks = 2;
   const stBan = radioPromoStatus(d, pending, 'major');
-  const autoBan = autoRadioVisitCount(d, pending, artist);
-  check('电台封杀期禁止拍台并提示剩余周数；自动常规扫台也降为 0', !stBan.ok && (stBan.reason ?? '').includes('封杀') && (stBan.reason ?? '').includes('2 周') && autoBan === 0, { reason: stBan.reason, autoBan });
+  check('电台封杀期禁止拍台并提示剩余周数', !stBan.ok && (stBan.reason ?? '').includes('封杀') && (stBan.reason ?? '').includes('2 周'), { reason: stBan.reason });
   artist.radioBanWeeks = 0;
-  pending.campaign.levels.radio = 2;
-  check('未封杀时渠道电台档位 2 档 → 无主管自动扫台 2 家；有主管再 +1（上限 4）', autoRadioVisitCount(d, pending, artist) === 2 && (() => { addPromoStaff(d, 3); return autoRadioVisitCount(d, pending, artist) === 3 && (pending.campaign.levels.radio = 5, autoRadioVisitCount(d, pending, artist) === 4); })(), {});
-  pending.campaign.levels.radio = 0;
+
+  // r43 付费原则：开启付费渠道投放（电台 2 档）+ 在岗宣传主管 + 不预约拍台 → 渠道费照收（promoCost>0），但绝不产生免费自动拍台行程
+  addPromoStaff(d, 3);
+  pending.campaign.auto = false;
+  pending.campaign.levels = { radio: 2 };
+  advanceWeek(d);
+  const chLog = pending.usRadio?.currentWeek;
+  check('只开付费电台渠道投放（2 档）+ 宣传主管：照收每周宣传费，但 0 拍台行程 / 0 走访 / 0 拍台花费（无免费自动扫台）', !!chLog && (pending.metrics.promoCost ?? 0) > 0 && chLog.trips.length === 0 && chLog.visits === 0 && (chLog.cost ?? 0) === 0 && (chLog.momentumBoost ?? 0) === 0, { promoCost: pending.metrics.promoCost, trips: chLog?.trips.length, visits: chLog?.visits, cost: chLog?.cost, boost: chLog?.momentumBoost });
+  pending.campaign.levels = {};
 
   const savedCash = d.label.cash;
   d.label.cash = 100;
@@ -196,7 +203,7 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   check('找不到作品 / 未知套餐 ID 返回明确错误', !scheduleUsRadioVisit(d, 'no_such_release', 'regional').ok && !scheduleUsRadioVisit(d, pending.id, 'bogus' as any).ok, {});
 }
 
-/* ---------------- 4) 核心：预约扣费 → 周结算行程/加播/逐台 → 下周继续叠加常规扫台 ---------------- */
+/* ---------------- 4) 核心：付费预约扣费 → 周结算行程/加播/逐台 → 渠道费照收但无免费行程 → 跨周重复付费预约 ---------------- */
 {
   const d = makeGame(1995, 4220, 'pop');
   addPromoStaff(d, 4, '晓岚');
@@ -238,7 +245,7 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   check('逐台拍台记录：每家拜访电台 visits+1、lastVisitAbsWeek=结算周、状态与结果自洽（added→已加播 / no_add→已投递）', trip.items.every((it) => { const p = stationPerfOf(rel, it.stationId); const okOutcome = it.outcome === 'added' ? (p.status === 2 && p.addsWeek === true && p.firstAddAbsWeek === bookAbs) : it.outcome === 'no_add' ? p.status === 1 : (it.outcome === 'kept' || it.outcome === 'increased' || it.outcome === 'heavy'); return p.visits >= 1 && p.lastVisitAbsWeek === bookAbs && p.status !== 0 && okOutcome; }), { outcomes: trip.items.map((it) => it.outcome) });
   check('行程条目回写该台本周播放/听众，且与逐台表一致', trip.items.every((it) => { const p = stationPerfOf(rel, it.stationId); return it.spins === p.spins && Math.abs((it.audienceM ?? 0) - p.audienceM) < 1e-9; }), {});
   check('拍台奖励：下周 momentum 额外 +7.5%（重点市场拍台）、DJ 余温 2 周', Math.abs((log.momentumBoost ?? 0) - 0.075) < 1e-9 && (rel.djSupportWeeks ?? 0) >= 2 && rel.radioMomentum > m0, { boost: log.momentumBoost, dj: rel.djSupportWeeks, before: m0, after: rel.radioMomentum });
-  check('本月无渠道投放且未开自动投放：只走手动行程（无 auto 行程），走访合计=10', log.trips.every((t2) => t2.source === 'manual') && log.visits === 10 && log.cost === quote.cost, { visits: log.visits, cost: log.cost });
+  check('付费行程校验：本周行程 source=manual、cost>0、走访合计=10、拍台花费=预约报价', log.trips.every((t2) => t2.source === 'manual' && t2.cost > 0) && log.visits === 10 && log.cost === quote.cost, { visits: log.visits, cost: log.cost });
   check('拍台周报进入新闻流（标题含「拍台周报」）', d.news.some((n) => n.title.includes('拍台周报') && n.text?.includes('重点市场拍台')), {});
   check('累计字段：totalVisits += 10、totalAdds 增量 = 本周 log.adds、history 末条为本周', (rel.usRadio!.totalVisits ?? 0) === 10 && (rel.usRadio!.totalAdds ?? 0) - addsBefore === log.adds && rel.usRadio!.history!.length === histBefore + 1 && rel.usRadio!.history![rel.usRadio!.history!.length - 1].absWeek === bookAbs && rel.usRadio!.history![rel.usRadio!.history!.length - 1].cost === quote.cost, { tv: rel.usRadio!.totalVisits, addDelta: (rel.usRadio!.totalAdds ?? 0) - addsBefore, adds: log.adds });
   checkInvariants(d, rel, '拍台周');
@@ -249,7 +256,7 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const activeW1 = activeRadioStationCount(rel);
   advanceWeek(d);
   const log2 = rel.usRadio!.currentWeek!;
-  check('第 2 周未预约/无渠道投放：无拍台行程、走访 0，但已有在播台与有机加播继续演化', log2.trips.length === 0 && log2.visits === 0 && log2.cost === 0 && log2.absWeek === bookAbs + 1, { trips: log2.trips.length, visits: log2.visits, organicAdds: log2.organicAdds, active: log2.activeStations, activeW1 });
+  check('第 2 周未预约拍台（未付费）：无拍台行程、走访 0、拍台花费 0，已有在播台与自然加播继续演化', log2.trips.length === 0 && log2.visits === 0 && log2.cost === 0 && log2.absWeek === bookAbs + 1, { trips: log2.trips.length, visits: log2.visits, organicAdds: log2.organicAdds, active: log2.activeStations, activeW1 });
   let prevOk = true, checkedPrev = 0;
   for (const stn of usRadioStationUniverse(d)) {
     const p = stationPerfOf(rel, stn.id); const old = prevMap.get(stn.id)!;
@@ -271,34 +278,34 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   check('区域扫台不写 DJ 余温（此前重点拍台余温已逐周衰减殆尽）', (rel.djSupportWeeks ?? 0) === 0, { dj: rel.djSupportWeeks });
   checkInvariants(d, rel, '区域扫台周');
 
-  // 第 4 周：渠道电台档位 2（auto=3 家）与手动重点拍台同周叠加
+  // 第 4 周：付费电台渠道 2 档 + 在岗宣传主管，同时付费预约重点拍台 → 渠道费照收，但行程只有已付费的 manual 1 条（无免费 auto 行程）
   rel.campaign.levels.radio = 2;
   rel.campaign.auto = false; // 保持我们手动设置的档位不被自动投放覆盖
   const qMajor = radioVisitPackageQuote(d, 'major');
   const res3 = A.scheduleUsRadioVisitAction(d, rel.id, 'major');
-  check('叠加周：预约重点拍台成功', res3.ok, { err: res3.error });
+  check('付费预约重点拍台成功（渠道投放同时开启）', res3.ok, { err: res3.error });
   advanceWeek(d);
   const log4 = rel.usRadio!.currentWeek!;
   const t4m = log4.trips.find((t2) => t2.source === 'manual');
-  const t4a = log4.trips.find((t2) => t2.source === 'auto');
-  check('同周叠加：manual 10 家 + auto 3 家（2 档+主管），走访合计 13、仅手动行程计费', log4.trips.length === 2 && !!t4m && !!t4a && t4m.visitsDone === 10 && t4a.visitsDone === 3 && t4a.cost === 0 && t4a.label.includes('常规扫台') && log4.visits === 13 && log4.cost === qMajor.cost, { visits: log4.visits, trips: log4.trips.map((t2) => ({ s: t2.source, v: t2.visitsDone, c: t2.cost })), cost: log4.cost });
-  check('同周叠加：两档拍台同一周不重复拜访同一家电台', (() => { const all = log4.trips.flatMap((t2) => t2.items.map((it) => it.stationId)); return all.length === new Set(all).size; })(), { n: log4.trips.reduce((t2, x) => t2 + x.items.length, 0) });
-  check('同周叠加：momentum 加成 = 重点拍台 7.5% + 自动扫台 3×0.8% = 9.9%，DJ 余温重置为 2 周', Math.abs((log4.momentumBoost ?? 0) - (0.075 + 0.024)) < 1e-9 && (rel.djSupportWeeks ?? 0) >= 2, { boost: log4.momentumBoost, dj: rel.djSupportWeeks });
+  check('渠道投放 + 付费拍台同周：只有 1 条已付费 manual 行程（10 家）、无任何免费 auto 行程；渠道宣传费另计 promoCost>0', log4.trips.length === 1 && !!t4m && t4m.visitsDone === 10 && t4m.cost === qMajor.cost && log4.visits === 10 && log4.cost === qMajor.cost && (rel.metrics.promoCost ?? 0) > 0 && log4.trips.every((t2) => t2.source === 'manual' && t2.cost > 0), { visits: log4.visits, trips: log4.trips.map((t2) => ({ s: t2.source, v: t2.visitsDone, c: t2.cost })), cost: log4.cost, promoCost: rel.metrics.promoCost });
+  check('拍台行程内部不重复拜访同一家电台', (() => { const all = log4.trips.flatMap((t2) => t2.items.map((it) => it.stationId)); return all.length === new Set(all).size; })(), { n: log4.trips.reduce((t2, x) => t2 + x.items.length, 0) });
+  check('付费拍台奖励：momentum 仍为 +7.5%（不含任何免费加成），DJ 余温 2 周', Math.abs((log4.momentumBoost ?? 0) - 0.075) < 1e-9 && (rel.djSupportWeeks ?? 0) >= 2, { boost: log4.momentumBoost, dj: rel.djSupportWeeks });
   check('history 累计 = 上线首周 + 4 个结算周，最近 8 周倒序数据完整', rel.usRadio!.history!.length === histBefore + 4 && rel.usRadio!.history!.every((h) => Number.isFinite(h.audienceM) && Number.isFinite(h.spins) && h.activeStations >= 0), { len: rel.usRadio!.history!.length });
-  checkInvariants(d, rel, '叠加周');
+  checkInvariants(d, rel, '渠道+付费拍台周');
 
-  // 第 5 周：仅自动扫台（campaign.radio=1 → auto 2 家），无手动预约
+  // 第 5 周：只保留付费电台渠道投放 1 档、不预约拍台 → 宣传费照收，但 0 拍台行程 / 0 免费扫台
   rel.campaign.levels.radio = 1;
   advanceWeek(d);
   const log5 = rel.usRadio!.currentWeek!;
-  check('仅渠道自动扫台周：trips 只有 1 条 auto（1+1=2 家），cost=0、无手动行程', log5.trips.length === 1 && log5.trips[0].source === 'auto' && log5.trips[0].visitsDone === 2 && log5.cost === 0 && Math.abs((log5.momentumBoost ?? 0) - 0.016) < 1e-9, { trips: log5.trips.map((t2) => ({ s: t2.source, v: t2.visitsDone })), boost: log5.momentumBoost });
-  checkInvariants(d, rel, '自动扫台周');
+  check('仅渠道投放周（不预约拍台）：宣传费照收 promoCost>0，但 trips=0 / visits=0 / cost=0 / momentumBoost=0（没有免费拍台）', log5.trips.length === 0 && log5.visits === 0 && log5.cost === 0 && (log5.momentumBoost ?? 0) === 0 && (rel.metrics.promoCost ?? 0) > 0, { trips: log5.trips.length, visits: log5.visits, cost: log5.cost, boost: log5.momentumBoost, promoCost: rel.metrics.promoCost });
+  check('第 5 周历史照常追加（无行程也记录电台自然走势与 0 拍台花费）', rel.usRadio!.history!.length === histBefore + 5 && rel.usRadio!.history![rel.usRadio!.history!.length - 1].cost === 0 && rel.usRadio!.history![rel.usRadio!.history!.length - 1].visits === 0, { hist: rel.usRadio!.history!.length });
+  checkInvariants(d, rel, '仅渠道投放周');
 
-  // 旧存档兼容：中途删掉 usRadio 后再推进（自动扫台仍在）→ 自动重新初始化并产出完整周日志
+  // 旧存档兼容：中途删掉 usRadio 后再推进（渠道投放 1 档仍在）→ 自动重新初始化并产出完整周日志，且没有免费行程
   delete (rel as any).usRadio;
   check('旧存档兼容：运行中删除 usRadio 后默认读取安全', stationPerfOf(rel, 'st_country_nash').status === 0 && activeRadioStationCount(rel) === 0 && rel.usRadio === undefined, {});
   advanceWeek(d);
-  check('旧存档兼容：下一次推进周自动重建 usRadio（channel 自动扫台 2 家、历史重新累积）', !!rel.usRadio && rel.usRadio.currentWeek?.trips[0]?.source === 'auto' && rel.usRadio.currentWeek.visits === 2 && rel.usRadio.history!.length === 1, { rebuilt: !!rel.usRadio, visits: rel.usRadio?.currentWeek?.visits });
+  check('旧存档兼容：下一次推进周自动重建 usRadio（渠道费 promoCost>0、0 行程 / 0 走访，历史重新累积）', !!rel.usRadio && !!rel.usRadio.currentWeek && rel.usRadio.currentWeek.trips.length === 0 && rel.usRadio.currentWeek.visits === 0 && rel.usRadio.currentWeek.cost === 0 && rel.usRadio.history!.length === 1 && (rel.metrics.promoCost ?? 0) > 0, { rebuilt: !!rel.usRadio, trips: rel.usRadio?.currentWeek?.trips.length, visits: rel.usRadio?.currentWeek?.visits, promoCost: rel.metrics.promoCost });
   checkInvariants(d, rel, '旧存档重建周');
 
   // 存读档：JSON 往返后数据完好、可继续推进
@@ -388,7 +395,7 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   artist.radioBanWeeks = 2; // 推进周先 -1 → 仍剩 1 周，封杀生效
   advanceWeek(d);
   const logB = rel.usRadio!.currentWeek!;
-  check('预约后突发封杀：全国拍台退款并取消（无 manual 行程、日志花费 0），渠道自动扫台也被禁止', bookedB.ok && planCost === qNat.cost && !rel.usRadio!.plan && logB.trips.length === 0 && logB.visits === 0 && logB.cost === 0 && (logB.momentumBoost ?? 0) === 0, { trips: logB.trips.length, visits: logB.visits, cost: logB.cost, boost: logB.momentumBoost });
+  check('预约后突发封杀：全国拍台退款并取消（无行程、走访 0、日志花费 0、无 momentum 加成），渠道投放也不产生任何免费行程', bookedB.ok && planCost === qNat.cost && !rel.usRadio!.plan && logB.trips.length === 0 && logB.visits === 0 && logB.cost === 0 && (logB.momentumBoost ?? 0) === 0, { trips: logB.trips.length, visits: logB.visits, cost: logB.cost, boost: logB.momentumBoost });
   check('封杀周：所有在播台转「已降温」（无 status 2/3）、播放与听众逐台归零、organicDrops=此前在播数', (() => { let anyOn = false; for (const st of usRadioStationUniverse(d)) { const p = stationPerfOf(rel, st.id); if (p.status === 2 || p.status === 3) anyOn = true; if (p.spins !== 0 || p.audienceM !== 0) return false; if (p.lastOutcome === 'dropped' && p.lastOutcomeWeek !== logB.absWeek) return false; } return !anyOn && logB.activeStations === 0 && logB.spins === 0 && logB.audienceM === 0 && logB.organicDrops === activeBefore; })(), { organicDrops: logB.organicDrops, activeBefore, active: logB.activeStations, spins: logB.spins, aud: logB.audienceM });
   check('封杀周：单曲 airplay=0（与逐台听众合计 0 严格一致）、momentum 大幅衰减', rel.metrics.airplay === 0 && rel.radioMomentum < 0.2, { airplay: rel.metrics.airplay, momentum: rel.radioMomentum });
   checkInvariants(d, rel, '封杀周');

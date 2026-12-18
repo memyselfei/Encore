@@ -156,8 +156,8 @@ export function WorkPage() {
             </div>
             <div className="kpi">
               <div className="k">本周拍台情况</div>
-              <div className="v" style={{ fontSize: 17 }}>{radioPlan ? `已预约：${radioPlan.label}` : radioLog && radioLog.visits > 0 ? `${radioLog.trips[0]?.label ?? `${radioLog.visits} 家电台`}` : '本周未安排拍台'}</div>
-              <div className="s">{radioPlan ? `将走访 ${radioPlan.visitsTarget} 家 · 推进一周后结算` : radioLog ? `拍台加播 ${radioLog.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 有机加播 ${radioLog.organicAdds} 家 · 下周 momentum +${((radioLog.momentumBoost ?? 0) * 100).toFixed(1)}%` : '可在电台面板预约扫台，或开启电台渠道投放自动扫台'}</div>
+              <div className="v" style={{ fontSize: 17 }}>{radioPlan ? `已付费预约：${radioPlan.label}` : radioLog && radioLog.visits > 0 ? `${radioLog.trips[0]?.label ?? `${radioLog.visits} 家电台`}` : '本周未付费拍台'}</div>
+              <div className="s">{radioPlan ? `将走访 ${radioPlan.visitsTarget} 家 · 已支付 ${fmtMoney(radioPlan.cost, false)} · 推进一周后结算` : radioLog ? `付费拍台加播 ${radioLog.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 自然加播 ${radioLog.organicAdds} 家 · 下周 momentum +${((radioLog.momentumBoost ?? 0) * 100).toFixed(1)}%` : '付费预约拍台即可主动派台；所有拍台行程都要花钱，没有免费派台'}</div>
             </div>
             <div className="col" style={{ justifyContent: 'center', gap: 7 }}>
               <button className="btn primary" onClick={() => setTab('radio')}>📻 点开电台：拍台情况 &amp; 逐台表现 →</button>
@@ -442,7 +442,7 @@ export function WorkPage() {
                 <span className="chip">在播 {activeStations} 家</span>
                 <span className="chip">本周拍台 {radioLog?.visits ?? 0} 家</span>
                 <span className="chip">新增加播 {radioLog?.adds ?? 0} 家</span>
-                {radioPlan && <span className="chip gold">本周已预约：{radioPlan.label}</span>}
+                {radioPlan && <span className="chip gold">本周已付费预约：{radioPlan.label}</span>}
               </div>
               <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
                 <button className="btn primary small" onClick={() => setTab('radio')}>📻 点开电台：拍台 &amp; 逐台表现 →</button>

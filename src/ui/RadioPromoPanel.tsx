@@ -1,13 +1,15 @@
-/* r42 美国单曲：拍台情况 + 逐台表现面板（作品独立页「📻 电台拍台」页签 & 发行档案「📻 电台拍台」页签共用） */
+/* r42 美国单曲：拍台情况 + 逐台表现面板（r43 付费修正：所有拍台行程均需付费预约，无免费/自动拍台）
+ * 作品独立页「📻 电台拍台」页签 & 发行档案「📻 电台拍台」页签共用 */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Release } from '../game/types';
 import {
   RADIO_VISIT_PACKAGES, RADIO_TIER_LABELS, STATION_STATUS_LABELS, TRIP_OUTCOME_LABELS,
-  radioPromoStatus, radioVisitPackageQuote, usRadioStationUniverse, stationFit, stationPerfOf, activeRadioStationCount, autoRadioVisitCount,
+  radioPromoStatus, radioVisitPackageQuote, usRadioStationUniverse, stationFit, stationPerfOf, activeRadioStationCount,
   type ResolvedRadioStation, type StationStatus, type RadioVisitTier,
 } from '../game/radiopromo';
 import { scheduleUsRadioVisitAction } from '../game/actions';
+import { campaignWeeklyCost } from '../game/releases';
 import { Bar, fmtMoney, fmtNum } from './components';
 
 function fmtAudience(m: number): string {
@@ -61,11 +63,11 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
   const hist = rel.history;
   const prevPos = hist.length >= 2 ? hist[hist.length - 2].singlePos ?? null : null;
   const rankDiff = rel.lastSinglePos != null && prevPos != null ? prevPos - rel.lastSinglePos : null;
-  const autoN = artist ? autoRadioVisitCount(s, rel, artist) : 0;
   const radioLevel = rel.campaign.levels.radio ?? 0;
+  const weeklyPromoCost = campaignWeeklyCost(s, rel);
   const promoStaff = s.staff.find((x) => x.role === 'promo' && x.enabled);
   const bannedWeeks = Math.ceil(artist?.radioBanWeeks ?? 0);
-  const processedWeek = log ?? (hist.length ? null : null);
+  const processedWeek = log;
   const lastHist = hist.length ? hist[hist.length - 1] : null;
   const weekTag = processedWeek ? `${processedWeek.year} 年第 ${processedWeek.week} 周` : (lastHist ? `${lastHist.year} 年第 ${lastHist.week} 周` : `${s.date.year} 年第 ${s.date.week} 周`);
 
@@ -124,7 +126,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           <div className="kpi">
             <div className="k">本周拍台 / 加播</div>
             <div className="v" style={{ fontSize: 24 }}>{log ? `${log.visits} 家` : '—'}</div>
-            <div className="s">{log ? `拍台新增加播 ${log.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 有机加播 ${log.organicAdds} 家 · 本周共 ${log.adds} 家新加播` : '尚无拍台记录：预约拍台或开启电台渠道投放'}</div>
+            <div className="s">{log ? `拍台新增加播 ${log.trips.reduce((t, tr) => t + tr.adds, 0)} 家 · 有机加播 ${log.organicAdds} 家 · 本周共 ${log.adds} 家新加播` : '尚无拍台记录：所有拍台行程都需先付费预约'}</div>
           </div>
           <div className="kpi">
             <div className="k">电台 momentum / DJ 余温</div>
@@ -134,16 +136,19 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
         </div>
         <div style={{ marginTop: 8 }}><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /></div>
         <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
-          📌 <b>怎么算：</b>电台听众与 momentum 来自真实单曲周结算（Hot 100 电台分）；「拍台」是额外主动推广，会提高下周 momentum、附带 DJ 余温并直接改变逐台加播状态。常规渠道投放的「电台推广」档位（当前 {radioLevel} 档{autoN > 0 ? `，本周自动安排 ${autoN} 家常规扫台` : '，自动扫台 0 家'}）已含在渠道费用中，手动拍台同周可叠加；新歌也可在 <b>radio_first 电台预热期</b>先拍台蓄水，再择机上架冲榜。
+          📌 <b>怎么算：</b>电台听众与 momentum 来自真实单曲周结算（Hot 100 电台分）；「拍台」是另行付费的主动派台——预约立即从现金扣费并计入公司/作品成本，不付费就不派台，没有任何免费或自动附赠的扫台行程。渠道投放同样是付费宣传：当前电台推广档位 {radioLevel} 档{weeklyPromoCost > 0 ? `，全部渠道投放每周宣传费 ${fmtMoney(weeklyPromoCost, false)}（按周从公司账户扣除）` : '，当前未开启任何付费渠道投放（每周宣传费 $0）'}，只影响电台 momentum 与有机加播概率。新歌也可在 <b>radio_first 电台预热期</b>先付费拍台蓄水，再择机上架冲榜。
         </div>
       </div>
 
       {/* 预约拍台 */}
       <div className="card">
         <div className="card-title">🎙️ 预约本周拍台 <span className="more">每个单曲每周可预约 1 档；立即扣费，下一次推进周结算行程 / 加播 / 逐台表现；下周可继续安排</span></div>
+        <div className="notice small" style={{ marginBottom: 8 }}>
+          💰 <b>打单没有免费午餐：</b>所有拍台行程都需付费预约（立即从现金扣费并计入公司/作品成本）；渠道投放的每周宣传费另计、按档位每周扣除，不含任何免费扫台行程。不付费就不会产生拍台行程——电台自己愿意播好歌属于自然传播，不算派台。
+        </div>
         {bookedThisWeek && plan && (
           <div className="notice good small" style={{ marginBottom: 8 }}>
-            ✅ 本周已预约：<b>{plan.icon} {plan.label}</b> · 走访 {plan.visitsTarget} 家电台 · 花费 {fmtMoney(plan.cost, false)}（{plan.bookedYear} 年第 {plan.bookedWeek} 周）。推进一周后下方会显示本周拍台行程、逐台加播与本周排名。
+            ✅ 本周已付费预约：<b>{plan.icon} {plan.label}</b> · 走访 {plan.visitsTarget} 家电台 · 已支付 {fmtMoney(plan.cost, false)}（{plan.bookedYear} 年第 {plan.bookedWeek} 周）。推进一周后下方会显示本周拍台行程、逐台加播与本周排名。
           </div>
         )}
         {!rel.launched && <div className="notice small" style={{ marginBottom: 8 }}>⏳ 单曲尚未正式上线：上线后（含 radio_first 电台预热期，未开卖也能拍台）即可预约；现在可先查看电台版图与玩法。</div>}
@@ -166,8 +171,8 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
                 </div>
                 <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.6, minHeight: 54 }}>{pkg.desc}</div>
                 <div className="row" style={{ marginTop: 8, gap: 6, alignItems: 'center' }}>
-                  <button className="btn small primary" disabled={!st.ok} title={st.ok ? `立即支付 ${fmtMoney(st.cost, false)} 预约「${pkg.name}」` : st.reason ?? ''} onClick={() => runBook(pkg.id)}>
-                    {st.ok ? `安排本周拍台（${fmtMoney(st.cost, false)}）` : '当前不可预约'}
+                  <button className="btn small primary" disabled={!st.ok} title={st.ok ? `立即从现金支付 ${fmtMoney(st.cost, false)} 预约「${pkg.name}」` : st.reason ?? ''} onClick={() => runBook(pkg.id)}>
+                    {st.ok ? `付费预约拍台（${fmtMoney(st.cost, false)}）` : '当前不可预约'}
                   </button>
                   {!st.ok && <span className="tiny" style={{ color: 'var(--warn-text)', lineHeight: 1.4 }}>{st.reason}</span>}
                 </div>
@@ -182,7 +187,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
 
       {/* 本周拍台情况 */}
       <div className="card">
-        <div className="card-title">🗺️ 本周拍台情况 <span className="more">{log ? `${log.year} 年第 ${log.week} 周 · 手动预约与宣传主管常规扫台全部记录；推进一周后更新` : '尚无结算记录：预约拍台后推进一周查看行程与结果'}</span></div>
+        <div className="card-title">🗺️ 本周拍台情况 <span className="more">{log ? `${log.year} 年第 ${log.week} 周 · 本周付费拍台行程与结果（未付费不派台）；推进一周后更新` : '尚无结算记录：付费预约拍台后推进一周查看行程与结果'}</span></div>
         {log && (
           <>
             <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
@@ -197,17 +202,17 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
             </div>
             {log.trips.length === 0 && (
               <div className="notice small">
-                本周没有安排拍台（未预约手动拍台；渠道电台推广档位 {radioLevel} 档，自动扫台 {autoN} 家{!rel.launched ? '，单曲尚未上线' : ''}{bannedWeeks > 0 ? '，艺人电台封杀中' : ''}）。{log.organicAdds > 0 ? `不过有 ${log.organicAdds} 家电台主动发现并加播了这首歌（station 表可见「✨ 电台主动发现」）。` : '当前逐台表现来自已有在播台与有机加播；想主动出击可在上方预约拍台。'}
+                本周没有付费预约拍台（{!rel.launched ? '单曲尚未上线；' : ''}{bannedWeeks > 0 ? '艺人电台封杀中；' : ''}渠道电台推广档位 {radioLevel} 档{weeklyPromoCost > 0 ? `，每周宣传费 ${fmtMoney(weeklyPromoCost, false)} 照常扣除` : '，未开启付费渠道投放'}；不含任何免费扫台行程）。{log.organicAdds > 0 ? `不过有 ${log.organicAdds} 家电台自然发现并主动加播了这首歌（非派台，见逐台表「✨ 电台主动发现」）。` : '当前逐台表现来自已有在播台与自然加播；想主动出击请在上方付费预约拍台。'}
               </div>
             )}
             {log.trips.map((trip) => (
               <div key={trip.id} className="card flat" style={{ padding: 10, marginBottom: 8, background: 'var(--card-2)' }}>
                 <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginBottom: 6 }}>
                   <b className="small">{trip.label}</b>
-                  <span className={`chip tiny ${trip.source === 'manual' ? 'gold' : 'blue'}`}>{trip.source === 'manual' ? '手动预约拍台' : '常规自动扫台（渠道包含）'}</span>
+                  <span className={`chip tiny ${trip.source === 'manual' ? 'gold' : 'blue'}`}>{trip.source === 'manual' ? '已付费预约拍台' : '旧版自动扫台记录（不再产生）'}</span>
                   <span className="chip tiny">走访 {trip.visitsDone} / {trip.visitsTarget} 家</span>
                   <span className="chip tiny green">新增加播 {trip.adds} 家</span>
-                  {trip.cost > 0 && <span className="chip tiny">花费 {fmtMoney(trip.cost, false)}</span>}
+                  {trip.cost > 0 && <span className="chip tiny gold">已支付 {fmtMoney(trip.cost, false)}</span>}
                 </div>
                 <div className="grid g2" style={{ gap: 6 }}>
                   {trip.items.map((item) => (
@@ -231,8 +236,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
         )}
         {!log && (
           <div className="empty">
-            尚无拍台记录：预约拍台后推进一周，这里会显示本周走访了哪些电台、每家台的结果（加播 / 升重点轮播 / 播放上调 / 暂未加播）与下周 momentum 加成。
-            {autoN > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>提示：当前电台渠道 {radioLevel} 档，推进一周后宣传主管会自动安排 {autoN} 家常规扫台。</div>}
+            尚无拍台记录：付费预约拍台后推进一周，这里会显示本周走访了哪些电台、每家台的结果（加播 / 升重点轮播 / 播放上调 / 暂未加播）、已支付费用与下周 momentum 加成。未付费预约不会产生任何拍台行程。
           </div>
         )}
         {history.length >= 2 && (

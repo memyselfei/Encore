@@ -501,6 +501,13 @@ function tryRadioPromo() {
     const res = A.scheduleUsRadioVisitAction(d, rel.id, pkg.id);
     hit(key, res);
   }
+  // r43：长线中定期付费预约拍台（每 13 周一次，三档轮换），验证「所有拍台行程均需付费」在数十年中反复真实结算
+  if (absWeek > 0 && absWeek % 13 === 0) {
+    const pkg = RADIO_VISIT_PACKAGES[(absWeek / 13) % RADIO_VISIT_PACKAGES.length];
+    const cands = d.releases.filter((r: any) => r.kind === 'single' && r.launched && !r.soldCatalog && d.artists.some((a: any) => a.id === r.artistId) && radioPromoStatus(d, r, pkg.id).ok);
+    const rel = pickRot('radioPromoPaid', cands);
+    if (rel) A.scheduleUsRadioVisitAction(d, rel.id, pkg.id);
+  }
 }
 
 /* ---------------- 员工/地区/巡演/周边/日本/单位/选秀/艺人生命周期 ---------------- */
@@ -911,6 +918,10 @@ function checkInvariants() {
       if (activeRadioStationCount(r) !== active) anomalies.push(`${y}W${d.date.week}: usRadio active count stale (${r.id})`);
       if (log.visits !== log.trips.reduce((t: number, x: any) => t + x.visitsDone, 0)) anomalies.push(`${y}W${d.date.week}: usRadio trip visits mismatch (${r.id})`);
       if (log.adds !== log.trips.reduce((t: number, x: any) => t + x.adds, 0) + (log.organicAdds ?? 0)) anomalies.push(`${y}W${d.date.week}: usRadio trip adds mismatch (${r.id})`);
+      // r43 付费原则：所有拍台行程都必须是已付费预约（source=manual 且 cost>0）；有走访必有花费，无走访必无花费
+      if (log.trips.some((x: any) => x.source !== 'manual' || !(Number.isFinite(x.cost) && x.cost > 0))) anomalies.push(`${y}W${d.date.week}: usRadio free/unpaid trip (${r.id})`);
+      if ((log.visits > 0) !== ((log.cost ?? 0) > 0)) anomalies.push(`${y}W${d.date.week}: usRadio visits/cost mismatch (${r.id}) ${log.visits}/${log.cost}`);
+      if (log.visits === 0 && log.trips.length > 0) anomalies.push(`${y}W${d.date.week}: usRadio zero-visit trip (${r.id})`);
       const lastH = ur.history?.[ur.history.length - 1];
       if (!lastH || lastH.absWeek !== log.absWeek || ur.lastProcessedAbs !== log.absWeek) anomalies.push(`${y}W${d.date.week}: usRadio log/history desync (${r.id})`);
     }
