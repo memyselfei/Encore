@@ -60,7 +60,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const projectType: ProjectType = type === 'live' || type === 'remix' ? 'album' : type;
   const isVariant = type === 'live' || type === 'remix';
   const variant: 'live' | 'remix' | undefined = type === 'live' ? 'live' : type === 'remix' ? 'remix' : undefined;
-  const typeLabel = type === 'single' ? '单曲' : type === 'ep' ? 'EP' : type === 'live' ? '现场专辑' : type === 'remix' ? '混音专辑' : '专辑';
+  const typeLabel = type === 'single' ? '录制一首歌' : type === 'ep' ? 'EP' : type === 'live' ? '现场专辑' : type === 'remix' ? '混音专辑' : '专辑';
   const weeksBase = artist ? projectWeeks(projectType, approach, artist) : 0;
   const weeks = isVariant ? Math.max(3, Math.round(weeksBase * 0.75)) : weeksBase;
   const selectedProducerIds = [producerId, ...(type === 'single' ? [] : extraProducerIds.filter((id) => id !== producerId && s.producers.some((p) => p.id === id)))];
@@ -158,7 +158,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
           </div>
           {step === 1 && <button className="btn primary" onClick={() => setStep(2)}>下一步：制作配置 →</button>}
           {step === 2 && <button className="btn primary" onClick={() => setStep(3)}>下一步：词曲与署名分账 →</button>}
-          {step === 3 && <button className="btn primary big" disabled={!canSubmit} onClick={submit}>🎵 启动企划（前期约 {fmtMoney(netUpfront)}）</button>}
+          {step === 3 && <button className="btn primary big" disabled={!canSubmit} onClick={submit}>{type === 'single' ? '🎙️ 开始录制这首歌' : '🎵 启动企划'}（前期约 {fmtMoney(netUpfront)}）</button>}
         </>
       }>
       <div className="wizard-steps">
@@ -189,9 +189,9 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
           </div>
           <div className="grid g2">
             <div>
-              <div className="section-label">作品类型</div>
-              <Seg options={[{ value: 'single', label: '🎵 单曲' }, { value: 'ep', label: '💽 EP' }, { value: 'album', label: '💿 专辑' }, ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => setType(v as WizType)} />
-              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '单曲 1 首：1–2 周完成，发行快，靠打单与特别企划冲 Hot 100；录制时可选择是否同时录 Remix 版。' : type === 'remix' ? '混音专辑：不选主题；把艺人已发行的旧作、之前单曲做过的混音版本拿来重混（不是写新歌），并可选择合作 DJ（可多选，也可只选一位）。不预设曲目数：录制期间每周出一首新 Mix，曲目越多每周成本越高，录到满意点「完成录制」；制作周期约 -25%，进专辑榜 / 日本 O 榜。' : `${type === 'ep' ? 'EP' : '专辑'}：不预设曲目数——开工即录第一首，录制期间每周录出新歌，曲目越多每周录制成本越高（每多 1 首 +8% 基础周成本，加录单曲费用也递增）；还可随时「收歌/加录」或收入旧单曲，录到满意点「完成录制」即可发行。单张 CD 约 80 分钟，总时长超过 80/160/240 分钟自动分装 2/3/4CD（实体加价、认证×2/×3/×4）。现场专辑不能在这里凭空录制——请在巡演录制场制作。`}</div>
+              <div className="section-label">录制内容</div>
+              <Seg options={[{ value: 'single', label: '🎙️ 录制一首歌' }, ...(s.date.year >= 1980 ? [{ value: 'remix', label: '🎛️ 混音专辑' }] : [])]} value={type} onChange={(v) => setType(v as WizType)} />
+              <div className="tiny muted" style={{ marginTop: 4 }}>{type === 'single' ? '🎙️ 每首歌单独录制（1–2 周）：歌名、流派、主题、制作人、录音棚、脏标、封面一次录好；完成后由你决定去向——💿 直接筹备单曲发行、📀 收进某张专辑 / EP 企划，或 🗄️ 不需要就放入曲库留待以后用。录制时可选择是否同时录 Remix 版。' : '混音专辑：不选主题；把艺人已发行的旧作、之前单曲做过的混音版本拿来重混（不是写新歌），并可选择合作 DJ（可多选，也可只选一位）。不预设曲目数：录制期间每周出一首新 Mix，曲目越多每周成本越高，录到满意点「完成录制」；制作周期约 -25%，进专辑榜 / 日本 O 榜。'}</div>
               {type === 'remix' && (
                 <div className={`notice small`} style={{ marginTop: 6 }}>
                   {s.date.year < 1980
@@ -229,7 +229,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
               </div>
               <div className="tiny muted" style={{ marginTop: 4 }}>数字为艺人亲和度（越高作品质量越好）；今年全美市场风向当红：{marketWindTop('us', s.date.year, 5).map((t) => `${GENRE_MAP[t.genre]?.name} ${t.score}${t.dir === 'up' ? '↑' : t.dir === 'down' ? '↓' : ''}`).join('、')}（其余市场风向见「全球市场」页）</div>
               <div className="field" style={{ marginTop: 10 }}>
-                <label>作品标题（留空自动生成）</label>
+                <label>{type === 'single' ? '歌名（留空自动生成；之后也可在制作日志 / 作品页改名，单曲名会统一同步）' : '作品标题（留空自动生成）'}</label>
                 <input className="input" value={title} maxLength={24} onChange={(e) => setTitle(e.target.value)} placeholder="例如：Midnight Radio / 月光大道" />
               </div>
             </div>

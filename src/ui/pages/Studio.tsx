@@ -1,14 +1,21 @@
-/* 制作企划页：企划列表、制作日志、曲目列表、精修母带、筹备发行、回归企划入口 */
+/* 制作企划页（r48 单曲先行工作流）：每首歌单独录制 → 录完后决定 💿 发单曲 / 📀 收进专辑或 EP 企划 / 🗄️ 放入曲库；专辑企划只是歌单合集，不再边录边出歌 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
 import type { GenreId, Project, Track } from '../../game/types';
 import { availableGenres, GENRE_MAP, genreFit } from '../../game/genres';
 import { STUDIO_TIERS, APPROACH_MAP, THEMES, THEME_MAP } from '../../game/content';
-import { abandonProjectAction, masterProjectAction, addTrackToProjectAction, collectTrackToProjectAction, removeTrackToVaultAction, addVaultTrackToProjectAction, finishProjectAction, renameTrackAction, setTrackFeatAction } from '../../game/actions';
-import { addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost, projectWeeklyBill, TRACK_WEEKLY_COST_STEP, featCandidates, trackDisplayTitle } from '../../game/projects';
+import {
+  abandonProjectAction, masterProjectAction, addTrackToProjectAction, collectTrackToProjectAction, removeTrackToVaultAction,
+  addVaultTrackToProjectAction, finishProjectAction, renameTrackAction, setTrackFeatAction,
+  createAlbumCollectionAction, addRecordedSongToAlbumAction, createAlbumAndAddSongAction, moveRecordedSongToVaultAction, renameAlbumCollectionAction,
+} from '../../game/actions';
+import {
+  addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost,
+  projectWeeklyBill, TRACK_WEEKLY_COST_STEP, featCandidates, trackDisplayTitle, recordedSongsOf, COLLECTION_ALBUM_MAX_TRACKS,
+} from '../../game/projects';
 import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
 import { dollarScale } from '../../game/eras';
-import { Avatar, CoverArt, Modal, Stars, Tabs, fmtMoney, fmtNum } from '../components';
+import { Avatar, CoverArt, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum } from '../components';
 import { EraPlanModal, ProjectWizardModal } from '../wizards';
 
 function projTypeLabel(p: Project): string {
@@ -34,33 +41,150 @@ export function StudioPage() {
   const [eraId, setEraId] = useState<string | null>(null);
   const [wizardArtist, setWizardArtist] = useState<string | undefined | null>(null);
   const [collectId, setCollectId] = useState<string | null>(null);
+  const [albumPicker, setAlbumPicker] = useState<{ songId: string | null } | null>(null);
+  const [shelfId, setShelfId] = useState<string | null>(null);
   if (!state) return null;
   const s = state;
   const scale = dollarScale(s.date.year);
   const isProjReleased = (p: Project) => p.status === 'released' || (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId));
   const recording = s.projects.filter((p) => p.status === 'recording');
   const finished = s.projects.filter((p) => p.status === 'finished' && !isProjReleased(p));
+  const finishedSongs = finished.filter((p) => p.type === 'single');
+  const finishedAlbums = finished.filter((p) => p.type !== 'single');
   const released = s.projects.filter((p) => isProjReleased(p));
   const list = (filter === 'active' ? recording : filter === 'finished' ? finished : filter === 'released' ? released : [...s.projects].reverse());
   const logProject = logId ? s.projects.find((p) => p.id === logId) : null;
   const eraProject = eraId ? s.projects.find((p) => p.id === eraId) : null;
   const collectProject = collectId ? s.projects.find((p) => p.id === collectId) : null;
+  const shelfProject = shelfId ? s.projects.find((p) => p.id === shelfId) : null;
 
   const needsRelease = (p: Project) => p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId);
   const masterCost = (p: Project) => Math.round(p.weeklyCost * 0.9 + 2000 * scale);
+
+  const renderProjectCard = (p: Project) => {
+    const artist = s.artists.find((a) => a.id === p.artistId);
+    const producer = s.producers.find((x) => x.id === p.producerId);
+    const q = p.tracks.length ? projectQualitySummary(p) : null;
+    const done = isProjReleased(p);
+    const lead = pickLeadTrack(p);
+    const collectionEmpty = !!p.collection && p.tracks.length === 0;
+    const statusLabel = p.status === 'recording'
+      ? (p.openEnded ? `录制中 · ${p.progress >= 100 ? '可完成' : `基础周期剩 ${p.weeksLeft} 周`} · 已录 ${p.tracks.length} 首` : `录制中 · 剩 ${p.weeksLeft} 周`)
+      : done ? '已发行' : p.status === 'finished' ? (collectionEmpty ? '待收歌 · 未发行' : '已完成 · 待发行') : '已放弃';
+    return (
+      <div className={p.status === 'recording' ? 'card' : 'card'} style={{ marginBottom: 12 }}>
+        <div className="row top" style={{ gap: 12 }}>
+          <CoverArt cover={p.cover} title={p.title} artist={artist?.name} size={84} />
+          <div className="grow">
+            <div className="row wrap" style={{ gap: 6 }}>
+              <span className="artist-name" style={{ fontSize: 17 }}>{p.title}</span>
+              {p.collection ? <span className="chip purple">🎼 {projTypeLabel(p)}合集</span> : <span className="chip red">{projTypeLabel(p)}</span>}
+              {(!p.collection || p.tracks.length > 0) && projectGenres(p).map((g) => <span key={g} className={`chip ${g !== p.genre ? 'blue' : ''}`}>{GENRE_MAP[g]?.name}</span>)}
+              {(!p.collection || p.tracks.length > 0) && projectGenres(p).length > 1 && <span className="chip purple">多曲风 ×{projectGenres(p).length}</span>}
+              {p.variant !== 'remix' && !p.collection && p.theme && <span className="chip">{p.theme}主题{THEME_MAP[p.theme]?.holiday ? ' 🎄' : ''}</span>}
+              {p.variant === 'remix' && <span className="chip">🎛️ 合作 DJ {p.djIds?.length ?? 0} 位 · 不设主题</span>}
+              <span className={`chip ${p.status === 'recording' ? 'blue' : done ? 'gold' : p.status === 'finished' ? 'green' : ''}`}>{statusLabel}</span>
+              {p.mastered && <span className="chip gold">✨ 已精修母带</span>}
+              {p.makeRemix && <span className="chip purple">🎛️ 含预录 Remix 版</span>}
+              {p.producerIds && p.producerIds.length > 1 && <span className="chip blue">制作人 ×{p.producerIds.length}</span>}
+              {p.explicitPlan && p.explicitPlan !== 'clean' && <span className="chip dark">{p.explicitPlan === 'explicit' ? '脏标 Explicit' : '双版本 Clean+Explicit'}</span>}
+            </div>
+            <div className="row wrap" style={{ gap: 6, marginTop: 5 }}>
+              {artist && <span className="row" style={{ gap: 4 }}><Avatar look={artist.look} size={20} /><span className="small">{artist.name}</span></span>}
+              {p.collection ? (
+                <span className="small muted">合集企划：每首歌单独录制、单独计费（不自动录歌、无录制周成本）· 已收 {p.tracks.length}/{COLLECTION_ALBUM_MAX_TRACKS} 首 · 收进后整体筹备发行</span>
+              ) : (
+                <span className="small muted">制作人 {projectProducersLabel(s, p)}（{producer?.title ?? '—'}）· {STUDIO_TIERS[p.studioTier]?.name} · {APPROACH_MAP[p.approach]?.name}{p.ghostWriter ? ' · 🕶️ 枪手代写' : ''}</span>
+              )}
+            </div>
+            {p.status === 'recording' ? (
+              <div style={{ marginTop: 8 }}>
+                <div className="row between small"><span>录制进度 {Math.round(p.progress)}%{p.openEnded ? ` · 已录 ${p.tracks.length} 首（不预设曲目数）` : ''}</span><span className="muted">已投入 {fmtMoney(p.totalCost)} · 每周 {fmtMoney(projectWeeklyBill(p))}{p.openEnded && p.tracks.length > 1 ? `（含曲目递增 +${Math.round((projectWeeklyBill(p) / Math.max(1, p.weeklyCost) - 1) * 100)}%）` : ''}</span></div>
+                <div className="bar" style={{ marginTop: 4 }}><i style={{ width: `${Math.min(100, p.progress)}%` }} /></div>
+                {p.openEnded && <div className="tiny muted" style={{ marginTop: 3 }}>🎼 旧式开放录制企划：开工已录 1 首，之后每周自动录出 1 首新歌；可随时「收歌/加录」，录到满意点「✅ 完成录制」。</div>}
+                {p.type === 'single' && <div className="tiny muted" style={{ marginTop: 3 }}>🎙️ 这首歌单独录制中，完成后进入「✅ 待发行」，由你决定：💿 发单曲、📀 收进专辑，或 🗄️ 不需要就放入曲库。</div>}
+              </div>
+            ) : (
+              <div className="row wrap" style={{ gap: 6, marginTop: 7 }}>
+                {q && <span className="chip">平均质量 {q.avgQ}</span>}
+                {q && <span className="chip">平均抓耳 {q.avgH}</span>}
+                {p.cohesion != null && !collectionEmpty && <span className="chip">整体性 {Math.round(p.cohesion)}</span>}
+                <span className="chip">{p.collection ? `已收 ${p.tracks.length}/${COLLECTION_ALBUM_MAX_TRACKS} 首` : `曲目 ${p.trackCount} 首`}</span>
+                {p.preHype > 0 && <span className="chip gold">先行预热 {Math.round(p.preHype)}</span>}
+                <span className="chip">总投入 {fmtMoney(p.totalCost)}</span>
+                {p.eraPlan && (p.eraPlan.singles.length + p.eraPlan.specials.length + (p.eraPlan.albumTargetAbsWeek != null ? 1 : 0)) > 0 && <span className="chip purple">📅 回归企划已排期</span>}
+              </div>
+            )}
+            {p.collection && p.tracks.length > 0 && (
+              <div className="row wrap" style={{ gap: 4, marginTop: 8 }}>
+                {p.tracks.map((t) => (
+                  <span key={t.id} className="chip" title={t.note} style={{ fontSize: 11 }}>{t.trackNo}. {t.title} · {GENRE_MAP[t.genre ?? p.genre]?.name ?? ''} · 质 {t.quality} / 钩 {t.hook}</span>
+                ))}
+              </div>
+            )}
+            {collectionEmpty && p.status === 'finished' && !p.releaseId && (
+              <div className="tiny muted" style={{ marginTop: 8 }}>这张专辑还没有歌曲：点下方「🎼 收进歌曲 / 从曲库收歌」把已录好的歌曲收进来，或先点右上角「🎙️ 录一首新歌」录好再收进来。</div>
+            )}
+            <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
+              {p.tracks.length > 0 && <button className="btn tiny" onClick={() => setLogId(p.id)}>📖 制作日志与曲目</button>}
+              {p.type !== 'single' && !p.variant && !p.collection && (p.status === 'recording' || p.status === 'finished') && !p.releaseId && (
+                <button className="btn tiny teal" onClick={() => setCollectId(p.id)} title="旧式专辑企划：新录一首或把已发行的独立单曲收进专辑（新流程请用「🎙️ 录一首新歌」+「📀 收进专辑」）">🎼 收歌/加录（{p.tracks.length} 首）</button>
+              )}
+              {p.collection && p.status === 'finished' && !p.releaseId && (
+                <>
+                  <button className="btn tiny teal" onClick={() => setShelfId(p.id)} title="把「待发行」里已录好的歌曲、或艺人曲库里的歌曲收进这张专辑">🎼 收进歌曲 / 从曲库收歌（{p.tracks.length} 首）</button>
+                  <button className="btn tiny ghost" onClick={() => { const nt = window.prompt('输入新的专辑名', p.title); if (nt != null && nt.trim() && nt.trim() !== p.title) reportResult(perform((d) => renameAlbumCollectionAction(d, p.id, nt.trim()))); }}>✏️ 改专辑名</button>
+                </>
+              )}
+              {p.status === 'recording' && (
+                <>
+                  {p.openEnded && <button className="btn tiny primary" disabled={p.tracks.length === 0} title="当前已录曲目即为专辑曲目，不再自动生成更多歌；完成后可精修母带并筹备发行" onClick={() => { if (confirm(`完成《${p.title}》的录制？\n当前已录 ${p.tracks.length} 首曲目将作为最终曲目。完成后仍可在发行前继续收歌/加录。`)) reportResult(perform((d) => finishProjectAction(d, p.id))); }}>✅ 完成录制（当前 {p.tracks.length} 首）</button>}
+                  <button className="btn tiny" onClick={() => setLogId(p.id)}>查看日志</button>
+                  <button className="btn tiny ghost" onClick={() => { if (confirm(`确定放弃《${p.title}》吗？已投入的 ${fmtMoney(p.totalCost)} 将打水漂。`)) reportResult(perform((d) => abandonProjectAction(d, p.id))); }}>放弃企划</button>
+                </>
+              )}
+              {p.status === 'finished' && !done && (
+                <>
+                  {!p.mastered && p.tracks.length > 0 && <button className="btn tiny teal" title="全部曲目质量 +4、整体性 +3" onClick={() => reportResult(perform((d) => masterProjectAction(d, p.id)))}>✨ 精修母带（{fmtMoney(masterCost(p))}）</button>}
+                  {p.type === 'single' ? (
+                    <>
+                      <button className="btn tiny primary" disabled={!!p.tracks[0]?.singleReleaseId} title="把这首歌直接作为单曲发行（筹备发行向导）" onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: p.tracks[0]?.id })}>{p.tracks[0]?.singleReleaseId ? '已筹备发行' : '💿 发单曲（筹备单曲发行）'}</button>
+                      <button className="btn tiny teal" title="把这首歌收进某张已有专辑 / EP 企划，或新建一张专辑并收进来（歌曲保留自己的曲风/主题/制作人/质量）" onClick={() => setAlbumPicker({ songId: p.id })}>📀 收进专辑…</button>
+                      <button className="btn tiny ghost" title="这张 era 用不上 / 不想要这首歌：放入艺人曲库留待以后用（可再收进专辑或精选集）" onClick={() => { if (confirm(`把已录歌曲《${p.title}》放入 ${artist?.name ?? '艺人'} 的曲库？\n放入后不会丢：可在专辑企划里「从曲库收歌」重新收进专辑（重制排期费），也可用于精选集 / 厂牌合辑。`)) reportResult(perform((d) => moveRecordedSongToVaultAction(d, p.id) as any)); }}>🗄️ 放入曲库</button>
+                    </>
+                  ) : (
+                    <button className="btn tiny primary" disabled={!!p.releaseId || collectionEmpty} title={collectionEmpty ? '专辑里还没有歌曲：先收进已录歌曲再筹备发行' : '筹备专辑发行（可在向导里选择整体发行，或先从专辑里挑一首作为先行单曲）'} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'album' })}>{collectionEmpty ? '先收进歌曲再筹备发行' : (p.variant === 'live' ? (p.releaseId ? '现场专辑已发行' : '🎤 现场专辑 · 直接筹备发行') : p.variant === 'remix' ? (p.releaseId ? '混音专辑已发行' : '🎛️ 筹备混音专辑发行') : (p.releaseId ? '专辑已发行' : '💿 筹备专辑发行（可先发先行曲）'))}</button>
+                  )}
+                </>
+              )}
+              {(p.status === 'recording' || p.status === 'finished' || (done && p.type !== 'single')) && p.variant !== 'live' && p.type !== 'single' && !p.collection && <button className="btn tiny" onClick={() => setEraId(p.id)}>📅 回归企划（排期/宣传节点/巡演）</button>}
+              {p.variant === 'live' && <span className="chip gold">🎤 现场专辑不打单 · 直接筹备发行</span>}
+              {p.status === 'finished' && needsRelease(p) && lead && <span className="tiny muted">{p.type === 'single' ? `歌曲：《${lead.title}》` : `主打候选：《${lead.title}》`}（质 {lead.quality} / 钩 {lead.hook}）</span>}
+            </div>
+          </div>
+        </div>
+        {p.notes.length > 0 && !done && (
+          <div className="tiny muted" style={{ marginTop: 8, background: 'var(--card-2)', borderRadius: 8, padding: '6px 10px' }}>
+            🗒️ 最新日志（第 {p.createdYear} 年）：{p.notes[p.notes.length - 1].text}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div>
       <div className="page-head">
         <div>
           <h2>🎛️ 制作企划</h2>
-          <div className="sub">录音棚里打磨作品：流派、主题、制作人、制作方式、脏标与封面；完成后精修母带、筹备发行或制定回归企划时间表</div>
+          <div className="sub">单曲先行：每首歌单独录制（🎙️ 录一首新歌：选流派/主题/制作人/录音棚/脏标/封面与署名）→ 录完在「待发行」里由你决定 💿 发单曲、📀 收进专辑 / EP 企划，或 🗄️ 不需要就放入曲库；专辑企划只是歌单合集，不再边录边出歌</div>
         </div>
         <div className="grow" />
         <button className="btn" disabled={s.artists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })} title="把已发行曲目重新打包成艺人精选集（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气）">📀 发精选集</button>
         <button className="btn" disabled={s.artists.length < 2} onClick={() => openModal({ type: 'compilation', kind: 'label' })} title="厂牌合辑：汇集旗下多位艺人的已发行曲目（至少 2 位艺人、6–24 首，每两年一张）">🏢 发合辑</button>
         <button className="btn ghost" onClick={() => { (useStore.getState() as any).setPage('japan'); }} title="日本专属的连发企划（单曲/现场专辑/混音专辑多弹连发）">🗾 日本企划</button>
-        <button className="btn primary big" disabled={s.artists.length === 0} onClick={() => setWizardArtist(undefined)} title={s.artists.length === 0 ? '请先签约艺人' : ''}>＋ 开启新企划</button>
+        <button className="btn" disabled={s.artists.length === 0} onClick={() => setAlbumPicker({ songId: null })} title="新建空专辑 / EP 合集企划：把已单独录好的歌曲收进来，再整体筹备发行（不自动录歌、无录制周成本、不收费）">📀 新建专辑 / EP</button>
+        <button className="btn primary big" disabled={s.artists.length === 0} onClick={() => setWizardArtist(undefined)} title={s.artists.length === 0 ? '请先签约艺人' : '每首歌单独录制：选流派、主题、制作人、录音棚、脏标与封面，录完再决定发单曲 / 收进专辑 / 放入曲库'}>🎙️ 录一首新歌</button>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: '1fr 320px', gap: 14 }}>
@@ -69,88 +193,19 @@ export function StudioPage() {
             { id: 'active', label: `🎚️ 录制中 (${recording.length})` }, { id: 'finished', label: `✅ 待发行 (${finished.length})` },
             { id: 'released', label: `📀 已发行 (${released.length})` }, { id: 'all', label: `全部 (${s.projects.length})` },
           ]} />
-          {list.length === 0 && <div className="empty">{filter === 'active' ? (finished.length > 0 ? `目前没有正在录制的企划，但有 ${finished.length} 个已完成企划等待发行——请点击上方「✅ 待发行」标签去筹备发行！` : '目前没有正在录制的企划。点击右上角「开启新企划」开始制作音乐！') : '这个分类下还没有企划。'}</div>}
-          {list.map((p) => {
-            const artist = s.artists.find((a) => a.id === p.artistId);
-            const producer = s.producers.find((x) => x.id === p.producerId);
-            const q = p.tracks.length ? projectQualitySummary(p) : null;
-            const done = isProjReleased(p);
-            const lead = pickLeadTrack(p);
-            return (
-              <div key={p.id} className="card">
-                <div className="row top" style={{ gap: 12 }}>
-                  <CoverArt cover={p.cover} title={p.title} artist={artist?.name} size={84} />
-                  <div className="grow">
-                    <div className="row wrap" style={{ gap: 6 }}>
-                      <span className="artist-name" style={{ fontSize: 17 }}>{p.title}</span>
-                      <span className="chip red">{projTypeLabel(p)}</span>
-                      {projectGenres(p).map((g) => <span key={g} className={`chip ${g !== p.genre ? 'blue' : ''}`}>{GENRE_MAP[g]?.name}</span>)}
-                      {projectGenres(p).length > 1 && <span className="chip purple">多曲风 ×{projectGenres(p).length}</span>}
-                      {p.variant !== 'remix' && <span className="chip">{p.theme}主题{THEME_MAP[p.theme]?.holiday ? ' 🎄' : ''}</span>}
-                      {p.variant === 'remix' && <span className="chip">🎛️ 合作 DJ {p.djIds?.length ?? 0} 位 · 不设主题</span>}
-                      <span className={`chip ${p.status === 'recording' ? 'blue' : done ? 'gold' : p.status === 'finished' ? 'green' : ''}`}>{p.status === 'recording' ? (p.openEnded ? `录制中 · ${p.progress >= 100 ? '可完成' : `基础周期剩 ${p.weeksLeft} 周`} · 已录 ${p.tracks.length} 首` : `录制中 · 剩 ${p.weeksLeft} 周`) : done ? '已发行' : p.status === 'finished' ? '已完成 · 待发行' : '已放弃'}</span>
-                      {p.mastered && <span className="chip gold">✨ 已精修母带</span>}
-                      {p.makeRemix && <span className="chip purple">🎛️ 含预录 Remix 版</span>}
-                      {p.producerIds && p.producerIds.length > 1 && <span className="chip blue">制作人 ×{p.producerIds.length}</span>}
-                      {p.explicitPlan && p.explicitPlan !== 'clean' && <span className="chip dark">{p.explicitPlan === 'explicit' ? '脏标 Explicit' : '双版本 Clean+Explicit'}</span>}
-                    </div>
-                    <div className="row wrap" style={{ gap: 6, marginTop: 5 }}>
-                      {artist && <span className="row" style={{ gap: 4 }}><Avatar look={artist.look} size={20} /><span className="small">{artist.name}</span></span>}
-                      <span className="small muted">制作人 {projectProducersLabel(s, p)}（{producer?.title ?? '—'}）· {STUDIO_TIERS[p.studioTier]?.name} · {APPROACH_MAP[p.approach]?.name}{p.ghostWriter ? ' · 🕶️ 枪手代写' : ''}</span>
-                    </div>
-                    {p.status === 'recording' ? (
-                      <div style={{ marginTop: 8 }}>
-                        <div className="row between small"><span>录制进度 {Math.round(p.progress)}%{p.openEnded ? ` · 已录 ${p.tracks.length} 首（不预设曲目数）` : ''}</span><span className="muted">已投入 {fmtMoney(p.totalCost)} · 每周 {fmtMoney(projectWeeklyBill(p))}{p.openEnded && p.tracks.length > 1 ? `（含曲目递增 +${Math.round((projectWeeklyBill(p) / Math.max(1, p.weeklyCost) - 1) * 100)}%）` : ''}</span></div>
-                        <div className="bar" style={{ marginTop: 4 }}><i style={{ width: `${Math.min(100, p.progress)}%` }} /></div>
-                        {p.openEnded && <div className="tiny muted" style={{ marginTop: 3 }}>🎼 开放录制：开工已录 1 首，之后每周自动录出 1 首新歌；曲目越多每周成本越高（每多 1 首 +{Math.round(TRACK_WEEKLY_COST_STEP * 100)}% 基础周成本）。可随时「收歌/加录」，录到满意点「✅ 完成录制」。</div>}
-                      </div>
-                    ) : (
-                      <div className="row wrap" style={{ gap: 6, marginTop: 7 }}>
-                        {q && <span className="chip">平均质量 {q.avgQ}</span>}
-                        {q && <span className="chip">平均抓耳 {q.avgH}</span>}
-                        {p.cohesion != null && <span className="chip">整体性 {Math.round(p.cohesion)}</span>}
-                        <span className="chip">曲目 {p.trackCount} 首</span>
-                        {p.preHype > 0 && <span className="chip gold">先行预热 {Math.round(p.preHype)}</span>}
-                        <span className="chip">总投入 {fmtMoney(p.totalCost)}</span>
-                        {p.eraPlan && (p.eraPlan.singles.length + p.eraPlan.specials.length + (p.eraPlan.albumTargetAbsWeek != null ? 1 : 0)) > 0 && <span className="chip purple">📅 回归企划已排期</span>}
-                      </div>
-                    )}
-                    <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
-                      {p.tracks.length > 0 && <button className="btn tiny" onClick={() => setLogId(p.id)}>📖 制作日志与曲目</button>}
-                      {p.type !== 'single' && !p.variant && (p.status === 'recording' || p.status === 'finished') && !p.releaseId && (
-                        <button className="btn tiny teal" onClick={() => setCollectId(p.id)} title="慢慢攒歌：新录一首（自选曲风与制作人，产生火花），或把已发行的独立单曲收进专辑">🎼 收歌/加录（{p.tracks.length} 首）</button>
-                      )}
-                      {p.status === 'recording' && (
-                        <>
-                          {p.openEnded && <button className="btn tiny primary" disabled={p.tracks.length === 0} title="当前已录曲目即为专辑曲目，不再自动生成更多歌；完成后可精修母带并筹备发行" onClick={() => { if (confirm(`完成《${p.title}》的录制？\n当前已录 ${p.tracks.length} 首曲目将作为最终曲目。完成后仍可在发行前继续收歌/加录。`)) reportResult(perform((d) => finishProjectAction(d, p.id))); }}>✅ 完成录制（当前 {p.tracks.length} 首）</button>}
-                          <button className="btn tiny" onClick={() => setLogId(p.id)}>查看日志</button>
-                          <button className="btn tiny ghost" onClick={() => { if (confirm(`确定放弃《${p.title}》吗？已投入的 ${fmtMoney(p.totalCost)} 将打水漂。`)) reportResult(perform((d) => abandonProjectAction(d, p.id))); }}>放弃企划</button>
-                        </>
-                      )}
-                      {p.status === 'finished' && !done && (
-                        <>
-                          {!p.mastered && <button className="btn tiny teal" title="全部曲目质量 +4、整体性 +3" onClick={() => reportResult(perform((d) => masterProjectAction(d, p.id)))}>✨ 精修母带（{fmtMoney(masterCost(p))}）</button>}
-                          {p.type === 'single' ? (
-                            <button className="btn tiny primary" disabled={!!p.tracks[0]?.singleReleaseId} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: p.tracks[0]?.id })}>{p.tracks[0]?.singleReleaseId ? '已筹备发行' : '📀 筹备单曲发行'}</button>
-                          ) : (
-                            <button className="btn tiny primary" disabled={!!p.releaseId} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'album' })}>{p.variant === 'live' ? (p.releaseId ? '现场专辑已发行' : '🎤 现场专辑 · 直接筹备发行') : (p.releaseId ? '专辑已发行' : '💿 筹备专辑发行（可直接先发先行曲）')}</button>
-                          )}
-                        </>
-                      )}
-                      {(p.status === 'recording' || p.status === 'finished' || (done && p.type !== 'single')) && p.variant !== 'live' && <button className="btn tiny" onClick={() => setEraId(p.id)}>📅 回归企划（排期/宣传节点/巡演）</button>}
-                      {p.variant === 'live' && <span className="chip gold">🎤 现场专辑不打单 · 直接筹备发行</span>}
-                      {p.status === 'finished' && needsRelease(p) && lead && <span className="tiny muted">主打候选：《{lead.title}》（质 {lead.quality} / 钩 {lead.hook}）</span>}
-                    </div>
-                  </div>
-                </div>
-                {p.notes.length > 0 && !done && (
-                  <div className="tiny muted" style={{ marginTop: 8, background: 'var(--card-2)', borderRadius: 8, padding: '6px 10px' }}>
-                    🗒️ 最新日志（第 {p.createdYear} 年）：{p.notes[p.notes.length - 1].text}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {filter === 'finished' ? (
+            <>
+              <div className="section-label" style={{ marginTop: 0 }}>🎙️ 已录完的歌曲（{finishedSongs.length} 首）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 逐首决定去向：💿 发单曲 / 📀 收进专辑 / 🗄️ 放入曲库</span></div>
+              {finishedSongs.length === 0 && <div className="empty">还没有等待决定的已录歌曲：点右上角「🎙️ 录一首新歌」去录一首；录完后在这里决定发单曲、收进专辑或放入曲库。</div>}
+              {finishedSongs.map((p) => <React.Fragment key={p.id}>{renderProjectCard(p)}</React.Fragment>)}
+              <div className="section-label" style={{ marginTop: 14 }}>📀 专辑 / EP 企划（{finishedAlbums.length} 张）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 把已录歌曲收进来，凑齐后整体筹备专辑发行</span></div>
+              {finishedAlbums.length === 0 && <div className="empty">还没有专辑企划：点右上角「📀 新建专辑 / EP」，或在一首已录歌曲上点「📀 收进专辑…」新建并收进。</div>}
+              {finishedAlbums.map((p) => <React.Fragment key={p.id}>{renderProjectCard(p)}</React.Fragment>)}
+            </>
+          ) : (
+            list.length === 0 ? <div className="empty">{filter === 'active' ? (finished.length > 0 ? `目前没有正在录制的企划，但有 ${finished.length} 个已录歌曲 / 专辑企划等待决定去向——请点击上方「✅ 待发行」标签。` : '目前没有正在录制的企划。点击右上角「🎙️ 录一首新歌」开始制作音乐！') : filter === 'released' ? '还没有已发行的作品。' : '这个分类下还没有企划。'}</div>
+            : list.map((p) => <React.Fragment key={p.id}>{renderProjectCard(p)}</React.Fragment>)
+          )}
         </div>
 
         <div className="col">
@@ -166,10 +221,10 @@ export function StudioPage() {
             </div>
           </details>
           <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 14 }}>🗄️ 艺人曲库 <span className="more">从企划移出的精选素材</span></div>
+            <div className="card-title" style={{ fontSize: 14 }}>🗄️ 艺人曲库 <span className="more">待定 / 不用的歌都存这里</span></div>
             {(() => {
               const vault = s.songVault ?? [];
-              if (vault.length === 0) return <div className="tiny muted">曲库是空的。在企划的「制作日志与曲目」或「收歌/加录」里，可以把不满意的歌【移出到曲库】——不会消失，之后可收进其他专辑，或用作精选集 / 厂牌合辑曲目。</div>;
+              if (vault.length === 0) return <div className="tiny muted">曲库是空的。已录完但暂时不要的歌在「✅ 待发行」里点【🗄️ 放入曲库】；专辑里不合拍的歌可在制作日志点【移出到曲库】。之后可随时从曲库收进专辑，或用作精选集 / 厂牌合辑曲目。</div>;
               const artists = Array.from(new Set(vault.map((v) => v.artistId)));
               return (
                 <>
@@ -189,7 +244,7 @@ export function StudioPage() {
                       </div>
                     );
                   })}
-                  <div className="tiny muted" style={{ marginTop: 4 }}>打开任意专辑的「收歌/加录」即可从曲库把歌收回专辑；发精选集（≥8 首）或厂牌合辑（≥6 首）时也可直接挑选曲库曲目。</div>
+                  <div className="tiny muted" style={{ marginTop: 4 }}>在任意新版专辑企划点「🎼 收进歌曲 / 从曲库收歌」即可把曲库歌曲收回专辑；旧式企划用「收歌/加录」；发精选集（≥8 首）或厂牌合辑（≥6 首）时也可直接挑选曲库曲目。</div>
                 </>
               );
             })()}
@@ -197,12 +252,13 @@ export function StudioPage() {
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 14 }}>💡 制作要诀</div>
             <div className="small muted" style={{ lineHeight: 1.7 }}>
+              <div>• <b>单曲先行（r48）</b>：每首歌在「🎙️ 录一首新歌」里单独录制；录完在「✅ 待发行」逐首决定：💿 发单曲、📀 收进专辑/EP 企划，或 🗄️ 不需要就放入曲库。专辑企划只是歌单合集，不再边录边出歌。</div>
               <div>• <b>亲和度</b>：艺人唱自己主攻流派的亲和度最高；转型后可解锁新流派。</div>
               <div>• <b>主题契合</b>：✨ 标记的主题与流派搭配得更好；TA 喜欢的主题质量 +3 且涨快乐。</div>
               <div>• <b>制作方式</b>：稳扎稳打最稳；精细打磨 +6 质量、多 1 周；赶工省时省钱但质量 -8；实验突破波动大、成则口碑神作。</div>
               <div>• <b>枪手代写</b>：质量与抓耳大涨，但艺人掉快乐并累积包装依赖度，太高会被媒体爆料露馅。</div>
-              <div>• <b>母带精修</b>：完成后花小钱让全部曲目 +4 质量、整体性 +3，性价比极高。</div>
-              <div>• <b>回归企划</b>：一张专辑可先打 1–3 首先行曲蓄水（funnel），择机发专辑后再持续打后续单曲，长线打单可打 1–2 年。</div>
+              <div>• <b>母带精修</b>：完成后花小钱让全部曲目 +4 质量、整体性 +3，性价比极高（专辑收完歌后再精修更划算）。</div>
+              <div>• <b>专辑合集</b>：歌收进专辑后仍可在「筹备专辑发行」里先挑一首作为先行单曲，或直接整体发行；旧式专辑企划的回归企划（先行曲/后续单曲/宣传节点）仍可在旧存档里继续用。</div>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12 }}>
@@ -219,6 +275,8 @@ export function StudioPage() {
       {collectProject && <CollectSongsModal project={collectProject} onClose={() => setCollectId(null)} />}
       {logProject && <ProjectLogModal project={logProject} onClose={() => setLogId(null)} />}
       {eraProject && <EraPlanModal projectId={eraProject.id} onClose={() => setEraId(null)} />}
+      {albumPicker && <AlbumPickerModal songId={albumPicker.songId} onClose={() => setAlbumPicker(null)} />}
+      {shelfProject && shelfProject.collection && <ShelfPickerModal project={shelfProject} onClose={() => setShelfId(null)} />}
     </div>
   );
 }
@@ -233,14 +291,16 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
   const canEditMeta = project.status !== 'abandoned';
   const canFeatEdit = !project.releaseId && project.status !== 'released';
   const featTrack = featTrackId ? project.tracks.find((t) => t.id === featTrackId) ?? null : null;
-  const subParts = [artist?.name ?? '', projTypeLabel(project), GENRE_MAP[project.genre]?.name ?? '', project.variant === 'remix' ? `合作 DJ ${(project.djIds ?? []).length} 位 · 不设主题` : `${project.theme}主题`, `制作人 ${projectProducersLabel(s, project)}`];
+  const subParts = project.collection
+    ? [artist?.name ?? '', `${projTypeLabel(project)}合集（每首歌单独录制后收入）`, `已收 ${project.tracks.length}/${COLLECTION_ALBUM_MAX_TRACKS} 首`]
+    : [artist?.name ?? '', projTypeLabel(project), GENRE_MAP[project.genre]?.name ?? '', project.variant === 'remix' ? `合作 DJ ${(project.djIds ?? []).length} 位 · 不设主题` : `${project.theme}主题`, `制作人 ${projectProducersLabel(s, project)}`];
   return (
     <>
     <Modal title={`📖 《${project.title}》制作日志与曲目`} sub={subParts.filter(Boolean).join(' · ')} icon="📖" size="xwide" onClose={onClose}
       footer={<>
         {project.status === 'recording' && project.openEnded && <button className="btn primary" disabled={project.tracks.length === 0} onClick={() => { if (confirm(`完成《${project.title}》的录制？当前已录 ${project.tracks.length} 首曲目将作为最终曲目；完成后仍可在发行前继续收歌/加录。`)) { reportResult(perform((d) => finishProjectAction(d, project.id))); onClose(); } }}>✅ 完成录制（当前 {project.tracks.length} 首）</button>}
         <div className="grow" />
-        {project.status === 'finished' && (project.type === 'single' ? !project.tracks[0]?.singleReleaseId : !project.releaseId) ? <button className="btn primary" onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: project.type === 'single' ? 'single' : 'album', trackId: project.tracks[0]?.id }); }}>去筹备发行 →</button> : null}
+        {project.status === 'finished' && (project.type === 'single' ? !project.tracks[0]?.singleReleaseId : !project.releaseId) ? <button className="btn primary" disabled={!!project.collection && project.tracks.length === 0} title={project.collection && project.tracks.length === 0 ? '专辑里还没有歌曲：先在专辑卡片「收进歌曲 / 从曲库收歌」' : ''} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: project.type === 'single' ? 'single' : 'album', trackId: project.tracks[0]?.id }); }}>去筹备发行 →</button> : null}
       </>}>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1.25fr', gap: 14 }}>
         <div>
@@ -268,7 +328,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
         </div>
         <div>
           <div className="section-label" style={{ marginTop: 0 }}>曲目列表（{project.tracks.length} 首 · 可打单未发行 {unsingled.length} 首{canEditMeta ? ' · 可改名 / 安排 Feat.' : ''}{canVaultEdit ? ' / 移出到曲库' : ''}）</div>
-          {project.tracks.length === 0 ? <div className="empty">{project.status === 'recording' && project.openEnded ? '还没有录下曲目。' : '企划完成后生成曲目。'}{project.status === 'recording' && !project.openEnded ? `预计还需 ${project.weeksLeft} 周。` : ''}</div> : (
+          {project.tracks.length === 0 ? <div className="empty">{project.collection ? '这张专辑还没有歌曲：关闭日志后在专辑卡片点「🎼 收进歌曲 / 从曲库收歌」把已录好的歌曲收进来。' : project.status === 'recording' && project.openEnded ? '还没有录下曲目。' : '企划完成后生成曲目。'}{project.status === 'recording' && !project.openEnded ? `预计还需 ${project.weeksLeft} 周。` : ''}</div> : (
             <div style={{ overflowX: 'auto', maxHeight: 470, overflowY: 'auto' }}>
             <table className="plain">
               <thead><tr><th>#</th><th>曲名 / Feat.</th><th>曲风 / 制作人</th><th className="right">质 / 钩 / 时长</th><th>火花</th><th>备注</th>{(canVaultEdit || canEditMeta) && <th>操作</th>}</tr></thead>
@@ -486,6 +546,155 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
             </table>
           )}
           {project.tracks.length > 0 && <div className="notice small" style={{ marginTop: 8 }}>🎯 打单提示：筹备发行时可把不同曲风的曲目分别发单曲（并勾选不同发行地区）。每首单曲的在榜名次、热度与电台表现都会为专辑引流——打单的最终目的是促进专辑销量，顺便赚点单曲收入。</div>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+
+/* ============================ r48：收进专辑 / 新建专辑弹窗 & 专辑收歌（待发行 + 曲库）弹窗 ============================ */
+
+function AlbumPickerModal({ songId, onClose }: { songId: string | null; onClose: () => void }) {
+  const s = useStore((st) => st.state)!;
+  const { perform } = useStore();
+  const song = songId ? s.projects.find((p) => p.id === songId) : null;
+  const songArtist = song ? s.artists.find((a) => a.id === song.artistId) : undefined;
+  const [artistId, setArtistId] = useState<string>(song?.artistId ?? s.artists[0]?.id ?? '');
+  const [type, setType] = useState<'album' | 'ep'>('album');
+  const [title, setTitle] = useState('');
+  const artist = song ? songArtist : s.artists.find((a) => a.id === artistId);
+  const albums = artist ? s.projects.filter((p) => p.collection && p.artistId === artist.id && !p.releaseId && p.status === 'finished') : [];
+  const canCreate = !!artist && artist.contract.type !== 'management';
+  const createNew = () => {
+    if (!artist) return;
+    if (song) {
+      const res: any = perform((d) => createAlbumAndAddSongAction(d, song.id, { type, title: title.trim() || undefined }));
+      if (reportResult(res)) onClose();
+    } else {
+      const res: any = perform((d) => createAlbumCollectionAction(d, { artistId: artist.id, type, title: title.trim() || undefined }));
+      if (reportResult(res)) onClose();
+    }
+  };
+  const addTo = (albumId: string) => {
+    if (!song) return;
+    const res: any = perform((d) => addRecordedSongToAlbumAction(d, song.id, albumId));
+    if (reportResult(res)) onClose();
+  };
+  return (
+    <Modal title={song ? `📀 把《${song.title}》收进专辑` : '📀 新建专辑 / EP 企划'} sub={song ? `${songArtist?.name ?? '艺人'} · 歌曲保留自己的曲风 / 主题 / 制作人 / 质量；收进后原单曲企划消失，可在专辑里继续收歌或整体筹备发行` : '新建空专辑 / EP 合集：不自动录歌、无周成本、不收费；之后把已单独录好的歌曲收进来'} icon="📀" size="wide" onClose={onClose}
+      footer={<><div className="grow small muted">每首歌单独录制、单独计费；专辑只是歌单合集（最多 {COLLECTION_ALBUM_MAX_TRACKS} 首）。EP 与专辑都可装 1 首以上，建议 EP 3–6 首、专辑 8 首以上更有整体感；收进专辑后可在「筹备专辑发行」里先挑一首作为先行单曲，或直接整体发行。</div><button className="btn" onClick={onClose}>关闭</button></>}>
+      <div className="col" style={{ gap: 12 }}>
+        {song && (
+          <div>
+            <div className="section-label" style={{ marginTop: 0 }}>收进已有专辑 / EP 企划（{albums.length} 张）</div>
+            {!songArtist && <div className="empty">找不到这首歌的艺人（可能已离队），无法收进专辑。</div>}
+            {songArtist && albums.length === 0 && <div className="empty">还没有可收歌的专辑企划：用下方「新建专辑并收进」马上建一张并收进这首歌。</div>}
+            <div className="col" style={{ gap: 6 }}>
+              {albums.map((al) => (
+                <div key={al.id} className="card flat" style={{ padding: '8px 10px' }}>
+                  <div className="row between wrap" style={{ gap: 8 }}>
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="row wrap" style={{ gap: 5 }}><b className="small">《{al.title}》</b><span className="chip purple" style={{ fontSize: 10 }}>🎼 {projTypeLabel(al)}合集</span><span className="chip" style={{ fontSize: 10 }}>已收 {al.tracks.length}/{COLLECTION_ALBUM_MAX_TRACKS} 首</span><span className="chip" style={{ fontSize: 10 }}>累计投入 {fmtMoney(al.totalCost)}</span></div>
+                      <div className="tiny muted" style={{ marginTop: 3 }}>{al.tracks.length === 0 ? '还没有歌曲' : al.tracks.map((t) => `${t.trackNo}. ${t.title}`).join(' / ')}</div>
+                    </div>
+                    <button className="btn tiny teal" disabled={al.tracks.length >= COLLECTION_ALBUM_MAX_TRACKS || al.artistId !== song.artistId} onClick={() => addTo(al.id)}>📀 收进这张专辑</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <div className="section-label" style={{ marginTop: 0 }}>{song ? '或新建一张专辑 / EP 并收进这首歌' : '新建专辑 / EP 企划'}</div>
+          <div className="card flat" style={{ padding: 12 }}>
+            {!song && (
+              <div className="field" style={{ marginBottom: 8 }}>
+                <label>艺人（专辑里每首歌保留自己的曲风与制作人；只能收入同一位艺人的歌曲）</label>
+                {s.artists.length === 0 ? <div className="empty">还没有签约艺人，请先到「星探与签约」签下艺人。</div> : (
+                  <div className="row wrap" style={{ gap: 5 }}>
+                    {s.artists.map((a) => (
+                      <button key={a.id} className={`opt-btn ${artistId === a.id ? 'sel' : ''}`} onClick={() => setArtistId(a.id)}>{a.name}{a.contract.type === 'management' ? '（经纪约不可发片）' : ''}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {song && songArtist && (
+              <div className="tiny muted" style={{ marginBottom: 8 }}>艺人：<b>{songArtist.name}</b>{songArtist.contract.type === 'management' ? '（经纪约艺人没有唱片发行权，不能建专辑）' : ''}</div>
+            )}
+            <div className="field" style={{ marginBottom: 8 }}>
+              <label>规格</label>
+              <Seg options={[{ value: 'album', label: '💿 专辑' }, { value: 'ep', label: '💽 EP' }]} value={type} onChange={(v) => setType(v as 'album' | 'ep')} />
+            </div>
+            <div className="field" style={{ marginBottom: 8 }}>
+              <label>专辑名（留空自动生成，之后可改）</label>
+              <input className="input" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} placeholder="例如：Midnight Radio / 月光大道" />
+            </div>
+            <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+              <button className="btn primary" disabled={!canCreate} title={!artist ? '请先选择艺人' : artist.contract.type === 'management' ? '经纪约艺人没有唱片发行权' : ''} onClick={createNew}>{song ? `📀 新建${type === 'ep' ? ' EP ' : '专辑'}并收进《${song.title}》` : `📀 新建${type === 'ep' ? ' EP ' : '专辑'}企划`}</button>
+              {!canCreate && <span className="tiny muted">需要一位有唱片发行权的签约艺人（经纪约不可建专辑）。</span>}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>新建专辑 / EP 本身不收费、不占录制工期、不会自动录歌；每首歌的录制费与周期都发生在「🎙️ 录一首新歌」时。</div>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ShelfPickerModal({ project, onClose }: { project: Project; onClose: () => void }) {
+  const s = useStore((st) => st.state)!;
+  const { perform } = useStore();
+  const artist = s.artists.find((a) => a.id === project.artistId);
+  const songs = recordedSongsOf(s, project.artistId);
+  const vaultList = artistVaultTracks(s, project.artistId);
+  const vaultCost = vaultReclaimCost(s);
+  const full = project.tracks.length >= COLLECTION_ALBUM_MAX_TRACKS;
+  const addSong = (songId: string) => { reportResult(perform((d) => addRecordedSongToAlbumAction(d, songId, project.id) as any)); };
+  const addVault = (vtId: string) => { reportResult(perform((d) => addVaultTrackToProjectAction(d, project.id, vtId) as any)); };
+  return (
+    <Modal title={`🎼 收进歌曲 / 从曲库收歌 · 《${project.title}》`} sub={`${artist?.name ?? '艺人'} · ${projTypeLabel(project)}合集 · 已有 ${project.tracks.length}/${COLLECTION_ALBUM_MAX_TRACKS} 首 · 每首歌单独录制、单独计费；收进这里后保留自己的曲风 / 主题 / 制作人 / 质量 / 火花`} icon="🎼" size="xwide" onClose={onClose}
+      footer={<><div className="grow small muted">待发行歌曲收进专辑不收费（录制费已在录歌时结算）；从曲库收歌要付母带重制与排期费 {fmtMoney(vaultCost)}/首。专辑至少收进 1 首才能筹备发行；不想放进这张专辑的歌可在「待发行」里发单曲或放入曲库。</div><button className="btn" onClick={onClose}>关闭</button></>}>
+      <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+        <div>
+          <div className="section-label" style={{ marginTop: 0 }}>🎙️ 待发行歌曲（{artist?.name ?? '艺人'} · {songs.length} 首）</div>
+          {songs.length === 0 ? <div className="empty">没有等待决定的已录歌曲。关闭本窗口后点右上角「🎙️ 录一首新歌」录好再来收进专辑。</div> : (
+            <div className="col" style={{ gap: 6, maxHeight: 430, overflowY: 'auto' }}>
+              {songs.map((song) => {
+                const t = song.tracks[0];
+                return (
+                  <div key={song.id} className="card flat" style={{ padding: '8px 10px' }}>
+                    <div className="row between wrap" style={{ gap: 8 }}>
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="row wrap" style={{ gap: 5 }}><b className="small">《{song.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{GENRE_MAP[t?.genre ?? song.genre]?.name}</span><span className="chip" style={{ fontSize: 10 }}>{song.theme ? `${song.theme}主题` : '无主题'}</span><span className="tiny muted">质 {t?.quality ?? '—'} / 钩 {t?.hook ?? '—'} · 总投入 {fmtMoney(song.totalCost)}</span></div>
+                        <div className="tiny muted" style={{ marginTop: 2 }}>制作人 {t?.producerName ?? projectProducersLabel(s, song)} · {song.createdYear} 年录制{t?.spark ? ` · ${sparkIcon(t.sparkTier)} ${t.spark}` : ''}</div>
+                      </div>
+                      <button className="btn tiny teal" disabled={full} title={full ? `专辑已收满 ${COLLECTION_ALBUM_MAX_TRACKS} 首` : '把这首歌收进这张专辑（保留歌曲自己的曲风/主题/制作人/质量）'} onClick={() => addSong(song.id)}>📀 收进《{project.title}》</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <div>
+          <div className="section-label" style={{ marginTop: 0 }}>🗄️ 艺人曲库（{vaultList.length} 首 · 收歌费 {fmtMoney(vaultCost)}/首）</div>
+          {vaultList.length === 0 ? <div className="empty">曲库里没有 {artist?.name ?? '该艺人'} 的歌。已录完但不要的歌在「待发行」点【🗄️ 放入曲库】；专辑里不合拍的歌可在制作日志点【移出到曲库】。</div> : (
+            <div className="col" style={{ gap: 6, maxHeight: 430, overflowY: 'auto' }}>
+              {vaultList.slice().reverse().map((v) => (
+                <div key={v.id} className="card flat" style={{ padding: '8px 10px' }}>
+                  <div className="row between wrap" style={{ gap: 8 }}>
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="row wrap" style={{ gap: 5 }}><b className="small">《{v.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{GENRE_MAP[v.genre]?.name}</span><span className="tiny muted">质 {v.quality} / 钩 {v.hook} · {v.fromProjectTitle ? `来自《${v.fromProjectTitle}》` : '曲库素材'}{v.theme ? ` · ${v.theme}主题` : ''}</span></div>
+                      <div className="tiny muted" style={{ marginTop: 2 }}>制作人 {v.producerName ?? '—'}{v.spark ? ` · ${sparkIcon(v.sparkTier)} ${v.spark}` : ''} · {v.year} 年入库</div>
+                    </div>
+                    <button className="btn tiny teal" disabled={full || s.label.cash < vaultCost} title={full ? `专辑已收满 ${COLLECTION_ALBUM_MAX_TRACKS} 首` : s.label.cash < vaultCost ? '现金不足' : `重制母带并收进这张专辑（${fmtMoney(vaultCost)}）`} onClick={() => addVault(v.id)}>🗄️ 从曲库收进（{fmtMoney(vaultCost)}）</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </Modal>

@@ -549,6 +549,7 @@ export interface VaultTrack {
   addedAbsWeek?: number;
   vaultAbsWeek: number;
   year: number;
+  theme?: string; // r48：独立录制的歌曲入曲库时保留主题
 }
 
 export type DiscountScope = 'release' | 'catalog' | 'merch' | 'd2c' | 'bundle' | 'tour';
@@ -635,6 +636,7 @@ export interface Project {
   openEnded?: boolean; // 不预设曲目数：录制期间每周录新歌，曲目越多周成本越高，由玩家决定何时完成
   bundledRemix?: Track; // 单曲企划同时录制的 Remix 版
   makeRemix?: boolean; // 单曲企划：同时录制 Remix 版
+  collection?: boolean; // r48：曲目合集式专辑/EP——每首歌先在单曲企划里单独录制，再收进这里；不自动录歌、无录制周成本
   plannedMvs?: PlannedMv[]; // 预拍 MV 计划
 }
 

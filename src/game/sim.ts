@@ -254,6 +254,25 @@ export function healStuckProjects(s: GameState): void {
   for (const p of s.projects) {
     if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
   }
+  // r48：旧存档单曲命名统一——修复旧版单曲企划「企划标题一个名、点进筹备发行却是另一首歌」的错位
+  for (const p of s.projects ?? []) {
+    if (p.type !== 'single' || !p.tracks?.length) continue;
+    const main = p.tracks[0];
+    if (!main || !p.title || main.title === p.title) continue;
+    const oldTrackTitle = main.title;
+    const renamedByUser = (p.notes ?? []).some((n) => typeof n.text === 'string' && n.text.includes(`→《${oldTrackTitle}》`));
+    const rel = (s.releases ?? []).find((r) => r.kind === 'single' && r.projectId === p.id && r.trackIds?.[0] === main.id)
+      ?? (main.singleReleaseId ? (s.releases ?? []).find((r) => r.id === main.singleReleaseId) : undefined);
+    const released = !!(main.singleReleaseId || rel);
+    if (renamedByUser || released) {
+      // 已发行或玩家改过曲目名：以主曲目名（发行名）为准，回写企划标题
+      p.title = oldTrackTitle;
+    } else {
+      // 尚未发行且未手动改名：以老板在企划里填的标题为准，统一主曲目名（玩家当前那张 holiday 存档即走此分支）
+      main.title = p.title;
+      if (p.bundledRemix) p.bundledRemix.title = `${p.title} (${p.bundledRemix.remixStyle ?? 'Remix'})`;
+    }
+  }
   // 旧存档修复：此前公司累计销量 label.totalUnits 从未随作品销量累加（保持 0）或旧导入存档出现 NaN，导致制造升级门槛永远无法达成；
   // 先修复非有限数作品累计值，再按「全球累计销量（美国 + 海外各地区）」回填，并修正非法制造等级。
   for (const r of s.releases ?? []) {

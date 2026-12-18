@@ -619,6 +619,7 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   const project = findProjectById(s, projectId);
   if (!project) return { ok: false, error: '找不到企划' };
   if (project.type === 'single') return { ok: false, error: '单曲企划请发行单曲' };
+  if (project.collection && project.tracks.length === 0) return { ok: false, error: '专辑里还没有歌曲：先把已录好的歌曲收进这张专辑，再筹备发行。' };
   if (project.status !== 'finished') return { ok: false, error: '企划尚未完成' };
   if (project.releaseId) return { ok: false, error: '该企划已经发行过专辑' };
   const artist = s.artists.find((a) => a.id === project.artistId);

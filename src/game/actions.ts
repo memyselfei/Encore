@@ -11,7 +11,7 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addTrackToProject, addVaultTrackToProject, collectTrackToProject, createProject, defaultTrackCount, finishOpenProject, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addRecordedSongToAlbum, addTrackToProject, addVaultTrackToProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
@@ -330,6 +330,62 @@ export function finishProjectAction(d: GameState, projectId: string): ActionResu
 export function renameTrackAction(d: GameState, projectId: string, trackId: string, title: string): ActionResult {
   const res = renameProjectTrack(d, projectId, trackId, title);
   return res.ok ? ok(res.message ?? '曲目已改名') : fail(res.error ?? '改名失败');
+}
+
+/* ------------------------------- r48 单曲先行工作流：录歌 → 发单曲 / 收进专辑 / 放入曲库 ------------------------------- */
+
+export function createAlbumCollectionAction(d: GameState, params: { artistId: string; type: 'album' | 'ep'; title?: string }): ActionResult & { projectId?: string } {
+  const res = createAlbumCollection(d, stateRng(d), params);
+  if (!res.ok || !res.project) return fail(res.error ?? '新建专辑失败');
+  const p = res.project;
+  const artist = d.artists.find((a) => a.id === p.artistId);
+  const typeLabel = p.type === 'ep' ? 'EP' : '专辑';
+  news(d, `📀 ${artist?.name ?? '艺人'} 新建${typeLabel}企划《${p.title}》`, 'good', `把单独录好的歌曲收进这张${typeLabel}，凑齐曲目后即可整体筹备发行；专辑本身不自动录歌、不产生周成本，每首歌的录制费与周期都在录歌时单独结算。`, 'player', '📀');
+  return { ok: true, message: `已新建${typeLabel}企划《${p.title}》：在专辑卡片点「收进已录歌曲」把待发行歌曲收进来。`, projectId: p.id };
+}
+
+export function addRecordedSongToAlbumAction(d: GameState, songProjectId: string, albumProjectId: string): ActionResult {
+  const res = addRecordedSongToAlbum(d, songProjectId, albumProjectId);
+  if (!res.ok) return fail(res.error ?? '收进专辑失败');
+  const album = d.projects.find((p) => p.id === albumProjectId);
+  const artist = album ? d.artists.find((a) => a.id === album.artistId) : undefined;
+  news(d, `💿 ${artist?.name ?? '艺人'} 已录歌曲《${res.track?.title ?? ''}》收进《${album?.title ?? '专辑'}》`, 'good', `${res.message ?? ''} 该专辑现有 ${album?.tracks.length ?? 0} 首、累计投入 $${Math.round(album?.totalCost ?? 0).toLocaleString()}；可继续收歌，或在专辑卡片「筹备专辑发行」。`, 'player', '💿');
+  return ok(res.message);
+}
+
+/** 新建专辑 / EP 合集企划并立即把一首已录歌曲收进去（原子操作，失败回滚空专辑） */
+export function createAlbumAndAddSongAction(d: GameState, songProjectId: string, params: { type: 'album' | 'ep'; title?: string }): ActionResult & { projectId?: string } {
+  const song = d.projects.find((p) => p.id === songProjectId);
+  if (!song || !isRecordedSongProject(d, song)) return fail('找不到这首已录歌曲（可能已收进专辑或放入曲库）');
+  const c = createAlbumCollection(d, stateRng(d), { artistId: song.artistId, type: params.type, title: params.title });
+  if (!c.ok || !c.project) return fail(c.error ?? '新建专辑失败');
+  const cp = c.project;
+  const added = addRecordedSongToAlbum(d, songProjectId, cp.id);
+  if (!added.ok) {
+    const idx = d.projects.findIndex((p) => p.id === cp.id);
+    if (idx >= 0) d.projects.splice(idx, 1);
+    return fail(added.error ?? '收进专辑失败');
+  }
+  const artist = d.artists.find((a) => a.id === cp.artistId);
+  const typeLabel = cp.type === 'ep' ? 'EP' : '专辑';
+  news(d, `📀 ${artist?.name ?? '艺人'} 新建${typeLabel}《${cp.title}》并收进《${added.track?.title ?? ''}》`, 'good', `${added.message ?? ''} 可在专辑卡片继续「收进已录歌曲」或「从曲库收歌」，凑齐后筹备${typeLabel}发行。`, 'player', '📀');
+  return { ok: true, message: `已新建${typeLabel}《${cp.title}》并收进《${added.track?.title ?? ''}》（第 1 首）。`, projectId: cp.id };
+}
+
+export function moveRecordedSongToVaultAction(d: GameState, songProjectId: string): ActionResult & { vaultTrackId?: string } {
+  const song = d.projects.find((p) => p.id === songProjectId);
+  const title = song?.tracks[0]?.title ?? song?.title ?? '';
+  const artistId = song?.artistId;
+  const res = moveRecordedSongToVault(d, songProjectId);
+  if (!res.ok) return fail(res.error ?? '放入曲库失败');
+  const artist = artistId ? d.artists.find((a) => a.id === artistId) : undefined;
+  news(d, `🗄️ ${artist?.name ?? '艺人'} 已录歌曲《${title}》放入曲库`, 'info', `${res.message ?? ''} 曲库歌曲不会丢失：可在任何同艺人专辑企划里「从曲库收歌」重新收录（重制排期费），也可用于精选集 / 厂牌合辑。`, 'player', '🗄️');
+  return { ok: true, message: res.message, vaultTrackId: res.vaultTrack?.id };
+}
+
+export function renameAlbumCollectionAction(d: GameState, projectId: string, title: string): ActionResult {
+  const res = renameAlbumCollection(d, projectId, title);
+  return res.ok ? ok(res.message ?? '专辑企划已改名') : fail(res.error ?? '改名失败');
 }
 
 /** 为某首歌选择 / 取消 Feat. 嘉宾 */
@@ -972,7 +1028,14 @@ export function updateReleaseMetaAction(d: GameState, releaseId: string, patch: 
     rel.title = patch.title.trim().slice(0, 30);
     const project = findProjectById(d, rel.projectId);
     const track = project?.tracks.find((t) => t.id === rel.trackIds[0]);
-    if (rel.kind === 'single' && track) track.title = rel.title;
+    if (rel.kind === 'single' && track) {
+      track.title = rel.title;
+      // r48：单曲作品页改名时同步企划标题与预录 Remix 版标题，保持「企划标题 = 主曲目名 = 发行标题」统一
+      if (project && project.type === 'single') {
+        project.title = rel.title;
+        if (project.bundledRemix) project.bundledRemix.title = `${rel.title} (${project.bundledRemix.remixStyle ?? 'Remix'})`;
+      }
+    }
     if (rel.kind === 'album' && project && project.releaseId === rel.id && !rel.editionType && !rel.compilation) project.title = rel.title;
     if (old !== rel.title) news(d, `✏️ 作品正式定名《${rel.title}》`, 'info', `原名《${old}》已由老板更名为《${rel.title}》。`, 'player', '✏️');
   }
