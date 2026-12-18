@@ -4,7 +4,7 @@
 >
 > 项目里已经准备好（当前同步版本：**r49**（iPad mini 7 适配重做 + 已发单曲旧作新收 + 取消企划 + 专辑≥8首否则 EP 版：iPad mini 7 竖屏 744×1133 顶栏第二行三个推进按钮铺满整行、制作企划页头按钮网格重排、卡片标题「不再显示」复位、独立窗口压紧；横屏 1133×744 恢复 196px 固定紧凑侧栏 + 单行顶栏 + 全高页面窗口（不再误用抽屉 + 底部标签栏）；已发行的独立单曲可在已发行卡片「📀 收进专辑…」或合集卡片「🎼 收进歌曲 / 已发单曲 / 曲库 → 📼 旧作新收」收进合集专辑（付母带重制与排期费，原单曲企划 / 发行 / 榜单保留，专辑整体发行时带动旧曲回温）；未发行的企划（录制中 / 待发行 / 未上线定档 / 合集专辑）全部可「🗑️ 取消企划」（合集取消时未发行歌曲退回「待发行」池，已上线作品不可取消）；合集与标准专辑至少 8 首否则自动按 EP 判定、收满 8 首自动升为专辑；单曲卡片 / 作品页概览 / 制作日志直接显示曲目与预录 Remix 版）；完整保留 r48（单曲先行工作流版：每首歌单独录制（🎙️ 录一首新歌，歌名 = 企划标题 = 主曲目名 = 发行标题，改名 / 作品页改名同步，旧存档错位单曲名自动统一）→ 录完在「✅ 待发行 · 已录完的歌曲」逐首决定 💿 发单曲 / 📀 收进专辑或 EP 合集企划（新建或已有，保留歌曲自己的曲风 / 主题 / 制作人 / 质量 / 火花，最多 24 首）/ 🗄️ 放入曲库（可从曲库收进专辑或用于精选集 / 厂牌合辑）；专辑合集企划只是歌单合集：不自动录歌、无周成本、可改专辑名 / 精修母带 / 先发先行曲 / 整体发行；完整保留 r47（自查加固版：全并购软锁修复、周推进 12 类收支统一入财报实现周报现金恒等、难度成本/收入/对手系数全面生效、幽灵代码清理）、r46（对手 AI 重做：随机数量与名单的梯队化对手公司 + 军备竞赛 + 巨无霸王牌反击 + 小公司天降紫微星）、r45（拍台全付费、早期年代走访封顶、过期/失效预约退款、在播台数按年代池过滤）、r44、r43、r42、r41 及 r40–r34 全部内容；网页资源已同步进 `ios/App/App/public/`）：
 > - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.49.0 (49)，已替换 App 图标与启动图。
-> - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **xcode-27** 云构建机上（Node 24 + Xcode 27，满足 Capacitor 9 要求）编译「未签名 .ipa」，不需要自己有 Mac。
+> - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9，实测可正常编译；若镜像标签变化可换回自带 Xcode 27 的 macOS 运行器）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
 ## 最省事：直接在 iPad 上装网页版 App（PWA，不用电脑、不用签名）
@@ -34,7 +34,7 @@ Apple 的 iOS 应用必须用 macOS + Xcode 的 iOS SDK 编译。Windows 上没�
 3. 打开仓库的 **Actions** 页 → 左侧选 **Build unsigned iOS IPA (Encore)** → 点 **Run workflow**（push 到 main 且改动到 `src/`、`ios/` 等路径时也会自动触发）。
 4. 等 5–10 分钟构建完成 → 点开这次运行 → 页面底部 **Artifacts** 下载 **Encore-unsigned-ipa** → 解压得到 `Encore-unsigned.ipa`。
 
-> 构建环境说明：Capacitor 9 需要 Node ≥ 24 与 Xcode 27（最低部署 iOS 16），workflow 已使用 `runs-on: xcode-27` 与 Node 24；如果在自己的 fork 里镜像名变化，选任意带 Xcode 27 的 macOS 运行器即可。
+> 构建环境说明：Capacitor 9 需要 Node ≥ 24 与较新的 Xcode（最低部署 iOS 16；本工程实测 Xcode 26.6 可正常构建，2026-12-19 原 `xcode-27` 预览镜像托管队列无法分配，workflow 已切回 `runs-on: macos-26` + Node 24）；如果在自己的 fork 里镜像名变化，选任意带 Xcode 26.6+/27 的 macOS 运行器即可。
 
 ## 步骤二：Windows 上用 Sideloadly 侧载到 iPad（免费 Apple ID 即可）
 1. 在 Windows 电脑安装：
