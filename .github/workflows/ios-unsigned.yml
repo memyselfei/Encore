@@ -1,6 +1,7 @@
 name: Build unsigned iOS IPA (Encore)
 
-# 在 GitHub 的 macOS 云构建机上编译「未签名 .ipa」（Capacitor 9 要求 Node 24 + Xcode 27，使用 xcode-27 运行器镜像）。
+# 在 GitHub 的 macOS 云构建机上编译「未签名 .ipa」（Node 24；使用稳定可用的 macos-26 运行器镜像，自带 Xcode 26.6，
+# 兼容 Capacitor 9 的 swift-tools 5.9 / iOS 16 工程。此前用 xcode-27 预览镜像在 2026-12-19 出现托管队列长时间无法分配被取消，故切回稳定镜像）。
 # 下载后可用 Windows 上的 Sideloadly / AltStore 用你的 Apple ID 重签名并侧载到 iPad（iPad mini 7 / iPadOS 18 均可）。
 # 不需要自己有 Mac。
 
@@ -19,7 +20,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout
