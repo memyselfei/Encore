@@ -591,14 +591,14 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const uniIds = new Set(uni.map((st) => st.id));
   const activeAll = activeRadioStationCount(rel), activeInUni = activeRadioStationCount(rel, uniIds);
   check('r45：UI 在播家数可按当年电台池过滤，不把已退出年代池旧台的残留状态算进「在播」', activeAll === activeInUni + 1 && activeInUni >= 1 && !uniIds.has('st_bigband_ny') && uniIds.has('st_top40_ny'), { all: activeAll, inUniverse: activeInUni });
-  // 孤儿预约清理：预约后艺人离队 → refundOrphanRadioPlans 退回拍台费并清空 plan
+  // 失效预约清理：预约后艺人离队 → refundOrphanRadioPlans 退回拍台费并清空 plan
   ur.plan = { tier: 'regional', label: '区域扫台', icon: '🚐', cost: 250, visitsTarget: 4, bookedWeekAbs: d.date.absWeek, bookedYear: d.date.year, bookedWeek: d.date.week };
   d.label.cash -= 250; d.label.totalCosts += 250; rel.totalCost += 250;
   const cashOrphanBase = d.label.cash, totOrphanBase = d.label.totalCosts, relCostOrphanBase = rel.totalCost;
   const removedArtist = d.artists.shift()!;
   const cleaned = refundOrphanRadioPlans(d);
   d.artists.unshift(removedArtist);
-  check('r45：预约后艺人离队/被解约的孤儿预约在推进开始时自动退款并取消（不吞钱）', cleaned === 1 && ur.plan === null && d.label.cash === cashOrphanBase + 250 && d.label.totalCosts === totOrphanBase - 250 && rel.totalCost === relCostOrphanBase - 250, { cleaned, plan: ur.plan, cashBack: d.label.cash - cashOrphanBase });
+  check('r45：预约后艺人离队/被解约的失效预约在推进开始时自动退款并取消（不吞钱）', cleaned === 1 && ur.plan === null && d.label.cash === cashOrphanBase + 250 && d.label.totalCosts === totOrphanBase - 250 && rel.totalCost === relCostOrphanBase - 250, { cleaned, plan: ur.plan, cashBack: d.label.cash - cashOrphanBase });
 }
 
 console.log(fails === 0 ? '\nR42 ALL PASS' : `\nR42 FAILS: ${fails}`);
