@@ -296,7 +296,21 @@ export function sellCatalog(s: GameState, artistId: string): { ok: boolean; erro
   s.label.cash += value;
   s.label.totalRevenue += value;
   const count = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.soldCatalog).length;
-  for (const r of s.releases) if (r.artistId === artistId && r.launched) { r.soldCatalog = true; if (r.campaign) r.campaign.levels = {}; }
+  for (const r of s.releases) if (r.artistId === artistId && r.launched) {
+    // r44：若已付费预约本周拍台但尚未推进周结算，曲库出售时自动退回拍台费并取消预约，避免付了钱却没行程
+    if (r.usRadio?.plan) {
+      const refund = r.usRadio.plan.cost ?? 0;
+      if (refund > 0) {
+        s.label.cash += refund;
+        s.label.totalCosts = Math.max(0, s.label.totalCosts - refund);
+        r.totalCost = Math.max(0, r.totalCost - refund);
+      }
+      r.usRadio.plan = null;
+    }
+    if (r.usRadio) r.usRadio.promotedUntilAbs = 0;
+    r.soldCatalog = true;
+    if (r.campaign) r.campaign.levels = {};
+  }
   artist.happiness = clamp(artist.happiness + 6, 0, 100);
   artist.fame = clamp(artist.fame + 1, 0, 100);
   const msg = `投资机构以 $${value.toLocaleString()} 收购了 ${artist.name} 名下 ${count} 张作品的录音曲库。一次性现金到账，此后这些作品在流媒体与榜单上的收入归买方所有（仍会作为历史作品在榜）。`;

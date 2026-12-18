@@ -1,4 +1,4 @@
-/* r42 美国单曲拍台 & 逐台表现系统（r43 付费修正：打单没有免费午餐）：
+/* r42 美国单曲拍台 & 逐台表现系统（r43 付费修正：打单没有免费午餐；r44：老歌重拍 4 周活跃窗口 + 电台库预计算缓存优化）：
  * - 51 家虚构呼号的美国电台（覆盖 34 种电台格式、纽约/洛杉矶/纳什维尔/亚特兰大/迈阿密等核心市场）+ 玩家收购的自有电台集团（自动作为联播台加入）。
  * - 拍台（电台扫台/节目总监会面/直播访谈/送宣传碟）：玩家可按周预约 区域扫台 / 重点市场拍台 / 全国电台周 三档；宣传主管随技能打折并多跑电台。
  *   **所有拍台行程都需付费预约（立即从现金扣费并计入公司/作品成本）；没有任何免费或自动附赠的扫台行程。**
@@ -131,6 +131,8 @@ export interface ReleaseUsRadio {
   totalVisits?: number;
   totalAdds?: number;
   lastProcessedAbs?: number;
+  /** r44：付费拍台行程结算后保持活跃到该周（含结算周 + 3 周跟进期），让 momentum 加成/DJ 余温与新增播台真正兑现为后续数周表现（老歌重新付费拍台也会被重新激活） */
+  promotedUntilAbs?: number;
 }
 
 export const RADIO_TIER_LABELS: Record<RadioStationTier, string> = {
@@ -224,19 +226,41 @@ export function stationDisplayName(st: Pick<UsRadioStationDef, 'brand' | 'freq' 
   return `${st.brand} ${st.freq}（${st.callSign} · ${st.city}）`;
 }
 
-/** 当前年份可用的全部电台：固定 51 家（按格式出现年代过滤）+ 玩家收购的自有电台集团（联播台，始终可用） */
-export function usRadioStationUniverse(s: GameState): ResolvedRadioStation[] {
-  const year = s.date.year;
-  const out: ResolvedRadioStation[] = [];
+/** r44 性能优化：固定电台的格式档案/口味与按年代过滤结果在模块级预计算并缓存，避免每周每首单曲重复 O(34) 格式查找与对象重建 */
+const FORMAT_PROFILE_BY_NAME: Record<string, (typeof RADIO_FORMAT_PROFILES)[number]> = Object.fromEntries(
+  RADIO_FORMAT_PROFILES.map((p) => [p.name, p]),
+);
+const STATION_FORMAT_PROFILE: Record<string, (typeof RADIO_FORMAT_PROFILES)[number] | undefined> = Object.fromEntries(
+  US_RADIO_STATIONS.map((st) => [st.id, radioProfile(st.format)]),
+);
+const FIXED_UNIVERSE_CACHE = new Map<number, ResolvedRadioStation[]>();
+
+function fixedUsRadioStations(year: number): ResolvedRadioStation[] {
+  const hit = FIXED_UNIVERSE_CACHE.get(year);
+  if (hit) return hit;
+  const list: ResolvedRadioStation[] = [];
   for (const st of US_RADIO_STATIONS) {
-    const prof = radioProfile(st.format);
+    const prof = STATION_FORMAT_PROFILE[st.id];
     if (prof && !radioFormatAvailable(prof, year)) continue;
-    const likes = (prof?.likes ?? []) as GenreId[];
-    const dislikes = (prof?.dislikes ?? []) as GenreId[];
-    out.push({ ...st, group: prof?.group ?? '其他', likes, dislikes });
+    list.push({
+      ...st,
+      group: prof?.group ?? '其他',
+      likes: (prof?.likes ?? []) as GenreId[],
+      dislikes: (prof?.dislikes ?? []) as GenreId[],
+    });
   }
-  for (const o of s.radioMarket?.owned ?? []) {
-    const baseProfile = radioProfile(o.format) ?? RADIO_FORMAT_PROFILES[0];
+  FIXED_UNIVERSE_CACHE.set(year, list);
+  return list;
+}
+
+/** 当前年份可用的全部电台：固定 51 家（按格式出现年代过滤，结果按年缓存）+ 玩家收购的自有电台集团（联播台，始终可用） */
+export function usRadioStationUniverse(s: GameState): ResolvedRadioStation[] {
+  const fixed = fixedUsRadioStations(s.date.year);
+  const ownedList = s.radioMarket?.owned ?? [];
+  if (!ownedList.length) return fixed.slice();
+  const out = fixed.slice();
+  for (const o of ownedList) {
+    const baseProfile = FORMAT_PROFILE_BY_NAME[o.format ?? ''] ?? radioProfile(o.format) ?? RADIO_FORMAT_PROFILES[0];
     const taste = radioStationTaste(o);
     const tier: RadioStationTier = o.tier === 2 ? 'flagship' : o.tier === 1 ? 'major' : 'regional';
     out.push({
@@ -697,6 +721,8 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   ur.totalVisits = (ur.totalVisits ?? 0) + log.visits;
   ur.totalAdds = (ur.totalAdds ?? 0) + log.adds;
   ur.lastProcessedAbs = absWeek;
+  // r44：已付费拍台结算后保持活跃 4 周（结算周 + 后续 3 周跟进），让下周 momentum 加成、DJ 余温与新增播台真正兑现为后续数周电台表现；老歌重拍也会被重新激活
+  if (manualTrip && plan && plan.cost > 0) ur.promotedUntilAbs = Math.max(ur.promotedUntilAbs ?? 0, absWeek + 3);
   if (plan) ur.plan = null;
   return { log, manualTrip: manualTrip ?? undefined, momentumBoost };
 }

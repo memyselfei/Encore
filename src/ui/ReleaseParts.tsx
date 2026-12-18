@@ -571,7 +571,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
                 <span className={`chip ${chartPos === 1 ? 'gold' : chartPos && chartPos <= 10 ? 'red' : chartPos ? 'blue' : ''}`}>本周 {chartLabel}：{chartPos ? `#${chartPos}` : rel.recurrent ? 'Recurrent（已转出）' : '未上榜'}{rankDiff != null && rankDiff !== 0 ? ` · 较上周${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : chartPos && prevHistPos == null ? ' · 新上榜' : ''}</span>
                 {chartPos != null && <span className="chip">上周 {prevHistPos ? `#${prevHistPos}` : '—'}</span>}
-                {isSingle && <span className="chip">本周点数 {fmtNum((m.breakdown ?? []).reduce((t, b) => t + b.points, 0))}</span>}
+                {isSingle && <span className="chip">本周点数 {fmtNum(m.points ?? 0)}</span>}
                 <span className="chip">最高 #{isSingle ? rel.peakSingle ?? '—' : rel.peakAlbum ?? '—'}</span>
                 <span className="chip">在榜 {rel.weeksOnChart} 周</span>
                 <span className="chip">冠军周数 {rel.weeksAtNo1}</span>

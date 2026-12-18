@@ -115,7 +115,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
             <div className="s">
               上周 {prevPos ? `#${prevPos}` : '—'}
               {rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : (rel.lastSinglePos && prevPos == null ? ' · 新上榜' : '')}
-              {' '}· 最高 #{rel.peakSingle ?? '—'} · 本周点数 {fmtNum(m.breakdown?.reduce((t, b) => t + b.points, 0) ?? 0)}
+              {' '}· 最高 #{rel.peakSingle ?? '—'} · 本周点数 {fmtNum(m.points ?? 0)}
             </div>
           </div>
           <div className="kpi">
@@ -136,7 +136,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
         </div>
         <div style={{ marginTop: 8 }}><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /></div>
         <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
-          📌 <b>怎么算：</b>电台听众与 momentum 来自真实单曲周结算（Hot 100 电台分）；「拍台」是另行付费的主动派台——预约立即从现金扣费并计入公司/作品成本，不付费就不派台，没有任何免费或自动附赠的扫台行程。渠道投放同样是付费宣传：当前电台推广档位 {radioLevel} 档{weeklyPromoCost > 0 ? `，全部渠道投放每周宣传费 ${fmtMoney(weeklyPromoCost, false)}（按周从公司账户扣除）` : '，当前未开启任何付费渠道投放（每周宣传费 $0）'}，只影响电台 momentum 与有机加播概率。新歌也可在 <b>radio_first 电台预热期</b>先付费拍台蓄水，再择机上架冲榜。
+          📌 <b>怎么算：</b>电台听众与 momentum 来自真实单曲周结算（Hot 100 电台分）；「拍台」是另行付费的主动派台——预约立即从现金扣费并计入公司/作品成本，不付费就不派台，没有任何免费或自动附赠的扫台行程。付费拍台行程结算后，该单曲还会在拍台当周之后的 3 周继续保持活跃结算（连同当周共 4 周；沉睡老歌会被重新激活 4 周），让 momentum 加成、DJ 余温与新增播台真正兑现为后续数周电台表现。渠道投放同样是付费宣传：当前电台推广档位 {radioLevel} 档{weeklyPromoCost > 0 ? `，全部渠道投放每周宣传费 ${fmtMoney(weeklyPromoCost, false)}（按周从公司账户扣除）` : '，当前未开启任何付费渠道投放（每周宣传费 $0）'}，只影响电台 momentum 与有机加播概率。新歌也可在 <b>radio_first 电台预热期</b>先付费拍台蓄水，再择机上架冲榜。
         </div>
       </div>
 

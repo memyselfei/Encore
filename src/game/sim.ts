@@ -1176,7 +1176,8 @@ export function advanceWeek(state: GameState): GameState {
     if (r.isHoliday && (week >= 42 || week <= 7)) return true;
     if ((r.viralBoost?.weeksLeft ?? 0) > 0 || (r.salesBoost?.weeksLeft ?? 0) > 0) return true;
     if ((r.dropBoostWeeks ?? 0) > 0 || (r.reissueGlow ?? false)) return true;
-    if (r.usRadio?.plan && r.usRadio.plan.bookedWeekAbs >= absWeek) return true; // r42：已预约拍台的单曲保持本周活跃结算（含老歌重新拍台）
+    // r42/r44：已付费预约拍台的当周 + 拍台结算后的 3 周跟进期保持活跃结算（老歌重新拍台会被重新激活；已售曲库不再占用活跃结算）
+    if (!r.soldCatalog && ((r.usRadio?.plan && r.usRadio.plan.bookedWeekAbs >= absWeek) || (r.usRadio?.promotedUntilAbs ?? 0) >= absWeek)) return true;
     return false;
   };
   const dueReleases = s.releases.filter(isActiveRelease);

@@ -13,6 +13,7 @@ import { demandForType } from '../src/game/artists';
 import { availableGenres, genreAvailable } from '../src/game/genres';
 import { dollarScale } from '../src/game/eras';
 import { RADIO_FORMAT_PROFILES, radioProfile, radioFormatAvailable, availableRadioProfiles } from '../src/game/radioformats';
+import { sellCatalog, canSellCatalog } from '../src/game/extras';
 import {
   US_RADIO_STATIONS, RADIO_VISIT_PACKAGES, RADIO_VISIT_PACKAGE_MAP, RADIO_TIER_LABELS,
   usRadioStationUniverse, stationFit, ensureUsRadio, radioVisitPackageQuote, radioPromoStatus,
@@ -499,6 +500,66 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const res2 = processUsRadioWeek(d, rel, artist, rng, { absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, airplay: 20 });
   const stale = rel.usRadio.stations['st_bigband_ny'];
   check('电台池年代切换：已退出当前年代池的旧格式台自动停播清零（status=4）且不计在播', stale.status === 4 && stale.spins === 0 && stale.audienceM === 0 && stale.spinsPrev === 88 && res2.log.activeStations === activeRadioStationCount(rel) && res2.log.spins === (Object.values(rel.usRadio.stations).reduce((t, p) => t + (p.spins || 0), 0)), { stale, active: res2.log.activeStations });
+}
+
+/* ---------------- 10) r44：老歌休眠 → 付费拍台重新激活 4 周（结算周 + 3 周跟进），无免费延续 ---------------- */
+{
+  const d = makeGame(2020, 4280, 'pop');
+  const rel = makeSingle(d, { launch: true });
+  rel.campaign.auto = false; rel.campaign.levels = {};
+  // 手动把单曲设为 500 周前的沉睡老歌（热度 0、无投放、无临时加成）
+  rel.releaseAbsWeek = d.date.absWeek - 500;
+  rel.weeksSinceRelease = 500;
+  rel.heat = 0; rel.soldCatalog = false; rel.launched = true; rel.isHoliday = false;
+  delete rel.viralBoost; delete rel.salesBoost; delete rel.reissueGlow; delete rel.clubCampaign; delete rel.regionMarketing;
+  rel.dropBoostWeeks = 0;
+  const ur = ensureUsRadio(rel);
+  ur.promotedUntilAbs = undefined; ur.plan = null;
+  const hist0 = ur.history!.length, proc0 = ur.lastProcessedAbs, cw0 = ur.currentWeek!.absWeek;
+  advanceWeek(d);
+  check('沉睡老歌（500 周前、热度 0、无投放/无预约）：不再每周活跃结算（历史/当前周冻结）', ur.history!.length === hist0 && ur.lastProcessedAbs === proc0 && ur.currentWeek!.absWeek === cw0, { hist: ur.history!.length, proc: ur.lastProcessedAbs, cw: ur.currentWeek!.absWeek });
+  const q = radioVisitPackageQuote(d, 'regional');
+  const cash0 = d.label.cash;
+  const bookAbs = d.date.absWeek;
+  const rb = A.scheduleUsRadioVisitAction(d, rel.id, 'regional');
+  check('沉睡老歌可付费预约拍台：立即扣费', rb.ok && d.label.cash === cash0 - q.cost && ur.plan?.bookedWeekAbs === bookAbs, { ok: rb.ok, err: rb.error, cost: q.cost });
+  advanceWeek(d);
+  check('预约当周：老歌被重新激活并完成已付费拍台行程（manual / 4 家 / cost>0）', ur.history!.length === hist0 + 1 && ur.currentWeek?.absWeek === bookAbs && ur.currentWeek.trips.length === 1 && ur.currentWeek.trips[0].source === 'manual' && ur.currentWeek.trips[0].visitsDone === q.visits && ur.currentWeek.trips[0].cost === q.cost && (ur.totalVisits ?? 0) > 0, { hist: ur.history!.length, trips: ur.currentWeek?.trips.length });
+  check('付费拍台写入 3 周跟进活跃窗口（promotedUntilAbs = 结算周 + 3）', ur.promotedUntilAbs === bookAbs + 3, { promotedUntilAbs: ur.promotedUntilAbs, bookAbs });
+  const airplayBook = rel.metrics.airplay;
+  let followOk = true;
+  for (let i = 1; i <= 3; i++) {
+    advanceWeek(d);
+    const lg = ur.currentWeek!;
+    if (ur.history!.length !== hist0 + 1 + i || lg.absWeek !== bookAbs + i || lg.trips.length !== 0 || lg.visits !== 0 || (lg.cost ?? 0) !== 0 || !Number.isFinite(rel.metrics.airplay)) { followOk = false; console.log('  followup mismatch', i, ur.history!.length, lg.absWeek, lg.trips.length, lg.visits, lg.cost, rel.metrics.airplay); }
+  }
+  check('拍台后 3 周跟进期：老歌继续活跃结算（历史逐周 +1）、无未付费行程、数值有限', followOk, { hist: ur.history!.length, promotedUntilAbs: ur.promotedUntilAbs, airplayBook, airplayNow: rel.metrics.airplay });
+  const histAfterWindow = ur.history!.length; const procAfterWindow = ur.lastProcessedAbs;
+  advanceWeek(d);
+  check('跟进窗口结束后未再付费预约：老歌重新休眠（不再活跃结算，无免费延续）', ur.history!.length === histAfterWindow && ur.lastProcessedAbs === procAfterWindow, { hist: ur.history!.length, proc: ur.lastProcessedAbs });
+  checkInvariants(d, rel, '老歌付费拍台跟进期');
+}
+
+/* ---------------- 11) r44：预约拍台后出售曲库 → 自动退款取消预约，不再产生行程 ---------------- */
+{
+  const d = makeGame(2020, 4281, 'pop');
+  const rel1 = makeSingle(d, { launch: true });
+  rel1.campaign.auto = false; rel1.campaign.levels = {};
+  const rel2 = makeSingle(d, { launch: false });
+  rel2.campaign.auto = false; rel2.campaign.levels = {};
+  advanceWeek(d); // rel2 上线
+  const chk = canSellCatalog(d, d.artists[0].id);
+  check('曲库出售前置：2 张已上线单曲可挂牌', !!rel1.launched && !!rel2.launched && chk.ok, { chk });
+  const q = radioVisitPackageQuote(d, 'major');
+  const cash0 = d.label.cash, cost0 = d.label.totalCosts, relCost0 = rel1.totalCost;
+  const book = A.scheduleUsRadioVisitAction(d, rel1.id, 'major');
+  check('预约重点拍台成功并扣费', book.ok && d.label.cash === cash0 - q.cost && rel1.usRadio?.plan?.cost === q.cost, { ok: book.ok, err: book.error, cost: q.cost });
+  const sale = sellCatalog(d, d.artists[0].id);
+  check('出售曲库成功：自动退回未结算拍台费并取消预约（现金 = 预约前现金 + 曲库售价）', sale.ok && rel1.usRadio?.plan === null && rel1.soldCatalog === true && rel1.totalCost === relCost0 && d.label.totalCosts === cost0 && d.label.cash === cash0 + (sale.value ?? 0), { saleOk: sale.ok, err: sale.error, cashDiff: d.label.cash - cash0, value: sale.value, plan: rel1.usRadio?.plan, relCost: rel1.totalCost, expectedRelCost: relCost0 });
+  const cwBefore = rel1.usRadio?.currentWeek?.absWeek;
+  advanceWeek(d);
+  const stAfter = radioPromoStatus(d, rel1, 'regional');
+  check('曲库出售后推进：已售曲库作品无拍台行程、promotedUntilAbs 清零；再次预约被拒', rel1.usRadio?.currentWeek?.absWeek === cwBefore && (rel1.usRadio?.promotedUntilAbs ?? 0) === 0 && !(rel1.usRadio?.currentWeek?.trips?.length) && !stAfter.ok && (stAfter.reason ?? '').includes('曲库已出售'), { cw: rel1.usRadio?.currentWeek?.absWeek, promoted: rel1.usRadio?.promotedUntilAbs, reason: stAfter.reason });
 }
 
 console.log(fails === 0 ? '\nR42 ALL PASS' : `\nR42 FAILS: ${fails}`);

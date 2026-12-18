@@ -147,7 +147,7 @@ export function WorkPage() {
             <div className="kpi" style={{ borderLeft: '4px solid var(--accent)' }}>
               <div className="k">本周 {era.singleChartName} 排名</div>
               <div className="v" style={{ fontSize: 28 }}>{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'}</div>
-              <div className="s">上周 {prevChartPos ? `#${prevChartPos}` : '—'}{rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : ''} · 最高 #{peak ?? '—'} · 本周点数 {fmtNum((m.breakdown ?? []).reduce((t, b) => t + b.points, 0))}</div>
+              <div className="s">上周 {prevChartPos ? `#${prevChartPos}` : '—'}{rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : ''} · 最高 #{peak ?? '—'} · 本周点数 {fmtNum(m.points ?? 0)}</div>
             </div>
             <div className="kpi">
               <div className="k">本周电台听众 / 在播台数</div>
