@@ -14,6 +14,7 @@ import {
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
 import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, stuntStatus } from '../game/stunts';
 import { forecastProjectRelease, compareSalesPlans, priceAdvisor, type ReleaseForecast } from '../game/forecast';
+import { isTrackSingled, trackSingleRelease, unsingledTracks } from '../game/projects';
 import { availableRetailChannels, suggestRetailChannels, CHANNEL_DEF_MAP } from '../game/channels';
 import {
   releaseSingleAction, releaseAlbumAction, releaseEditionAction, releaseCompilationAction, applySpecialAction, applyStuntAction,
@@ -97,11 +98,12 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   });
 
   const certMult = mode === 'album' && project ? discTierForDuration(project.tracks.reduce((t, x) => t + x.durationSec, 0)) : 1;
-  const unsingled = project ? project.tracks.filter((t) => !t.singleReleaseId && !s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === t.id)) : [];
+  const unsingled = project ? unsingledTracks(s, project) : [];
   const epTypeLabel = project?.type === 'ep' ? 'EP' : '专辑';
   const noSingleCandidate = !!project && project.type !== 'single' && unsingled.length === 0;
   const singleTracks = project?.tracks ?? [];
-  const activeTrackId = trackSel || unsingled[0]?.id || project?.tracks[0]?.id || '';
+  const albumReleased = !!project && project.type !== 'single' && !!project.releaseId && s.releases.some((r) => r.id === project.releaseId && r.launched);
+  const activeTrackId = (trackSel && (project?.type === 'single' || unsingled.some((t) => t.id === trackSel))) ? trackSel : (unsingled[0]?.id || project?.tracks[0]?.id || '');
 
   const cfg = useMemo(() => ({
     formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
@@ -152,6 +154,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   };
   const switchMode = (m: 'single' | 'album', tid?: string) => {
     if (isLiveAlbum && m === 'single') { toast('现场专辑直接整体发行，不拆单曲打单', 'info'); return; }
+    if (m === 'album' && project?.releaseId) { toast('这张专辑/EP 已经定档或发行过，不能再重复整体发行；可从曲目里选曲打后续单曲', 'info'); return; }
     setMode(m); if (tid) setTrackSel(tid);
     applyRecommendedIfUntouched(m, tid);
     const fmts = defaultFormats(s, m, year);
@@ -190,38 +193,54 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
     setOverseasRegions(suggestOverseasRegions(s, artist, [trackGenreOf(project, t)], year));
   };
 
+  const isFollowUp = mode === 'single' && albumReleased;
   return (
-    <Modal title={`📀 筹备发行 · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : epTypeLabel}《${project.title}》`}`} sub={`${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
+    <Modal title={`${isFollowUp ? '🎵 后续打单' : '📀 筹备发行'} · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : epTypeLabel}《${project.title}》`}`} sub={isFollowUp ? `${artist.name} · 专辑《${project.title}》已正式发行 · 从专辑曲目里选曲打后续单曲，上线当周带动专辑回温` : `${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
       footer={
         <>
           <div className="grow small muted">预估前 6 周：销量 {fmtNum(forecast.firstUnits)}（首周） · 最高名次 {forecast.peakPos ? `#${forecast.peakPos}` : '—'} · 收入 {fmtMoney(forecast.totalRevenue)} · 利润 {fmtMoney(forecast.totalProfit)}</div>
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary big" disabled={alreadyReleased || modesExcluded(project, mode, s) || (mode === 'single' && noSingleCandidate)} title={mode === 'single' && noSingleCandidate ? '这张专辑/EP 的曲目都已作为单曲发行过，没有可再发的单曲；请切换到「发行专辑/EP」整体发行，或继续收歌' : ''} onClick={submit}>✓ 敲定发行方案（{mode === 'single' ? `《${releaseTitle}》` : `《${project.title}》`}）</button>
+          <button className="btn primary big" disabled={alreadyReleased || modesExcluded(project, mode, s) || (mode === 'single' && noSingleCandidate)} title={mode === 'single' && noSingleCandidate ? '这张专辑/EP 的曲目都已作为单曲发行或已定档单曲，没有可再打单的曲目；请切换到「发行专辑/EP」整体发行，或继续收歌后再打单' : ''} onClick={submit}>{isFollowUp ? '✓ 敲定后续单曲方案' : '✓ 敲定发行方案'}（{mode === 'single' ? `《${releaseTitle}》` : `《${project.title}》`}）</button>
         </>
       }>
       <div className="grid" style={{ gridTemplateColumns: '1.25fr .75fr', gap: 16 }}>
         <div className="col">
           <div className="row wrap" style={{ gap: 8 }}>
-            <div className="seg">
-              {!isLiveAlbum && <button className={mode === 'single' ? 'on' : ''} onClick={() => switchMode('single')}>🎵 发行单曲</button>}
-              <button className={mode === 'album' ? 'on' : ''} disabled={project.type === 'single'} onClick={() => switchMode('album')}>{isLiveAlbum ? '🎤 现场专辑 · 直接整体发行' : '💿 发行专辑/EP'}</button>
-            </div>
-            {isLiveAlbum && <span className="chip gold">现场专辑不打单、不拆先行曲 · 直接整体发行</span>}
-            {project.type !== 'single' && mode === 'single' && <span className="chip blue">这张单曲在专辑发行前是「先行曲」（最多 3 首，帮专辑蓄水 funnel 与预热），专辑发行后发的则是「后续打单曲」。</span>}
-            {alreadyReleased && <span className="chip red">{mode === 'album' ? '该企划已发行过专辑' : '该企划单曲已发行'}</span>}
+            {isFollowUp ? (
+              <>
+                <span className="chip purple">💿 专辑《{project.title}》已发行</span>
+                <span className="chip blue">🎵 后续打单曲 · 选一首尚未打单的曲目发单曲</span>
+              </>
+            ) : (
+              <>
+                <div className="seg">
+                  {!isLiveAlbum && <button className={mode === 'single' ? 'on' : ''} onClick={() => switchMode('single')}>🎵 发行单曲</button>}
+                  <button className={mode === 'album' ? 'on' : ''} disabled={project.type === 'single' || !!project.releaseId} onClick={() => switchMode('album')}>{isLiveAlbum ? '🎤 现场专辑 · 直接整体发行' : '💿 发行专辑/EP'}</button>
+                </div>
+                {isLiveAlbum && <span className="chip gold">现场专辑不打单、不拆先行曲 · 直接整体发行</span>}
+                {project.type !== 'single' && mode === 'single' && <span className="chip blue">这张单曲在专辑发行前是「先行曲」（最多 3 首，帮专辑蓄水 funnel 与预热），专辑发行后发的则是「后续打单曲」。</span>}
+                {alreadyReleased && <span className="chip red">{mode === 'album' ? '该企划已发行过专辑' : '该企划单曲已发行'}</span>}
+              </>
+            )}
           </div>
+          {isFollowUp && (
+            <div className="notice small" style={{ marginBottom: 10 }}>
+              🎵 <b>后续打单曲：</b>从已发行的《{project.title}》里选一首尚未打单的曲目发单曲。正式上线当周：专辑热度 +6、销量加成 3 周 +12%；单曲活跃期还会按榜单名次、热度与电台持续为专辑引流（海外按当地发行与曲风口味单独计算）。每首歌只能打单一次；上线前可在「已定档待上线企划」里取消方案。
+            </div>
+          )}
 
           {mode === 'single' && (
             <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 15 }}>🎵 选择曲目</div>
-              {noSingleCandidate && <div className="notice small" style={{ marginBottom: 8 }}>这张{epTypeLabel}的曲目都已经作为单曲发行过了（含「旧作新收」收录的已发行单曲），没有可再作为单曲发行的曲目：请直接切到「💿 发行专辑/EP」整体发行，或继续收歌后再打单。</div>}
+              <div className="card-title" style={{ fontSize: 15 }}>🎵 选择曲目 <span className="tiny muted" style={{ fontWeight: 400 }}>· 尚未打单 {unsingled.length} 首 / 共 {singleTracks.length} 首</span></div>
+              {noSingleCandidate && <div className="notice small" style={{ marginBottom: 8 }}>这张{epTypeLabel}的曲目都已经作为单曲发行或已定档单曲（含「旧作新收」收录的已发行单曲），没有可再作为单曲发行的曲目：请直接切到「💿 发行专辑/EP」整体发行，或继续收歌后再打单。</div>}
               <div className="grid g2" style={{ gap: 7 }}>
                 {singleTracks.map((t) => {
-                  const used = !!t.singleReleaseId;
+                  const usedRel = trackSingleRelease(s, project, t);
+                  const used = isTrackSingled(s, project, t);
                   const tg = trackGenreOf(project, t);
                   return (
                     <button key={t.id} className={`pick-card ${activeTrackId === t.id ? 'sel' : ''} ${used ? 'disabled' : ''}`} style={{ padding: '7px 10px' }} disabled={used} onClick={() => pickTrack(t.id)}>
-                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{t.trackNo}. {t.title} {t.feat && <span className="chip purple" style={{ fontSize: 10 }}>🤝 Feat. {t.feat.name}</span>} {used && <span className="chip">已发行</span>}</span><span className="mono tiny">质 {t.quality} · 钩 {t.hook}</span></div>
+                      <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{t.trackNo}. {t.title} {t.feat && <span className="chip purple" style={{ fontSize: 10 }}>🤝 Feat. {t.feat.name}</span>} {used && <span className="chip">{t.fromReleaseId ? '旧作新收 · 已发单曲' : usedRel && !usedRel.launched ? '单曲已定档' : '已打单'}</span>}</span><span className="mono tiny">质 {t.quality} · 钩 {t.hook}</span></div>
                       <div className="row wrap" style={{ gap: 4, margin: '3px 0' }}>
                         <span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>
                         {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
@@ -562,6 +581,10 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   const chartLabel = isSingle ? (year < 1958 ? '畅销单曲榜' : 'Hot 100') : 'Billboard 200';
   const prevHistPos = rel.history.length >= 2 ? (isSingle ? (rel.history[rel.history.length - 2].singlePos ?? null) : (rel.history[rel.history.length - 2].albumPos ?? null)) : null;
   const rankDiff = chartPos != null && prevHistPos != null ? prevHistPos - chartPos : null;
+  // 专辑曲目打单（仅原始专辑/EP 发行：已上线后可从曲目里选曲发后续单曲；现场专辑不打单；特别版本/精选集/影像作品不适用）
+  const albumPromo = (!isSingle && rel.kind === 'album' && project && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && project.releaseId === rel.id)
+    ? (project.variant === 'live' ? { live: true, unsingled: [] as typeof project.tracks } : { live: false, unsingled: unsingledTracks(s, project) })
+    : null;
 
   return (
     <Modal title={<span className="row" style={{ gap: 8 }}><CoverArt cover={rel.cover} title={rel.title} size={38} /> <span>{rel.title}</span></span>}
@@ -577,7 +600,35 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
       )}
       {rel.launched && <div className="tiny muted" style={{ marginBottom: 8 }}>🔒 本作已正式发行：定价、格式与版本配置已在发行前确定并锁定，不可改价；促销请用特别企划「打折」与营销活动。</div>}
 
-      {tab === 'control' && (
+      {tab === 'control' && (<>
+        {albumPromo && (
+          <div className="card flat" style={{ padding: 12, marginBottom: 12 }}>
+            <div className="card-title" style={{ fontSize: 15 }}>🎵 专辑曲目打单 <span className="more">从专辑里选曲发后续单曲 · 未打单 {albumPromo.unsingled.length} / {project!.tracks.length} 首</span></div>
+            {albumPromo.live ? (
+              <div className="tiny muted">现场专辑直接整体发行，不拆单曲打单。</div>
+            ) : !rel.launched ? (
+              <div className="tiny muted">专辑尚未正式上线：上线后可从曲目里选曲发「后续打单曲」（上线前可在筹备向导里先发先行曲）。</div>
+            ) : (
+              <>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  {project!.tracks.map((t) => {
+                    const srel = trackSingleRelease(s, project!, t);
+                    const singled = isTrackSingled(s, project!, t);
+                    const statusTxt = t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
+                    return (
+                      <button key={t.id} className={`btn tiny ${singled ? 'ghost' : 'primary'}`} disabled={singled}
+                        title={singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%`}
+                        onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id })}>
+                        {t.trackNo}. {t.title}{singled ? ` · ${statusTxt}` : ' · 🎵 发后续单曲'}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="tiny muted" style={{ marginTop: 6 }}>每首歌只能打单一次（已作为先行曲发过的曲目也不能重复打）。后续单曲正式上线当周：专辑热度 +6、销量加成 3 周 +12%，并在单曲活跃期按在榜名次、热度与电台持续为专辑引流。定档后上线前可在「已定档待上线企划」里取消方案。</div>
+              </>
+            )}
+          </div>
+        )}
         <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
           <div className="col">
             <div className="card flat" style={{ padding: 12 }}>
@@ -731,7 +782,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             )}
           </div>
         </div>
-      )}
+      </>)}
 
       {tab === 'campaign' && (
         <div className="col">

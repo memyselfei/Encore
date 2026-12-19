@@ -20,6 +20,10 @@ for (let i = 0; i < 16 && p.status === 'recording'; i++) advanceWeek(d);
 check('专辑录制完成', p.status === 'finished', { status: p.status, tracks: p.tracks.length });
 const r1 = releaseAlbumAction(d, p.id, {});
 check('专辑发行成功且状态 released', r1.ok && p.status === 'released' && !!p.releaseId, { ok: r1.ok, status: p.status, err: r1.error });
+// r50 起发行方案先定档，推进一周后才正式上线；r51 规定专辑上线后才能从曲目里选曲打后续单曲
+advanceWeek(d);
+const albumRel = d.releases.find((r) => r.id === p.releaseId)!;
+check('专辑按发行方案正式上线', albumRel.launched === true, { launched: albumRel.launched });
 const tid = p.tracks.find((t) => !t.singleReleaseId)!.id;
 const r2 = releaseSingleAction(d, p.id, tid, { salesPlan: 'wide' });
 check('专辑发行后仍可发后续单曲', r2.ok, { ok: r2.ok, err: r2.error });

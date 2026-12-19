@@ -17,6 +17,7 @@ import { RadioPromoPanel } from '../RadioPromoPanel';
 import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
+import { isTrackSingled, trackSingleRelease, unsingledTracks } from '../../game/projects';
 import type { GameState, Release } from '../../game/types';
 
 function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
@@ -65,6 +66,9 @@ export function WorkPage() {
   const albumCard = !isSingle ? albumScorecard(s, rel) : null;
   const singleCard = isSingle ? singleScorecard(s, rel) : null;
   const creditProj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  // 专辑曲目打单：原始专辑/EP 正式上线后，可从尚未打单的曲目里选曲发后续单曲（现场专辑不打单；特别版本/精选集/影像作品不适用）
+  const promoProject = (!isSingle && rel.kind === 'album' && rel.launched && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && creditProj && creditProj.releaseId === rel.id && creditProj.variant !== 'live') ? creditProj : undefined;
+  const promoUnsingled = promoProject ? unsingledTracks(s, promoProject) : [];
   const label = rel.category === 'dvd' ? (rel.dvdInfo ? '巡演现场 DVD' : '影像作品') : rel.kind === 'album' && !rel.category && !rel.compilation && !rel.editionType && creditProj?.type === 'ep' ? 'EP' : releaseKindLabel(rel);
   const creditText = creditProj ? (creditProj.credit ? creditSummary(s, creditProj) : '歌手本人写歌（词曲池分成 100%）→ 企划合作制作人预付制（0 点版税）') : '';
 
@@ -74,6 +78,9 @@ export function WorkPage() {
         <button className="btn small ghost sw-hide-in-window" onClick={() => setPage('releases')}>← 发行与打单</button>
         {artist && <button className="btn small" onClick={() => openArtistEra(artist.id)}>🎤 {artist.name} 的 Era 工作台</button>}
         <div className="grow" />
+        {promoProject && (promoUnsingled.length > 0
+          ? <button className="btn" title={`从《${rel.title}》尚未打单的曲目里选一首发后续单曲（还剩 ${promoUnsingled.length} 首）`} onClick={() => openModal({ type: 'releaseWizard', projectId: promoProject.id, kind: 'single', trackId: promoUnsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {promoUnsingled.length} 首）</button>
+          : <span className="chip">🎵 全部曲目已打单</span>)}
         <button className="btn primary" onClick={() => openModal({ type: 'releaseDetail', releaseId: rel.id })}>🎛️ 发行档案（投放 / 特别企划 / 营销 / 数据）</button>
         <button className="btn small" onClick={() => { const t = window.prompt('输入新的作品名（自定义标题）', rel.title); if (t && t.trim() && t.trim() !== rel.title) { const r = perform((d) => updateReleaseMetaAction(d, rel.id, { title: t.trim() })); if (r && r.ok !== false) toast('作品已改名！', 'good'); else toast((r && r.error) || '改名失败', 'bad'); } }}>✏️ 改名</button>
         <button className="btn small" onClick={() => { setCoverEdit((v) => !v); setTab('ops'); }}>🎨 换封面（自定义）</button>
@@ -647,10 +654,12 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
 /* r49：曲目列表卡片——作品概览与「发行与操作」都直接显示（含预录 Remix 版单独一行、旧作新收标记、附赠曲目），
  * 单曲页不再只显示「1 首」却没有曲目列表；混音专辑的多首 Mix 也一目了然。 */
 function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
+  const { openModal } = useStore();
   const proj = s.projects.find((p) => p.id === rel.projectId);
   const tracks = proj?.tracks ?? [];
   const bonus = rel.bonusTracks ?? [];
   const br = proj?.bundledRemix;
+  const promoEligible = !!(rel.kind === 'album' && rel.launched && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && proj && proj.releaseId === rel.id && proj.variant !== 'live');
   if (tracks.length === 0 && !br && bonus.length === 0) return null;
   const genres = new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre));
   const totalDur = tracks.reduce((t, x) => t + x.durationSec, 0) + (br?.durationSec ?? 0) + bonus.reduce((t, x) => t + x.durationSec, 0);
@@ -662,6 +671,9 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
         {tracks.map((t) => {
           const stars = Math.max(1, Math.min(5, Math.round(t.quality / 20)));
           const tg = proj ? trackGenreOf(proj, t) : (t.genre ?? rel.genre);
+          const srel = proj ? trackSingleRelease(s, proj, t) : undefined;
+          const singled = !!proj && isTrackSingled(s, proj, t);
+          const singleTag = t.fromReleaseId ? '' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲' : srel.singleRole === 'promo' ? '后续打单曲' : '已打单') : '单曲已定档') : singled ? '已打单' : '';
           return (
             <div key={t.id} className="tracklist-row">
               <span className="tracklist-no">{t.trackNo}</span>
@@ -671,12 +683,15 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
                   {t.feat && <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🤝 Feat. {t.feat.name}</span>}
                   {t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}
                   {t.fromReleaseId && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="原为已发行的独立单曲，后来收进这张专辑；原单曲发行与榜单保留">📼 旧作新收（已发单曲）</span>}
-                  {!t.fromReleaseId && t.singleReleaseId && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>已打单</span>}
+                  {singleTag && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>{singleTag}</span>}
                   {tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}
                   {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
                 </div>
                 <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
               </div>
+              {promoEligible && !singled && (
+                <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id })}>🎵 以此曲打单</button>
+              )}
               <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
               <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
             </div>

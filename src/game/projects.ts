@@ -965,13 +965,27 @@ export function pickLeadTrack(project: Project): Track | undefined {
   return sorted[0];
 }
 
-/** 尚未作为单曲发行的曲目 */
+/** 曲目当前关联的单曲发行（已上线或已定档；旧作新收返回原独立单曲发行）。统一口径：singleReleaseId → 旧作新收 fromReleaseId → 同企划同曲目单曲发行 */
+export function trackSingleRelease(s: GameState, project: Project, track: Track): Release | undefined {
+  if (track.singleReleaseId) {
+    const rel = s.releases.find((r) => r.id === track.singleReleaseId);
+    if (rel) return rel;
+  }
+  if (track.fromReleaseId) {
+    const rel = s.releases.find((r) => r.id === track.fromReleaseId);
+    if (rel) return rel;
+  }
+  return (s.releases ?? []).find((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === track.id);
+}
+
+/** 曲目是否已经作为单曲发行 / 已定档单曲（含旧作新收的原独立单曲） */
+export function isTrackSingled(s: GameState, project: Project, track: Track): boolean {
+  return !!track.singleReleaseId || !!track.fromReleaseId || (s.releases ?? []).some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === track.id);
+}
+
+/** 尚未作为单曲发行的曲目（旧作新收曲目、已定档单曲的曲目、历史存档中仅有 release 记录的曲目都不算可打单） */
 export function unsingledTracks(s: GameState, project: Project): Track[] {
-  return project.tracks.filter((t) => {
-    if (t.singleReleaseId) return false;
-    const rel = s.releases.find((r) => r.id === t.singleReleaseId);
-    return !rel;
-  });
+  return project.tracks.filter((t) => !isTrackSingled(s, project, t));
 }
 
 /** 检查此单曲是否可以是后续单曲（专辑已发行） */

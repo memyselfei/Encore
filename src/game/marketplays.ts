@@ -12,6 +12,7 @@ import { addFans } from './artists';
 import { hasPhysicalFormat, japanBaiqiOf } from './regioncharts';
 import { bumpRegionPop, regionTaste, REGIONS } from './global';
 import { rivalArtistName, rivalLabelOf } from './rivals';
+import { unsingledTracks } from './projects';
 
 export type PlayMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz' | 'global';
 
@@ -782,7 +783,8 @@ function extraRequirement(s: GameState, rel: Release, artist: Artist, def: Marke
     if (!rel.launched) return '需要专辑正式发行后，才能根据市场与歌迷反馈追加单曲';
     const project = s.projects.find((p) => p.id === rel.projectId);
     if (!project || !project.tracks.length) return '找不到这张专辑的企划曲目';
-    const unsingled = project.tracks.filter((t) => !t.singleReleaseId && !s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === t.id));
+    if (project.variant === 'live') return '现场专辑直接整体发行，不拆单曲打单，不能追加单曲';
+    const unsingled = unsingledTracks(s, project);
     if (!unsingled.length) return '这张专辑的所有曲目都已经作为单曲发行过，没有可追加的曲目';
   }
   if (def.id === 'global_head_to_head' || def.id === 'jp_best_of_showdown') {
@@ -1393,7 +1395,7 @@ function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, d
     case 'global_album_cut': {
       const project = s.projects.find((p) => p.id === rel.projectId);
       if (!project) return { message: '找不到专辑企划，无法追加单曲' };
-      const unsingled = project.tracks.filter((t) => !t.singleReleaseId && !s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === t.id));
+      const unsingled = unsingledTracks(s, project);
       if (!unsingled.length) return { message: '没有可追加的未打单曲目' };
       const best = [...unsingled].sort((a, b) => (b.hook + b.quality) - (a.hook + a.quality))[0];
       const res = createSingleRelease(s, rng, project.id, best.id, { salesPlan: 'wide', campaignAuto: true });

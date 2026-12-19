@@ -41,8 +41,8 @@ const cov: Record<string, number> = {};
 const lastTry: Record<string, number> = {};
 const failReason: Record<string, string> = {};
 const pickIdx: Record<string, number> = {};
-function throttle(key: string, gap = 4): boolean {
-  if (cov[key]) return false;
+function throttle(key: string, gap = 4, force = false): boolean {
+  if (cov[key] && !force) return false;
   const l = lastTry[key];
   if (l != null && absWeek - l < gap) return false;
   lastTry[key] = absWeek; return true;
@@ -479,7 +479,7 @@ function tryMarketPlays() {
       return true;
     });
     if (!cands.length) continue;
-    if (!throttle(key, isCut ? 1 : 3)) continue;
+    if (!throttle(key, isCut ? 1 : 3, needDepthSetup)) continue;
     // 轮换选择可用的候选，避免总挑到同一张已用过/条件不满足的作品
     const rel = cands.find((r) => marketPlayStatus(d, r, def).ok) ?? pickRot(key, cands);
     if (!rel) continue;

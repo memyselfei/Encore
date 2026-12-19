@@ -562,14 +562,22 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const project = findProjectById(s, projectId);
   if (!project) return { ok: false, error: '找不到企划' };
   if (project.status !== 'finished' && project.status !== 'released') return { ok: false, error: '企划尚未完成，不能发行单曲' };
+  if (project.type !== 'single' && project.variant === 'live') return { ok: false, error: '现场专辑直接整体发行，不拆单曲打单' };
   const artist = s.artists.find((a) => a.id === project.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   if (artist.contract.type === 'management') return { ok: false, error: '经纪约艺人没有唱片发行权' };
   const track = project.tracks.find((t) => t.id === trackId);
   if (!track) return { ok: false, error: '找不到该曲目' };
   if (track.singleReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了' };
+  if (track.fromReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了（旧作新收曲目沿用原独立单曲发行）' };
   if (s.releases.some((r) => r.kind === 'single' && r.projectId === projectId && r.trackIds[0] === trackId)) return { ok: false, error: '这首歌已经作为单曲发行过了' };
-  const albumOut = !!project.releaseId;
+  // 非单曲企划：专辑已定档但尚未上线时不能再插队发单曲（必须等专辑正式上线后才能从专辑曲目里选曲打后续单曲）
+  const albumRel = project.type !== 'single' && project.releaseId ? s.releases.find((r) => r.id === project.releaseId) : undefined;
+  if (project.type !== 'single' && project.releaseId) {
+    if (!albumRel) return { ok: false, error: '找不到专辑发行记录，无法从专辑曲目打单' };
+    if (!albumRel.launched) return { ok: false, error: '专辑已定档但尚未正式上线：等专辑发行后才能从专辑曲目选曲打后续单曲' };
+  }
+  const albumOut = project.type !== 'single' && !!albumRel?.launched;
   const singleRole: Release['singleRole'] = project.type === 'single' ? 'standalone' : albumOut ? 'promo' : 'pre';
   if (singleRole === 'pre' && project.preSinglesReleased >= 3) return { ok: false, error: '先行单曲最多发行 3 首，该发专辑了！' };
   const year = s.date.year;

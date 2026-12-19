@@ -11,7 +11,7 @@ import {
   addReleasedSingleToAlbumAction, createAlbumAndCollectSingleAction, cancelScheduledReleaseAction,
 } from '../../game/actions';
 import {
-  addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost,
+  addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost, trackSingleRelease, isTrackSingled,
   projectWeeklyBill, TRACK_WEEKLY_COST_STEP, featCandidates, trackDisplayTitle, recordedSongsOf, COLLECTION_ALBUM_MAX_TRACKS, ALBUM_MIN_TRACKS,
   collectReleasedSingleCost, collectedSingleAlbum, releasedSingleCollectBlocker, projectCancelInfo,
 } from '../../game/projects';
@@ -144,9 +144,12 @@ export function StudioPage() {
     const lead = pickLeadTrack(p);
     const collectionEmpty = !!p.collection && p.tracks.length === 0;
     const epTypeLabel = p.type === 'ep' ? 'EP' : '专辑';
-    const mainRel = p.type === 'single' ? s.releases.find((r) => r.kind === 'single' && (r.id === p.tracks[0]?.singleReleaseId || (r.projectId === p.id && r.trackIds?.[0] === p.tracks[0]?.id))) : undefined;
+    const primaryRel = primaryRelOf(p);
+    const mainRel = p.type === 'single' ? primaryRel : undefined;
     const collectedAlbum = p.type === 'single' && mainRel ? collectedSingleAlbum(s, mainRel.id) : undefined;
     const canCollectReleased = done && p.type === 'single' && !!mainRel && mainRel.launched && (!mainRel.singleRole || mainRel.singleRole === 'standalone') && !collectedAlbum;
+    const unsingled = p.type !== 'single' ? unsingledTracks(s, p) : [];
+    const albumPromoReady = done && p.type !== 'single' && p.variant !== 'live';
     const cancelInfo = projectCancelInfo(s, p);
     const statusLabel = p.status === 'recording'
       ? (p.openEnded ? `录制中 · ${p.progress >= 100 ? '可完成' : `基础周期剩 ${p.weeksLeft} 周`} · 已录 ${p.tracks.length} 首` : `录制中 · 剩 ${p.weeksLeft} 周`)
@@ -197,11 +200,14 @@ export function StudioPage() {
             )}
             {(p.tracks.length > 0 || p.bundledRemix) && (
               <div className="row wrap" style={{ gap: 4, marginTop: 8 }}>
-                {p.tracks.slice(0, p.collection ? p.tracks.length : 12).map((t) => (
-                  <span key={t.id} className={`chip ${t.fromReleaseId ? 'gold' : ''}`} title={t.note} style={{ fontSize: 11 }}>
-                    {t.trackNo}. {t.title}{p.collection ? ` · ${GENRE_MAP[t.genre ?? p.genre]?.name ?? ''} · 质 ${t.quality} / 钩 ${t.hook}` : ''}{t.fromReleaseId ? ' · 📼旧作新收' : (t.singleReleaseId && p.type !== 'single' ? ' · 已发单曲' : '')}
-                  </span>
-                ))}
+                {p.tracks.slice(0, p.collection ? p.tracks.length : 12).map((t) => {
+                  const trRel = p.type !== 'single' ? trackSingleRelease(s, p, t) : undefined;
+                  return (
+                    <span key={t.id} className={`chip ${t.fromReleaseId || trRel ? 'gold' : ''}`} title={t.note} style={{ fontSize: 11 }}>
+                      {t.trackNo}. {t.title}{p.collection ? ` · ${GENRE_MAP[t.genre ?? p.genre]?.name ?? ''} · 质 ${t.quality} / 钩 ${t.hook}` : ''}{t.fromReleaseId ? ' · 📼旧作新收' : (trRel ? (trRel.launched ? ' · 已打单' : ' · 单曲已定档') : '')}
+                    </span>
+                  );
+                })}
                 {p.tracks.length > 12 && <span className="chip" style={{ fontSize: 11 }}>… 共 {p.tracks.length} 首（见制作日志）</span>}
                 {p.bundledRemix && <span className="chip purple" style={{ fontSize: 11 }} title={p.bundledRemix.note}>🎛️ 预录 Remix：{p.bundledRemix.title} · 质 {p.bundledRemix.quality} / 钩 {p.bundledRemix.hook}</span>}
               </div>
@@ -250,6 +256,12 @@ export function StudioPage() {
                     : (!mainRel.launched && (!mainRel.singleRole || mainRel.singleRole === 'standalone')) ? <span className="tiny muted">⏳ 单曲定档中：正式上线后可「旧作新收」进专辑</span> : null
               )}
               {done && cancelInfo.ok && <button className="btn tiny ghost" title="未正式上线的定档方案可撤回并取消企划" onClick={() => doCancelProject(p)}>🗑️ 取消企划（撤回定档）</button>}
+              {albumPromoReady && (
+                unsingled.length > 0
+                  ? <button className="btn tiny primary" title={`从已发行的《${p.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）：每首歌只能打单一次，后续单曲上线当周带动专辑热度 +6、3 周销量 +12%`} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: unsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {unsingled.length} 首）</button>
+                  : <span className="chip" style={{ fontSize: 11 }}>🎵 全部曲目已打单</span>
+              )}
+              {primaryRel && <button className="btn tiny" title="打开发行档案：商业发售控制、渠道投放、特别企划、营销活动、电台拍台（单曲）与财务数据" onClick={() => openModal({ type: 'releaseDetail', releaseId: primaryRel.id })}>📂 发行档案</button>}
               {(p.status === 'recording' || p.status === 'finished' || (done && p.type !== 'single')) && p.variant !== 'live' && p.type !== 'single' && !p.collection && <button className="btn tiny" onClick={() => setEraId(p.id)}>📅 回归企划（排期/宣传节点/巡演）</button>}
               {p.variant === 'live' && <span className="chip gold">🎤 现场专辑不打单 · 直接筹备发行</span>}
               {p.status === 'finished' && needsRelease(p) && lead && <span className="tiny muted">{p.type === 'single' ? `歌曲：《${lead.title}》` : `主打候选：《${lead.title}》`}（质 {lead.quality} / 钩 {lead.hook}）</span>}
@@ -398,6 +410,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
   const [featTrackId, setFeatTrackId] = useState<string | null>(null);
   const artist = s.artists.find((a) => a.id === project.artistId);
   const unsingled = unsingledTracks(s, project);
+  const albumLaunched = project.type !== 'single' && project.variant !== 'live' && !!project.releaseId && s.releases.some((r) => r.id === project.releaseId && r.launched);
   const canVaultEdit = project.type !== 'single' && !project.variant && !project.releaseId && (project.status === 'recording' || project.status === 'finished');
   const canEditMeta = project.status !== 'abandoned';
   const canFeatEdit = !project.releaseId && project.status !== 'released';
@@ -412,6 +425,9 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
       footer={<>
         {project.status === 'recording' && project.openEnded && <button className="btn primary" disabled={project.tracks.length === 0} onClick={() => { if (confirm(`完成《${project.title}》的录制？当前已录 ${project.tracks.length} 首曲目将作为最终曲目；完成后仍可在发行前继续收歌/加录。`)) { reportResult(perform((d) => finishProjectAction(d, project.id))); onClose(); } }}>✅ 完成录制（当前 {project.tracks.length} 首）</button>}
         <div className="grow" />
+        {albumLaunched && (unsingled.length > 0
+          ? <button className="btn" title={`从已发行的专辑《${project.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: unsingled[0].id }); }}>🎵 选曲打后续单曲（剩 {unsingled.length} 首）</button>
+          : <span className="chip">🎵 全部曲目已打单</span>)}
         {project.status !== 'abandoned' && cancelInfo.ok && <button className="btn ghost" title="取消企划（已正式上线的作品不可取消；合集取消时未发行歌曲退回「待发行」池）" onClick={() => { const lines = [`确定取消企划《${project.title}》吗？`]; if (cancelInfo.restoresSongs) lines.push(`${cancelInfo.restoresSongs} 首未发行歌曲会退回「待发行」池，可重新决定去向。`); if (cancelInfo.dropsRolledSingles) lines.push(`${cancelInfo.dropsRolledSingles} 首「旧作新收」副本会随专辑移除（原独立单曲与榜单不受影响）。`); if (cancelInfo.pendingLaunch) lines.push('未正式上线的定档发行方案会被撤回。'); lines.push(`已投入的 ${fmtMoney(project.totalCost)} 不退回。`); if (confirm(lines.join('\n'))) { reportResult(perform((d) => cancelProjectAction(d, project.id) as any)); onClose(); } }}>🗑️ 取消企划</button>}
         {project.status === 'finished' && (project.type === 'single' ? !project.tracks[0]?.singleReleaseId : !project.releaseId) ? <button className="btn primary" disabled={!!project.collection && project.tracks.length === 0} title={project.collection && project.tracks.length === 0 ? '专辑里还没有歌曲：先在专辑卡片「收进歌曲 / 已发单曲 / 曲库」收歌' : ''} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: project.type === 'single' ? 'single' : 'album', trackId: project.tracks[0]?.id }); }}>去筹备发行 →</button> : null}
       </>}>
@@ -448,14 +464,15 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
               <tbody>
                 {project.tracks.map((t) => {
                   const tg = trackGenreOf(project, t);
-                  const isSingleOut = !!t.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === t.id);
+                  const outRel = trackSingleRelease(s, project, t);
+                  const isSingleOut = isTrackSingled(s, project, t);
                   return (
                     <tr key={t.id}>
                       <td>{t.trackNo}</td>
                       <td>
                         <b>{t.title}</b>
                         {t.feat && <span className="chip purple" style={{ marginLeft: 4, fontSize: 10 }}>🤝 Feat. {t.feat.name}</span>}
-                        {t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : t.singleReleaseId ? <span className="chip red" style={{ marginLeft: 4 }}>已发单曲</span> : null}
+                        {t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : isSingleOut ? <span className={`chip ${outRel?.launched ? 'red' : 'gold'}`} style={{ marginLeft: 4 }}>{outRel && !outRel.launched ? '单曲已定档 · 待上线' : '已打单'}</span> : null}
                       </td>
                       <td className="tiny"><span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span><div className="muted" style={{ marginTop: 2 }}>{t.producerName ?? s.producers.find((x) => x.id === (t.producerId ?? project.producerId))?.name ?? '—'}</div></td>
                       <td className="right mono">{t.quality} / {t.hook}<div className="tiny muted" style={{ fontWeight: 400 }}>{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</div></td>
@@ -464,6 +481,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
                       {(canVaultEdit || canEditMeta) && (
                         <td style={{ minWidth: 120 }}>
                           <div className="col" style={{ gap: 4 }}>
+                            {albumLaunched && !isSingleOut && <button className="btn tiny primary" title={`从已发行的《${project.title}》里选《${t.title}》发后续单曲（筹备发行方案）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: t.id }); }}>🎵 以此曲打单</button>}
                             {canEditMeta && <button className="btn tiny ghost" title="自己修改曲目名（已作为单曲发行的曲目会同步改名）" onClick={() => { const nt = window.prompt(`输入《${t.title}》的新曲名`, t.title); if (nt != null && nt.trim() && nt.trim() !== t.title) reportResult(perform((d) => renameTrackAction(d, project.id, t.id, nt.trim()) as any)); }}>✏️ 改名</button>}
                             {canFeatEdit && !isSingleOut && <button className="btn tiny" title="选择哪些歌与旗下/外援歌手 Feat. 合唱（未发行前可安排）" onClick={() => setFeatTrackId(t.id)}>🤝 {t.feat ? '换 Feat.' : '加 Feat.'}</button>}
                             {canVaultEdit && (() => {
@@ -642,12 +660,12 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
               <tbody>
                 {project.tracks.map((t) => {
                   const tg = trackGenreOf(project, t);
-                  const isSingleOut = !!t.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === t.id);
+                  const isSingleOut = isTrackSingled(s, project, t);
                   const rmDisabled = isSingleOut || project.tracks.length <= 1;
                   return (
                     <tr key={t.id}>
                       <td>{t.trackNo}</td>
-                      <td><b>{t.title}</b>{t.feat && <span className="chip purple" style={{ marginLeft: 4, fontSize: 10 }}>🤝 {t.feat.name}</span>}{t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : t.singleReleaseId ? <span className="chip red" style={{ marginLeft: 4 }}>已发单曲</span> : null}</td>
+                      <td><b>{t.title}</b>{t.feat && <span className="chip purple" style={{ marginLeft: 4, fontSize: 10 }}>🤝 {t.feat.name}</span>}{t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : (() => { const outRel = trackSingleRelease(s, project, t); const singled = isTrackSingled(s, project, t); return (outRel || singled) ? <span className={`chip ${outRel?.launched ? 'red' : 'gold'}`} style={{ marginLeft: 4 }}>{outRel && !outRel.launched ? '单曲已定档 · 待上线' : '已打单'}</span> : null; })()}</td>
                       <td className="tiny"><span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span><div className="muted" style={{ marginTop: 2 }}>{t.producerName ?? '—'}</div></td>
                       <td className="right mono">{t.quality} / {t.hook}</td>
                       <td>{t.spark ? <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : t.sparkTier === 1 ? 'green' : ''}`} style={{ fontSize: 10 }}>{sparkIcon(t.sparkTier)} {t.spark}</span> : <span className="tiny muted">—</span>}</td>

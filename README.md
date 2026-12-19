@@ -151,10 +151,30 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.50.0 (50)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r50 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配（r49 重做）：竖屏 744×1133 顶栏两行（第二行推进控件铺满整行）+ 抽屉侧栏 + 底部标签栏、制作企划页头按钮网格重排、独立窗口压紧；横屏 1133×744 恢复 196px 固定紧凑侧栏 + 单行顶栏 + 全高页面窗口（不再误用抽屉 + 底部标签栏）、横屏压紧顶栏与主菜单双列主视觉；安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.51.0 (51)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r51 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配（r49 重做）：竖屏 744×1133 顶栏两行（第二行推进控件铺满整行）+ 抽屉侧栏 + 底部标签栏、制作企划页头按钮网格重排、独立窗口压紧；横屏 1133×744 恢复 196px 固定紧凑侧栏 + 单行顶栏 + 全高页面窗口（不再误用抽屉 + 底部标签栏）、横屏压紧顶栏与主菜单双列主视觉；安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`macos-26` 运行器，Node 24 + Xcode 26.6 兼容 Capacitor 9；2026-12-19 原 `xcode-27` 预览镜像托管队列长时间无法分配被取消，已切回稳定镜像）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或直接用在线 PWA 版 https://memyselfei.github.io/Encore/ （iPad Safari → 添加到主屏幕，无需电脑签名、不过期、自动更新）。
+
+## 2026-12-19 r51：专辑发行后选曲打单（后续单曲）恢复 + 已打单判定与引擎守卫统一
+
+> 起因：玩家反馈——「专辑发行后无法再选择专辑曲目打单」。排查结果：r48–r50 改版后发行引擎仍支持专辑上线后的后续打单（`createSingleRelease` 生成 `singleRole='promo'`，自动后续单曲与市场打法都在用），但 UI 入口在改版中丢失，候选曲目过滤也不严谨（只看 `singleReleaseId`，未排除旧作新收与同企划已定档单曲）。本轮恢复入口并统一口径与守卫。完整说明见 `docs/R51_ALBUM_SINGLES.md`。
+
+- **已发行专辑重新可以选曲打单**：
+  - 制作企划 → 📀 已发行：专辑 / EP 卡片新增 `🎵 选曲打单（后续单曲 · 剩 N 首）`（全部打完显示 `🎵 全部曲目已打单`）；「📖 制作日志与曲目」弹窗顶部 `🎵 选曲打后续单曲（剩 N 首）`、未打单曲目行 `🎵 以此曲打单`；曲目表显示 `已打单` / `单曲已定档 · 待上线` / `📼 旧作新收（已发单曲）`。
+  - 作品页：专辑 / EP 正式上线且为原始发行（非特别版本 / 精选集 / 影像作品 / 现场专辑）时，头部显示 `🎵 选曲打单（后续单曲 · 剩 N 首）`；曲目列表每首未打单曲目行内显示 `🎵 以此曲打单`；已打单曲目显示 `先行单曲` / `后续打单曲` / `单曲已定档` 徽标。
+  - 发行档案 → 🎛️ 商业发售与概览：新增 `🎵 专辑曲目打单` 卡片，逐首列出状态（未打单 / 定档待上线 / 先行单曲已上线 / 后续单曲已上线 / 旧作新收已发单曲）并可直接 `发后续单曲`；专辑尚未上线时显示「上线后可打后续单曲」提示。
+  - 点击入口打开 `releaseWizard` 单曲模式并预选曲目；专辑已上线时向导进入**后续打单模式**：标题 `🎵 后续打单`，隐藏专辑 / EP 模式切换，显示后续打单说明（热度 +6、销量 3 周 +12%、每首歌只能打单一次、上线前可在已定档列表取消），提交按钮为 `✓ 敲定后续单曲方案`；生成 `singleRole='promo'` 的待上线单曲，在「已定档待上线企划」标为 `⏳ 已定档 · 后续打单曲`。
+- **统一「已打单」判定（`src/game/projects.ts`）**：新增 `trackSingleRelease` / `isTrackSingled` / `unsingledTracks`——同时检查 `track.singleReleaseId`、旧作新收 `track.fromReleaseId` 与同企划同曲目已有单曲 Release（兼容历史存档缺 `singleReleaseId`）；所有 UI 与市场打法统一使用，避免重复打单。
+- **引擎守卫（`src/game/releases.ts` `createSingleRelease`）**：现场专辑（`variant==='live'`）不允许拆单曲打单；旧作新收曲目（`fromReleaseId`）不允许再打单；专辑已定档但尚未上线时拒绝插队发单曲（「等专辑发行后才能从专辑曲目选曲打后续单曲」）；`singleRole` 改为按专辑 Release 是否已 `launched` 判定 `pre` / `promo`。
+- **市场打法与测试夹具**：`global_album_cut`（专辑后追加单曲 / 粉丝呼声曲）改用 `unsingledTracks` 并拒绝现场专辑；`scripts/status_test.ts` 按 r50 定档语义补「推进一周专辑上线」；`scripts/longtest.ts` 的 `throttle` 支持强制重试，使「专辑后追加单曲」能在同一专辑上攒够 2 首已上线单曲以覆盖英国专辑深度战（不再依赖现场专辑的错误单曲）。
+- **新增 `scripts/r51test.ts`：13 项断言全过**（专辑定档未上线不可插队打单且不占曲目、先行曲与专辑上线后可打单数正确、重复打先行曲被拒、已发行专辑曲目预测与三种节奏对比可用、选曲打单生成 `promo` 方案并生效定价 / 版本配置、已定档后续曲不可重复打单、取消定档撤回并释放曲目、取消后重新定档上线带动专辑热度与 3 周 ×1.12 销量加成、历史存档缺 `singleReleaseId` 仍识别为已打单、旧作新收曲目不可再打而新歌可打、现场专辑拒绝拆单曲、全部打完后 `unsingledTracks` 为空）。
+- **验证**：`tsc --noEmit` 通过；**35 个既有回归脚本**（含已更新的 status_test、longtest 以及 r48test / r49test / r50test）全部 exit 0，`r51test` 13 项全过。
+  - **40 年长测**（1990→2030 seed 390）：覆盖 **196/196**、异常 0、**LONG TEST PASS**；平均 `advanceWeek` **48.02ms**（总计 103.1s）；状态 64.79MB；304 发行、276 企划、12,628 历史总榜、3,056 位对手艺人；玩家 No.1 单曲 16 条 / 专辑 123 条。
+  - **35 年早期开局长测**（1958→1993 seed 389 partial）：异常 0、**LONG TEST PASS**。
+  - **15 年一键托管长测**（1995→2010 seed 395）：**AUTO LONG PASS**、异常 0；102 个自动企划全部完成（67 张专辑/EP + 101 首单曲、67 首自动先行曲）、25 轮巡演全部完成、40 条周边线售罄 240 万件、15 个年榜与 2 个十年榜归档；现金 $5,046,655,704；厂牌声望 100；奖项 45。
+  - **Electron UI 端到端巡检**（新增 `audit-r51-ui.cjs`）：新游戏 1991 → 作弊 → 签约 → 录 8 首单曲并全部收进新建专辑「R51 Album」（专辑合集 8/24 首）→ 筹备专辑发行并定档（已定档 · 专辑）→ 推进 1 周上线 → 已发行卡片出现 `🎵 选曲打单（后续单曲 · 剩 8 首）` → 打开向导为「🎵 后续打单」且无专辑模式切换、选定第 2 首 → `✓ 敲定后续单曲方案` → 已定档卡片 `⏳ 已定档 · 后续打单曲`、专辑卡片变「剩 7 首」→ 推进 1 周上线 → 作品页曲目列表出现 `后续打单曲` 徽标与 7 个 `🎵 以此曲打单` 按钮 → 发行档案「专辑曲目打单」已打单曲目禁用（`2. Album Cut 2 · 后续单曲 · 已上线`）、7 首未打单可点并打开后续打单向导；全程 **0 控制台错误、0 死按钮、0 NaN**。
+  - **打包与同步**：`release/Encore-win32-x64` ≈ **2,098.1 MB（209 文件）**，bundle `assets/index-D-0qT57D.js`（**2,180,759 B**）+ `assets/index-tvWiSF5U.css`（**73,693 B**）；打包 exe 冒烟（`cdp-r51.mjs`）加载 `./assets/index-D-0qT57D.js`，r46 / r47 / r48 / r49 / r50 / r51 功能文案全部为 true，bundle 含 `更新版 · 2026-12-19 · r51` 与 `敲定后续单曲方案`；iOS 工程 **1.51.0 (51)** 已同步同一 bundle；`public/sw.js` `encore-shell-v51`；侧栏显示 **更新版 · 2026-12-19 · r51**。
 
 ## 2026-12-19 r50：全品类企划化 + 发行前定价（上线后锁定）——所有作品都是企划、定价只在发行前定
 
