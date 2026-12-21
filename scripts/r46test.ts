@@ -63,7 +63,7 @@ const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`$
   check('未统治时（玩家无动作）AI 军备压力接近 0、竞争力加成为 0', ci.dominance < 0.08 && ci.boostPct === 0 && computePlayerDominanceSignal(d) < 0.08, { ci });
 }
 
-/* ---------------- 3) 玩家统治力 → 对手军备竞赛（+32% 上限）与巨无霸王牌反击 ---------------- */
+/* ---------------- 3) 玩家统治力 → 对手军备竞赛（r53：EMA 0.72/0.28、+85% 上限）与按玩家榜首分数定标的巨头狙击 ---------------- */
 {
   const d = newGame({ companyName: 'r46反击', color: '#334455', logo: 0, startYear: 1995, difficulty: 'sandbox', seed: 4603 });
   advanceWeek(d); advanceWeek(d);
@@ -81,9 +81,9 @@ const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`$
     if (d.rivals.lastCounterAbs === d.date.absWeek) { triggered = true; break; }
   }
   const ciHigh = rivalCompetitionInfo(d);
-  check('持续垄断 → 对手军备压力 EMA 上升（≥30%），竞争力加成显著（≥+9%）', triggered && (d.rivals.dominance ?? 0) >= 0.3 && ciHigh.dominance >= 0.3 && ciHigh.boostPct >= Math.round(RIVAL_DOMINANCE_MAX_BOOST * 0.3 * 100), { dom: d.rivals.dominance, ci: ciHigh });
-  check('巨无霸发动王牌反击：写入 lastCounterAbs、生成新王牌作品（大型/巨无霸、强度≥1.0）并发布「巨头反击」新闻', triggered && d.rivals.lastCounterAbs === d.date.absWeek && (() => {
-    const newsOk = d.news.slice(0, 30).some((n) => n.title.includes('巨头反击') && n.category === 'rival');
+  check('持续垄断 → 对手军备压力上升（EMA 0.72/0.28 单周即达 28%），竞争力加成显著（≥+23%）', triggered && (d.rivals.dominance ?? 0) >= 0.27 && ciHigh.dominance >= 0.27 && ciHigh.boostPct >= Math.round(RIVAL_DOMINANCE_MAX_BOOST * 0.27 * 100), { dom: d.rivals.dominance, ci: ciHigh });
+  check('巨无霸发动王牌狙击：写入 lastCounterAbs、生成新王牌作品（大型/巨无霸、强度≥1.0）并发布「巨头狙击」新闻', triggered && d.rivals.lastCounterAbs === d.date.absWeek && (() => {
+    const newsOk = d.news.slice(0, 30).some((n) => n.title.includes('巨头狙击') && n.category === 'rival');
     const newItems: RivalRelease[] = [...d.rivals.activeSingles, ...d.rivals.activeAlbums].filter((x) => !beforeIds.has(x.id));
     const counter = newItems.filter((x) => x.strength >= 1.0 && (() => { const lb = rivalLabelOf(d, x.labelId); return !!lb && rivalLabelTier(lb) >= 2; })());
     return newsOk && counter.length >= 1 && d.news.length > beforeNews;
@@ -95,7 +95,7 @@ const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`$
   check('玩家不再垄断后：统治力压力逐步回落（< 原来 5%）且加成为 0，不会只升不降', (d.rivals.dominance ?? 0) < domBeforeDecay * 0.05 && rivalCompetitionInfo(d).boostPct === 0, { before: domBeforeDecay, after: d.rivals.dominance, ci: rivalCompetitionInfo(d) });
 }
 
-/* ---------------- 4) 竞争力加成数学核对：dominance 0.8 经一周衰减 0.84 后所有对手作品点数精确 ×1.21504 ---------------- */
+/* ---------------- 4) 竞争力加成数学核对：dominance 0.8 经一周衰减 0.72 后所有对手作品点数精确 ×(1 + 0.85 × 0.576) ---------------- */
 {
   const a = newGame({ companyName: 'r46加成A', color: '#334455', logo: 0, startYear: 1995, difficulty: 'sandbox', seed: 4604 });
   advanceWeek(a); advanceWeek(a);
@@ -109,9 +109,9 @@ const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`$
     refreshRivals(b, stateRng(b));
     const pa = a.rivals.activeSingles.find((r) => r.id === target.id)?.points ?? 0;
     const pb = b.rivals.activeSingles.find((r) => r.id === target.id)?.points ?? 0;
-    const expected = 1 + RIVAL_DOMINANCE_MAX_BOOST * 0.8 * 0.84;
-    check('对手竞争力加成精确生效：dominance 0.8 经 0.84 衰减 + 0.32 上限倍率 → 作品点数 ×1.21504', pa > 0 && Math.abs(pb / pa - expected) < 1e-6 && Math.abs(expected - 1.21504) < 1e-6, { pa: Math.round(pa), pb: Math.round(pb), ratio: +(pb / pa).toFixed(6), expected: +expected.toFixed(6) });
-    check('高压力状态在无玩家统治信号时也会自然衰减（A=0、B=0.672）', Math.abs((a.rivals.dominance ?? 0)) < 1e-9 && Math.abs((b.rivals.dominance ?? 0) - 0.672) < 1e-9, { aDom: a.rivals.dominance, bDom: b.rivals.dominance });
+    const expected = 1 + RIVAL_DOMINANCE_MAX_BOOST * 0.8 * 0.72;
+    check('对手竞争力加成精确生效：dominance 0.8 经 0.72 衰减 + 0.85 上限倍率 → 作品点数精确按比值放大', pa > 0 && Math.abs(pb / pa - expected) < 1e-6 && Math.abs(expected - (1 + RIVAL_DOMINANCE_MAX_BOOST * 0.576)) < 1e-9, { pa: Math.round(pa), pb: Math.round(pb), ratio: +(pb / pa).toFixed(6), expected: +expected.toFixed(6) });
+    check('高压力状态在无玩家统治信号时也会自然衰减（A=0、B=0.576）', Math.abs((a.rivals.dominance ?? 0)) < 1e-9 && Math.abs((b.rivals.dominance ?? 0) - 0.576) < 1e-9, { aDom: a.rivals.dominance, bDom: b.rivals.dominance });
   }
 }
 

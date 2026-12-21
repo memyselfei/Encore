@@ -148,7 +148,7 @@ export function setArtistImprint(d: GameState, artistId: string, imprintId: stri
 /* ------------------------------- 星探 / 签约 ------------------------------- */
 
 export function refreshScoutPoolAction(d: GameState): ActionResult {
-  const cost = Math.round(1500 * dollarScale(d.date.year));
+  const cost = Math.round(5000 * dollarScale(d.date.year));
   if (d.label.cash < cost) return fail(`现金不足：刷新星探名单需要 $${cost.toLocaleString()}`);
   d.label.cash -= cost; d.label.totalCosts += cost;
   d.scoutPool = [];
@@ -220,8 +220,8 @@ export function computeBuyoutPrice(d: GameState, artist: Artist): number {
   const scale = dollarScale(d.date.year);
   const yearsLeft = Math.max(0.5, (artist.contract.endAbsWeek - d.date.absWeek) / 52);
   const typeMult = artist.contract.type === 'full360' ? 1.5 : artist.contract.type === 'recording' ? 1.2 : artist.contract.type === 'management' ? 0.7 : 0.45;
-  const price = (artist.fame * artist.fame * 38 + (artist.diehardFans ?? 0) * 0.25 + artist.fans * 0.03) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
-  return Math.max(5000 * scale, Math.min(Math.round(price / 1000) * 1000, Math.round(800_000_000 * scale)));
+  const price = (artist.fame * artist.fame * 220 + (artist.diehardFans ?? 0) * 1.8 + artist.fans * 0.22) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
+  return Math.max(25000 * scale, Math.min(Math.round(price / 1000) * 1000, Math.round(800_000_000 * scale)));
 }
 
 export function buyoutArtistAction(d: GameState, artistId: string): ActionResult {
@@ -503,7 +503,7 @@ export function masterProjectAction(d: GameState, projectId: string): ActionResu
   if (!p || p.status !== 'finished') return fail('只有已完成的作品可以精修母带');
   if (p.mastered) return fail('这张作品已经精修过母带');
   const scale = dollarScale(d.date.year);
-  const cost = Math.round(p.weeklyCost * 0.9 + 2000 * scale);
+  const cost = Math.round(p.weeklyCost * 0.9 + 4500 * scale);
   if (d.label.cash < cost) return fail(`现金不足：精修母带需要 $${cost.toLocaleString()}`);
   d.label.cash -= cost; d.label.totalCosts += cost;
   p.mastered = true; p.totalCost += cost;
@@ -693,7 +693,7 @@ export function cancelTourAction(d: GameState, tourId: string): ActionResult {
   const remaining = Math.max(0, t.totalDates - t.datesDone);
   const started = t.datesDone > 0;
   // 取消赔偿：未演场次的违约金 + 已售门票退票补偿 + 赞助商违约索赔
-  const penalty = started ? Math.round(remaining * (def.prodCostBase * 0.45 + t.ticketPrice * def.capacity * 0.055) * scale + 4000 * scale) : Math.round(t.rehearsalCostPaid ?? 0);
+  const penalty = started ? Math.round(remaining * (def.prodCostBase * 0.45 + t.ticketPrice * def.capacity * 0.055) * scale + 12000 * scale) : Math.round(t.rehearsalCostPaid ?? 0);
   const sponsorClaim = t.sponsor ? Math.round(t.sponsor.upfront * 0.6) : 0;
   const totalPenalty = penalty + sponsorClaim;
   if (totalPenalty > 0) { d.label.cash -= totalPenalty; d.label.totalCosts += totalPenalty; t.totalCost += totalPenalty; t.companyProfit -= totalPenalty; }
@@ -752,7 +752,7 @@ export function buyRadioGroupAction(d: GameState, offerId: string): ActionResult
 /* ------------------------------- 员工 / 办公室 / 子厂牌 ------------------------------- */
 
 export function refreshStaffCandidatesAction(d: GameState, focusRole?: RoleId): ActionResult {
-  const cost = Math.round(400 * dollarScale(d.date.year));
+  const cost = Math.round(1500 * dollarScale(d.date.year));
   d.label.cash -= cost; d.label.totalCosts += cost;
   const rng = stateRng(d);
   const list = generateStaffCandidates(d, rng, 4, focusRole ? [focusRole, ...(['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance', 'ar', 'supply'].filter((r) => r !== focusRole) as RoleId[]).slice(0, 3)] : undefined);
@@ -835,7 +835,7 @@ export function createImprintAction(d: GameState, params: { name: string; color:
   const slots = officeDef(d.officeLevel).staffSlots;
   if (d.staff.length >= slots) return fail(`员工工位已满（${slots} 个），主理人没有工位可坐。请先升级办公室或解雇其他员工。`);
   const scale = dollarScale(d.date.year);
-  const launchCost = Math.round(((d.imprints.length === 1 ? 120000 : d.imprints.length === 2 ? 190000 : 280000) * scale) / 1000) * 1000;
+  const launchCost = Math.round(((d.imprints.length === 1 ? 500000 : d.imprints.length === 2 ? 850000 : 1300000) * scale) / 1000) * 1000;
   const total = launchCost + cand.fee;
   if (d.label.cash < total) return fail(`现金不足：子厂牌启动费 $${launchCost.toLocaleString()} + 主理人签约金 $${cand.fee.toLocaleString()} = $${total.toLocaleString()}`);
   d.label.cash -= total; d.label.totalCosts += total;
@@ -899,7 +899,7 @@ export function startReinventionAction(d: GameState, artistId: string, archetype
   if (artist.genre === arch.targetGenre) return fail(`TA 现在就是${GENRE_MAP[arch.targetGenre].name}艺人，换一个方向吧`);
   if (artist.age > 44) return fail('艺人年龄偏大，市场不太接受此时大幅转型（可继续深耕现有风格）。');
   const scale = dollarScale(d.date.year);
-  const cost = Math.round((arch.costBase + artist.fame * 120) * scale / 500) * 500;
+  const cost = Math.round((arch.costBase + artist.fame * 1200) * scale / 500) * 500;
   if (d.label.cash < cost) return fail(`现金不足：转型企划需要 $${cost.toLocaleString()}`);
   d.label.cash -= cost; d.label.totalCosts += cost;
   artist.reinvention = {
@@ -1080,10 +1080,10 @@ export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix
   const scale = dollarScale(d.date.year);
   const isMaxi = mode === 'remix';
   const cfg = {
-    remix: { name: 'Maxi Remix 冲榜盘', base: 6000, q: 2, h: 3, heat: 6, radio: 0.04, buzz: 4, sales: 1.1, stream: 1.12, note: '追加 Extended / Club / Dub / Radio Edit 等混音版本并做俱乐部与电台冲榜推广' },
-    feat: { name: '加 Feat. 重录', base: 11000, q: 3, h: 4, heat: 9, radio: 0.06, buzz: 9, sales: 1.16, stream: 1.15, note: '邀请合作歌手加入新版本' },
-    mv: { name: '重拍 MV', base: 15000, q: 1, h: 1, heat: 12, radio: 0.02, buzz: 7, sales: 1.1, stream: 1.25, note: '重新拍摄官方 MV 并投放视频平台' },
-    full: { name: '全面返工', base: 20000, q: 5, h: 5, heat: 10, radio: 0.07, buzz: 7, sales: 1.22, stream: 1.14, note: '换制作人重编曲、重录并重做宣传物料' },
+    remix: { name: 'Maxi Remix 冲榜盘', base: 18000, q: 2, h: 3, heat: 6, radio: 0.04, buzz: 4, sales: 1.1, stream: 1.12, note: '追加 Extended / Club / Dub / Radio Edit 等混音版本并做俱乐部与电台冲榜推广' },
+    feat: { name: '加 Feat. 重录', base: 32000, q: 3, h: 4, heat: 9, radio: 0.06, buzz: 9, sales: 1.16, stream: 1.15, note: '邀请合作歌手加入新版本' },
+    mv: { name: '重拍 MV', base: 45000, q: 1, h: 1, heat: 12, radio: 0.02, buzz: 7, sales: 1.1, stream: 1.25, note: '重新拍摄官方 MV 并投放视频平台' },
+    full: { name: '全面返工', base: 60000, q: 5, h: 5, heat: 10, radio: 0.07, buzz: 7, sales: 1.22, stream: 1.14, note: '换制作人重编曲、重录并重做宣传物料' },
   }[mode];
   const cost = Math.round(cfg.base * scale / 100) * 100;
   if (d.label.cash < cost) return fail(`现金不足：${cfg.name}需要 $${cost.toLocaleString()}`);

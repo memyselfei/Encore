@@ -89,7 +89,7 @@ export function ManufacturingPanel() {
           })}
         </div>
         {!next && <div className="notice small" style={{ marginTop: 8 }}>🏆 已达最高体量等级「全球供应链巨头」：全球周产能 {fmtNum(mfgWeeklyCapacity(s))} 张、代工单价 ×{mfgUnitCostMult(s).toFixed(3)}、每批次开机费 {fmtMoney(mfgSetupFee(s))}；无需再升级。</div>}
-        <div className="tiny muted" style={{ marginTop: 6 }}>升级投入按年代通胀调整（基准：Lv.1 $25,000；Lv.2 $80,000；Lv.3 $240,000；Lv.4 $650,000；Lv.5 $1,800,000；当前第 {s.date.year} 年系数 ×{scaleNow.toFixed(2)}）。全球累计销量统计美国 + 海外各地区实销；费用不足或销量不足时按钮会直接写明差额，不再出现“点了没反应/差 0 张”的情况。升级入口：公司与财务 → 🏭 制造与渠道 → 全球制造网络。</div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>升级投入按年代通胀调整（2020 美元基准：Lv.1 $125,000；Lv.2 $400,000；Lv.3 $1,200,000；Lv.4 $3,500,000；Lv.5 $9,000,000；当前第 {s.date.year} 年系数 ×{scaleNow.toFixed(2)}）。全球累计销量统计美国 + 海外各地区实销；费用不足或销量不足时按钮会直接写明差额，不再出现“点了没反应/差 0 张”的情况。升级入口：公司与财务 → 🏭 制造与渠道 → 全球制造网络。</div>
       </div>
     </div>
   );

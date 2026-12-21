@@ -33,5 +33,5 @@ export function djById(id?: string): DjCollab | undefined {
 }
 
 export function djFee(s: GameState, dj: DjCollab): number {
-  return Math.round(2600 * (0.65 + dj.skill * 0.16) * dj.feeMult * dollarScale(s.date.year) / 50) * 50;
+  return Math.round(9000 * (0.65 + dj.skill * 0.16) * dj.feeMult * dollarScale(s.date.year) / 50) * 50;
 }

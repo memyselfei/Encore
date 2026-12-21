@@ -23,7 +23,7 @@ export function ScoutPage() {
         </div>
         <div className="grow" />
         <button className="btn" onClick={() => openModal({ type: 'customArtist' })}>✨ 自创一位新人</button>
-        <button className="btn primary" onClick={() => { const r = perform((d) => refreshScoutPoolAction(d)); reportResult(r); }}>🔄 刷新星探名单（$2,500 起）</button>
+        <button className="btn primary" onClick={() => { const r = perform((d) => refreshScoutPoolAction(d)); reportResult(r); }}>🔄 刷新星探名单（$5,000 起）</button>
       </div>
 
       <div className="card" style={{ marginBottom: 14, padding: '12px 16px' }}>

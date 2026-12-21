@@ -181,7 +181,7 @@ export function ArtistEraPage() {
           {era.finishedProjects.map((p) => {
             const q = p.tracks.length ? projectQualitySummary(p) : null;
             const lead = pickLeadTrack(p);
-            const masterCost = Math.round(p.weeklyCost * 0.9 + 2000 * scale);
+            const masterCost = Math.round(p.weeklyCost * 0.9 + 4500 * scale);
             const mainTrack = p.tracks[0];
             const singled = !!mainTrack && isTrackSingled(s, p, mainTrack);
             return (

@@ -98,7 +98,7 @@ export function newGame(opts: NewGameOptions): GameState {
   const year = clamp(Math.round(opts.startYear), 1950, 2020);
   const diff = DIFFICULTY_DEFS[opts.difficulty] ?? DIFFICULTY_DEFS.normal;
   const scale0 = dollarScale(year);
-  const initialCash = Math.round((150000 * scale0 * diff.cashMult) / 1000) * 1000;
+  const initialCash = Math.round((500000 * scale0 * diff.cashMult) / 1000) * 1000;
   const era = eraForYear(year);
   const rng = makeRng(seed ^ 0x9e3779b9);
 
@@ -121,8 +121,8 @@ export function newGame(opts: NewGameOptions): GameState {
     reviews: [], news: [], pendingEvents: [], resolvedEvents: [], worldMods: [],
     automation: {
       masterAutopilot: false, managerEnabled: true, bookingEnabled: true, liveEnabled: true, promoEnabled: true, productionEnabled: true, releaseEnabled: true, financeEnabled: true,
-      weeklyPromoBudget: Math.round(20000 * scale0), autoProduceBudget: Math.round(60000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
-      bookingMinWeeklyFee: Math.round(2400 * scale0), autoTour: false, eraAutoMode: true,
+      weeklyPromoBudget: Math.round(40000 * scale0), autoProduceBudget: Math.round(150000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
+      bookingMinWeeklyFee: Math.round(15000 * scale0), autoTour: false, eraAutoMode: true,
     },
     charts: { lastSingles: [], lastAlbums: [], lastWeekAbs: -1, weeklyArchive: [], years: {}, decades: {} },
     accumulators: { year, decade: Math.floor(year / 10) * 10, singles: {}, albums: {}, decadeSingles: {}, decadeAlbums: {} },
@@ -156,9 +156,9 @@ function generateRadioOffers(s: GameState, rng: Rng, force = false): void {
   const year = s.date.year;
   const scale = dollarScale(year);
   const tierDefs: { tier: 0 | 1 | 2; tierName: string; priceBase: number; desc: string }[] = [
-    { tier: 0, tierName: '地方音乐电台', priceBase: 320000, desc: '单城音乐电台：自有电台网络的起点，为旗下所有在宣作品提供电台听众保底与主动加播意愿。' },
-    { tier: 1, tierName: '区域电台集团', priceBase: 1250000, desc: '覆盖多个州的中型电台集团，保底与加播加成更可观。' },
-    { tier: 2, tierName: '全国广播集团', priceBase: 5500000, desc: '全国性广播巨头的控股权：昂贵得令人咋舌，但从此你的歌在电台里拥有天然主场。' },
+    { tier: 0, tierName: '地方音乐电台', priceBase: 1800000, desc: '单城音乐电台：自有电台网络的起点，为旗下所有在宣作品提供电台听众保底与主动加播意愿。' },
+    { tier: 1, tierName: '区域电台集团', priceBase: 18000000, desc: '覆盖多个州的中型电台集团，保底与加播加成更可观。' },
+    { tier: 2, tierName: '全国广播集团', priceBase: 320000000, desc: '全国性广播巨头的控股权：昂贵得令人咋舌，但从此你的歌在电台里拥有天然主场。' },
   ];
   const offers: RadioOffer[] = [];
   const yearProfiles = availableRadioProfiles(year);
@@ -187,8 +187,8 @@ function generateRadioOffers(s: GameState, rng: Rng, force = false): void {
     }
     offers.push({
       id: `ro${s.seq++}`, name: `${call} ${region}广播集团`, tier: t.tier, tierName: t.tierName, price,
-      weeklyAdIncome: Math.round(price * 0.0026), dial: `${rng.int(88, 108)}.${rng.int(1, 9)} FM`, format, formatDesc, likes, dislikes,
-      desc: `${t.desc}（每周广告净收入约 $${Math.round(price * 0.0026).toLocaleString()}；所有在宣作品电台听众 +${(t.tier + 1) * 6}%，电台 momentum 目标提升）`,
+      weeklyAdIncome: Math.round(price * 0.0022), dial: `${rng.int(88, 108)}.${rng.int(1, 9)} FM`, format, formatDesc, likes, dislikes,
+      desc: `${t.desc}（每周广告净收入约 $${Math.round(price * 0.0022).toLocaleString()}；所有在宣作品电台听众 +${(t.tier + 1) * 6}%，电台 momentum 目标提升）`,
     });
   }
   s.radioMarket.offers = offers;
@@ -675,18 +675,18 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
     const genre = artist.genre;
     const theme = pickThemeForArtist(artist, genre, rng, s.date.week);
     // 规划经理人（制作主管/托管）必须按每张企划预算精打细算：游戏里所有支出都是公司的钱，没有个人预算这一说，但既然交给经理人规划，就只给这笔预算、在预算内挑性价比最高的制作人/录音棚组合；超预算就不开新企划。
-    const managerBudget = Math.max(0, s.automation.autoProduceBudget ?? 60000 * scale);
+    const managerBudget = Math.max(0, s.automation.autoProduceBudget ?? 150000 * scale);
     const approach = 'standard';
     const weeks = projectWeeks(type, approach, artist);
     const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
-    const cashFloor = (salaries + rentFor(s)) * 6 + 8000 * scale;
+    const cashFloor = (salaries + rentFor(s)) * 6 + 20000 * scale;
     type PlanCand = { producer: typeof s.producers[number]; studioTier: number; weekly: number; upfront: number; total: number; score: number };
     const cands: PlanCand[] = [];
     for (const p of s.producers) {
       const match = p.genres.includes(genre) ? 1.35 : (artist.secondaryGenre && p.genres.includes(artist.secondaryGenre)) ? 1.1 : 0.55;
       for (const studioTier of [0, 1]) {
-        if (studioTier === 1 && (skill < 3 || availCash() < 320000 * scale)) continue;
-        const weekly = Math.round(4400 * STUDIO_TIERS[studioTier].costMult * (type === 'single' ? 0.32 : type === 'ep' ? 0.6 : 1) * (0.86 + p.skill * 0.055) * scale / 50) * 50;
+        if (studioTier === 1 && (skill < 3 || availCash() < 600000 * scale)) continue;
+        const weekly = Math.round(8800 * STUDIO_TIERS[studioTier].costMult * (type === 'single' ? 0.32 : type === 'ep' ? 0.6 : 1) * (0.86 + p.skill * 0.055) * scale / 50) * 50;
         const upfront = computeUpfrontCost(s, p, type, false);
         const total = upfront + weekly * weeks;
         if (total > managerBudget) continue; // 超出经理人的企划预算：不选
@@ -1053,7 +1053,7 @@ export function advanceWeek(state: GameState): GameState {
     const offers = [...s.syncOffers];
     for (const o of offers) {
       const artist = s.artists.find((a) => a.id === o.artistId);
-      const minFee = Math.round(6000 * dollarScale(year) / 12);
+      const minFee = Math.round(24000 * dollarScale(year) / 12);
       if (o.fee >= minFee && (!artist || !(artist.prefs?.artistic && artist.prefs.artistic > 72))) applySyncOffer(s, o.id, true, report);
     }
   }
@@ -1368,9 +1368,9 @@ export function advanceWeek(state: GameState): GameState {
     }
   }
   let cashBeforeFinance = report.cashStart + (report.revenueTotal - report.costTotal);
-  if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -250001 * scale;
+  if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -600001 * scale;
   if (cashBeforeFinance < 0) {
-    const interest = Math.min(Math.round(-cashBeforeFinance * 0.015), Math.round(2500 * scale));
+    const interest = Math.min(Math.round(-cashBeforeFinance * 0.015), Math.round(5000 * scale));
     report.interest += interest; report.costTotal += interest; report.divisions.corporate.costs += interest;
   }
   for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].profit = report.divisions[d].revenue - report.divisions[d].costs;
@@ -1387,7 +1387,7 @@ export function advanceWeek(state: GameState): GameState {
   s.finance.lastWeek = report;
   recordFinanceWeekly(s, report); // 详细财报：周历史细项 + 年度财务台账
   // 破产检查（沙盒模式不会破产）
-  const bankruptcyLine = -250000 * scale;
+  const bankruptcyLine = -600000 * scale;
   if (s.label.cash < bankruptcyLine && s.difficulty !== 'sandbox' && !s.gameOver) {
     s.gameOver = { reason: `现金跌破 $${Math.round(bankruptcyLine).toLocaleString()}，债主上门，唱片公司宣告破产。`, year, week };
     news(s, '💀 公司宣告破产', 'bad', s.gameOver.reason, 'world', '💀');
@@ -1445,7 +1445,7 @@ function chooseAutoAssignment(s: GameState, artist: Artist, rng: Rng): ArtistAss
   const bad = (artist.conditions ?? []).filter((c) => c.tone === 'bad').map((c) => c.id);
   const severe = bad.some((id) => ['burnout', 'depression', 'addiction', 'alcohol', 'vocal_damage', 'anxiety'].includes(id));
   const scale = dollarScale(s.date.year);
-  const canVacation = s.label.cash > 2500 * scale && !artist.tourId;
+  const canVacation = s.label.cash > 5000 * scale && !artist.tourId;
   if (artist.policy === 'recover') return artist.stress > 68 && canVacation ? 'vacation' : 'rest';
   if (severe && ['burnout', 'depression', 'addiction', 'vocal_damage'].some((id) => bad.includes(id))) return 'rest';
   if (artist.energy < 32 || artist.stress > 72) return artist.stress > 78 && canVacation ? 'vacation' : 'rest';
@@ -1507,7 +1507,7 @@ function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignm
       break;
     }
     case 'vacation': {
-      const cost = Math.round(520 * scale);
+      const cost = Math.round(1500 * scale);
       // r47：休养假期费用记入当周财报（其他费用 / 管理事业部），周终统一结算现金
       const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
       if (availCash > cost * 2) {

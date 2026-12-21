@@ -10,14 +10,15 @@ import { genStaffName } from './names';
 export const AGENT_STYLES = ['稳健型', '进攻型', '创作型', '流量型'] as const;
 export const HEAD_FOCUS = ['均衡经营', '金曲导向', '艺术口碑', '新星挖掘'] as const;
 
-export function salaryFor(role: RoleId, skill: number): number {
+/** 周薪（2020 美元基准 × 当年 CPI 系数；r53 起按入职年代折算，旧存档已记录的 nominal 薪资保持不变） */
+export function salaryFor(role: RoleId, skill: number, year = 2020): number {
   const base = ROLE_MAP[role]?.salaryBase ?? 2200;
-  return Math.round(base * (0.55 + skill * 0.2) / 10) * 10;
+  return Math.round((base * (0.55 + skill * 0.2) * dollarScale(year)) / 10) * 10;
 }
 
 export function feeFor(role: RoleId, skill: number, year: number): number {
   const base = ROLE_MAP[role]?.salaryBase ?? 2200;
-  return Math.round(base * (1.2 + skill * 0.65) * dollarScale(year) / 100) * 100;
+  return Math.round(base * (2.2 + skill * 1.0) * dollarScale(year) / 100) * 100;
 }
 
 function staffBio(role: RoleId, skill: number, style: string, specialty?: GenreId, rng?: Rng): string {
@@ -47,7 +48,7 @@ export function generateStaffCandidates(s: GameState, rng: Rng, count = 4, force
     const role: RoleId = specialSlot ?? drawnRole;
     const style = role === 'manager' || role === 'head' ? drawnStyle : '';
     const specialty = role === 'manager' || role === 'head' || role === 'production' ? drawnSpecialty : undefined;
-    const salary = salaryFor(role, skill);
+    const salary = salaryFor(role, skill, year);
     const fee = feeFor(role, skill, year);
     const member: StaffCandidate = {
       id: `st${s.seq++}`, role, name: genStaffName(rng), skill, salary, trait: style || '敬业', bio: '', look: randomLook(rng) as AvatarLook,

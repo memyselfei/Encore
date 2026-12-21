@@ -76,7 +76,7 @@ export function forecastProjectRelease(s: GameState, projectId: string, kind: 's
     const target = rel;
     // 如果提供了自定义渠道档位，预测前先按配置设置（否则自动建议档位，给予预算上限）
     const world = collectWorld(clone);
-    const budgetCap = clone.automation.weeklyPromoBudget > 0 ? clone.automation.weeklyPromoBudget : 60000 * dollarScale(clone.date.year);
+    const budgetCap = clone.automation.weeklyPromoBudget > 0 ? clone.automation.weeklyPromoBudget : 150000 * dollarScale(clone.date.year);
     const plan = suggestCampaign(clone, target, cfg.campaignLevels ? 1e15 : budgetCap);
     target.campaign.levels = cfg.campaignLevels ?? plan.levels;
     target.campaign.auto = true;
@@ -167,7 +167,7 @@ export function forecastCashFlow(s: GameState, weeks = 8): { rows: CashFlowRow[]
   // 当前在宣作品的投放成本（按自动建议或当前实际档位估算）
   const activeReleases = s.releases.filter((r) => r.launched && !r.soldCatalog && s.date.absWeek - r.releaseAbsWeek <= 26 && (r.heat >= 10 || r.campaign.levels && Object.values(r.campaign.levels).some((v) => (v ?? 0) > 0)));
   const promoPlans = activeReleases.map((r) => {
-    const plan = r.campaign.auto ? suggestCampaign(s, r, s.automation.weeklyPromoBudget || 60000 * scale) : { levels: r.campaign.levels, cost: campaignWeeklyCost(s, r) };
+    const plan = r.campaign.auto ? suggestCampaign(s, r, s.automation.weeklyPromoBudget || 150000 * scale) : { levels: r.campaign.levels, cost: campaignWeeklyCost(s, r) };
     return { releaseId: r.id, cost: plan.cost, lastRevenue: r.metrics.revenue, lastProfit: r.metrics.profit, kind: r.kind, heat: r.heat, age: s.date.absWeek - r.releaseAbsWeek };
   });
   // 巡演/周边/签约通告/自有电台的预计周收入
@@ -209,7 +209,7 @@ export function forecastCashFlow(s: GameState, weeks = 8): { rows: CashFlowRow[]
     // 巡演
     if (activeTours.length && i < 2) inflow += tourAvgProfit;
     // 电台广告收入 & 利息
-    if (cash < 0) { const interest = Math.min(-cash * 0.015, 2500 * scale); outflow += interest; note.push('透支利息'); } // 与引擎一致：周息 1.5% 且设上限
+    if (cash < 0) { const interest = Math.min(-cash * 0.015, 5000 * scale); outflow += interest; note.push('透支利息'); } // 与引擎一致：周息 1.5% 且设上限
     const net = inflow - outflow;
     cash += net;
     rows.push({ offset: w, year: s.date.year, week: s.date.week, inflow, outflow, net, cash, note: note.join('、') });

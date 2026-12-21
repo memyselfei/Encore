@@ -14,14 +14,14 @@ export interface ChartToolDef {
 }
 
 export const CHART_TOOLS: ChartToolDef[] = [
-  { id: 'late_night_spin', name: '垃圾时段 Spin', icon: '🌙', fromYear: 1965, toYear: 2004, costBase: 1800, cooldown: 2, risk: 0.07, desc: '给深夜/冷门时段电台 DJ 一点“辛苦费”换取额外播放：电台 momentum +0.16、余温 2 周。被 FCC/媒体盯上会吃到 payola 调查（口碑与媒体冷遇）。' },
-  { id: 'channel_stuffing', name: '渠道压货回购', icon: '📦', fromYear: 1955, toYear: 2008, costBase: 5000, cooldown: 3, risk: 0.14, desc: '把唱片压给渠道并暗中回购冲首周：销量短期 ×1.28（2 周）。被审计发现则首周成绩作废风险 + 口碑受损；不爆则只是压了一仓库库存（现金消耗）。' },
-  { id: 'fan_bulk', name: '粉丝团购', icon: '🛒', fromYear: 1960, costBase: 2200, cooldown: 2, risk: 0.06, desc: '粉丝站组织集中下单：按粉圈口碑与死忠盘给销量 ×1.10~1.24（1 周）。死忠少时效果差；用多了会被嘲“集资冲榜”（风险递增）。' },
-  { id: 'digital_bundle', name: '数字多版本', icon: '💽', fromYear: 2005, costBase: 1200, cooldown: 2, risk: 0.05, desc: '同一首歌上线多个数字版本/混音 EP 捆绑：销量 ×1.15~1.22（1 周）。2005+ 有效；2018 年后平台限流，加成减半且风险上升。' },
-  { id: 'yt_views', name: 'YouTube 买播放', icon: '▶️', fromYear: 2012, costBase: 4000, cooldown: 3, risk: 0.2, desc: '给 MV 买量：视频播放与流媒体权重短期 ×1.08~1.14（1–2 周），累计 MV 点击大涨。被 YouTube 清理虚假播放则播放清零、不痛不痒掉点口碑。' },
-  { id: 'stream_farm', name: '流媒体套利', icon: '🤖', fromYear: 2013, costBase: 6000, cooldown: 4, risk: 0.3, desc: '用机器人农场/歌单农场刷播放：流媒体 ×1.16~1.24（2 周）。平台审计一旦识别，当周流媒体清空、公众口碑 -2.5、粉圈口碑 -1.5。' },
-  { id: 'jp_tokuten', name: '日本特典商法·复数购入', icon: '🎌', fromYear: 1985, costBase: 3000, cooldown: 2, risk: 0.08, desc: '初回特典/店头限定/抽选券（无握手券）：日本实销 ×1.35（2 周）、卖气 +2.5。被批“商法过度”时掉点口碑，但日本市场照买不误。' },
-  { id: 'kr_sajaegi', name: '韩国 사재기（囤货刷榜）', icon: '🇰🇷', fromYear: 2000, costBase: 6500, cooldown: 5, risk: 0.32, desc: '通过渠道大量囤货制造 Circle 榜高位假象：韩国实销 ×1.65（2 周）。一旦被韩国媒体/歌迷会扒出 사재기，公众口碑 -4、粉圈口碑 -3，加成立即失效并上新闻。' },
+  { id: 'late_night_spin', name: '垃圾时段 Spin', icon: '🌙', fromYear: 1965, toYear: 2004, costBase: 4500, cooldown: 2, risk: 0.07, desc: '给深夜/冷门时段电台 DJ 一点“辛苦费”换取额外播放：电台 momentum +0.16、余温 2 周。被 FCC/媒体盯上会吃到 payola 调查（口碑与媒体冷遇）。' },
+  { id: 'channel_stuffing', name: '渠道压货回购', icon: '📦', fromYear: 1955, toYear: 2008, costBase: 40000, cooldown: 3, risk: 0.14, desc: '把唱片压给渠道并暗中回购冲首周：销量短期 ×1.28（2 周）。被审计发现则首周成绩作废风险 + 口碑受损；不爆则只是压了一仓库库存（现金消耗）。' },
+  { id: 'fan_bulk', name: '粉丝团购', icon: '🛒', fromYear: 1960, costBase: 2500, cooldown: 2, risk: 0.06, desc: '粉丝站组织集中下单：按粉圈口碑与死忠盘给销量 ×1.10~1.24（1 周）。死忠少时效果差；用多了会被嘲“集资冲榜”（风险递增）。' },
+  { id: 'digital_bundle', name: '数字多版本', icon: '💽', fromYear: 2005, costBase: 4000, cooldown: 2, risk: 0.05, desc: '同一首歌上线多个数字版本/混音 EP 捆绑：销量 ×1.15~1.22（1 周）。2005+ 有效；2018 年后平台限流，加成减半且风险上升。' },
+  { id: 'yt_views', name: 'YouTube 买播放', icon: '▶️', fromYear: 2012, costBase: 12000, cooldown: 3, risk: 0.2, desc: '给 MV 买量：视频播放与流媒体权重短期 ×1.08~1.14（1–2 周），累计 MV 点击大涨。被 YouTube 清理虚假播放则播放清零、不痛不痒掉点口碑。' },
+  { id: 'stream_farm', name: '流媒体套利', icon: '🤖', fromYear: 2013, costBase: 15000, cooldown: 4, risk: 0.3, desc: '用机器人农场/歌单农场刷播放：流媒体 ×1.16~1.24（2 周）。平台审计一旦识别，当周流媒体清空、公众口碑 -2.5、粉圈口碑 -1.5。' },
+  { id: 'jp_tokuten', name: '日本特典商法·复数购入', icon: '🎌', fromYear: 1985, costBase: 6000, cooldown: 2, risk: 0.08, desc: '初回特典/店头限定/抽选券（无握手券）：日本实销 ×1.35（2 周）、卖气 +2.5。被批“商法过度”时掉点口碑，但日本市场照买不误。' },
+  { id: 'kr_sajaegi', name: '韩国 사재기（囤货刷榜）', icon: '🇰🇷', fromYear: 2000, costBase: 20000, cooldown: 5, risk: 0.32, desc: '通过渠道大量囤货制造 Circle 榜高位假象：韩国实销 ×1.65（2 周）。一旦被韩国媒体/歌迷会扒出 사재기，公众口碑 -4、粉圈口碑 -3，加成立即失效并上新闻。' },
 ];
 
 export function chartToolDef(id: string): ChartToolDef | undefined {

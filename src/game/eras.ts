@@ -524,8 +524,11 @@ export function allTimeCoeffLabel(year: number): string {
 /* --------------------------- 市场与美元通胀系数 --------------------------- */
 
 const DOLLAR_SCALE: [number, number][] = [
-  [1950, 0.30], [1960, 0.34], [1970, 0.42], [1980, 0.60], [1990, 0.82],
-  [2000, 0.95], [2010, 1.12], [2020, 1.28], [2030, 1.45], [2050, 1.7], [2060, 1.8],
+  // r53：按美国 CPI-U 实测折算（以 2020 = 1.0）：1950 年 1 美元 ≈ 2020 年 10.75 美元，1995 年 ≈ 2020 年 1.70 美元
+  [1950, 0.093], [1955, 0.104], [1960, 0.114], [1965, 0.122], [1970, 0.150],
+  [1975, 0.208], [1980, 0.318], [1985, 0.416], [1990, 0.505], [1995, 0.589],
+  [2000, 0.665], [2005, 0.754], [2010, 0.843], [2015, 0.916], [2020, 1.0],
+  [2025, 1.19], [2030, 1.32], [2040, 1.6], [2050, 1.9], [2060, 2.2],
 ];
 
 /** 当年的美元购买力系数（以 2000 年前后为 1.0 基准），用于换算工资、租金等名义开销 */
@@ -710,7 +713,7 @@ export interface ChannelDef {
 
 export const CHANNELS: ChannelDef[] = [
   {
-    id: 'radio', name: '电台推广', icon: '📻', color: '#c0503a', costBase: 6000, from: 1950, to: 2060,
+    id: 'radio', name: '电台推广', icon: '📻', color: '#c0503a', costBase: 25000, from: 1950, to: 2060,
     strength: [[1950, .75], [1958, .95], [1965, 1.0], [1979, 1.0], [1985, 1.0], [1990, 1.05], [1998, 1.1], [1999, 1.55], [2004, 1.6], [2005, 1.3], [2012, 1.2], [2013, 1.0], [2017, 1.0], [2018, .78], [2030, .7], [2060, .65]],
     namesByEra: [{ from: 1950, name: '电台推广' }],
     desc: '向全国电台 DJ 与节目主管寄送单曲、争取加入播放列表。电台 momentum 需要数周累积，停投后会逐渐回落。',
@@ -718,14 +721,14 @@ export const CHANNELS: ChannelDef[] = [
     effects: { heat: 5, sales: 0.05, radio: 0.95, streams: 0, videoShare: 0, paidShare: 0, fansPct: 0.002, fame: 0.02, stress: 1, energy: 1, viralChance: 0 },
   },
   {
-    id: 'press', name: '杂志报纸 PR', icon: '📰', color: '#6b5b45', costBase: 2500, from: 1950, to: 2060,
+    id: 'press', name: '杂志报纸 PR', icon: '📰', color: '#6b5b45', costBase: 5000, from: 1950, to: 2060,
     strength: [[1950, 1.0], [1956, 1.15], [1968, 1.05], [1980, .95], [1995, .9], [2005, .8], [2012, .75], [2018, .6], [2030, .55], [2060, .5]],
     namesByEra: [{ from: 1950, name: '杂志报纸 PR' }, { from: 2000, name: '媒体专访与乐评' }],
     desc: '安排专访、乐评与八卦版面，制造话题、积累热度与知名度，成本低廉。',
     effects: { heat: 6, sales: 0.05, radio: 0.02, streams: 0.02, videoShare: 0, paidShare: 0, fansPct: 0.002, fame: 0.05, stress: 1, energy: 0, viralChance: 0 },
   },
   {
-    id: 'tv', name: '电视综艺打歌', icon: '📺', color: '#3c6e91', costBase: 9000, from: 1956, to: 2060,
+    id: 'tv', name: '电视综艺打歌', icon: '📺', color: '#3c6e91', costBase: 22000, from: 1956, to: 2060,
     strength: [[1956, 1.2], [1959, 1.5], [1969, 1.35], [1975, 1.1], [1985, 1.0], [1995, .95], [2000, 1.05], [2008, 1.0], [2012, 1.1], [2018, 1.05], [2020, .95], [2030, .9], [2060, .85]],
     namesByEra: [{ from: 1956, name: '电视综艺打歌' }, { from: 1965, name: '电视音乐节目' }, { from: 1982, name: '深夜秀与音乐节目' }, { from: 2000, name: '脱口秀打歌现场' }, { from: 2012, name: '现场舞台与深夜秀' }],
     desc: '安排艺人在全国电视节目上现场演唱。效果与艺人的舞台能力、体力直接挂钩，同时带来热度、电台点播与销量；录制会消耗体力并增加压力。',
@@ -737,7 +740,7 @@ export const CHANNELS: ChannelDef[] = [
     effects: { heat: 7, sales: 0.1, radio: 0.28, streams: 0.06, videoShare: 0.02, paidShare: 0, fansPct: 0.006, fame: 0.1, stress: 3, energy: 4, viralChance: 0 },
   },
   {
-    id: 'mv', name: '音乐录影带 MV', icon: '🎬', color: '#7a4a9e', costBase: 12000, from: 1981, to: 2060,
+    id: 'mv', name: '音乐录影带 MV', icon: '🎬', color: '#7a4a9e', costBase: 18000, from: 1981, to: 2060,
     strength: [[1981, 1.3], [1984, 1.45], [1990, 1.1], [1995, 1.05], [2000, .9], [2006, .85], [2009, 1.0], [2011, 1.2], [2015, 1.25], [2018, 1.05], [2025, 1.0], [2060, .95]],
     namesByEra: [{ from: 1981, name: '音乐录影带 MV' }],
     desc: '拍摄并投放 MV。80 年代在 MTV 高频轮播，带动电台与销量；2010 年代后成为 YouTube 视频流量的命脉，直接拉高视频播放占比。',
@@ -748,42 +751,42 @@ export const CHANNELS: ChannelDef[] = [
     effects: { heat: 6, sales: 0.04, radio: 0.06, streams: 0.1, videoShare: 0.22, paidShare: 0, fansPct: 0.003, fame: 0.05, stress: 1, energy: 2, viralChance: 0 },
   },
   {
-    id: 'tour', name: '巡演与签售', icon: '🎤', color: '#a5622a', costBase: 7000, from: 1950, to: 2060,
+    id: 'tour', name: '巡演与签售', icon: '🎤', color: '#a5622a', costBase: 12000, from: 1950, to: 2060,
     strength: [[1950, .95], [1960, 1.0], [1972, 1.15], [1982, 1.05], [1995, .95], [2005, .9], [2015, .95], [2020, .85], [2022, 1.0], [2030, .95], [2060, .9]],
     namesByEra: [{ from: 1950, name: '巡演与签售' }],
     desc: '在各大城市巡演、上电台直播、办唱片签售会。直接拉动粉丝增长、销量与全国知名度，同时消耗体力并增加压力。',
     effects: { heat: 4, sales: 0.08, radio: 0.1, streams: 0.02, videoShare: 0, paidShare: 0, fansPct: 0.012, fame: 0.05, stress: 4, energy: 5, viralChance: 0 },
   },
   {
-    id: 'billboard', name: '户外广告与海报', icon: '🪧', color: '#b0742c', costBase: 4000, from: 1950, to: 2060,
+    id: 'billboard', name: '户外广告与海报', icon: '🪧', color: '#b0742c', costBase: 15000, from: 1950, to: 2060,
     strength: [[1950, .9], [1965, 1.0], [1980, .95], [2000, .9], [2010, .8], [2020, .65], [2030, .6], [2060, .55]],
     namesByEra: [{ from: 1950, name: '户外广告与海报' }],
     desc: '在唱片店、街头与交通枢纽铺满海报与广告牌，快速制造发行期热度并直接拉动销量。',
     effects: { heat: 7, sales: 0.06, radio: 0, streams: 0.01, videoShare: 0, paidShare: 0, fansPct: 0.001, fame: 0.02, stress: 0, energy: 0, viralChance: 0 },
   },
   {
-    id: 'tvad', name: '电视广告', icon: '📺', color: '#8a4b2a', costBase: 16000, from: 1955, to: 2060,
+    id: 'tvad', name: '电视广告', icon: '📺', color: '#8a4b2a', costBase: 75000, from: 1955, to: 2060,
     strength: [[1955, .9], [1960, 1.05], [1970, 1.15], [1985, 1.25], [1995, 1.15], [2005, 1.0], [2012, .95], [2018, .85], [2025, .72], [2040, .65]],
     namesByEra: [{ from: 1955, name: '电视广告' }],
     desc: '在黄金时段投放 15/30 秒电视广告：昂贵，但能直接拉动专辑与单曲销量和热度；11–12 月节日送礼季效果额外 +50%。',
     effects: { heat: 8, sales: 0.15, radio: 0.02, streams: 0.02, videoShare: 0, paidShare: 0, fansPct: 0.002, fame: 0.04, stress: 0, energy: 0, viralChance: 0 },
   },
   {
-    id: 'social', name: '网络社区营销', icon: '💻', color: '#3b78b0', costBase: 5000, from: 2005, to: 2060,
+    id: 'social', name: '网络社区营销', icon: '💻', color: '#3b78b0', costBase: 8000, from: 2005, to: 2060,
     strength: [[2005, 1.15], [2008, 1.25], [2012, 1.2], [2015, 1.1], [2018, .95], [2030, .85], [2060, .8]],
     namesByEra: [{ from: 2005, name: '网络社区营销 (MySpace)' }, { from: 2008, name: '社交媒体营销' }, { from: 2015, name: '社交平台广告投放' }],
     desc: '在社交网络经营艺人账号、投放信息流广告与话题热搜。低成本拉动热度、粉丝增长、数字销量与流媒体（偏付费订阅）。',
     effects: { heat: 6, sales: 0.04, radio: 0.02, streams: 0.1, videoShare: 0, paidShare: 0.03, fansPct: 0.014, fame: 0.05, stress: 1, energy: 0, viralChance: 0 },
   },
   {
-    id: 'creator', name: 'YouTuber 合作视频', icon: '🤪', color: '#d0453c', costBase: 10000, from: 2010, to: 2060,
+    id: 'creator', name: 'YouTuber 合作视频', icon: '🤪', color: '#d0453c', costBase: 18000, from: 2010, to: 2060,
     strength: [[2010, 1.15], [2013, 1.4], [2017, 1.45], [2018, 1.05], [2022, .95], [2030, .9], [2060, .8]],
     namesByEra: [{ from: 2010, name: 'YouTuber 合作视频' }, { from: 2018, name: '网红恶搞/反应视频' }],
     desc: '与当红网红合作恶搞、翻唱、反应或挑战视频。大幅拉高视频流媒体播放占比与热度，每周都有机会小爆一波；2013–2017 年 YouTube 时代效果最佳。',
     effects: { heat: 7, sales: 0.01, radio: 0, streams: 0.18, videoShare: 0.25, paidShare: 0, fansPct: 0.008, fame: 0.04, stress: 0, energy: 1, viralChance: 0.025 },
   },
   {
-    id: 'playlist', name: '流媒体歌单 Pitch', icon: '🎧', color: '#2e8b84', costBase: 8000, from: 2013, to: 2060,
+    id: 'playlist', name: '流媒体歌单 Pitch', icon: '🎧', color: '#2e8b84', costBase: 20000, from: 2013, to: 2060,
     strength: [[2013, 1.0], [2017, 1.1], [2018, 1.3], [2020, 1.5], [2030, 1.4], [2060, 1.3]],
     namesByEra: [{ from: 2013, name: '流媒体歌单 Pitch' }, { from: 2020, name: '流媒体推荐位与歌单采购' }],
     desc: '向流媒体平台编辑投递歌单。2020 年代起可直接付费购买首页推荐位、算法助推与热门歌单收录——花费不菲，但流媒体与付费播放占比立刻大涨。',
@@ -794,7 +797,7 @@ export const CHANNELS: ChannelDef[] = [
     effects: { heat: 4, sales: 0, radio: 0.02, streams: 0.24, videoShare: 0, paidShare: 0.14, fansPct: 0.004, fame: 0.02, stress: 0, energy: 0, viralChance: 0 },
   },
   {
-    id: 'tiktok', name: 'TikTok 短视频营销', icon: '🎵', color: '#111827', costBase: 7000, from: 2018, to: 2060,
+    id: 'tiktok', name: 'TikTok 短视频营销', icon: '🎵', color: '#111827', costBase: 12000, from: 2018, to: 2060,
     strength: [[2018, 1.25], [2020, 1.4], [2022, 1.35], [2026, 1.3], [2030, 1.25], [2060, 1.15]],
     namesByEra: [{ from: 2018, name: 'TikTok 短视频营销' }],
     desc: '在 TikTok 发起挑战赛与达人合作，把副歌片段铺满推荐页。极大拉高流媒体与热度，且每周都有概率引爆病毒式传播；副歌越抓耳越容易爆。',
@@ -859,97 +862,97 @@ export interface SpecialDef {
 
 export const SPECIALS: SpecialDef[] = [
   {
-    id: 'tv_showcase', name: '重磅电视打歌舞台', icon: '🌟', costBase: 15000, from: 1956, to: 2060, cooldown: 5,
+    id: 'tv_showcase', name: '重磅电视打歌舞台', icon: '🌟', costBase: 45000, from: 1956, to: 2060, cooldown: 5,
     tag: '舞台',
     strength: [[1956, 1.2], [1959, 1.5], [1969, 1.35], [1980, 1.1], [1995, .95], [2005, 1.0], [2013, 1.1], [2020, .95], [2040, .9]],
     desc: '争取到全国收视率最高的电视舞台做完整表演：立刻大幅拉高热度与电台 momentum，并让本周销量 +25%。舞台能力越强、体力越足，加成越高（也会消耗体力与压力）。',
   },
   {
-    id: 'discount', name: '单曲打折促销', icon: '🏷️', costBase: 2500, from: 1950, to: 2012, cooldown: 4,
+    id: 'discount', name: '单曲打折促销', icon: '🏷️', costBase: 5000, from: 1950, to: 2012, cooldown: 4,
     tag: '促销',
     strength: [[1950, 1.25], [1957, 1.3], [1965, 1.15], [1975, 1.05], [1985, 1.0], [1992, 1.05], [1998, .55], [1999, .3], [2004, .35], [2005, 1.2], [2009, 1.25], [2012, 1.1]],
     desc: '实体时代：把单曲降价、买二送一、随刊附赠；下载时代：iTunes 限时 69 美分。当周销量与榜单销量分立刻大涨（×1.25–1.4），但单张收入变薄并会小幅透支后续需求。1999–2004 实体单曲市场已崩盘，效果很差。',
   },
   {
-    id: 'payola', name: '电台打点（Payola）', icon: '💼', costBase: 9000, from: 1950, to: 2012, cooldown: 5,
+    id: 'payola', name: '电台打点（Payola）', icon: '💼', costBase: 25000, from: 1950, to: 2012, cooldown: 5,
     tag: '灰色',
     strength: [[1950, 1.15], [1959, 1.35], [1965, 1.2], [1975, 1.0], [1985, 1.0], [1995, 1.05], [1999, 1.4], [2004, 1.45], [2005, 1.2], [2009, 1.0], [2012, .85]],
     desc: '私下给电台节目主管好处，让歌曲立刻进入高播放轮次：电台 momentum 立刻 +0.26、热度 +6。但这是违法的——每次约有 22% 概率被媒体曝光，面临额外罚款、热度下滑与艺人压力。1999–2004 电台统治时代效果最佳；2013 年后已无渠道可用。',
   },
   {
-    id: 'dj_dinner', name: '招待电台 DJ', icon: '🍽️', costBase: 4500, from: 1950, to: 2060, cooldown: 3,
+    id: 'dj_dinner', name: '招待电台 DJ', icon: '🍽️', costBase: 2500, from: 1950, to: 2060, cooldown: 3,
     tag: '电台',
     strength: [[1950, 1.1], [1959, 1.2], [1969, 1.15], [1980, 1.0], [1995, 1.05], [2000, 1.2], [2008, 1.15], [2013, .9], [2020, .78], [2030, .72], [2050, .68]],
     desc: '请电台节目主管与 DJ 吃饭、看演出、送限量唱片（合法公关，不是贿赂）。花费不大：电台 momentum +0.09、热度 +3，并在未来 3 周小幅提高电台主动加播的意愿（按年代效果不同）。',
   },
   {
-    id: 'radio_deal', name: '电台首周强推合约', icon: '📡', costBase: 60000, from: 1995, to: 2060, cooldown: 8,
+    id: 'radio_deal', name: '电台首周强推合约', icon: '📡', costBase: 220000, from: 1995, to: 2060, cooldown: 8,
     tag: '电台',
     strength: [[1995, 1.0], [1999, 1.2], [2004, 1.25], [2006, 1.1], [2010, 1.15], [2014, 1.0], [2018, .85], [2024, .78], [2040, .72]],
     desc: '与大型电台集团签下“首周强推”合约（2010 年代大厂牌与 iHeart 等的常见操作）：电台 momentum 立刻 +0.5、热度 +8，首周播放量飙升。但首周过后听天由命——如果听众不买账、没有其他热度支撑，播放量会在一两周内被电台撤下；只有真正受欢迎的歌才能留住这波热度。',
   },
   {
-    id: 'remix', name: '请人 Remix', icon: '🎛️', costBase: 12000, from: 1978, to: 2060, cooldown: 6,
+    id: 'remix', name: '请人 Remix', icon: '🎛️', costBase: 35000, from: 1978, to: 2060, cooldown: 6,
     tag: '混音',
     strength: [[1978, 1.35], [1980, 1.25], [1985, 1.05], [1990, 1.15], [1995, 1.35], [2000, 1.15], [2005, 1.25], [2010, 1.05], [2015, .9], [2020, .85], [2040, .8]],
     desc: '请知名 DJ/制作人做 12 寸加长混音或多版本 Maxi 单曲：热度 +9，未来 2 周销量 ×1.2–1.35、流媒体 ×1.2，电台 momentum 小幅提升。70 年代末迪斯科、90 年代 Maxi 单曲和 2000 年代舞曲混音时代效果最佳。',
   },
   {
-    id: 'parody_collab', name: '网红恶搞视频合作', icon: '🤣', costBase: 20000, from: 2010, to: 2060, cooldown: 5,
+    id: 'parody_collab', name: '网红恶搞视频合作', icon: '🤣', costBase: 45000, from: 2010, to: 2060, cooldown: 5,
     tag: '视频',
     strength: [[2010, 1.1], [2013, 1.3], [2017, 1.35], [2018, 1.05], [2025, .95], [2040, .9]],
     desc: '请当红网红为你拍一支恶搞/翻唱视频：有机会全网病毒传播（流媒体连续数周 1.55–2.1 倍暴涨 + 热度飙升）；即使没爆也能带来小幅视频流量。2013–2017 年 YouTube 时代成功率最高。',
   },
   {
-    id: 'stream_boost', name: '流媒体数据灌水', icon: '🤖', costBase: 15000, from: 2013, to: 2060, cooldown: 5,
+    id: 'stream_boost', name: '流媒体数据灌水', icon: '🤖', costBase: 30000, from: 2013, to: 2060, cooldown: 5,
     tag: '灰色',
     strength: [[2013, 1.1], [2016, 1.2], [2018, 1.1], [2020, 1.0], [2025, .95], [2040, .9]],
     desc: '雇水军/机器人刷播放量，直接冲高榜单流媒体分：成功时未来 3 周流媒体 ×1.45、热度 +8。但约有 26% 概率被平台审计发现（重复使用风险更高）：加成只剩一周，还会被罚款、扣回播放收入并让热度下滑。',
   },
   {
-    id: 'feat_remix', name: 'Feat. 合作 Remix', icon: '🤝', costBase: 24000, from: 2015, to: 2060, cooldown: 8,
+    id: 'feat_remix', name: 'Feat. 合作 Remix', icon: '🤝', costBase: 75000, from: 2015, to: 2060, cooldown: 8,
     tag: '混音',
     strength: [[2015, 1.15], [2017, 1.3], [2019, 1.35], [2022, 1.25], [2026, 1.15], [2040, 1.05]],
     desc: '邀请当红歌手或说唱歌手加入新版混音，像“Despacito Remix”一样把热单再推一轮：热度 +14，未来 3 周流媒体 ×1.35–1.5，销量小幅回升，电台 momentum +0.06。副歌越抓耳、流派越流行，越容易跨圈层大爆。',
   },
   {
-    id: 'tiktok_challenge', name: 'TikTok 洗脑挑战', icon: '🕺', costBase: 18000, from: 2018, to: 2060, cooldown: 4,
+    id: 'tiktok_challenge', name: 'TikTok 洗脑挑战', icon: '🕺', costBase: 55000, from: 2018, to: 2060, cooldown: 4,
     tag: '视频',
     strength: [[2018, 1.25], [2020, 1.4], [2022, 1.35], [2026, 1.3], [2030, 1.25], [2040, 1.15]],
     desc: '设计一段易模仿的副歌动作发起挑战赛。副歌越抓耳（hook 越高）越容易爆：爆了流媒体连续 3–4 周 1.6–2.1 倍暴涨 + 热度飙升；没爆也有一点水花。',
   },
   {
-    id: 'bundle_push', name: '多版本捆绑套餐', icon: '📦', costBase: 16000, from: 2000, to: 2060, cooldown: 8,
+    id: 'bundle_push', name: '多版本捆绑套餐', icon: '📦', costBase: 40000, from: 2000, to: 2060, cooldown: 8,
     tag: '促销',
     strength: [[2000, .7], [2008, 1.0], [2012, 1.25], [2016, 1.35], [2020, 1.2], [2024, 1.1], [2040, 1.0]],
     desc: '推出多封面实体、签名海报、随机小卡、多版本数字专辑等捆绑版本：首周实销大增（×1.3–1.45，持续 2 周），计入榜单与认证。2020 年 10 月 Billboard 新规后取消强制周边套装捆绑，只保留多封面/多版本等单列可购版本，效果减弱。套装让利与生产成本会吃掉利润，反复“割韭菜”也会伤粉圈口碑。专辑/单曲通用，2012–2020 年效果最强。',
   },
   {
-    id: 'ticket_bundle', name: '巡演门票捆绑专辑', icon: '🎫', costBase: 11000, from: 2005, to: 2020, cooldown: 8,
+    id: 'ticket_bundle', name: '巡演门票捆绑专辑', icon: '🎫', costBase: 15000, from: 2005, to: 2020, cooldown: 8,
     tag: '促销',
     strength: [[2005, .9], [2009, 1.1], [2014, 1.2], [2018, 1.1], [2020, .85]],
     desc: '把专辑与巡演门票打包出售（粉丝买票即获赠专辑）：首周实销 ×1.22（2 周），巡演越旺效果越好（正在投放巡演渠道时额外 +25%）。成本不高，但只适合本来就要开巡演的艺人。2020 年 10 月 Billboard 取消门票捆绑计入榜单，此后不再可用。',
   },
   {
-    id: 'fan_mobilization', name: '动员死忠粉冲榜', icon: '📣', costBase: 3000, from: 1995, to: 2060, cooldown: 8,
+    id: 'fan_mobilization', name: '动员死忠粉冲榜', icon: '📣', costBase: 4000, from: 1995, to: 2060, cooldown: 8,
     tag: '粉丝',
     strength: [[1995, .9], [2005, 1.0], [2012, 1.1], [2018, 1.25], [2024, 1.3], [2040, 1.2]],
     desc: '粉丝团集资冲首周、组织“刷播放派对”：花钱很少，效果取决于死忠粉规模与粉圈口碑——首周销量最多 +30%，并让流媒体未来 2 周 ×1.18。但连续压榨粉丝会让死忠粉流失、粉圈口碑下降（冷却 8 周）。',
   },
   {
-    id: 'pr_stunt', name: '话题恋情 / 公关炒作', icon: '💘', costBase: 12000, from: 1950, to: 2060, cooldown: 6,
+    id: 'pr_stunt', name: '话题恋情 / 公关炒作', icon: '💘', costBase: 30000, from: 1950, to: 2060, cooldown: 6,
     tag: '话题',
     strength: [[1950, .9], [1965, 1.0], [1985, 1.1], [2005, 1.25], [2015, 1.2], [2024, 1.15], [2040, 1.0]],
     desc: '策划一段高调恋情、红毯话题或“意外”爆料来抢占头条：成功则话题度大涨、热度 +12、流媒体 ×1.2（2 周）且公众口碑小涨；但也有约 30% 概率被识破或引发反感——热度小涨、粉圈口碑与公众口碑下滑、艺人压力上升。各年代八卦生态不同，2000 年代小报时代与社交媒体时代最吃香。',
   },
   {
-    id: 'streaming_buy', name: '买下流媒体推荐位与歌单', icon: '💳', costBase: 45000, from: 2020, to: 2060, cooldown: 8,
+    id: 'streaming_buy', name: '买下流媒体推荐位与歌单', icon: '💳', costBase: 150000, from: 2020, to: 2060, cooldown: 8,
     tag: '流媒体',
     strength: [[2020, 1.0], [2040, .95]],
     desc: '直接向流媒体平台付费购买首页推荐位、算法助推与多个热门歌单收录。不用赌运气：未来 3 周流媒体稳定 ×1.65，立刻抬升热度并提高付费播放占比。',
   },
   {
-    id: 'itunes_takeover', name: '包下整个 iTunes 首页', icon: '🍎', costBase: 60000, from: 2008, to: 2016, cooldown: 12,
+    id: 'itunes_takeover', name: '包下整个 iTunes 首页', icon: '🍎', costBase: 200000, from: 2008, to: 2016, cooldown: 12,
     tag: '包场',
     strength: [[2008, 1.0], [2012, 1.05], [2016, .95]],
     desc: '2008–2016 年 iTunes 统治数字下载的年代：整周包下 iTunes 首页巨幅海报与推荐位——热度 +18、未来 2 周销量 ×1.55，并带动同企划已上线单曲热度 +6 / 销量 ×1.12（1 周）。花费高昂、反复包场会引发“资本强推”反感而伤粉圈口碑。',

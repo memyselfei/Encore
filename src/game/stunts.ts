@@ -28,45 +28,45 @@ export const STUNT_TIER_LABEL: Record<StuntTier, string> = { large: '大事件 �
 export const STUNTS: StuntDef[] = [
   // ---------------- 大档 ----------------
   {
-    id: 'grammy_campaign', tier: 'large', name: '格莱美提名公关', icon: '🏆', costBase: 42000, from: 1959, to: 2060, minFame: 22, cooldown: 40, gaffeRisk: 0, target: ['single', 'album'],
+    id: 'grammy_campaign', tier: 'large', name: '格莱美提名公关', icon: '🏆', costBase: 250000, from: 1959, to: 2060, minFame: 22, cooldown: 40, gaffeRisk: 0, target: ['single', 'album'],
     desc: '雇佣顶级游说团队为作品举办试听会、宴请学院评委并投放行业广告：当年格莱美学院评分（媒体口碑）加成 +6，作品热度与公众口碑小幅提升。只对今年发行的作品有效。',
   },
   {
-    id: 'vma_moment', tier: 'large', name: 'VMA 名场面舞台', icon: '🎤', costBase: 68000, from: 1984, to: 2060, minFame: 32, cooldown: 26, gaffeRisk: 0.12, target: ['single', 'album'],
+    id: 'vma_moment', tier: 'large', name: 'VMA 名场面舞台', icon: '🎤', costBase: 120000, from: 1984, to: 2060, minFame: 32, cooldown: 26, gaffeRisk: 0.12, target: ['single', 'album'],
     desc: '争取到 VMA 颁奖礼的开场/压轴表演时段，设计一个注定被反复回放的舞台：热度 +18、流媒体未来 3 周 ×1.4、话题度 +26、电台 momentum +0.1。但直播舞台有约 12% 概率弄巧成拙变成尴尬名场面（掉口碑、涨黑红话题）。',
   },
   {
-    id: 'superbowl', tier: 'large', name: '超级碗中场秀', icon: '🏈', costBase: 280000, from: 1993, to: 2060, minFame: 66, cooldown: 156, gaffeRisk: 0.1, target: ['single', 'album'],
+    id: 'superbowl', tier: 'large', name: '超级碗中场秀', icon: '🏈', costBase: 5000000, from: 1993, to: 2060, minFame: 66, cooldown: 156, gaffeRisk: 0.1, target: ['single', 'album'],
     desc: '全美收视最高的 12 分钟舞台：热度 +35、流媒体未来 4 周 ×1.65、销量 ×1.3（2 周）、话题度 +45、公众口碑 +6、死忠粉大涨。制作费惊人；也有约 10% 概率出现争议瞬间（掉口碑、黑红话题爆炸）。',
   },
   // ---------------- 中档 ----------------
   {
-    id: 'morning_show', tier: 'medium', name: '全国晨间新闻表演', icon: '☀️', costBase: 21000, from: 1975, to: 2060, minFame: 12, cooldown: 8, gaffeRisk: 0.16, target: ['single', 'album'],
+    id: 'morning_show', tier: 'medium', name: '全国晨间新闻表演', icon: '☀️', costBase: 35000, from: 1975, to: 2060, minFame: 12, cooldown: 8, gaffeRisk: 0.16, target: ['single', 'album'],
     desc: '像“早安美国”那样的全国晨间直播节目现场演唱：热度 +10、电台 momentum +0.12、本周销量 ×1.15、公众口碑 +2（家庭观众好感）。直播访谈有翻车风险（取决于艺人是否口无遮拦）。',
   },
   {
-    id: 'late_night', tier: 'medium', name: '深夜秀打歌', icon: '🌙', costBase: 16000, from: 1962, to: 2060, minFame: 8, cooldown: 6, gaffeRisk: 0.12, target: ['single', 'album'],
+    id: 'late_night', tier: 'medium', name: '深夜秀打歌', icon: '🌙', costBase: 22000, from: 1962, to: 2060, minFame: 8, cooldown: 6, gaffeRisk: 0.12, target: ['single', 'album'],
     desc: '登上全国深夜脱口秀做现场表演：热度 +12、电台 momentum +0.14、本周销量 ×1.15、话题度 +7。适合在发行期集中曝光。',
   },
   {
-    id: 'variety_hit', tier: 'medium', name: '热门综艺 / 真人秀', icon: '📺', costBase: 19000, from: 1990, to: 2060, minFame: 10, cooldown: 8, gaffeRisk: 0.34, target: ['single', 'album'],
+    id: 'variety_hit', tier: 'medium', name: '热门综艺 / 真人秀', icon: '📺', costBase: 40000, from: 1990, to: 2060, minFame: 10, cooldown: 8, gaffeRisk: 0.34, target: ['single', 'album'],
     desc: '参加当季最火的综艺或真人秀：话题度 +15、热度 +8、粉丝 +2%、公众口碑 +1。但综艺镜头会放大性格缺陷，翻车概率明显更高（口无遮拦型艺人慎用）。',
   },
   {
-    id: 'festival_headline', tier: 'medium', name: '大型音乐节压轴', icon: '🎪', costBase: 25000, from: 1970, to: 2060, minFame: 20, cooldown: 12, gaffeRisk: 0, target: ['single', 'album'],
+    id: 'festival_headline', tier: 'medium', name: '大型音乐节压轴', icon: '🎪', costBase: 180000, from: 1970, to: 2060, minFame: 20, cooldown: 12, gaffeRisk: 0, target: ['single', 'album'],
     desc: '在科切拉式大型音乐节压轴登台：热度 +10、本周销量 ×1.1、粉丝 +3%、粉圈口碑 +2、话题度 +10，现场乐迷最容易转化为死忠。',
   },
   // ---------------- 小档 ----------------
   {
-    id: 'mall_signing', tier: 'small', name: '商场签售会', icon: '🛍️', costBase: 3800, from: 1950, to: 2060, minFame: 1, cooldown: 4, gaffeRisk: 0, target: ['single', 'album'],
+    id: 'mall_signing', tier: 'small', name: '商场签售会', icon: '🛍️', costBase: 8000, from: 1950, to: 2060, minFame: 1, cooldown: 4, gaffeRisk: 0, target: ['single', 'album'],
     desc: '在大型商场中庭办签售与握手会：成本低，粉圈口碑 +1.5、本周销量 ×1.06、粉丝小幅增长——死忠就是这样一次次握手攒出来的。',
   },
   {
-    id: 'radio_roadshow', tier: 'small', name: '地方电台扫楼', icon: '📻', costBase: 2600, from: 1950, to: 2060, minFame: 1, cooldown: 3, gaffeRisk: 0, target: ['single', 'album'],
+    id: 'radio_roadshow', tier: 'small', name: '地方电台扫楼', icon: '📻', costBase: 7000, from: 1950, to: 2060, minFame: 1, cooldown: 3, gaffeRisk: 0, target: ['single', 'album'],
     desc: '带着艺人一天连跑五家地方电台做直播与点歌互动：电台 momentum +0.09、热度 +4、公众口碑 +0.5、话题度 +3。便宜大碗的电台关系维护。',
   },
   {
-    id: 'college_tour', tier: 'small', name: '大学城校园行', icon: '🎓', costBase: 5200, from: 1960, to: 2060, minFame: 3, cooldown: 5, gaffeRisk: 0, target: ['single', 'album'],
+    id: 'college_tour', tier: 'small', name: '大学城校园行', icon: '🎓', costBase: 12000, from: 1960, to: 2060, minFame: 3, cooldown: 5, gaffeRisk: 0, target: ['single', 'album'],
     desc: '在几所大学城做小型演出与见面会：粉丝 +2%、粉圈口碑 +0.8、热度 +6、本周销量 ×1.05。年轻听众的口碑发酵往往从校园开始。',
   },
 ];

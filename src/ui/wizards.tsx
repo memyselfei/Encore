@@ -86,7 +86,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const buyoutFee = artist && producer ? creditDraftBuyoutFee(s, creditBase, creditDraft) : 0;
   const producerRefund = producer && creditDraft.producerSource !== 'external'
     ? Math.round(computeUpfrontCost(s, producer, projectType, false) * (creditDraft.producerSource === 'self' ? 0.7 : 0.5)) : 0;
-  const producerLabor = creditDraft.producerSource === 'internal_artist' ? Math.round(1800 * scale) : 0;
+  const producerLabor = creditDraft.producerSource === 'internal_artist' ? Math.round(4000 * scale) : 0;
   const netUpfront = upfront - producerRefund + producerLabor + buyoutFee;
   const netWeekly = creditDraft.producerSource === 'self' ? Math.round(weeklyCost * 0.9) : creditDraft.producerSource === 'internal_artist' ? Math.round(weeklyCost * 0.93) : weeklyCost;
   const estimate = useMemo(() => {

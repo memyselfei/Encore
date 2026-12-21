@@ -32,11 +32,11 @@ export interface TourTierDef {
 }
 
 export const TOUR_TIERS: Record<TourTier, TourTierDef> = {
-  club: { id: 'club', name: '俱乐部巡演', icon: '🎸', capacity: 850, minFame: 3, minDates: 6, maxDates: 16, showsPerWeek: 3, prodCostBase: 1500, ticketBase: 24, from: 1950, tierFit: 1.6, fanConvert: 1.35, buzzPerShow: 0.35, desc: '小场地、近距离，新人攒死忠与舞台经验的最佳起点：上座容易、死忠转化最高，但赚不了大钱。' },
-  theater: { id: 'theater', name: '剧院巡演', icon: '🎭', capacity: 2800, minFame: 24, minDates: 10, maxDates: 24, showsPerWeek: 3, prodCostBase: 4000, ticketBase: 46, from: 1950, tierFit: 1.22, fanConvert: 1.12, buzzPerShow: 0.6, desc: '体面的中大型剧院巡演，票价与成本均衡，适合有代表作的成长型艺人。' },
-  arena: { id: 'arena', name: '体育馆巡演', icon: '🏟️', capacity: 14000, minFame: 48, minDates: 14, maxDates: 36, showsPerWeek: 2, prodCostBase: 22000, ticketBase: 80, from: 1965, tierFit: 0.86, fanConvert: 1.0, buzzPerShow: 1.25, desc: '万人场馆，票房与制作成本都上量：需要一线号召力与扎实的舞台实力，否则空座会很显眼。' },
-  stadium: { id: 'stadium', name: '体育场巡演', icon: '🏟️', capacity: 46000, minFame: 73, minDates: 16, maxDates: 48, showsPerWeek: 2, prodCostBase: 82000, ticketBase: 108, from: 1975, tierFit: 0.6, fanConvert: 0.95, buzzPerShow: 2.4, desc: '几万人合唱的超级巡演：只有真正的巨星撑得起，单场成本惊人，但总票房与话题度也是王炸。' },
-  residency: { id: 'residency', name: '驻场演出', icon: '🎰', capacity: 4200, minFame: 40, minDates: 8, maxDates: 24, showsPerWeek: 3, prodCostBase: 10500, ticketBase: 92, from: 1992, tierFit: 1.02, fanConvert: 1.05, buzzPerShow: 0.75, desc: '拉斯维加斯式长期驻唱：不用全美奔波、票价高、成本可控，适合需要照顾状态或想稳定赚钱的大牌。' },
+  club: { id: 'club', name: '俱乐部巡演', icon: '🎸', capacity: 850, minFame: 3, minDates: 6, maxDates: 16, showsPerWeek: 3, prodCostBase: 2500, ticketBase: 28, from: 1950, tierFit: 1.6, fanConvert: 1.35, buzzPerShow: 0.35, desc: '小场地、近距离，新人攒死忠与舞台经验的最佳起点：上座容易、死忠转化最高，但赚不了大钱。' },
+  theater: { id: 'theater', name: '剧院巡演', icon: '🎭', capacity: 2800, minFame: 24, minDates: 10, maxDates: 24, showsPerWeek: 3, prodCostBase: 8000, ticketBase: 55, from: 1950, tierFit: 1.22, fanConvert: 1.12, buzzPerShow: 0.6, desc: '体面的中大型剧院巡演，票价与成本均衡，适合有代表作的成长型艺人。' },
+  arena: { id: 'arena', name: '体育馆巡演', icon: '🏟️', capacity: 14000, minFame: 48, minDates: 14, maxDates: 36, showsPerWeek: 2, prodCostBase: 50000, ticketBase: 95, from: 1965, tierFit: 0.86, fanConvert: 1.0, buzzPerShow: 1.25, desc: '万人场馆，票房与制作成本都上量：需要一线号召力与扎实的舞台实力，否则空座会很显眼。' },
+  stadium: { id: 'stadium', name: '体育场巡演', icon: '🏟️', capacity: 46000, minFame: 73, minDates: 16, maxDates: 48, showsPerWeek: 2, prodCostBase: 160000, ticketBase: 135, from: 1975, tierFit: 0.6, fanConvert: 0.95, buzzPerShow: 2.4, desc: '几万人合唱的超级巡演：只有真正的巨星撑得起，单场成本惊人，但总票房与话题度也是王炸。' },
+  residency: { id: 'residency', name: '驻场演出', icon: '🎰', capacity: 4200, minFame: 40, minDates: 8, maxDates: 24, showsPerWeek: 3, prodCostBase: 24000, ticketBase: 110, from: 1992, tierFit: 1.02, fanConvert: 1.05, buzzPerShow: 0.75, desc: '拉斯维加斯式长期驻唱：不用全美奔波、票价高、成本可控，适合需要照顾状态或想稳定赚钱的大牌。' },
 };
 
 /** 巡演演出姿态（全开麦 / 半开麦 / 假唱 / 划水）：省体力但损口碑，小概率被抓包上新闻 */
@@ -60,10 +60,10 @@ export function tourPurposeDef(p?: TourPurpose) { return TOUR_PURPOSES.find((x) 
 
 /** 巡演赞助商目录（签约时按当年美元购买力折算） */
 export const TOUR_SPONSORS: TourSponsor[] = [
-  { id: 'local', name: '本地唱片行 / 精酿联合赞助', icon: '🍺', upfront: 12000, perShow: 900, bonusPerShow: 300, minRating: 64, desc: '地方品牌联合赞助：门槛低，口碑 ≥64 分每场额外奖励；撤资风险小。' },
-  { id: 'drink', name: '全国饮料品牌', icon: '🥤', upfront: 60000, perShow: 3500, bonusPerShow: 1200, minRating: 68, desc: '全国性快消品牌：要求现场口碑稳定在 68 分以上，否则每场只付基础赞助费。' },
-  { id: 'auto', name: '汽车 / 科技冠名', icon: '🚗', upfront: 180000, perShow: 9000, bonusPerShow: 3000, minRating: 74, desc: '冠名级赞助：舞台冠名露出，要求一线号召力与 74 分以上口碑。' },
-  { id: 'lux', name: '奢侈品全球代言级赞助', icon: '💎', upfront: 450000, perShow: 20000, bonusPerShow: 8000, minRating: 80, desc: '国际奢侈品集团：口碑必须 80 分以上；假唱被抓立即撤资并索赔 50% 预付金（需知名度 ≥ 60）。' },
+  { id: 'local', name: '本地唱片行 / 精酿联合赞助', icon: '🍺', upfront: 30000, perShow: 2000, bonusPerShow: 600, minRating: 64, desc: '地方品牌联合赞助：门槛低，口碑 ≥64 分每场额外奖励；撤资风险小。' },
+  { id: 'drink', name: '全国饮料品牌', icon: '🥤', upfront: 400000, perShow: 14000, bonusPerShow: 4500, minRating: 68, desc: '全国性快消品牌：要求现场口碑稳定在 68 分以上，否则每场只付基础赞助费。' },
+  { id: 'auto', name: '汽车 / 科技冠名', icon: '🚗', upfront: 1200000, perShow: 42000, bonusPerShow: 14000, minRating: 74, desc: '冠名级赞助：舞台冠名露出，要求一线号召力与 74 分以上口碑。' },
+  { id: 'lux', name: '奢侈品全球代言级赞助', icon: '💎', upfront: 3500000, perShow: 95000, bonusPerShow: 35000, minRating: 80, desc: '国际奢侈品集团：口碑必须 80 分以上；假唱被抓立即撤资并索赔 50% 预付金（需知名度 ≥ 60）。' },
 ];
 
 /** 按年份折算后的赞助商报价 */
@@ -286,10 +286,10 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
     const showDates = dThis - cancelled;
     const att = def.capacity * fill * showDates;
     attTotal += att;
-    const merchPerHead = 6.5 * scale * (1 + 0.25 * (params.productionLevel - 1)) * (params.tier === 'club' || params.tier === 'theater' ? 1.2 : 0.95);
+    const merchPerHead = 14 * scale * (1 + 0.25 * (params.productionLevel - 1)) * (params.tier === 'club' || params.tier === 'theater' ? 1.2 : 0.95);
     const ticketRev = att * price;
     const merchRev = att * merchPerHead * 0.45 * liveMerchMult;
-    const fullCost = dThis * def.prodCostBase * prodCostMult(params.productionLevel) * scale + dThis * 850 * scale + (params.supportAct === 'star' ? dThis * 3200 * scale : 0);
+    const fullCost = dThis * def.prodCostBase * prodCostMult(params.productionLevel) * scale + dThis * 2500 * scale + (params.supportAct === 'star' ? dThis * 12000 * scale : 0);
     const cost = fullCost * 0.3; // 公司仅承担约 30% 的制作与营销支持，其余成本由巡演票房列支
     ticketT += ticketRev; merchT += merchRev; grossT += ticketRev + merchRev; costT += cost;
     ratingRoll = clamp(ratingEst - w * 0.5 + (energy < 35 ? -6 : 0) + (Math.random() - 0.5) * 8, 25, 99);
@@ -490,7 +490,7 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const momentum = 1 + (repNow - 68) / 100 * 0.55 + (clamp(artist.buzz ?? 25, 0, 100) - 30) / 650;
     const fill = clamp(tour.demandBase * def.tierFit * priceFactor * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * worldTour * purposeFill * (1 + (tourDiscPct / 100) * 1.6) * (1 - 0.028 * w) * clamp(1 + overseasTourFactor2 * 0.5, 0.85, 2.4) * liveFillMult, 0.03, 1.05);
     const attendance = def.capacity * fill * showDates;
-    const merchPerHead = 6.5 * scale * (1 + 0.25 * (tour.productionLevel - 1)) * (tour.tier === 'club' || tour.tier === 'theater' ? 1.2 : 0.95);
+    const merchPerHead = 14 * scale * (1 + 0.25 * (tour.productionLevel - 1)) * (tour.tier === 'club' || tour.tier === 'theater' ? 1.2 : 0.95);
     const ticketRev = attendance * price * (1 - tourDiscPct / 100);
     const merchRev = attendance * merchPerHead * 0.45 * liveMerchMult;
     const gross = ticketRev + merchRev;
@@ -535,7 +535,7 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const rating = ratingSumWk / showCountWk;
 
     // 成本与分成
-    const prodCost = datesThisWeek * def.prodCostBase * prodCostMult(tour.productionLevel) * scale * (1 - 0.1 * 0) + datesThisWeek * 850 * scale + (tour.supportAct === 'star' ? datesThisWeek * 3200 * scale : 0);
+    const prodCost = datesThisWeek * def.prodCostBase * prodCostMult(tour.productionLevel) * scale * (1 - 0.1 * 0) + datesThisWeek * 2500 * scale + (tour.supportAct === 'star' ? datesThisWeek * 12000 * scale : 0);
     const cost = Math.round((prodCost + (cancelled > 0 ? cancelled * def.prodCostBase * 0.25 * scale : 0)) * 0.3 * purposeCost * (1 + 0.22 * regionsTour.length));
     const bookingShare = artist.contract.bookingShare ?? 0;
     const companyRevenue = gross * bookingShare;

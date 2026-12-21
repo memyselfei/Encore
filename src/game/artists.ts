@@ -363,14 +363,14 @@ export function generateScoutCandidate(s: GameState, rng: Rng, opts: GenerateArt
 
   // 期望条件（全约 360 基准）
   const scale = dollarScale(year);
-  const baseAdv = { rookie: 6000, rising: 17000, underground: 21000, veteran: 36000, tvstar: 26000 }[tier];
+  const baseAdv = { rookie: 25000, rising: 70000, underground: 80000, veteran: 150000, tvstar: 100000 }[tier];
   const avg = (soloStats.vocal + soloStats.writing + soloStats.stage + soloStats.charm) / 4;
   void avg;
   const rawAvg = members.length === 1 ? (soloStats.vocal + soloStats.writing + soloStats.stage + soloStats.charm) / 4 : blendRawAvg(members);
   let advance = baseAdv * (0.7 + rawAvg / 70) * (1 + fame / 90) * rng.range(0.82, 1.22) * scale;
   if (traits.includes('business')) advance *= 0.85;
   if (traits.includes('loyal')) advance *= 0.93;
-  advance = Math.max(1500 * scale, Math.round(advance / 500) * 500);
+  advance = Math.max(6000 * scale, Math.round(advance / 500) * 500);
   const baseRoy = { rookie: 0.12, rising: 0.14, underground: 0.15, veteran: 0.175, tvstar: 0.15 }[tier];
   let royalty = clamp(baseRoy + rng.range(-0.025, 0.03) + (fame > 30 ? 0.01 : 0) + (traits.includes('stubborn') ? 0.015 : 0) - (traits.includes('loyal') ? 0.02 : 0), 0.07, 0.26);
   royalty = Math.round(royalty * 200) / 200;
@@ -477,7 +477,7 @@ export function customArtistCandidate(
   const secondary = rng.pick(related);
   const affinity: Partial<Record<GenreId, number>> = { [input.genre]: rng.int(88, 98), [secondary]: rng.int(58, 78) };
   const scale = dollarScale(year);
-  const advance = Math.round((7500 * scale) / 500) * 500;
+  const advance = Math.round((30000 * scale) / 500) * 500;
   const fans = rng.int(1800, 4200);
   const artist: Artist = {
     id: `ar${s.seq++}`, name: input.name, kind: input.kind, age: 21, gender: leadGender, members, look: input.look, genre: input.genre, secondaryGenre: secondary,
@@ -621,7 +621,7 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
   const scale = dollarScale(s.date.year);
   const avg = statAvg(artist);
   const c = artist.contract;
-  let base = (2500 + Math.pow(artist.fame, 1.55) * 90 + Math.pow(avg, 1.4) * 22 + artist.diehardFans * 0.08 + artist.fans * 0.025) * scale;
+  let base = (8000 + Math.pow(artist.fame, 1.55) * 210 + Math.pow(avg, 1.4) * 55 + artist.diehardFans * 0.2 + artist.fans * 0.065) * scale;
   if (c.type === 'management') base *= 0.34;
   if (c.type === 'distribution') base *= 0.25;
   let adv = base * (1 - clamp(artist.loyalty, 0, 100) / 260);
@@ -629,7 +629,7 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
   if (hasTrait(artist, 'pride')) adv *= 1.18;
   if (hasTrait(artist, 'business')) adv *= 0.88;
   if (artist.happiness < 40) adv *= 1.2;
-  const advance = Math.max(500 * scale, Math.round(adv / 500) * 500);
+  const advance = Math.max(3000 * scale, Math.round(adv / 500) * 500);
   const type = c.type;
   const years = artist.age > 33 ? 3 : 4;
   if (type === 'management') {

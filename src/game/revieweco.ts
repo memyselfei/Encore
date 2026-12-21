@@ -175,7 +175,7 @@ export function buySoftArticle(d: GameState, rng: Rng, releaseId: string): { ok:
   const ops = rel.reviewOps ?? (rel.reviewOps = { softUsed: 0, brushUsed: 0, exposed: false });
   const artist = findArtistById(d, rel.artistId);
   const scale = dollarScale(d.date.year);
-  const cost = Math.round(3500 * scale * (1 + ops.softUsed * 0.7));
+  const cost = Math.round(9000 * scale * (1 + ops.softUsed * 0.7));
   if (d.label.cash < cost) return { ok: false, error: `现金不足：软文需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   const gain = Math.min(5, Math.round(clamp(2 + rng.range(0, 2.5) + (rel.review.mediaScore < 60 ? 1 : 0), 1, 5)));
@@ -209,7 +209,7 @@ export function brushScore(d: GameState, rng: Rng, releaseId: string): { ok: boo
   const ops = rel.reviewOps ?? (rel.reviewOps = { softUsed: 0, brushUsed: 0, exposed: false });
   const artist = findArtistById(d, rel.artistId);
   const scale = dollarScale(d.date.year);
-  const cost = Math.round(1800 * scale * (1 + ops.brushUsed * 0.5));
+  const cost = Math.round(5000 * scale * (1 + ops.brushUsed * 0.5));
   if (d.label.cash < cost) return { ok: false, error: `现金不足：刷分需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   const gain = Math.round((0.3 + rng.range(0, 0.3)) * 10) / 10;

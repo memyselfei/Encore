@@ -152,11 +152,11 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const d20 = makeGame(2020, 4211, 'pop');
   const q95 = radioVisitPackageQuote(d95, 'national');
   const q20 = radioVisitPackageQuote(d20, 'national');
-  check('拍台费用按年代通胀缩放（2020 全国拍台更贵，且按 $100 取整）', q20.cost > q95.cost && q95.cost % 100 === 0 && q20.cost % 100 === 0 && q95.cost === Math.round(13000 * dollarScale(1995) / 100) * 100, { c95: q95.cost, c20: q20.cost });
+  check('拍台费用按年代通胀缩放（2020 全国拍台更贵，且按 $100 取整）', q20.cost > q95.cost && q95.cost % 100 === 0 && q20.cost % 100 === 0 && q95.cost === Math.round(120000 * dollarScale(1995) / 100) * 100, { c95: q95.cost, c20: q20.cost });
   check('无宣传主管时无折扣、走访基础家数', q95.discountPct === 0 && q95.visits === RADIO_VISIT_PACKAGE_MAP.national.baseVisits && q95.promoName === '', { q95 });
   addPromoStaff(d95, 4, '晓岚');
   const q95s = radioVisitPackageQuote(d95, 'national');
-  check('宣传主管 ★4：费用 -24%，走访家数 +2（14→16）', Math.abs(q95s.discountPct - 0.24) < 1e-9 && q95s.visits === 16 && q95s.promoName === '晓岚' && q95s.cost === Math.round(13000 * dollarScale(1995) * 0.76 / 100) * 100 && q95s.cost < q95.cost, { cost: q95s.cost, base: q95.cost, visits: q95s.visits });
+  check('宣传主管 ★4：费用 -24%，走访家数 +2（14→16）', Math.abs(q95s.discountPct - 0.24) < 1e-9 && q95s.visits === 16 && q95s.promoName === '晓岚' && q95s.cost === Math.round(120000 * dollarScale(1995) * 0.76 / 100) * 100 && q95s.cost < q95.cost, { cost: q95s.cost, base: q95.cost, visits: q95s.visits });
   addPromoStaff(d95, 5, '满星');
   const q95max = radioVisitPackageQuote(d95, 'regional');
   check('宣传主管折扣封顶 -30%（★5 不无限叠加）、区域扫台 4→7 家', q95max.discountPct === 0.3 && q95max.visits === RADIO_VISIT_PACKAGE_MAP.regional.baseVisits + 3 && q95max.cost > 0, { discount: q95max.discountPct, visits: q95max.visits, cost: q95max.cost });
@@ -453,7 +453,7 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const uni1960 = usRadioStationUniverse(d);
   const r = A.scheduleUsRadioVisitAction(d, rel.id, 'national');
   const qN = radioVisitPackageQuote(d, 'national');
-  check('1960 年拍台：可预约全国电台周（报价按 1960 年通胀系数 + ★3 主管 -18%）', r.ok && qN.cost === Math.round(13000 * dollarScale(1960) * (1 - qN.discountPct) / 100) * 100 && qN.discountPct === 0.18, { ok: r.ok, err: r.error, cost: qN.cost, base: Math.round(13000 * dollarScale(1960) / 100) * 100, discount: qN.discountPct });
+  check('1960 年拍台：可预约全国电台周（报价按 1960 年通胀系数 + ★3 主管 -18%）', r.ok && qN.cost === Math.round(120000 * dollarScale(1960) * (1 - qN.discountPct) / 100) * 100 && qN.discountPct === 0.18, { ok: r.ok, err: r.error, cost: qN.cost, base: Math.round(120000 * dollarScale(1960) / 100) * 100, discount: qN.discountPct });
   advanceWeek(d);
   const histAfterFirst = rel.usRadio!.history!.length;
   const log = rel.usRadio!.currentWeek!;

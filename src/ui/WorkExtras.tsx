@@ -282,8 +282,8 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
             <span className="chip">主评：{rel.review.outlet}</span>
             {(() => {
               const age = now - rel.releaseAbsWeek;
-              const softCost = Math.round(3500 * scale * (1 + (rel.reviewOps?.softUsed ?? 0) * 0.7));
-              const brushCost = Math.round(1800 * scale * (1 + (rel.reviewOps?.brushUsed ?? 0) * 0.5));
+              const softCost = Math.round(9000 * scale * (1 + (rel.reviewOps?.softUsed ?? 0) * 0.7));
+              const brushCost = Math.round(5000 * scale * (1 + (rel.reviewOps?.brushUsed ?? 0) * 0.5));
               const softBlock = !rel.launched ? '作品上线后才能操作' : rel.soldCatalog ? '曲库已出售' : age > 16 ? '发行超过 16 周，媒体已不再关注' : s.label.cash < softCost ? '现金不足' : '';
               const brushBlock = !rel.launched ? '作品上线后才能操作' : rel.soldCatalog ? '曲库已出售' : age > 20 ? '发行超过 20 周，评分已定型' : s.label.cash < brushCost ? '现金不足' : '';
               return (<>

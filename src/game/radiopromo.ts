@@ -304,15 +304,15 @@ export interface RadioVisitPackageDef {
 
 export const RADIO_VISIT_PACKAGES: RadioVisitPackageDef[] = [
   {
-    id: 'regional', name: '区域扫台', icon: '🚐', baseCost: 1800, baseVisits: 4, momentumBoost: 0.04, djSupportWeeks: 0, addBase: 0.36,
+    id: 'regional', name: '区域扫台', icon: '🚐', baseCost: 15000, baseVisits: 4, momentumBoost: 0.04, djSupportWeeks: 0, addBase: 0.36,
     desc: '宣传小组开车/飞去同区域 4 家区域、校园与小众电台：送宣传碟、做 DJ 访谈、争取本周加播；成本低，适合新歌试水或持续维护。',
   },
   {
-    id: 'major', name: '重点市场拍台', icon: '🎙️', baseCost: 5500, baseVisits: 8, momentumBoost: 0.075, djSupportWeeks: 2, addBase: 0.52,
+    id: 'major', name: '重点市场拍台', icon: '🎙️', baseCost: 45000, baseVisits: 8, momentumBoost: 0.075, djSupportWeeks: 2, addBase: 0.52,
     desc: '锁定 8 家核心市场主力/区域电台（Top 40、乡村、Urban、摇滚等）：节目总监会面 + 电台直播访谈 + 现场清唱；加播率更高，并留下 2 周 DJ 主动加播余温。',
   },
   {
-    id: 'national', name: '全国电台周', icon: '📡', baseCost: 13000, baseVisits: 14, momentumBoost: 0.115, djSupportWeeks: 3, addBase: 0.66,
+    id: 'national', name: '全国电台周', icon: '📡', baseCost: 120000, baseVisits: 14, momentumBoost: 0.115, djSupportWeeks: 3, addBase: 0.66,
     desc: '一周跑遍全美 14 家旗舰/主力电台：早间秀连线、卫星联播、现场清唱与全国媒体通稿；直接抬升下周 momentum，留下 3 周 DJ 余温，是冲 Hot 100 电台分的重武器。',
   },
 ];

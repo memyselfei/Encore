@@ -72,7 +72,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
   const rosterFull = s.artists.length >= cap;
   const agentBlocked = boss >= BOSS_AGENT_CAP && !freeAgent;
   const cashShort = s.label.cash < offer.advance;
-  const maxAdvance = Math.round(Math.max(base.advance * 2.6, 30000 * scale) / 500) * 500;
+  const maxAdvance = Math.round(Math.max(base.advance * 2.6, 100000 * scale) / 500) * 500;
   const upd = (patch: Partial<ContractOffer>) => setOffer({ ...offer, ...patch });
   const r500 = (v: number) => Math.max(0, Math.round(v / 500) * 500);
   const recAlbumsFor = (years: number) => albumCommitmentForYears(years, { tier: cand.tier, fame: a.fame, age: a.age });

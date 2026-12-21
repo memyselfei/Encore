@@ -12,9 +12,9 @@ export interface DistributorDef {
 }
 export const DISTRIBUTORS: DistributorDef[] = [
   { id: 'self', name: '自主铺货', icon: '📮', desc: '默认：自己跑唱片店与线上渠道，实体抽成低（8%），覆盖有限；实体净收入约 ×0.92。', share: 0.08, physicalDemand: 1.0, upfrontBase: 0, minUnits: 0, from: 1950 },
-  { id: 'regional', name: '区域经销商协议', icon: '🚚', desc: '区域经销商吃货：实体需求 +22%，经销商抽走实体收入 15%；实体净收入约 ×1.04（比自主铺货 +13%）。', share: 0.15, physicalDemand: 1.22, upfrontBase: 4000, minUnits: 0, from: 1950 },
-  { id: 'national', name: '全国经销商网络', icon: '🏬', desc: '全国连锁唱片行/大卖场/电商：实体需求 +40%，抽成 18%；实体净收入约 ×1.15（比自主铺货 +25%）。', share: 0.18, physicalDemand: 1.4, upfrontBase: 35000, minUnits: 200000, from: 1955 },
-  { id: 'global', name: '全球分销网络', icon: '🌐', desc: '跨国分销与海外铺货：实体需求 +60%，抽成 19%；实体净收入约 ×1.30（比自主铺货 +41%）。', share: 0.19, physicalDemand: 1.6, upfrontBase: 120000, minUnits: 1500000, from: 1960 },
+  { id: 'regional', name: '区域经销商协议', icon: '🚚', desc: '区域经销商吃货：实体需求 +22%，经销商抽走实体收入 15%；实体净收入约 ×1.04（比自主铺货 +13%）。', share: 0.15, physicalDemand: 1.22, upfrontBase: 25000, minUnits: 0, from: 1950 },
+  { id: 'national', name: '全国经销商网络', icon: '🏬', desc: '全国连锁唱片行/大卖场/电商：实体需求 +40%，抽成 18%；实体净收入约 ×1.15（比自主铺货 +25%）。', share: 0.18, physicalDemand: 1.4, upfrontBase: 250000, minUnits: 200000, from: 1955 },
+  { id: 'global', name: '全球分销网络', icon: '🌐', desc: '跨国分销与海外铺货：实体需求 +60%，抽成 19%；实体净收入约 ×1.30（比自主铺货 +41%）。', share: 0.19, physicalDemand: 1.6, upfrontBase: 1000000, minUnits: 1500000, from: 1960 },
 ];
 
 export interface PlatformDef {
@@ -22,9 +22,9 @@ export interface PlatformDef {
 }
 export const PLATFORMS: PlatformDef[] = [
   { id: 'none', name: '无特殊协议', icon: '🎧', desc: '默认上架各流媒体平台，没有额外推荐位与分成。', streamRevMult: 1.0, upfrontBase: 0, minFame: 0, from: 1950 },
-  { id: 'independent', name: '独立数字分发商', icon: '📡', desc: '独立数字分发协议（2005 年起）：进入更多长尾数字/流媒体平台，流媒体收入 ×1.05。', streamRevMult: 1.05, upfrontBase: 2500, minFame: 0, from: 2005 },
-  { id: 'playlist', name: '主流 DSP 推荐位协议', icon: '🎚️', desc: '付费换取首页/编辑歌单推荐位（2010 年起，需厂牌声望 ≥ 15）：流媒体收入 ×1.12。', streamRevMult: 1.12, upfrontBase: 18000, minFame: 15, from: 2010 },
-  { id: 'flagship', name: '全球平台战略合作', icon: '🌟', desc: '与全球流媒体巨头战略合作（2015 年起，需厂牌声望 ≥ 45）：流媒体收入 ×1.25。', streamRevMult: 1.25, upfrontBase: 90000, minFame: 45, from: 2015 },
+  { id: 'independent', name: '独立数字分发商', icon: '📡', desc: '独立数字分发协议（2005 年起）：进入更多长尾数字/流媒体平台，流媒体收入 ×1.05。', streamRevMult: 1.05, upfrontBase: 5000, minFame: 0, from: 2005 },
+  { id: 'playlist', name: '主流 DSP 推荐位协议', icon: '🎚️', desc: '付费换取首页/编辑歌单推荐位（2010 年起，需厂牌声望 ≥ 15）：流媒体收入 ×1.12。', streamRevMult: 1.12, upfrontBase: 150000, minFame: 15, from: 2010 },
+  { id: 'flagship', name: '全球平台战略合作', icon: '🌟', desc: '与全球流媒体巨头战略合作（2015 年起，需厂牌声望 ≥ 45）：流媒体收入 ×1.25。', streamRevMult: 1.25, upfrontBase: 750000, minFame: 45, from: 2015 },
 ];
 
 export interface EcommerceDef {
@@ -32,8 +32,8 @@ export interface EcommerceDef {
 }
 export const ECOMMERCE: EcommerceDef[] = [
   { id: 'd2c', name: '官网 / 邮购直营', icon: '🛒', desc: '默认：官网 D2C 上架签名版/限量版（吃死忠粉），无额外加成；1995 年起发行时勾选「官网 D2C」即可生效。', webStoreMult: 1.0, upfrontBase: 0, minFame: 0, from: 1950 },
-  { id: 'flagship_store', name: '电商平台旗舰店', icon: '🏪', desc: '入驻大型电商平台开旗舰店（2004 年起）：官网/D2C 作品销量 ×1.35。', webStoreMult: 1.35, upfrontBase: 12000, minFame: 0, from: 2004 },
-  { id: 'omnichannel', name: '全渠道新零售', icon: '📱', desc: '线上线下一体化新零售（2018 年起，需厂牌声望 ≥ 30；直播带货/即时零售/会员订阅）：D2C 作品销量 ×1.70。', webStoreMult: 1.7, upfrontBase: 45000, minFame: 30, from: 2018 },
+  { id: 'flagship_store', name: '电商平台旗舰店', icon: '🏪', desc: '入驻大型电商平台开旗舰店（2004 年起）：官网/D2C 作品销量 ×1.35。', webStoreMult: 1.35, upfrontBase: 35000, minFame: 0, from: 2004 },
+  { id: 'omnichannel', name: '全渠道新零售', icon: '📱', desc: '线上线下一体化新零售（2018 年起，需厂牌声望 ≥ 30；直播带货/即时零售/会员订阅）：D2C 作品销量 ×1.70。', webStoreMult: 1.7, upfrontBase: 250000, minFame: 30, from: 2018 },
 ];
 
 export type ChannelKind = 'distributor' | 'platform' | 'ecommerce';

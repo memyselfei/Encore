@@ -38,7 +38,7 @@ export function dueDiligence(d: GameState, targetId: string): { ok: boolean; err
   const t = acquisitionTargets(d).find((x) => x.id === targetId);
   if (!t) return { ok: false, error: '找不到该收购目标' };
   if (d.ddResults?.[targetId]) return { ok: false, error: '已经完成过该目标的尽职调查' };
-  const cost = Math.round(6000 * dollarScale(d.date.year));
+  const cost = Math.round(75000 * dollarScale(d.date.year));
   if (d.label.cash < cost) return { ok: false, error: `现金不足：尽职调查需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   const hidden = acqHash01(`${targetId}:${d.seed}`) < 0.42 ? r2(t.price * 0.14) : 0;
@@ -109,9 +109,9 @@ export function acquisitionTargets(s: GameState): AcquisitionTarget[] {
     out.push({
       id, name: lb.name, kind: 'label', kindLabel: `对手厂牌 · ${RIVAL_COMPANY_TIER_LABEL[lbTier]} · 整包收购`, icon: RIVAL_COMPANY_TIER_ICON[lbTier],
       desc: `【${RIVAL_COMPANY_TIER_LABEL[lbTier]}${lb.region ? ` · ${lb.region}` : ''}】${lb.bio} 收购后继承其全部艺人合约、曲库母带权与词曲版权、发行与赞助合约，并将其在榜作品与厂牌从对手名单中移除。`,
-      price: r2((90000 + lb.prestige * 11000 + lb.albumsWon * 16000) * scale),
-      debt: r2((lb.prestige > 70 ? 30000 : 0) * scale),
-      catalogIncome: r2((260 + lb.prestige * 14 + lb.albumsWon * 20) * scale),
+      price: r2((2000000 + lb.prestige * lb.prestige * 2300 + lb.albumsWon * 130000) * scale),
+      debt: r2((lb.prestige > 70 ? 2500000 : 0) * scale),
+      catalogIncome: r2((2400 + lb.prestige * 140 + lb.albumsWon * 190) * scale),
       friendlyStations: Math.round(clamp(lb.prestige / 22, 0, 4)),
       artists: arts, staff: ['核心制作团队', '宣传与电台关系主管', '商务经纪'], rivalLabelId: lb.id,
     });
@@ -121,25 +121,25 @@ export function acquisitionTargets(s: GameState): AcquisitionTarget[] {
     {
       id: 'indie:velvet', name: 'Velvet Room Records', kind: 'indie', kindLabel: '独立厂牌', icon: '🎙️',
       desc: '以独立流行与另类摇滚见长的老牌独立厂牌：艺人合约、友好电台关系与曲库版权一并打包出售。',
-      price: r2(180000 * scale), debt: 0, catalogIncome: r2(520 * scale), friendlyStations: 2,
+      price: r2(6500000 * scale), debt: 0, catalogIncome: r2(10000 * scale), friendlyStations: 2,
       artists: ['Vera Lux', 'The Night Owls', 'Jude Marlow'], staff: ['A&R 星探', '独立发行团队'],
     },
     {
       id: 'catalog:golden', name: 'Golden Vault Music', kind: 'catalog', kindLabel: '曲库与版权公司', icon: '💼',
       desc: '只卖版权不卖人：手握 60–90 年代灵魂乐、放克与乡村经典曲库的母带权与词曲版权，每周稳定版税现金流。',
-      price: r2(620000 * scale), debt: 0, catalogIncome: r2(2100 * scale), friendlyStations: 0, artists: [], staff: ['版权管理团队'],
+      price: r2(28000000 * scale), debt: 0, catalogIncome: r2(42000 * scale), friendlyStations: 0, artists: [], staff: ['版权管理团队'],
     },
     {
       id: 'radio:metro', name: 'Metro Radio Group', kind: 'radio', kindLabel: '电台与媒体公司', icon: '📡',
       desc: '拥有跨区域FM/Top40/Urban频道与数字电台的媒体公司：收购后成为你的自有电台，旗下在宣作品电台听众获得保底加成，并每周贡献广告净收入。',
-      price: r2(980000 * scale), debt: r2(40000 * scale), catalogIncome: 0, friendlyStations: 3,
-      radio: { id: 'acq_metro', name: 'Metro Radio Group', tier: 1, tierName: '区域电台集团', price: r2(980000 * scale), acquiredAbsWeek: s.date.absWeek, weeklyAdIncome: r2(4200 * scale), format: 'Urban + Top 40 都会传媒集团', formatDesc: '跨区域 FM/Top 40 与 Urban 频道及数字电台，偏爱都会流行、R&B 与嘻哈。', likes: ['pop', 'rnb', 'hiphop', 'trap', 'kpop'], dislikes: ['country', 'metal', 'bluegrass'] },
+      price: r2(24000000 * scale), debt: r2(2500000 * scale), catalogIncome: 0, friendlyStations: 3,
+      radio: { id: 'acq_metro', name: 'Metro Radio Group', tier: 1, tierName: '区域电台集团', price: r2(24000000 * scale), acquiredAbsWeek: s.date.absWeek, weeklyAdIncome: r2(52000 * scale), format: 'Urban + Top 40 都会传媒集团', formatDesc: '跨区域 FM/Top 40 与 Urban 频道及数字电台，偏爱都会流行、R&B 与嘻哈。', likes: ['pop', 'rnb', 'hiphop', 'trap', 'kpop'], dislikes: ['country', 'metal', 'bluegrass'] },
       artists: [], staff: ['电台节目主管', '广告销售团队'],
     },
     {
       id: 'radio:coast', name: 'Coastline Broadcasting', kind: 'radio', kindLabel: '友好电台网络', icon: '📻', format: 'Rock + AAA 摇滚电台网络', likes: ['rock', 'altrock', 'indie', 'americana', 'blues'], dislikes: ['kpop', 'edm', 'trap'], formatDesc: '以经典摇滚、另类与成人专辑另类为主的西海岸友好电台网络。',
       desc: '由 4 家友好电台组成的广播网络：继承后它们转为你的友好电台，投放成本更低、加播与首周强推更易获批（友好电台 +4）。',
-      price: r2(260000 * scale), debt: 0, catalogIncome: 0, friendlyStations: 4, artists: [], staff: ['电台关系总监'],
+      price: r2(3800000 * scale), debt: 0, catalogIncome: 0, friendlyStations: 4, artists: [], staff: ['电台关系总监'],
     },
   ];
   for (const e of extras) if (!owned.has(e.id)) out.push(e);

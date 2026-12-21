@@ -158,9 +158,9 @@ export function scandalHitRegions(artist: Artist, severity: number): void {
 /* ------------------------------- 地区营销活动 ------------------------------- */
 
 export const REGION_MARKETING_LEVELS = [
-  { level: 1, name: '小型推广', costBase: 3200, popGain: 3.5, boost: 0.18, weeks: 4, desc: '唱片店海报、街头宣传与几家本地媒体通稿：花小钱试水。' },
-  { level: 2, name: '中型推广', costBase: 8500, popGain: 8, boost: 0.34, weeks: 5, desc: '全国性电视节目、社媒投放与连锁门店陈列：稳步打开知名度。' },
-  { level: 3, name: '大型推广', costBase: 19000, popGain: 15, boost: 0.6, weeks: 6, desc: '地标广告、热门综艺/音乐节联动与流媒体平台首页推荐：全力进军该市场。' },
+  { level: 1, name: '小型推广', costBase: 18000, popGain: 3.5, boost: 0.18, weeks: 4, desc: '唱片店海报、街头宣传与几家本地媒体通稿：花小钱试水。' },
+  { level: 2, name: '中型推广', costBase: 55000, popGain: 8, boost: 0.34, weeks: 5, desc: '全国性电视节目、社媒投放与连锁门店陈列：稳步打开知名度。' },
+  { level: 3, name: '大型推广', costBase: 150000, popGain: 15, boost: 0.6, weeks: 6, desc: '地标广告、热门综艺/音乐节联动与流媒体平台首页推荐：全力进军该市场。' },
 ];
 
 export function regionMarketingCost(level: number, year: number): number {
@@ -175,12 +175,12 @@ export function regionMarketingCost(level: number, year: number): number {
 /* ------------------------------- 当地合作 / 分公司 ------------------------------- */
 
 export const PARTNER_DEF = {
-  name: '当地公司合作', costBase: 9000, unitsMult: 1.4, revenueShare: 0.75, popMul: 1.3,
+  name: '当地公司合作', costBase: 60000, unitsMult: 1.4, revenueShare: 0.75, popMul: 1.3,
   marketingDiscount: 0.2, collabDiscount: 0.35, collabCooldown: 20, tourBonus: 0.18,
   desc: '与当地唱片/发行公司签约合作：借用对方的渠道与媒体资源打开市场。当地销量 +40%，但对方抽走当地收入的 25%；营销与当地合作费用更省。',
 };
 export const BRANCH_DEF = {
-  name: '开设当地分公司', costBase: 140000, weeklyCostBase: 2600, unitsMult: 1.75, revenueShare: 1.0, popMul: 1.6,
+  name: '开设当地分公司', costBase: 2000000, weeklyCostBase: 14000, unitsMult: 1.75, revenueShare: 1.0, popMul: 1.6,
   marketingDiscount: 0.35, collabDiscount: 0.5, collabCooldown: 12, tourBonus: 0.32, minFame: 12,
   desc: '在当地设立刻有团队的分公司：当地销量 +75%、收入 100% 归公司，营销/合作成本大减、巡演号召更强，但需一次性投入与每周固定开销，并要求厂牌声望 ≥ 12。',
 };
@@ -232,7 +232,7 @@ export function suggestOverseasRegions(s: GameState, _artist: Artist, genres: Ge
 export function regionExpandCost(s: GameState, regionId: string, year: number): number {
   const op = s.regionOps?.[regionId];
   const disc = op?.mode === 'branch' ? BRANCH_DEF.marketingDiscount : op?.mode === 'partner' ? PARTNER_DEF.marketingDiscount : 0;
-  return Math.round(1800 * dollarScale(year) * (1 - disc) / 100) * 100;
+  return Math.round(6000 * dollarScale(year) * (1 - disc) / 100) * 100;
 }
 
 /** 同企划单曲在某海外地区对专辑销量的引流（正在打单、曲风对路、有当地营销的单曲带动更强） */
@@ -412,7 +412,7 @@ export function regionFormatPref(regionId: string, kind: 'physical' | 'download'
 
 /** 当地合作企划费用（打开知名度后可与当地顶流/厂牌合作） */
 export function regionCollabCost(year: number): number {
-  return Math.round(11000 * dollarScale(year) / 100) * 100;
+  return Math.round(45000 * dollarScale(year) / 100) * 100;
 }
 
 /** 地区口味 Top 流派（给界面展示） */

@@ -219,12 +219,12 @@ export function generateSyncOffers(s: GameState, rng: Rng): void {
   const other = ['汽车', '饮料', '运动鞋', '手机', '时装', '快餐', '香水', '啤酒'][rng.int(0, 7)];
   const showKind = ['悬疑剧', '都市情感剧', '年代大剧', '青春剧', '科幻大片', '喜剧电影'][rng.int(0, 5)];
   const ex = def.type === '影视剧插曲' ? showKind : def.type === '电子游戏' ? rng.pick(['开放世界', '射击', '竞速', '角色扮演']) : def.type === '全国广告' ? other : def.type === '综艺主题曲' ? rng.pick(['音乐', '旅行', '美食', '竞技']) : other;
-  const fee = Math.round(((900 + Math.pow(artist.fame, 1.35) * 14 + rel.heat * 26 + (hasTrait(artist, 'idol') ? 120 : 0)) * def.mult * (0.65 + 0.35 * recent) * (genreSync[rel.genre] ?? 1) * scale * rng.range(0.8, 1.3)) / 100) * 100;
+  const fee = Math.round(((3500 + Math.pow(artist.fame, 1.35) * 180 + rel.heat * 520 + (hasTrait(artist, 'idol') ? 2200 : 0)) * def.mult * (0.65 + 0.35 * recent) * (genreSync[rel.genre] ?? 1) * scale * rng.range(0.8, 1.3)) / 100) * 100;
   const offer: SyncOffer = {
     id: `sy${s.seq++}`, releaseId: rel.id, artistId: artist.id, mediaType: def.type, icon: def.icon,
     title: `${def.type} · 《${rel.title}》`,
     desc: def.desc(rel.title, artist.name, ex),
-    fee: Math.max(500, fee), heatBoost: Math.round(def.heat * (0.7 + hot * 0.6)), buzzBoost: def.buzz, expiresAbsWeek: s.date.absWeek + 3,
+    fee: Math.max(2000, fee), heatBoost: Math.round(def.heat * (0.7 + hot * 0.6)), buzzBoost: def.buzz, expiresAbsWeek: s.date.absWeek + 3,
   };
   s.syncOffers.push(offer);
 }
@@ -274,10 +274,10 @@ export function catalogValue(s: GameState, artistId: string): number {
   let val = 0;
   for (const r of rels) {
     const at = s.allTimeSingles[r.id]?.totalPoints ?? 0;
-    val += r.totalRevenue * 1.35 + (r.totalCertUnits ?? 0) * 0.55 * scale + at * 0.35;
-    if (r.kind === 'album') val += (r.peakAlbum != null && r.peakAlbum <= 10 ? 1 : 0) * 9000 * scale;
+    val += r.totalRevenue * 1.8 + (r.totalCertUnits ?? 0) * 0.9 * scale + at * 0.2;
+    if (r.kind === 'album') val += (r.peakAlbum != null && r.peakAlbum <= 10 ? 1 : 0) * 60000 * scale;
   }
-  val += Math.pow(artist.fame, 1.5) * 420 * scale + (artist.diehardFans ?? 0) * 0.22 * scale + (artist.history.awards ?? 0) * 12000 * scale;
+  val += Math.pow(artist.fame, 1.5) * 2500 * scale + (artist.diehardFans ?? 0) * 1.0 * scale + (artist.history.awards ?? 0) * 60000 * scale;
   return Math.round(val / 1000) * 1000;
 }
 
@@ -287,7 +287,7 @@ export function canSellCatalog(s: GameState, artistId: string): { ok: boolean; r
   const rels = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.soldCatalog);
   if (rels.length < 2) return { ok: false, reason: '至少需要 2 张已发行作品才能挂牌出售曲库', value: 0 };
   const value = catalogValue(s, artistId);
-  if (value < 15000 * dollarScale(s.date.year)) return { ok: false, reason: '曲库估值过低，暂无买家感兴趣', value };
+  if (value < 500000 * dollarScale(s.date.year)) return { ok: false, reason: '曲库估值过低，暂无买家感兴趣', value };
   return { ok: true, value };
 }
 

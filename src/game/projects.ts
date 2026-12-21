@@ -64,13 +64,13 @@ export function producerMatch(producer: Producer, genre: GenreId): number {
 }
 
 export function producerFee(s: GameState, producer: Producer, type: ProjectType): number {
-  const base = type === 'single' ? 2600 : type === 'ep' ? 6500 : 13000;
+  const base = type === 'single' ? 10000 : type === 'ep' ? 28000 : 60000;
   const scale = dollarScale(s.date.year);
   return Math.round(base * producer.feeMult * (0.7 + producer.skill * 0.12) * scale / 100) * 100;
 }
 
 export function ghostWriterFee(s: GameState, type: ProjectType): number {
-  const base = type === 'single' ? 1500 : type === 'ep' ? 3600 : 7000;
+  const base = type === 'single' ? 6000 : type === 'ep' ? 18000 : 42000;
   return Math.round(base * dollarScale(s.date.year) / 100) * 100;
 }
 
@@ -82,7 +82,7 @@ export function projectWeeks(type: ProjectType, approach: ProjectApproach, artis
 }
 
 export function projectWeeklyCost(s: GameState, type: ProjectType, studioTier: number, producerSkill: number, approach: ProjectApproach): number {
-  const base = type === 'single' ? 1400 : type === 'ep' ? 2600 : 4400;
+  const base = type === 'single' ? 3200 : type === 'ep' ? 5200 : 8800;
   const studio = STUDIO_TIERS[studioTier] ?? STUDIO_TIERS[0];
   const app = APPROACH_MAP[approach] ?? APPROACH_MAP.standard;
   const scale = dollarScale(s.date.year);
@@ -231,7 +231,7 @@ export function projectWeeklyBill(project: Pick<Project, 'type' | 'tracks' | 'we
 
 /** 单曲企划加录 Remix 版的前期附加费 */
 export function singleBundledRemixCost(s: GameState, producer: Producer): number {
-  return Math.round(1600 * (0.75 + producer.skill * 0.12) * producer.feeMult * dollarScale(s.date.year) / 50) * 50;
+  return Math.round(5500 * (0.75 + producer.skill * 0.12) * producer.feeMult * dollarScale(s.date.year) / 50) * 50;
 }
 
 export interface FeatCandidate {
@@ -262,11 +262,11 @@ export function featCandidates(s: GameState, mainArtistId: string): FeatCandidat
     const fame = clamp(a.fame ?? 40, 5, 100);
     const bonusQ = 2 + Math.round(fame / 35);
     const bonusH = 2 + Math.round(fame / 30);
-    const fee = Math.round((3000 + fame * 130) * scale / 50) * 50;
+    const fee = Math.round((9000 + fame * 420) * scale / 50) * 50;
     out.push({ id: `artist:${a.id}`, name: a.name, artistId: a.id, external: false, fee, bonusQ, bonusH, note: `旗下艺人跨刀，${GENRE_MAP[a.genre]?.name ?? ''}歌手` });
   }
   EXTERNAL_FEAT_POOL.forEach((g, i) => {
-    const fee = Math.round((g.tier >= 3 ? 16000 : 7500) * scale / 50) * 50;
+    const fee = Math.round((g.tier >= 3 ? 65000 : 30000) * scale / 50) * 50;
     const bonusQ = g.tier >= 3 ? 4 : 2;
     const bonusH = g.tier >= 3 ? 5 : 3;
     out.push({ id: `guest:${i}`, name: g.name, external: true, fee, bonusQ, bonusH, note: g.note });
@@ -1032,7 +1032,7 @@ export function addTrackCost(s: GameState, project: Project, producer: Producer)
   const studio = STUDIO_TIERS[clamp(project.studioTier, 0, 2)] ?? STUDIO_TIERS[0];
   const scale = dollarScale(s.date.year);
   const grow = 1 + Math.max(0, project.tracks.length - 1) * 0.06;
-  return Math.round(1700 * studio.costMult * (0.7 + producer.skill * 0.14) * producer.feeMult * grow * scale / 50) * 50;
+  return Math.round(4800 * studio.costMult * (0.7 + producer.skill * 0.14) * producer.feeMult * grow * scale / 50) * 50;
 }
 
 /** 已发行的独立单曲中，尚未被收进任何专辑、可收入当前企划的曲目 */
@@ -1191,7 +1191,7 @@ export function removeTrackToVault(s: GameState, projectId: string, trackId: str
 
 /** 从曲库收歌回企划的成本（母带重制/排期费） */
 export function vaultReclaimCost(s: GameState): number {
-  return Math.round(300 * dollarScale(s.date.year) / 50) * 50;
+  return Math.round(1200 * dollarScale(s.date.year) / 50) * 50;
 }
 
 /** 从艺人曲库选一首歌重新收进专辑/EP 企划 */
@@ -1290,7 +1290,7 @@ export function createAlbumCollection(s: GameState, rng: Rng, params: { artistId
     cover: params.cover ?? randomCover(rng), status: 'finished',
     createdAbsWeek: s.date.absWeek, createdYear: s.date.year, weeksTotal: 0, weeksLeft: 0, progress: 100,
     producerId: s.producers[0]?.id ?? '', studioTier: 1, ghostWriter: false, approach: 'standard', explicitPlan: 'clean',
-    cohesion: 80, funnel: 0, weeklyCost: Math.round(1800 * scale / 50) * 50, totalCost: 0, energyDrain: 0,
+    cohesion: 80, funnel: 0, weeklyCost: Math.round(3200 * scale / 50) * 50, totalCost: 0, energyDrain: 0,
     notes: [{ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `📀 新建${typeLabel}企划《${title}》：每首歌单独录制、单独计费；把已录好的歌曲（含已发行的独立单曲「旧作新收」）收进来，凑齐曲目后整体筹备发行——专辑至少 ${ALBUM_MIN_TRACKS} 首，不足 ${ALBUM_MIN_TRACKS} 首自动按 EP 判定。不想要的歌可在「待发行歌曲」里直接放入曲库。` }],
     trackCount: 0, tracks: [], finishedAbsWeek: s.date.absWeek, mastered: false, preHype: 0, autoRelease: false, preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
   };
@@ -1393,7 +1393,7 @@ export function renameAlbumCollection(s: GameState, projectId: string, rawTitle:
 
 /** 已发行独立单曲收进合集专辑的母带重制与排期费（旧作新收，与旧式专辑收录价同档） */
 export function collectReleasedSingleCost(s: GameState): number {
-  return Math.round(450 * dollarScale(s.date.year) / 50) * 50;
+  return Math.round(1800 * dollarScale(s.date.year) / 50) * 50;
 }
 
 /** 某首已发行的独立单曲目前被收进了哪张合集专辑（用于 UI 显示「已收进《…》」与防重复收录） */

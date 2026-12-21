@@ -682,7 +682,7 @@ export function editionTitle(baseTitle: string, type: EditionType, milestone = 0
 }
 
 export function editionCostBase(type: EditionType): number {
-  return type === 'deluxe' ? 14000 : type === 'live' ? 9000 : 16000;
+  return type === 'deluxe' ? 50000 : type === 'live' ? 32000 : 60000;
 }
 
 export function canCreateEdition(s: GameState, original: Release, type: EditionType): { ok: boolean; reason?: string; milestone?: number; cost?: number } {
@@ -698,7 +698,7 @@ export function canCreateEdition(s: GameState, original: Release, type: EditionT
   if (type === 'deluxe') {
     if (existing.some((r) => r.editionType === 'deluxe')) return { ok: false, reason: '这张专辑已经推出过豪华版' };
     if (s.date.absWeek - original.releaseAbsWeek < 8) return { ok: false, reason: '专辑发行满 8 周后才能推出豪华版（含未曝光新曲）' };
-    return { ok: true, cost: Math.round((editionCostBase('deluxe') + 3 * 2600 * artist.fame / 60) * scale / 500) * 500 };
+    return { ok: true, cost: Math.round((editionCostBase('deluxe') + 3 * 8000 * artist.fame / 60) * scale / 500) * 500 };
   }
   if (type === 'live') {
     if (existing.some((r) => r.editionType === 'live')) return { ok: false, reason: '这张专辑已经推出过现场版' };
@@ -798,7 +798,7 @@ export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId:
   const dj = DJ_COLLABS[(s.date.absWeek + idx + sourceTitle.length) % DJ_COLLABS.length];
   const style = dj.styles[(idx + s.date.absWeek + sourceTitle.length) % dj.styles.length];
   const scale = dollarScale(s.date.year);
-  const cost = Math.round((djFee(s, dj) + 3200 * scale) / 50) * 50;
+  const cost = Math.round((djFee(s, dj) + 12000 * scale) / 50) * 50;
   if (s.label.cash < cost) return { ok: false, error: `现金不足：制作混音单曲需要 $${cost.toLocaleString()}` };
   const djMatch = dj.genres.includes(deluxe.genre) || dj.genres.includes(project.genre);
   const q = Math.round(clamp(baseQ * 0.84 + dj.skill * 2.2 * (djMatch ? 1.15 : 0.7) + rng.range(-3, 4), 20, 98));
@@ -908,7 +908,7 @@ export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boo
   const last = s.releases.find((r) => r.artistId === artistId && r.compilation?.kind === 'greatest');
   if (last && s.date.absWeek - last.releaseAbsWeek < 260) return { ok: false, reason: `距离上一张精选集《${last.title}》不足 5 年（还需 ${Math.ceil((260 - (s.date.absWeek - last.releaseAbsWeek)) / 52)} 年）` };
   const scale = dollarScale(s.date.year);
-  return { ok: true, cost: Math.round((16000 + tracks.length * 120) * scale / 500) * 500, tracks };
+  return { ok: true, cost: Math.round((60000 + tracks.length * 450) * scale / 500) * 500, tracks };
 }
 
 export function canCreateLabelComp(s: GameState): { ok: boolean; reason?: string; cost?: number; tracks?: CompilationTrackChoice[] } {
@@ -929,7 +929,7 @@ export function canCreateLabelComp(s: GameState): { ok: boolean; reason?: string
     seenKey.add(key); all.push(t);
   }
   const scale = dollarScale(s.date.year);
-  return { ok: true, cost: Math.round(14000 * scale / 500) * 500, tracks: all };
+  return { ok: true, cost: Math.round(55000 * scale / 500) * 500, tracks: all };
 }
 
 export function createCompilationRelease(
@@ -1643,8 +1643,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const pureUnits = physicalUnits + digitalUnits + clubUnits;
     metrics.units = pureUnits;
 
-    // 交叉宣传印刷成本（每张实体 +$0.05×scale）
-    if (release.crossPromo && physicalUnits > 0) manufacturingCost += physicalUnits * 380 * scale * (1 - ctx.financeDisc);
+    // 交叉宣传印刷成本（每张实体内页夹带广告卡 +$0.08×scale；r53 修复：原代码误写为 380 美元/张）
+    if (release.crossPromo && physicalUnits > 0) manufacturingCost += physicalUnits * 0.08 * scale * (1 - ctx.financeDisc);
     void salesPotential;
 
     // 关联单曲本周数据（按同企划、已发行的单曲）

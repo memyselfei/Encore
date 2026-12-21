@@ -60,7 +60,7 @@ export function changePersona(d: GameState, rng: Rng, artistId: string, personaI
   const genreChanged = !!newGenre && newGenre !== a.genre;
   const oldGenre = a.genre;
   const scale = dollarScale(d.date.year);
-  const cost = Math.round((genreChanged ? 90000 : 30000) * scale);
+  const cost = Math.round((genreChanged ? 250000 : 100000) * scale);
   if (d.label.cash < cost) return { ok: false, error: `现金不足：${genreChanged ? '曲风+人设全面转型' : '外形人设重塑'}需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   const oldPersona = a.persona;
@@ -93,11 +93,11 @@ export function changePersona(d: GameState, rng: Rng, artistId: string, personaI
 /* ------------------------------- 宣传 / 到场活动四档判定 ------------------------------- */
 
 export const APPEARANCE_TYPES: { id: string; name: string; icon: string; costBase: number; desc: string }[] = [
-  { id: 'radio', name: '电台直播', icon: '📻', costBase: 1200, desc: '直播访谈 + 现场清唱：曝光快，怕说错话。' },
-  { id: 'variety', name: '综艺录制', icon: '📺', costBase: 6000, desc: '热门综艺当嘉宾：路人盘大，但抗拒曝光的艺人会痛苦。' },
-  { id: 'signing', name: '唱片签售会', icon: '✍️', costBase: 2500, desc: '面对面签售：死忠转化最高，对路人盘影响小。' },
-  { id: 'festival', name: '音乐节站台', icon: '🎪', costBase: 5000, desc: '大型音乐节演出：舞台实力决定成败。' },
-  { id: 'livehouse', name: 'Livehouse 专场', icon: '🎸', costBase: 3500, desc: '小场专场：口碑与现场能力检验场。' },
+  { id: 'radio', name: '电台直播', icon: '📻', costBase: 3000, desc: '直播访谈 + 现场清唱：曝光快，怕说错话。' },
+  { id: 'variety', name: '综艺录制', icon: '📺', costBase: 25000, desc: '热门综艺当嘉宾：路人盘大，但抗拒曝光的艺人会痛苦。' },
+  { id: 'signing', name: '唱片签售会', icon: '✍️', costBase: 12000, desc: '面对面签售：死忠转化最高，对路人盘影响小。' },
+  { id: 'festival', name: '音乐节站台', icon: '🎪', costBase: 18000, desc: '大型音乐节演出：舞台实力决定成败。' },
+  { id: 'livehouse', name: 'Livehouse 专场', icon: '🎸', costBase: 8000, desc: '小场专场：口碑与现场能力检验场。' },
 ];
 
 export const APPEARANCE_OUTCOMES = ['名场面', '正常', '无效', '翻车'] as const;

@@ -12,11 +12,11 @@ export interface TrainingCourseDef {
 }
 
 export const TRAINING_COURSES: TrainingCourseDef[] = [
-  { id: 'vocal', name: '声乐特训', icon: '🎤', stat: 'vocal', desc: '系统声乐训练（气息 / 音准 / 混声）：提升唱功；唱功越高越难涨。', weeklyCostBase: 1000, gainBase: 1.25, stress: 1.4 },
-  { id: 'stage', name: '舞台表现课', icon: '🕺', stat: 'stage', desc: '台风、走位与现场互动训练：提升舞台表现，巡演与现场更稳。', weeklyCostBase: 900, gainBase: 1.2, stress: 1.6 },
-  { id: 'writing', name: '词曲创作工坊', icon: '✍️', stat: 'writing', desc: '与资深词曲作者一起写歌改稿：提升创作能力，作品质量与词曲分成受益。', weeklyCostBase: 900, gainBase: 1.15, stress: 1.2 },
-  { id: 'charm', name: '魅力与形体', icon: '✨', stat: 'charm', desc: '形体、镜头感与气质训练：提升魅力，通告、代言与吸粉更强。', weeklyCostBase: 1000, gainBase: 1.15, stress: 1.5 },
-  { id: 'all', name: '全能集训营', icon: '🎓', stat: 'all', desc: '唱功 / 创作 / 舞台 / 魅力四项同步特训：单项涨幅较低、费用较高，适合全面打磨新人。', weeklyCostBase: 2800, gainBase: 0.58, stress: 2.2 },
+  { id: 'vocal', name: '声乐特训', icon: '🎤', stat: 'vocal', desc: '系统声乐训练（气息 / 音准 / 混声）：提升唱功；唱功越高越难涨。', weeklyCostBase: 2000, gainBase: 1.25, stress: 1.4 },
+  { id: 'stage', name: '舞台表现课', icon: '🕺', stat: 'stage', desc: '台风、走位与现场互动训练：提升舞台表现，巡演与现场更稳。', weeklyCostBase: 1800, gainBase: 1.2, stress: 1.6 },
+  { id: 'writing', name: '词曲创作工坊', icon: '✍️', stat: 'writing', desc: '与资深词曲作者一起写歌改稿：提升创作能力，作品质量与词曲分成受益。', weeklyCostBase: 1800, gainBase: 1.15, stress: 1.2 },
+  { id: 'charm', name: '魅力与形体', icon: '✨', stat: 'charm', desc: '形体、镜头感与气质训练：提升魅力，通告、代言与吸粉更强。', weeklyCostBase: 2000, gainBase: 1.15, stress: 1.5 },
+  { id: 'all', name: '全能集训营', icon: '🎓', stat: 'all', desc: '唱功 / 创作 / 舞台 / 魅力四项同步特训：单项涨幅较低、费用较高，适合全面打磨新人。', weeklyCostBase: 5500, gainBase: 0.58, stress: 2.2 },
 ];
 
 export function trainingCourse(id: string): TrainingCourseDef | undefined {

@@ -27,22 +27,22 @@ export interface MfgLevelDef {
 }
 
 export const MFG_LEVELS: MfgLevelDef[] = [
-  { level: 0, name: '独立小作坊', unitCostMult: 1.0, setupBase: 350, upgradeCostBase: 0, minUnits: 0,
+  { level: 0, name: '独立小作坊', unitCostMult: 1.0, setupBase: 600, upgradeCostBase: 0, minUnits: 0,
     capacity: { us: 60000, uk: 30000, eu: 36000, jp: 24000, kr: 12000, latam: 8000, anz: 5000 },
     desc: '零散外包给各地社区压片小工坊：全球合计约 17.5 万张/周（月产约 70 万张），适合中小量发行；大爆款请提前攒货或升级体量。' },
-  { level: 1, name: '小型压片厂协议', unitCostMult: 0.93, setupBase: 300, upgradeCostBase: 25000, minUnits: 0,
+  { level: 1, name: '小型压片厂协议', unitCostMult: 0.93, setupBase: 520, upgradeCostBase: 125000, minUnits: 0,
     capacity: { us: 200000, uk: 100000, eu: 120000, jp: 80000, kr: 40000, latam: 30000, anz: 20000 },
     desc: '与各国小型压片厂签下长期协议：美国厂区 20 万张/周、英国 10 万张/周，全球合计约 59 万张/周；单价 -7%、开机费降低。' },
-  { level: 2, name: '区域代工厂长约', unitCostMult: 0.87, setupBase: 250, upgradeCostBase: 80000, minUnits: 200000,
+  { level: 2, name: '区域代工厂长约', unitCostMult: 0.87, setupBase: 450, upgradeCostBase: 400000, minUnits: 200000,
     capacity: { us: 500000, uk: 250000, eu: 300000, jp: 200000, kr: 100000, latam: 75000, anz: 50000 },
     desc: '各大区代工厂长约：全球合计约 147.5 万张/周，美/英/欧/日优先排产；单价 -13%。' },
-  { level: 3, name: '全国代工网络', unitCostMult: 0.82, setupBase: 200, upgradeCostBase: 240000, minUnits: 600000,
+  { level: 3, name: '全国代工网络', unitCostMult: 0.82, setupBase: 380, upgradeCostBase: 1200000, minUnits: 600000,
     capacity: { us: 1200000, uk: 600000, eu: 720000, jp: 480000, kr: 240000, latam: 180000, anz: 120000 },
     desc: '国家级代工网络：全球合计约 354 万张/周，多厂调度；单价 -18%。' },
-  { level: 4, name: '自有产线 / 战略合作', unitCostMult: 0.77, setupBase: 150, upgradeCostBase: 650000, minUnits: 2000000,
+  { level: 4, name: '自有产线 / 战略合作', unitCostMult: 0.77, setupBase: 300, upgradeCostBase: 3500000, minUnits: 2000000,
     capacity: { us: 3000000, uk: 1500000, eu: 1800000, jp: 1200000, kr: 600000, latam: 450000, anz: 300000 },
     desc: '自有压片产线与战略合作：全球合计约 885 万张/周，单价 -23%，开机费大减。' },
-  { level: 5, name: '全球供应链巨头', unitCostMult: 0.72, setupBase: 110, upgradeCostBase: 1800000, minUnits: 6000000,
+  { level: 5, name: '全球供应链巨头', unitCostMult: 0.72, setupBase: 220, upgradeCostBase: 9000000, minUnits: 6000000,
     capacity: { us: 7000000, uk: 3500000, eu: 4200000, jp: 2800000, kr: 1400000, latam: 1050000, anz: 700000 },
     desc: '全球供应链巨头：全球合计约 2,065 万张/周，单价 -28%、开机费最低，黑胶/彩胶/礼盒多品类通吃。' },
 ];
@@ -136,13 +136,13 @@ export function processManufacturing(s: GameState, rng: Rng, report?: FinanceRep
     const scale = dollarScale(s.date.year);
     if (rng.chance(0.5)) {
       // 高等级长约压低保底加急费；供应链总监再按星级减免
-      const extra = Math.round((900 - lv.level * 90) * scale * (1 - Math.min(0.5, supplySkill * 0.1)));
+      const extra = Math.round((2500 - lv.level * 250) * scale * (1 - Math.min(0.5, supplySkill * 0.1)));
       // r47：周推进中的制造事件记入当周财报（其他费用 / 唱片事业部）；无 report 时保持直接扣款
       if (report) { report.otherCosts += extra; report.costTotal += extra; report.divisions.label.costs += extra; }
       else { s.label.cash -= extra; s.label.totalCosts += extra; }
       news(s, `🏭 代工厂排产延误：黑胶/CD 交期延长`, 'info', `合作代工厂${lv.level >= 3 ? '旺季爆仓' : '小厂人手紧张'}，本批实体追加加急费 $${extra.toLocaleString()}${supply ? `（供应链总监 ${supply.name} 协调后已减免）` : ''}。升级制造网络（公司与财务 → 🏭 制造与渠道 → 全球制造网络）或雇佣供应链总监可在延误发生时降低加急费。`, 'player', '🏭');
     } else {
-      const rebate = Math.round((500 + lv.level * 300) * scale);
+      const rebate = Math.round((1500 + lv.level * 900) * scale);
       if (report) { report.revenueTotal += rebate; report.divisions.label.revenue += rebate; }
       else { s.label.cash += rebate; s.label.totalRevenue += rebate; }
       news(s, `🏭 代工厂产能空闲返利`, 'money', `合作代工厂本季产能空闲，按长约返还开机费差价 $${rebate.toLocaleString()}。`, 'player', '🏭');
@@ -172,18 +172,18 @@ export interface IdolGraduate {
 }
 
 export const IDOL_TRAINING: { id: 'vocal' | 'dance' | 'image' | 'variety'; name: string; icon: string; costBase: number; desc: string }[] = [
-  { id: 'vocal', name: '声乐特训', icon: '🎤', costBase: 3500, desc: '唱功天赋 +3~5（上限 98）；同一课程上得越多边际收益越低。' },
-  { id: 'dance', name: '舞蹈与舞台', icon: '💃', costBase: 3000, desc: '舞台表现与魅力 +3~5。' },
-  { id: 'image', name: '形象包装', icon: '✨', costBase: 2500, desc: '魅力 +2~4、话题度 +4。' },
-  { id: 'variety', name: '综艺感训练', icon: '🎬', costBase: 2000, desc: '话题度 +6、魅力 +1，适合走综艺/主持路线。' },
+  { id: 'vocal', name: '声乐特训', icon: '🎤', costBase: 12000, desc: '唱功天赋 +3~5（上限 98）；同一课程上得越多边际收益越低。' },
+  { id: 'dance', name: '舞蹈与舞台', icon: '💃', costBase: 10000, desc: '舞台表现与魅力 +3~5。' },
+  { id: 'image', name: '形象包装', icon: '✨', costBase: 8000, desc: '魅力 +2~4、话题度 +4。' },
+  { id: 'variety', name: '综艺感训练', icon: '🎬', costBase: 6000, desc: '话题度 +6、魅力 +1，适合走综艺/主持路线。' },
 ];
 
 export interface IdolShowStore { active: IdolShowState | null; history: IdolShowHistory[]; graduates?: IdolGraduate[]; cooldownUntilAbsWeek: number; nextSeason: number; }
 
 export const IDOL_BUDGETS = [
-  { level: 1, name: '地方海选级', upfrontBase: 25000, weeklyBase: 5000, contestants: 9, quality: 0, desc: '小型海选 + 本地电视转播：成本低，选手上限一般。' },
-  { level: 2, name: '全国直播级', upfrontBase: 70000, weeklyBase: 14000, contestants: 11, quality: 8, desc: '全国海选 + 每周直播：选手质量与话题度更高，淘汰赛更有戏剧性。' },
-  { level: 3, name: '超级碗级大制作', upfrontBase: 200000, weeklyBase: 36000, contestants: 12, quality: 15, desc: '顶级导师、全美直播与大制作舞台：冠军自带话题，但每周烧钱。' },
+  { level: 1, name: '地方海选级', upfrontBase: 150000, weeklyBase: 25000, contestants: 9, quality: 0, desc: '小型海选 + 本地电视转播：成本低，选手上限一般。' },
+  { level: 2, name: '全国直播级', upfrontBase: 400000, weeklyBase: 65000, contestants: 11, quality: 8, desc: '全国海选 + 每周直播：选手质量与话题度更高，淘汰赛更有戏剧性。' },
+  { level: 3, name: '超级碗级大制作', upfrontBase: 1000000, weeklyBase: 150000, contestants: 12, quality: 15, desc: '顶级导师、全美直播与大制作舞台：冠军自带话题，但每周烧钱。' },
 ];
 
 function ensureIdol(s: GameState): IdolShowStore {
@@ -293,7 +293,7 @@ export function processIdolShow(s: GameState, rng: Rng, report?: FinanceReport):
         stats: { ...clone.artist.stats, vocal: clamp(c.talent, 20, 95), stage: clamp((c.charisma + c.talent) / 2, 20, 95), charm: clamp(c.charisma, 20, 95) },
         publicRep: 58, fandomRep: 56, energy: 90, stress: 20, happiness: 75, loyalty: 55,
       } as Artist;
-      clone.demands = { advance: Math.round((isWinner ? 9000 : 5000) * scale), royalty: isWinner ? 0.16 : 0.13, years: 4 };
+      clone.demands = { advance: Math.round((isWinner ? 30000 : 18000) * scale), royalty: isWinner ? 0.16 : 0.13, years: 4 };
       s.scoutPool.push(clone);
     };
     addCandidate(winner, true); if (runnerUp && runnerUp !== winner) addCandidate(runnerUp, false);
@@ -372,7 +372,7 @@ export function sendGraduateToScout(d: GameState, gradId: string): { ok: boolean
     stats: { ...clone.artist.stats, vocal: clamp(grad.talent, 20, 97), stage: clamp((grad.charisma + grad.talent) / 2, 20, 97), charm: clamp(grad.charisma, 20, 97) },
     publicRep: 58, fandomRep: 56, energy: 90, stress: 20, happiness: 75, loyalty: 55,
   } as Artist;
-  clone.demands = { advance: Math.round((grad.rank === 1 ? 9000 : 5000) * scale * (1 + grad.trainingWeeks * 0.12)), royalty: grad.rank === 1 ? 0.16 : 0.13, years: 4 };
+  clone.demands = { advance: Math.round((grad.rank === 1 ? 30000 : 18000) * scale * (1 + grad.trainingWeeks * 0.12)), royalty: grad.rank === 1 ? 0.16 : 0.13, years: 4 };
   d.scoutPool.push(clone);
   grad.signedIntoScoutAt = d.date.absWeek;
   news(d, `🌟 选秀练习生 ${grad.name} 进入星探名单`, 'good', `经过 ${grad.trainingWeeks} 周养成（天赋 ${grad.talent} / 魅力 ${grad.charisma} / 话题 ${Math.round(grad.buzz)}），${grad.name} 已进入星探名单，可立即谈判签约出道。`, 'player', '🌟');

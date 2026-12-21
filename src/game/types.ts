@@ -1630,6 +1630,9 @@ export interface GameState {
     worldVersion?: number; // r46：对手世界版本（2 = 5 巨无霸 / 10 大型 / 20 中等地区 / 30 初创 梯队世界，用于旧存档一次迁移）
     dominance?: number; // r46：对手 AI 对玩家行业统治力的响应压力 EMA（0-1，越高越会加大投入并由巨无霸发动王牌反击）
     lastCounterAbs?: number; // r46：上次巨无霸王牌反击的绝对周（冷却用）
+    lastCounterSingleAbs?: number; // r53：上次针对玩家单曲榜的巨头狙击周
+    lastCounterAlbumAbs?: number; // r53：上次针对玩家专辑榜的巨头狙击周
+    lastCounterNewsAbs?: number; // r53：上次巨头狙击新闻周（避免连续每周刷屏）
   };
   reviews: ReviewRecord[];
   news: NewsItem[];

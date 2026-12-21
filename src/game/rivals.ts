@@ -28,7 +28,7 @@ export const RIVAL_COMPANY_TIER_TARGET: Record<RivalCompanyTier, number> = { 3: 
 export const RIVAL_COMPANY_TIER_RANGE: Record<RivalCompanyTier, [number, number]> = { 3: [4, 6], 2: [8, 12], 1: [17, 23], 0: [27, 33] };
 export const RIVAL_COMPANY_TIER_BASE_PRESTIGE: Record<RivalCompanyTier, number> = { 3: 91, 2: 77, 1: 53, 0: 26 };
 export const RIVAL_COMPANY_WORLD_VERSION = 2;
-export const RIVAL_DOMINANCE_MAX_BOOST = 0.32; // 玩家统治力拉满时对手竞争力最多 +32%
+export const RIVAL_DOMINANCE_MAX_BOOST = 0.85; // r53：玩家统治力拉满时对手整体竞争力最多 +85%（配合按玩家榜首分数定标的巨头狙击）
 
 interface RivalLabelSeed {
   id: string; name: string; short: string; color: string; bio: string;
@@ -162,11 +162,11 @@ export function rivalCompanyTierCounts(labels: Pick<RivalLabel, 'id' | 'tier' | 
   return out;
 }
 
-/* 旧版 8 家对手使用过的结构强度（保留供参考/旧存档声望推断；r46 起按公司档位 + 艺人档次双重计算） */
+/* 对手强度（r53 全面上调：一线巨星/巨无霸压阵，Billboard 榜首需要真正的大热作品才能拿下，不能随随便便连冠） */
 const TIER_STRENGTH: Record<number, [number, number]> = {
-  0: [0.38, 0.62], 1: [0.58, 0.86], 2: [0.80, 1.08], 3: [1.02, 1.30],
+  0: [0.42, 0.68], 1: [0.64, 0.94], 2: [0.86, 1.20], 3: [1.08, 1.46],
 };
-const COMPANY_STRENGTH_MULT: Record<RivalCompanyTier, number> = { 3: 1.06, 2: 1.0, 1: 0.94, 0: 0.88 };
+const COMPANY_STRENGTH_MULT: Record<RivalCompanyTier, number> = { 3: 1.10, 2: 1.03, 1: 0.96, 0: 0.88 };
 const RELEASE_TIER_WEIGHT: Record<RivalCompanyTier, number> = { 3: 36, 2: 28, 1: 24, 0: 12 };
 const ARTIST_TIER_WEIGHTS: Record<RivalCompanyTier, [number, number, number, number]> = {
   3: [8, 20, 40, 32], 2: [14, 28, 38, 20], 1: [28, 37, 27, 8], 0: [56, 32, 11, 1],
@@ -301,22 +301,26 @@ export function makeRivalRelease(
   // 流派趋势：对手也会踩中时代风口；公司档位 + 艺人档次 + 厂牌声望共同决定基本强度
   const gf = genreFit(artist.genre, s.date.year);
   const [lo, hi] = TIER_STRENGTH[artist.tier];
-  let strength = rng.range(lo, hi) * (0.86 + 0.14 * gf) * (0.92 + clamp(label.prestige, 10, 100) / 380) * COMPANY_STRENGTH_MULT[companyTier];
-  // r46：新梯队体系下巨头云集，若专辑沿用单曲强度会让 Billboard 200 前 40 门槛虚高（无宣发一线专辑进不了前 15）；统一按 0.62 折算专辑基准，单曲仍是主战场
-  if (kind === 'album') strength *= 0.62;
+  let strength = rng.range(lo, hi) * (0.86 + 0.14 * gf) * (0.92 + clamp(label.prestige, 10, 100) / 360) * COMPANY_STRENGTH_MULT[companyTier];
+  // 专辑基准 0.70（r53 由 0.62 上调）：一线专辑同样具备冲冠竞争力
+  if (kind === 'album') strength *= 0.70;
   if (opts.counter) strength *= rng.range(1.06, 1.14);
   if (!phenom && artist.prodigy) strength *= 1.14; // 紫微星后续作品同样自带光环
+  // 台柱累积人气：拿过冠军的对手艺人后续作品更强（让对手世界也有自己的“时代巨星”）
+  if (!phenom && artist.hits > 0) strength *= 1 + Math.min(0.20, artist.hits * 0.01);
+  // 旗舰企划：巨无霸/大型公司偶尔押注顶流制作，出现超出常规档位的爆款
+  if (!opts.counter && !opts.holiday && companyTier >= 2 && rng.chance(companyTier === 3 ? 0.24 : 0.16)) strength *= rng.range(1.08, 1.22);
   if (opts.holidayClassic) strength = rng.range(0.88, 1.08) * (0.94 + clamp(label.prestige, 10, 100) / 500);
   if (phenom) {
     // 天降紫微星首作：无视小厂低倍率，直接具备冲冠级强度（专辑按 0.74 折算），并把小厂声望一次性拉高
-    strength = rng.range(1.18, 1.42) * (0.9 + 0.1 * gf) * (kind === 'album' ? 0.74 : 1);
+    strength = rng.range(1.30, 1.56) * (0.9 + 0.1 * gf) * (kind === 'album' ? 0.74 : 1);
     label.prestige = clamp(clamp(label.prestige, 10, 100) + rng.range(5, 10), 20, 100);
   }
-  strength = clamp(strength, 0.26, 1.55);
+  strength = clamp(strength, 0.24, 2.30);
 
   const peakWeek = kind === 'album' ? rng.int(0, 3) : rng.int(1, 6);
-  const hot = phenom || strength > (companyTier >= 2 ? 0.80 : 0.88);
-  const decayTau = phenom ? rng.range(9, 15) : hot ? rng.range(5.5, 11) : rng.range(2.6, 6.2); // 大热单曲/紫微星在榜更久
+  const hot = phenom || strength > (companyTier >= 2 ? 0.76 : 0.86);
+  const decayTau = phenom ? rng.range(9, 15) : hot ? rng.range(6.2, 12) : rng.range(2.8, 6.6); // 大热单曲/紫微星在榜更久
   const accent = clamp((acclaimBase(artist.genre) + rng.range(-13, 15) + (artist.tier === 0 ? 5 : 0) + (companyTier >= 2 ? 2 : 0) + (phenom ? 8 : 0) - (hot ? 2 : 0)), 38, 96);
 
   const year = s.date.year;
@@ -572,10 +576,10 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   const refScale = refPointScale(year);
   // r47：玩家已把对手公司全部并购时，行业里只剩玩家——不评分/不生成新作/不触发反击，军备压力按信号 0 自然回落
   const hasRivals = s.rivals.labels.length > 0;
-  // r46 对手 AI：根据玩家上周行业统治力更新军备压力 EMA，并等比提高对手的投入/竞争力（0% → 最高 +32%）
+  // 对手 AI：根据玩家上周行业统治力更新军备压力 EMA（r53 响应更快：0.72/0.28），并等比提高对手的投入/竞争力（0% → 最高 +85%）
   const dominanceSignal = hasRivals ? computePlayerDominanceSignal(s) : 0;
   const prevDominance = clamp(Number.isFinite(s.rivals.dominance) ? (s.rivals.dominance as number) : 0, 0, 1);
-  const dominance = clamp(prevDominance * 0.84 + dominanceSignal * 0.16, 0, 1);
+  const dominance = clamp(prevDominance * 0.72 + dominanceSignal * 0.28, 0, 1);
   s.rivals.dominance = dominance;
   if (!hasRivals) { s.rivals.activeSingles = []; s.rivals.activeAlbums = []; return; }
   const aiBoost = 1 + RIVAL_DOMINANCE_MAX_BOOST * dominance;
@@ -658,45 +662,84 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     newAlbums.push(rel);
   }
 
-  // 3.5) r46 军备竞赛 / 巨无霸王牌反击：玩家统治力高时，巨无霸（或大型）公司投入顶流资源正面狙击
-  let counterRelId: string | null = null;
-  const lastCounterAbs = s.rivals.lastCounterAbs ?? -9999;
-  if (dominance >= 0.25 && absWeek - lastCounterAbs >= 5 && rng.chance(clamp(0.16 + dominance * 0.5, 0.16, 0.62))) {
-    const cs = s.charts?.lastSingles ?? [];
-    const ca = s.charts?.lastAlbums ?? [];
-    const playerTopS = isPlayerRow(cs[0]);
-    const playerTopA = isPlayerRow(ca[0]);
-    const hotPlayerRow = [...cs.filter((r) => isPlayerRow(r)).slice(0, 3), ...ca.filter((r) => isPlayerRow(r)).slice(0, 2)][0];
-    const hotGenre = hotPlayerRow?.genre as GenreId | undefined;
-    // 优先由巨无霸出马；若该流派有对口巨无霸则精准对位，没有则从大型公司里挑对口的，再没有就用全部巨无霸/大型
-    const giants = labelsOfTier(s.rivals.labels, 3);
-    const larges = labelsOfTier(s.rivals.labels, 2);
+  // 3.5) r53 对手 AI 争冠体系：当玩家作品逼近/占据榜首时，巨无霸（或大型）公司按玩家本周最高榜分定标派出「王牌狙击作」，
+  //      对手头牌分数会紧贴甚至压过玩家当前最高分——No.1 必须靠真正的大热作品去争，也无法靠一首歌长期霸榜。
+  const counterRelIds = new Set<string>();
+  const playerThreatOf = (kind: 'single' | 'album'): { pts: number; title: string; genre?: GenreId } => {
+    let best: { pts: number; title: string; genre?: GenreId } = { pts: 0, title: '' };
+    for (const rel of s.releases) {
+      if (rel.kind !== kind || !rel.launched) continue;
+      if (kind === 'album' && rel.category === 'dvd') continue;
+      if (kind === 'single' && rel.recurrent) continue;
+      if (rel.lastMetricsAbsWeek === absWeek && (rel.metrics?.points ?? 0) > best.pts) best = { pts: rel.metrics.points, title: rel.title, genre: rel.genre };
+    }
+    if (best.pts > 1) return best;
+    // 本周没有新指标（例如进入停更阶段的旧作）：退回上周榜单里的玩家最高条目
+    const rows = kind === 'single' ? (s.charts?.lastSingles ?? []) : (s.charts?.lastAlbums ?? []);
+    for (const r of rows) if (isPlayerRow(r) && r.points > best.pts) best = { pts: r.points, title: r.title, genre: r.genre as GenreId };
+    return best;
+  };
+  const topRivalPts = (kind: 'single' | 'album') => {
+    const arr = kind === 'single' ? s.rivals.activeSingles : s.rivals.activeAlbums;
+    let top = 0;
+    for (const r of arr) if (!r.ended && r.points > top) top = r.points;
+    return top;
+  };
+  const giants = labelsOfTier(s.rivals.labels, 3);
+  const larges = labelsOfTier(s.rivals.labels, 2);
+  const trySnipe = (kind: 'single' | 'album') => {
+    const threat = playerThreatOf(kind);
+    if (threat.pts <= 0) return;
+    const rivalTop = topRivalPts(kind);
+    const lastChartTop = kind === 'single' ? s.charts?.lastSingles?.[0] : s.charts?.lastAlbums?.[0];
+    const playerWasNo1 = isPlayerRow(lastChartTop);
+    // 玩家作品已逼近或压过对手当前头牌（或长期统治力极高）时才会触发狙击
+    const threatening = threat.pts >= rivalTop * (playerWasNo1 ? 0.86 : 0.92) || dominance >= 0.55;
+    if (!threatening) return;
+    const lastKindAbs = kind === 'single'
+      ? (s.rivals.lastCounterSingleAbs ?? s.rivals.lastCounterAbs ?? -9999)
+      : (s.rivals.lastCounterAlbumAbs ?? s.rivals.lastCounterAbs ?? -9999);
+    const cd = playerWasNo1 ? 1 : 2; // 玩家霸榜时对手每周都可能加码；否则隔 2 周
+    if (absWeek - lastKindAbs < cd) return;
+    const snipeChance = clamp(0.58 + dominance * 0.32 + (playerWasNo1 ? 0.2 : 0), 0.58, 0.97);
+    if (!rng.chance(snipeChance)) return;
+    const hotGenre = threat.genre;
     let pool = giants.length ? giants : larges;
     const matchG = hotGenre ? giants.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
     const matchL = hotGenre ? larges.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
     if (matchG.length) pool = matchG;
     else if (matchL.length) pool = matchL;
-    if (pool.length) {
-      const label = weightedLabelPick(rng, pool);
-      const kind: 'single' | 'album' = (playerTopA && !playerTopS) || (playerTopA && rng.chance(0.5)) ? 'album' : 'single';
-      const rel = makeRivalRelease(s, rng, kind, { labelId: label.id, counter: true });
-      rel.age = 0;
-      rel.noise = rng.range(0.99, 1.04);
-      // 确保王牌反击的强度确实能冲冠：随玩家统治力提高下限（最高约 1.5+）
-      const floor = clamp(1.08 + dominance * 0.28 + rng.range(0, 0.08), 1.08, 1.50);
-      rel.strength = clamp(Math.max(rel.strength, floor), 1.0, 1.58);
-      const pts = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * (kind === 'single' ? 0.92 : albumFactor));
-      rel.points = kind === 'album' && year >= 2013 ? Math.max(pts, refsFor(year).album * 0.15) : pts;
-      if (kind === 'single') { s.rivals.activeSingles.push(rel); newSingles.push(rel); }
-      else { s.rivals.activeAlbums.push(rel); newAlbums.push(rel); }
-      s.rivals.lastCounterAbs = absWeek;
-      counterRelId = rel.id;
+    if (!pool.length) return;
+    const label = weightedLabelPick(rng, pool);
+    const rel = makeRivalRelease(s, rng, kind, { labelId: label.id, counter: true });
+    rel.age = 0;
+    rel.peakWeek = 0; // 狙击作发行当周即达峰，直接与玩家本周最高分对撞
+    rel.noise = rng.range(1.0, 1.035);
+    rel.decayTau = rng.range(6.5, 10.5);
+    // 目标榜分 = 压过玩家当前最高分 4.5%–12%（同时不低于对手现有头牌）
+    const target = Math.max(threat.pts * rng.range(1.045, 1.12), rivalTop * 1.02);
+    const prestigeF = 0.94 + labelPrestige(label.id) / 600;
+    const kindFactor = kind === 'single' ? 0.92 : albumFactor;
+    const gf2 = 0.86 + 0.14 * genreFit(rel.genre, year);
+    const base = refScaleAi * prestigeF * kindFactor * gf2 * rel.noise;
+    rel.strength = clamp(target / Math.max(1, base), 0.9, 6.5);
+    const pts = computeRivalPoints(rel, year, week, refScaleAi * prestigeF * kindFactor);
+    rel.points = kind === 'album' && year >= 2013 ? Math.max(pts, refsFor(year).album * 0.15) : pts;
+    if (kind === 'single') { s.rivals.activeSingles.push(rel); newSingles.push(rel); }
+    else { s.rivals.activeAlbums.push(rel); newAlbums.push(rel); }
+    s.rivals.lastCounterAbs = absWeek;
+    if (kind === 'single') s.rivals.lastCounterSingleAbs = absWeek; else s.rivals.lastCounterAlbumAbs = absWeek;
+    counterRelIds.add(rel.id);
+    const lastNews = s.rivals.lastCounterNewsAbs ?? -9999;
+    if (absWeek - lastNews >= 2) {
+      s.rivals.lastCounterNewsAbs = absWeek;
       const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
-      const pShare = rivalCompetitionInfo(s).playerShare;
-      news(s, `⚔️ 巨头反击：${label.short} 推出 ${artist?.name ?? '顶流歌手'} 王牌新${kind === 'single' ? '单曲' : '专辑'}《${rel.title}》`, 'info',
-        `你的厂牌本周拿走 ${(pShare * 100).toFixed(1)}% 的行业榜分——${label.name} 坐不住了：集结顶级制作、电台与流媒体资源正面狙击，《${rel.title}》来势汹汹。`, 'rival', '⚔️');
+      news(s, `⚔️ 巨头狙击：${label.short} 推出 ${artist?.name ?? '顶流歌手'} 王牌新${kind === 'single' ? '单曲' : '专辑'}《${rel.title}》`, 'info',
+        `${label.name} 集结顶级制作、电台与流媒体资源正面狙击：《${rel.title}》被业内视为本周冲冠的头号种子，直接瞄准你的《${threat.title}》。`, 'rival', '⚔️');
     }
-  }
+  };
+  trySnipe('single');
+  trySnipe('album');
 
   // 4) 节日经典：每年秋末确保对手拥有足够的节日名曲
   const holidaySingles = s.rivals.activeSingles.filter((r) => r.isHoliday).length;
@@ -720,14 +763,14 @@ export function refreshRivals(s: GameState, rng: Rng): void {
 
   // 6) 新闻：偶尔报道对手重磅新作（r46：门槛提高，只有真正顶级强度的新作才上新闻；反击新作与紫微星走专属新闻）
   for (const rel of [...newSingles, ...newAlbums]) {
-    if (!rel.phenom || rel.id === counterRelId) continue;
+    if (!rel.phenom || counterRelIds.has(rel.id)) continue;
     const label = s.rivals.labels.find((l) => l.id === rel.labelId);
     const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
     news(s, `🌟 天降紫微星！${label?.short ?? '小厂'} 天才新人 ${artist?.name ?? '神秘新人'} 首${rel.kind === 'single' ? '单' : '专'}《${rel.title}》横空出世`, 'good',
       `${label?.name ?? '小公司'} 签下的素人新人 ${artist?.name ?? ''} 一鸣惊人：首${rel.kind === 'single' ? '支单曲' : '张专辑'}《${rel.title}》口碑与热度炸裂，大厂牌纷纷侧目；小公司也能天降紫微星！`, 'rival', '🌟');
   }
   for (const rel of newSingles) {
-    if (rel.strength > 1.05 && rng.chance(0.45) && rel.id !== counterRelId && !rel.phenom) {
+    if (rel.strength > 1.05 && rng.chance(0.45) && !counterRelIds.has(rel.id) && !rel.phenom) {
       const label = s.rivals.labels.find((l) => l.id === rel.labelId);
       const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
       news(s, `🎙️ ${label?.short ?? '对手厂牌'} 推出 ${artist?.name ?? '神秘歌手'} 新单《${rel.title}》`, 'info', `${label?.name ?? ''} 旗下${artist?.tier === 3 ? '巨星' : '当红'}艺人 ${artist?.name ?? ''} 发布全新单曲《${rel.title}》，来势汹汹。`, 'rival', '📻');

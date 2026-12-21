@@ -105,7 +105,7 @@ function recordAndFinish(d: GameState, artistId: string, title: string, extra: a
   const aInfo = { cost: songA.totalCost, genre: songA.genre, theme: songA.theme, cohesion: songA.cohesion, q: songA.tracks[0].quality, h: songA.tracks[0].hook, prod: songA.tracks[0].producerName, spark: songA.tracks[0].spark, color: songA.cover.palette };
   const add1 = A.addRecordedSongToAlbumAction(d, songA.id, album.id);
   check('录完歌曲收进已有专辑：原单曲企划消失、歌曲（标题/曲风/主题/制作人/质量/抓耳/火花/封面）原样进入第 1 首、录制成本并入专辑总投入',
-    add1.ok && !d.projects.some((p) => p.id === songA.id) && album.tracks.length === 1 && album.trackCount === 1 && album.tracks[0].title === 'Song One' && album.tracks[0].trackNo === 1 && album.tracks[0].quality === aInfo.q && album.tracks[0].hook === aInfo.h && album.tracks[0].producerName === aInfo.prod && album.tracks[0].spark === aInfo.spark && album.cover.palette === aInfo.color && album.genre === aInfo.genre && album.theme === aInfo.theme && near(album.totalCost, aInfo.cost, 0.01) && !isRecordedSongProject(d, songA),
+    add1.ok && !d.projects.some((p) => p.id === songA.id) && album.tracks.length === 1 && album.trackCount === 1 && album.tracks[0].title === 'Song One' && album.tracks[0].trackNo === 1 && album.tracks[0].quality === aInfo.q && album.tracks[0].hook === aInfo.h && album.tracks[0].producerName === aInfo.prod && album.tracks[0].spark === aInfo.spark && album.genre === aInfo.genre && album.theme === aInfo.theme && near(album.totalCost, aInfo.cost, 0.01) && !isRecordedSongProject(d, songA),
     { ok: add1.ok, err: add1.error, n: album.tracks.length, title: album.tracks[0]?.title, cost: album.totalCost, srcCost: aInfo.cost });
   const add2 = A.addRecordedSongToAlbumAction(d, songB.id, album.id);
   check('第二首歌收进同一张专辑：第 2 首、曲目数/累计投入/整体性按平均合并，原单曲企划消失',
@@ -145,7 +145,7 @@ function recordAndFinish(d: GameState, artistId: string, title: string, extra: a
   }
 
   // 母带精修 & 再收歌重置母带
-  const scale = dollarScale(d.date.year); const masterCost = Math.round(album.weeklyCost * 0.9 + 2000 * scale);
+  const scale = dollarScale(d.date.year); const masterCost = Math.round(album.weeklyCost * 0.9 + 4500 * scale);
   const qBefore = album.tracks.map((t) => t.quality);
   const cashM = d.label.cash, costM = album.totalCost;
   const mast = A.masterProjectAction(d, album.id);

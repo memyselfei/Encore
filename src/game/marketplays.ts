@@ -275,7 +275,7 @@ const US_COUNTRY: GenreId[] = ['country', 'americana', 'bluegrass', 'rockabilly'
 export const MARKET_PLAYS: MarketPlayDef[] = [
   /* ---------- 日本 ---------- */
   {
-    id: 'jp_handshake', market: 'japan', name: '握手会 / 特典抽选券', icon: '🤝', fromYear: 2000, costBase: 12000,
+    id: 'jp_handshake', market: 'japan', name: '握手会 / 特典抽选券', icon: '🤝', fromYear: 2000, costBase: 20000,
     kinds: ['single'], requiresPhysical: true,
     summary: 'CD 内附握手券/合影券/抽选券，偶像与粉丝面对面；粉丝为多张入场券复数购买。',
     effect: '日本实销 ×1.35（2 周）、流媒体 ×1.06；死忠 +6%、粉丝 +2%、粉圈口碑 +2。26 周内对同一艺人重复使用：效果降至 ×1.18，公众口碑 -2、粉圈口碑 -1（“商法过度”批评）。',
@@ -283,7 +283,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '日本实销纯靠实体；必须带实体格式。重复压榨同一艺人会反噬口碑。',
   },
   {
-    id: 'jp_multi_edition', market: 'japan', name: '多版本 CD（通常盘/初回限定/FC 盘/CD+DVD）', icon: '💿', fromYear: 1982, costBase: 16000,
+    id: 'jp_multi_edition', market: 'japan', name: '多版本 CD（通常盘/初回限定/FC 盘/CD+DVD）', icon: '💿', fromYear: 1982, costBase: 28000,
     kinds: ['single', 'album'], requiresPhysical: true,
     summary: '同一作品推出通常盘 + 初回限定 A/B/C + 粉丝俱乐部盘 + CD+DVD 多封面多特典版本，直接放大 Oricon 首周。',
     effect: '日本 Oricon 榜单单位 ×1.60（多版本加权：通常盘/初回/数量限定 + 2003 后 CD+DVD）并叠加日本实销 ×1.15（2 周）、流媒体 ×1.05、粉圈口碑 +1。',
@@ -291,7 +291,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '每个作品只能配置一次；实体生产与特典成本高。',
   },
   {
-    id: 'jp_tie_in_drama', market: 'japan', name: '剧集 / 动画 / CM 主题曲联动', icon: '📺', fromYear: 1972, costBase: 24000,
+    id: 'jp_tie_in_drama', market: 'japan', name: '剧集 / 动画 / CM 主题曲联动', icon: '📺', fromYear: 1972, costBase: 50000,
     kinds: ['single'], genres: JP_TIEIN,
     summary: '把单曲做成月 9 剧、动画或大型 CM 的主题曲（タイアップ），借电视黄金档全国曝光。',
     effect: '日本实销 ×1.38（4 周）、流媒体 ×1.22（4 周）、热度 +12、电台 momentum +0.08、公众口碑 +1、粉圈口碑 +1.5。',
@@ -299,7 +299,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '仅限适配流派的单曲；费用高昂，但长尾强。',
   },
   {
-    id: 'jp_karaoke_ringtone', market: 'japan', name: '卡拉OK / 着うた 手机铃声', icon: '🎤', fromYear: 1978, costBase: 9000,
+    id: 'jp_karaoke_ringtone', market: 'japan', name: '卡拉OK / 着うた 手机铃声', icon: '🎤', fromYear: 1978, costBase: 16000,
     kinds: ['single'], genres: JP_KARAOKE,
     summary: '把副歌做成卡拉OK必点曲，并在 2002–2012 年同步攻占着うた/着メロ手机铃声下载榜。',
     effect: '日本实销 ×1.10（3 周，2002–2012 着うた黄金期 ×1.18）、流媒体 ×1.20（2002–2012 ×1.40）、长尾流媒体额外 ×1.32（4 周）、热度 +7。',
@@ -307,7 +307,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '偏旋律/副歌抓耳的流行、摇滚、演歌系；对硬核说唱/金属效果有限（已限定流派）。',
   },
   {
-    id: 'jp_rental', market: 'japan', name: '唱片租赁店铺货（TSUTAYA / Geo）', icon: '📼', fromYear: 1975, toYear: 2008, costBase: 8000,
+    id: 'jp_rental', market: 'japan', name: '唱片租赁店铺货（TSUTAYA / Geo）', icon: '📼', fromYear: 1975, toYear: 2008, costBase: 14000,
     kinds: ['album'], requiresPhysical: true,
     summary: '把专辑铺进日本独有的唱片租赁网络，让歌迷先低价租听、再买专辑与演唱会门票。',
     effect: '日本实销 ×1.12（6 周长尾）、流媒体 ×1.08（6 周）、热度 +10、日本地区欢迎度 +4。',
@@ -315,7 +315,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '仅限专辑实体；进入 2009 年后租赁店式微（2008 截止）。',
   },
   {
-    id: 'jp_tv_music_stage', market: 'japan', name: '歌番组铁板打歌（Music Station / CDTV / FNS）', icon: '🎶', fromYear: 1978, costBase: 13000,
+    id: 'jp_tv_music_stage', market: 'japan', name: '歌番组铁板打歌（Music Station / CDTV / FNS）', icon: '🎶', fromYear: 1978, costBase: 30000,
     kinds: ['single', 'album'],
     summary: '连续数周登上日本主流音乐节目现场打歌，把电视曝光转成 Oricon 实体购买。',
     effect: '日本实销 ×1.22（3 周）、流媒体 ×1.12（3 周）、热度 +10、电台 momentum +0.06、公众口碑 +1、粉圈口碑 +1。',
@@ -323,7 +323,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '费用中等，适合发片期冲首周与次周续航。',
   },
   {
-    id: 'jp_best_of_showdown', market: 'japan', name: '精选正撞（A BEST × Distance 型）', icon: '⚔️', fromYear: 1985, costBase: 30000,
+    id: 'jp_best_of_showdown', market: 'japan', name: '精选正撞（A BEST × Distance 型）', icon: '⚔️', fromYear: 1985, costBase: 60000,
     kinds: ['album'], requiresPhysical: true, compilationOnly: true, maxAgeWeeks: 1, cooldownWeeks: 10,
     summary: '让精选集与对手的年度大片同周正面对撞，把“两强相争”做成全民话题——双方都大卖。',
     effect: '启动即获日本实销 ×1.32（3 周）、销量 boost ×1.22（2 周）、热度 +14，对手同步增强 12%；按本周榜单结算：胜出额外销量 ×1.35/流媒体 ×1.25（3 周）并再次拉动日本 ×1.20/2 周，惜败也按“虽败犹荣·两张大卖”获得巨额长尾。',
@@ -333,7 +333,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 韩国 ---------- */
   {
-    id: 'kr_fansign', market: 'korea', name: '粉丝签售会 + 随机小卡', icon: '🖊️', fromYear: 2010, costBase: 14000,
+    id: 'kr_fansign', market: 'korea', name: '粉丝签售会 + 随机小卡', icon: '🖊️', fromYear: 2010, costBase: 28000,
     kinds: ['album'], requiresPhysical: true,
     summary: '专辑内附签售会抽选券与随机小卡，粉丝为抽中签售/集齐小卡一次买 4–8 本冲 Hanteo 初动。',
     effect: '韩国实销 ×1.48（2 周）、流媒体 ×1.08、粉圈口碑 +3、死忠 +8%、粉丝 +3%。26 周内对同一艺人重复使用：效果降至 ×1.25，公众口碑 -2、粉圈口碑 -2（“囤积销量/剥削粉丝”批评）。',
@@ -341,7 +341,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '必须发行实体专辑；重复压榨同一团体会反噬口碑。',
   },
   {
-    id: 'kr_photocard', market: 'korea', name: '写真集 / 小卡多版本', icon: '🃏', fromYear: 2012, costBase: 15000,
+    id: 'kr_photocard', market: 'korea', name: '写真集 / 小卡多版本', icon: '🃏', fromYear: 2012, costBase: 32000,
     kinds: ['album'], requiresPhysical: true,
     summary: '同一张专辑推出 4 款写真封面/小卡版本 + 店头预售特典（POB），把收藏欲转成首周出货量。',
     effect: '配置 4 个封面版本：Circle 综合榜单位 ×1.21（korea coverVariants）并叠加韩国实销 ×1.22（2 周）、流媒体 ×1.10、粉圈口碑 +1.5。',
@@ -349,7 +349,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '每张专辑只能配置一次；与粉丝签售连续使用可能被视为过度商法。',
   },
   {
-    id: 'kr_music_show', market: 'korea', name: '音乐节目打歌回归', icon: '🎙️', fromYear: 1995, costBase: 9000,
+    id: 'kr_music_show', market: 'korea', name: '音乐节目打歌回归', icon: '🎙️', fromYear: 1995, costBase: 22000,
     kinds: ['single', 'album'], genres: KR_STAGE,
     summary: '连续 2–3 周登上 M Countdown / Music Bank / Music Core / Inkigayo 打歌舞台，冲“一位”与大众认知。',
     effect: '韩国实销 ×1.22（3 周）、流媒体 ×1.15（2 周）、热度 +9、话题 +6、公众口碑 +0.8、粉圈口碑 +1.5；知名度 ≥55 或粉丝 ≥80 万时触发“音乐节目一位”额外涨粉。',
@@ -357,7 +357,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要艺人有一定舞台实力；并非所有流派都适合打歌（已限定）。',
   },
   {
-    id: 'kr_digital_release', market: 'korea', name: '音源榜先行 / Melon 实时榜', icon: '📊', fromYear: 2005, costBase: 8000,
+    id: 'kr_digital_release', market: 'korea', name: '音源榜先行 / Melon 实时榜', icon: '📊', fromYear: 2005, costBase: 25000,
     kinds: ['single'], genres: KR_IDOL,
     summary: '先公开数字音源并主攻 Melon/Genie 实时榜、24 小时收听与 MV 首日播放，用音源口碑反哺专辑与打歌。',
     effect: '韩国流媒体 ×1.40（3 周）、韩国实销 ×1.15（3 周）、全球流媒体 ×1.20（2 周）、热度 +10。',
@@ -365,7 +365,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '仅限单曲；适合流行/K-pop/嘻哈/R&B/EDM。',
   },
   {
-    id: 'kr_kpop_localization', market: 'korea', name: 'K-pop 本地化出海（日文 / 英文版）', icon: '✈️', fromYear: 2008, costBase: 20000,
+    id: 'kr_kpop_localization', market: 'korea', name: 'K-pop 本地化出海（日文 / 英文版）', icon: '✈️', fromYear: 2008, costBase: 70000,
     kinds: ['single', 'album'], genres: KR_IDOL,
     summary: '录制日文版/英文版、拍本地版 MV 并同步登上日本/欧美/澳新流媒体与实体榜，把韩国团做成全球团。',
     effect: '日本实销 ×1.18/流媒体 ×1.15（4 周）、英国/欧洲/澳新实销 ×1.10–1.12、美国销量 boost ×1.08（3 周）；日本/英国/欧洲/澳新欢迎度 +1–2，热度 +8。',
@@ -373,7 +373,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要流派适配（K-pop/流行/嘻哈/R&B/EDM 等）；费用较高但能同时打开多个海外市场。',
   },
   {
-    id: 'kr_awards_stage', market: 'korea', name: '年末颁奖礼压轴舞台（MAMA / MMA / Golden Disc）', icon: '🏆', fromYear: 2008, costBase: 18000,
+    id: 'kr_awards_stage', market: 'korea', name: '年末颁奖礼压轴舞台（MAMA / MMA / Golden Disc）', icon: '🏆', fromYear: 2008, costBase: 45000,
     kinds: ['single', 'album'], cooldownWeeks: 12,
     summary: '为年末颁奖礼准备特别舞台与话题表演，制造年度名场面并带动音源/专辑回温。',
     effect: '韩国实销 ×1.24（3 周）、流媒体 ×1.25（3 周）、热度 +12、话题 +8、公众口碑 +1.5、粉圈口碑 +1.5。',
@@ -383,7 +383,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 美国 ---------- */
   {
-    id: 'us_radio_format', market: 'us', name: '全国电台格式集中投放（合法 plugger）', icon: '📻', fromYear: 1955, costBase: 16000,
+    id: 'us_radio_format', market: 'us', name: '全国电台格式集中投放（合法 plugger）', icon: '📻', fromYear: 1955, costBase: 150000,
     kinds: ['single', 'album'],
     summary: '按流派雇佣独立电台推广人，集中攻入 Top 40 / Country / Urban / Rock / AC 等格式电台——只做合法推广，不碰 payola。',
     effect: '美国电台 momentum +0.24、DJ 主动加播余温 3 周、销量 boost ×1.10（2 周）、热度 +6；显著拉动 Hot 100 电台分。',
@@ -391,7 +391,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '英国/欧洲等不计电台的市场回报有限；这是所有美国发片的基础动作。',
   },
   {
-    id: 'us_vinyl_variants', market: 'us', name: '彩胶多版本 + 独立店/零售独家', icon: '🎨', fromYear: 2012, costBase: 22000,
+    id: 'us_vinyl_variants', market: 'us', name: '彩胶多版本 + 独立店/零售独家', icon: '🎨', fromYear: 2012, costBase: 30000,
     kinds: ['album'], requiresPhysical: true,
     summary: '推出 4 款彩胶/海报/零售独家版本（独立店限定、Target/Walmart 独家、官网签名版），吃彩胶复兴与超级粉丝收藏红利。',
     effect: '销量 boost ×1.24（2 周）、粉圈口碑 +1.5、热度 +8；粉丝为集齐版本复数购买，直接冲 Billboard 200 首周。',
@@ -399,7 +399,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要实体格式；每张专辑只能做一次。2020s 粉丝与媒体开始反感“过度版本”，频繁使用其他打法可能放大争议（本作以口碑小幅下降提示）。',
   },
   {
-    id: 'us_surprise_drop', market: 'us', name: '惊喜空降（Surprise Drop）', icon: '🎁', fromYear: 2013, costBase: 5000,
+    id: 'us_surprise_drop', market: 'us', name: '惊喜空降（Surprise Drop）', icon: '🎁', fromYear: 2013, costBase: 15000,
     kinds: ['album'], pendingOnly: true, minFame: 45,
     summary: '零预热、零先行单曲、零传统宣传，整张专辑在发行日突然上线，用“突发惊喜”换社交网络与流媒体海啸。',
     effect: '销量 boost ×1.32（发行周）、全球流媒体 ×1.48（2 周）、热度 +18、话题 +12、公众口碑 +1、粉圈口碑 +2。启动成本远低于传统预热。',
@@ -407,7 +407,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '必须在正式发行前启动；艺人知名度需 ≥45（太新的人“空降”没人知道）；实体彩胶提前备货不适用于超长备货周期。',
   },
   {
-    id: 'us_tv_debut', market: 'us', name: '电视现场首秀（SNL / 深夜秀 / 颁奖礼）', icon: '📺', fromYear: 1975, costBase: 28000,
+    id: 'us_tv_debut', market: 'us', name: '电视现场首秀（SNL / 深夜秀 / 颁奖礼）', icon: '📺', fromYear: 1975, costBase: 60000,
     kinds: ['single', 'album'], minFame: 38, cooldownWeeks: 8,
     summary: '争取 SNL、今夜秀/扣扣熊、AMA/格莱美/Billboard 颁奖礼的现场首秀，靠电视高光时刻把路人盘转成销量与电台。',
     effect: '热度 +15、电台 momentum +0.14、销量 boost ×1.22（2 周）、流媒体 ×1.25（2 周）、粉丝 +3%、死忠 +3%、公众口碑 +2、粉圈口碑 +1.5。',
@@ -415,7 +415,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要艺人知名度 ≥38；公司级冷却 8 周；艺人状态差时现场可能翻车（本作简化为正向，但成本高昂）。',
   },
   {
-    id: 'us_fan_pack', market: 'us', name: '官方 Fan Pack（周边 + 实体专辑）', icon: '📦', fromYear: 2023, costBase: 9000,
+    id: 'us_fan_pack', market: 'us', name: '官方 Fan Pack（周边 + 实体专辑）', icon: '📦', fromYear: 2023, costBase: 18000,
     kinds: ['album'], requiresPhysical: true,
     summary: '按 Billboard 2023 新规推出最多 2 款“卫衣+LP / T恤+CD”官方组合，单件同时单独售卖——干净合规地放大首周实体。',
     effect: '销量 boost ×1.18（2 周）、粉圈口碑 +2、死忠 +4%、热度 +5。',
@@ -423,7 +423,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '2023 年起可用；需要实体专辑；与 2020 年前的旧捆绑（门票捆绑等）不是同一规则。',
   },
   {
-    id: 'us_sync_plug', market: 'us', name: '电影原声 / 广告 / 游戏同步曝光', icon: '🎬', fromYear: 1960, costBase: 18000,
+    id: 'us_sync_plug', market: 'us', name: '电影原声 / 广告 / 游戏同步曝光', icon: '🎬', fromYear: 1960, costBase: 45000,
     kinds: ['single', 'album'],
     summary: '把主打歌放进大片预告、超级碗广告或 3A 游戏预告，借画面情绪让老歌/新歌二次破圈。',
     effect: '全球流媒体 ×1.34（3 周）、销量 boost ×1.12（3 周）、热度 +10、公众口碑 +1.5。',
@@ -431,7 +431,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '费用较高；需要已上线或即将上线的作品。',
   },
   {
-    id: 'us_country_nashville', market: 'us', name: '纳什维尔体系：乡村电台巡回 + 连锁卖场堆头', icon: '🤠', fromYear: 1960, costBase: 10000,
+    id: 'us_country_nashville', market: 'us', name: '纳什维尔体系：乡村电台巡回 + 连锁卖场堆头', icon: '🤠', fromYear: 1960, costBase: 85000,
     kinds: ['single', 'album'], genres: US_COUNTRY,
     summary: '走纳什维尔传统路线：逐家乡村电台拜访、Grand Ole Opry 式露脸、Walmart/Target 实体堆头与长线巡演。',
     effect: '美国电台 momentum +0.20、DJ 余温 3 周、销量 boost ×1.14（3 周）、死忠 +2%、粉圈口碑 +1、热度 +6。',
@@ -441,7 +441,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 英国 ---------- */
   {
-    id: 'uk_christmas_number_one', market: 'uk', name: '圣诞冠军冲刺（Christmas No.1）', icon: '🎄', fromYear: 1975, costBase: 16000,
+    id: 'uk_christmas_number_one', market: 'uk', name: '圣诞冠军冲刺（Christmas No.1）', icon: '🎄', fromYear: 1975, costBase: 60000,
     kinds: ['single'], cooldownWeeks: 34,
     summary: '提前数周启动圣诞冠军竞猜、博彩赔率、电视圣诞特别节目与实体礼盒，把单曲做成全民节日事件。',
     effect: '英国实销 ×1.50（3 周）、流媒体 ×1.35（3 周）、热度 +16、公众口碑 +2、粉圈口碑 +1.5、粉丝 +3%。',
@@ -449,7 +449,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '仅限每年第 40 周后或节日单曲；公司级冷却 34 周；圣诞季竞争最拥挤，需配合实体/媒体/话题。',
   },
   {
-    id: 'uk_britpop_press', market: 'uk', name: '英伦媒体战（NME / Melody Maker / Radio 1）', icon: '📰', fromYear: 1978, costBase: 10000,
+    id: 'uk_britpop_press', market: 'uk', name: '英伦媒体战（NME / Melody Maker / Radio 1）', icon: '📰', fromYear: 1978, costBase: 25000,
     kinds: ['single', 'album'], genres: GUITAR,
     summary: '用音乐周刊封面、NME/Melody Maker 乐评、BBC Radio 1 首播与报纸造势，把发片变成英伦文化事件。',
     effect: '英国实销 ×1.24（3 周）、流媒体 ×1.16（3 周）、热度 +10、公众口碑 +1.5、粉圈口碑 +1、话题 +6。',
@@ -457,7 +457,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '偏吉他/合成器/独立/流行；媒体战需要作品本身有话题度。',
   },
   {
-    id: 'uk_festival_headline', market: 'uk', name: '格拉斯顿伯里 / 音乐节压轴', icon: '⛺', fromYear: 1970, costBase: 22000,
+    id: 'uk_festival_headline', market: 'uk', name: '格拉斯顿伯里 / 音乐节压轴', icon: '⛺', fromYear: 1970, costBase: 85000,
     kinds: ['single', 'album'], minFame: 35,
     summary: '登上格拉斯顿伯里、雷丁/利兹、怀特岛等大型音乐节压轴或金字塔舞台，电视直播 + 乐评口碑双收。',
     effect: '英国实销 ×1.20（4 周）、流媒体 ×1.25（4 周）、热度 +12、英国欢迎度 +5、粉丝 +2.5%、死忠 +3%、公众口碑 +1.5。',
@@ -465,7 +465,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要艺人知名度 ≥35；费用高但长尾长。',
   },
   {
-    id: 'uk_charity_single', market: 'uk', name: '群星慈善单曲 / 公益合唱', icon: '❤️', fromYear: 1984, costBase: 4000,
+    id: 'uk_charity_single', market: 'uk', name: '群星慈善单曲 / 公益合唱', icon: '❤️', fromYear: 1984, costBase: 25000,
     kinds: ['single'], cooldownWeeks: 26,
     summary: '联合群星录制慈善单曲或公益合唱，收益捐赠，用公益口碑与全民购买冲榜单。',
     effect: '英国实销 ×1.32（3 周）、流媒体 ×1.30（3 周）、热度 +15、公众口碑 +6、粉圈口碑 +3、粉丝 +5%、死忠 +4%。',
@@ -473,7 +473,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '公司级冷却 26 周；成本低但收益也部分捐出（费用已含捐赠）；频繁用会被批“蹭公益”。',
   },
   {
-    id: 'uk_physical_formats', market: 'uk', name: '实体单曲三格式战（CD1 / CD2 / 卡带 / 7 寸）', icon: '💽', fromYear: 1987, toYear: 2008, costBase: 7000,
+    id: 'uk_physical_formats', market: 'uk', name: '实体单曲三格式战（CD1 / CD2 / 卡带 / 7 寸）', icon: '💽', fromYear: 1987, toYear: 2008, costBase: 18000,
     kinds: ['single'], requiresPhysical: true,
     summary: '为单曲制作 3 个合法计榜实体格式（CD1/CD2/卡带或 7 寸彩胶，各带不同 B 面/混音），利用英国单曲榜三格式规则冲首周。',
     effect: '配置 3 个封面版本：英国榜单位 ×1.14（uk coverVariants）并叠加英国实销 ×1.26（2 周）、流媒体 ×1.06、热度 +5。',
@@ -483,7 +483,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 欧洲大陆 ---------- */
   {
-    id: 'eu_eurovision', market: 'europe', name: '欧洲歌唱大赛（Eurovision）', icon: '🎆', fromYear: 1956, costBase: 30000,
+    id: 'eu_eurovision', market: 'europe', name: '欧洲歌唱大赛（Eurovision）', icon: '🎆', fromYear: 1956, costBase: 70000,
     kinds: ['single'], cooldownWeeks: 46,
     summary: '代表欧洲电视网参加年度欧洲歌唱大赛：全欧直播，舞台表现、语言与歌曲记忆点决定名次，冠军可一夜跨市场爆红。',
     effect: '按艺人实力/魅力/舞台/热度/歌曲抓耳度与欧洲口味评分：🏆冠军 欧洲实销 ×1.65/流媒体 ×1.50（5 周）+ 全欧欢迎度大涨；前三 欧洲 ×1.42/流媒体 ×1.32；中游 欧洲 ×1.18；惨败则仅小涨热度，但都算全国露脸。',
@@ -491,7 +491,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '公司级冷却 46 周（一年一次）；结果有随机性，赛前大热门未必夺冠；冠军热度衰减快，需接巡演/专辑。',
   },
   {
-    id: 'eu_local_language', market: 'europe', name: '本地语言版本（德 / 法 / 西 / 意）与本地封面', icon: '🗣️', fromYear: 1960, costBase: 12000,
+    id: 'eu_local_language', market: 'europe', name: '本地语言版本（德 / 法 / 西 / 意）与本地封面', icon: '🗣️', fromYear: 1960, costBase: 22000,
     kinds: ['single', 'album'],
     summary: '为德法意西等主要市场重录本地语言版、换本地封面与曲序，让歌曲进入当地电视/电台/家庭听众。',
     effect: '欧洲实销 ×1.30（4 周）、流媒体 ×1.22（4 周）、欧洲欢迎度 +3、热度 +6、粉圈口碑 +1。',
@@ -499,7 +499,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要一定的制作费；对纯器乐/实验作品效果有限（所有主流流派均可）。',
   },
   {
-    id: 'eu_sanremo', market: 'europe', name: '圣雷莫音乐节 / 意大利电视打歌', icon: '🎻', fromYear: 1955, costBase: 16000,
+    id: 'eu_sanremo', market: 'europe', name: '圣雷莫音乐节 / 意大利电视打歌', icon: '🎻', fromYear: 1955, costBase: 35000,
     kinds: ['single'], genres: ['pop', 'folk', 'latin', 'soul', 'jazz', 'rock', 'country'], cooldownWeeks: 30,
     summary: '登上意大利国民级圣雷莫音乐节（或 RAI 电视打歌），靠现场大乐队与电视黄金档赢得全国观众。',
     effect: '欧洲实销 ×1.30（3 周）、流媒体 ×1.20（3 周）、热度 +13、公众口碑 +2.5、粉圈口碑 +1、粉丝 +2%。',
@@ -507,7 +507,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '公司级冷却 30 周；偏流行/民谣/拉丁/灵魂/爵士/摇滚，硬核说唱/金属不适用。',
   },
   {
-    id: 'eu_festival_circuit', market: 'europe', name: '欧洲夏季音乐节巡演（Roskilde / Reading / Exit…）', icon: '🎪', fromYear: 1970, costBase: 20000,
+    id: 'eu_festival_circuit', market: 'europe', name: '欧洲夏季音乐节巡演（Roskilde / Reading / Exit…）', icon: '🎪', fromYear: 1970, costBase: 45000,
     kinds: ['single', 'album'], minFame: 25,
     summary: '串联欧洲大陆各大夏季音乐节与电视转播，用现场口碑与乐迷社群带动唱片长销。',
     effect: '欧洲实销 ×1.20（5 周）、流媒体 ×1.22（5 周）、热度 +11、欧洲欢迎度 +4、粉丝 +2%、死忠 +2%。',
@@ -517,7 +517,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 拉丁美洲 ---------- */
   {
-    id: 'latam_bilingual_crossover', market: 'latam', name: '西英双语跨界版', icon: '🌎', fromYear: 1999, costBase: 16000,
+    id: 'latam_bilingual_crossover', market: 'latam', name: '西英双语跨界版', icon: '🌎', fromYear: 1999, costBase: 28000,
     kinds: ['single', 'album'], genres: LATAM_CROSS,
     summary: '把主打歌做成西英双语/Spanglish 跨界版，同时进攻拉美、美国 Latin 市场与全球流媒体。',
     effect: '拉美实销 ×1.35（4 周）、流媒体 ×1.30（4 周）、美国销量 boost ×1.14（3 周，带动全球）、拉美欢迎度 +4、热度 +10、公众口碑 +1.5。',
@@ -525,7 +525,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '适合拉丁/雷鬼顿/流行/摇滚/雷鬼/嘻哈/R&B。',
   },
   {
-    id: 'latam_dance_challenge', market: 'latam', name: '短视频舞蹈挑战（TikTok / Reels）', icon: '💃', fromYear: 2016, costBase: 7000,
+    id: 'latam_dance_challenge', market: 'latam', name: '短视频舞蹈挑战（TikTok / Reels）', icon: '💃', fromYear: 2016, costBase: 20000,
     kinds: ['single'], genres: LATAM_DANCE, cooldownWeeks: 4,
     summary: '设计 15 秒舞蹈副歌，联合拉美创作者发起 TikTok/Reels 挑战赛，把视觉动作变成跨语言传播引擎。',
     effect: '全球流媒体 ×1.55（3 周，heatBoost 2）、拉美实销 ×1.28（3 周）、拉美流媒体 ×1.40（3 周）、热度 +16、话题 +12、粉丝 +2.5%。',
@@ -533,7 +533,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '仅限单曲；适合拉丁/雷鬼顿/流行/EDM/陷阱/嘻哈/K-pop/雷鬼；公司级冷却 4 周。',
   },
   {
-    id: 'latam_tv_variety', market: 'latam', name: '拉美电视综艺 / 午间秀打歌', icon: '📺', fromYear: 1970, costBase: 10000,
+    id: 'latam_tv_variety', market: 'latam', name: '拉美电视综艺 / 午间秀打歌', icon: '📺', fromYear: 1970, costBase: 22000,
     kinds: ['single', 'album'],
     summary: '登上 Sábado Gigante / É Tudo Improviso 式全民综艺与午间秀，用家庭观众与本地主持人带动唱片与演唱会。',
     effect: '拉美实销 ×1.28（4 周）、流媒体 ×1.15（4 周）、热度 +10、拉美欢迎度 +4、公众口碑 +1。',
@@ -541,7 +541,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '覆盖广但转化较慢；需要一定舞台/综艺感。',
   },
   {
-    id: 'latam_spanish_network', market: 'latam', name: '西语电视网 + 西语电台联播（Univision / Telemundo 式）', icon: '📡', fromYear: 1980, costBase: 15000,
+    id: 'latam_spanish_network', market: 'latam', name: '西语电视网 + 西语电台联播（Univision / Telemundo 式）', icon: '📡', fromYear: 1980, costBase: 38000,
     kinds: ['single'], genres: LATAM_NETWORK,
     summary: '联合美国西语电视网、拉美电视网与西语电台横向联播，打通美国 Latin 市场与拉美本土，并反哺 Hot 100 电台分。',
     effect: '拉美实销 ×1.22（4 周）、流媒体 ×1.25（4 周）、美国电台 momentum +0.20、DJ 余温 3 周、热度 +8、拉美欢迎度 +3。',
@@ -551,7 +551,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 澳新 ---------- */
   {
-    id: 'anz_triplej', market: 'anz', name: 'Triple J / Unearthed 推荐 + Hottest 100 造势', icon: '📻', fromYear: 1989, costBase: 6000,
+    id: 'anz_triplej', market: 'anz', name: 'Triple J / Unearthed 推荐 + Hottest 100 造势', icon: '📻', fromYear: 1989, costBase: 15000,
     kinds: ['single'], genres: ANZ_ALT,
     summary: '把单曲送进 Triple J 全国青年电台与 Unearthed 新人计划，冲 Hottest 100 年度票选与独立圈口碑。',
     effect: '澳新实销 ×1.28（4 周）、流媒体 ×1.32（4 周）、热度 +9、公众口碑 +1.5、粉圈口碑 +1。',
@@ -559,7 +559,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '适合另类/独立/摇滚/合成器/流行/EDM/车库/朋克。',
   },
   {
-    id: 'anz_pub_tour', market: 'anz', name: '酒馆巡演 + 音乐节（Pub Rock 传统）', icon: '🍺', fromYear: 1970, costBase: 14000,
+    id: 'anz_pub_tour', market: 'anz', name: '酒馆巡演 + 音乐节（Pub Rock 传统）', icon: '🍺', fromYear: 1970, costBase: 18000,
     kinds: ['single', 'album'],
     summary: '走澳洲 Pub Rock 酒馆/剧院巡演与 Big Day Out/Splendour/Laneway 音乐节路线，把现场口碑转成唱片与粉丝。',
     effect: '澳新实销 ×1.22（5 周）、流媒体 ×1.15（5 周）、热度 +10、澳新欢迎度 +5、粉丝 +2.5%、死忠 +2%。',
@@ -567,7 +567,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '长尾 5 周；需要一定现场能力。',
   },
   {
-    id: 'anz_commercial_radio', market: 'anz', name: '商业电台晨间秀 / 电视早间节目', icon: '☀️', fromYear: 1975, costBase: 9000,
+    id: 'anz_commercial_radio', market: 'anz', name: '商业电台晨间秀 / 电视早间节目', icon: '☀️', fromYear: 1975, costBase: 15000,
     kinds: ['single', 'album'],
     summary: '上 Nova/Hit/今日秀/Sunrise 等商业电台晨间秀与电视早间节目，覆盖家庭与通勤大众听众。',
     effect: '澳新实销 ×1.22（3 周）、流媒体 ×1.12（3 周）、热度 +9、澳新欢迎度 +3、公众口碑 +0.8。',
@@ -577,7 +577,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- 全球对撞 ---------- */
   {
-    id: 'global_head_to_head', market: 'global', name: '档期正面对撞（Head-to-Head）', icon: '⚔️', fromYear: 1955, costBase: 22000,
+    id: 'global_head_to_head', market: 'global', name: '档期正面对撞（Head-to-Head）', icon: '⚔️', fromYear: 1955, costBase: 80000,
     kinds: ['single', 'album'], maxAgeWeeks: 1, cooldownWeeks: 4,
     summary: '把作品排到与对手当红新作同一周硬碰硬：提前放话、买下两地广告牌、媒体互呛，把榜单竞争做成全民事件——不管谁赢，两张大卖。',
     effect: '启动即获销量 boost ×1.20（2 周）、六海外市场实销 ×1.15（2 周）、热度 +12、话题 +10，并让对手声势增强 10%。按本周榜单结算：胜出销量 ×1.35/流媒体 ×1.25（3 周）+ 粉丝/口碑大涨；惜败触发“虽败犹荣·两张大卖”销量 ×1.24/流媒体 ×1.18（3 周）；落败也有 ×1.13 长尾。',
@@ -587,7 +587,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
 
   /* ---------- r41 追加：二轮论坛/ATRL 深度调研落地 ---------- */
   {
-    id: 'jp_kohaku', market: 'japan', name: 'NHK 红白歌会出场', icon: '🎍', fromYear: 1953, costBase: 18000,
+    id: 'jp_kohaku', market: 'japan', name: 'NHK 红白歌会出场', icon: '🎍', fromYear: 1953, costBase: 55000,
     kinds: ['single', 'album'], maxAgeWeeks: 8, cooldownWeeks: 36,
     summary: '争取登上 NHK 除夕国民节目《红白歌会》：当年热门歌手/曲目在年末压轴露脸，带动年初唱片与巡演号召力。',
     effect: '日本实销 ×1.35（4 周）、流媒体 ×1.20（4 周）、热度 +14、日本卖气 +8、公众口碑 +2、粉圈口碑 +1.5、粉丝 +2.5%。',
@@ -595,7 +595,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '每年第 34 周后的年末选拔期才能启动；公司冷却 36 周；作品需在年内保持热度（发行 8 周内或待发行）。',
   },
   {
-    id: 'uk_album_depth', market: 'uk', name: '专辑深度战：多首曲目同步打单', icon: '📀', fromYear: 1970, costBase: 12000,
+    id: 'uk_album_depth', market: 'uk', name: '专辑深度战：多首曲目同步打单', icon: '📀', fromYear: 1970, costBase: 45000,
     kinds: ['album'], maxAgeWeeks: 12,
     summary: '针对英国专辑榜把流媒体最高的前 2 首歌“中立化”的规则：不靠一首超级热单硬扛整张专辑，而是让 3 首以上曲目同时进电台/流媒体/单曲榜，用专辑整体深度取胜。',
     effect: '英国实销 ×1.28（4 周）、流媒体 ×1.18（4 周）、专辑销量 boost ×1.08（2 周）、热度 +8、粉圈口碑 +1。',
@@ -603,7 +603,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '仅限发行 12 周内的非精选/非特别版专辑，且同一企划此前已有至少 2 首已上线单曲（连同本作形成 3 首以上曲目深度）。',
   },
   {
-    id: 'us_festival_headline', market: 'us', name: '美国音乐节压轴（Coachella / Lollapalooza / Bonnaroo）', icon: '🎡', fromYear: 1999, costBase: 22000,
+    id: 'us_festival_headline', market: 'us', name: '美国音乐节压轴（Coachella / Lollapalooza / Bonnaroo）', icon: '🎡', fromYear: 1999, costBase: 160000,
     kinds: ['single', 'album'], minFame: 35, maxAgeWeeks: 4, cooldownWeeks: 10,
     summary: '登上 Coachella、Lollapalooza、Bonnaroo 等美国大型音乐节压轴/主舞台，靠现场直播、乐评口碑与社媒切片把新作推成文化事件。',
     effect: '全球流媒体 ×1.28（3 周）、销量 boost ×1.15（3 周）、热度 +14、话题 +10、粉丝 +3%、死忠 +2%。',
@@ -611,7 +611,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要艺人知名度 ≥35；公司冷却 10 周；发行 4 周内或待发行。',
   },
   {
-    id: 'us_d2c_exclusive', market: 'us', name: '官网 D2C 独家预售（签名 / 限量编号 / 官网直营）', icon: '🛒', fromYear: 2004, costBase: 9000,
+    id: 'us_d2c_exclusive', market: 'us', name: '官网 D2C 独家预售（签名 / 限量编号 / 官网直营）', icon: '🛒', fromYear: 2004, costBase: 20000,
     kinds: ['album'], requiresPhysical: true, maxAgeWeeks: 4, cooldownWeeks: 6,
     summary: '在官网直营店推出签名版、限量编号版与官网独家预售，吃死忠粉溢价；2025 年后按 Billboard 新规操作（D2C 数字专辑须兑换且最低 $7.99、限 4 个 D2C 独家数字版、首周中途不得加推）。',
     effect: '开启官网直营 webStore、签名版 signedEdition 与限量编号 limitedEdition 三项配置：销量 boost ×1.20（2 周）、粉圈口碑 +2、死忠 +5%、热度 +6。',
@@ -619,7 +619,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '需要带实体格式的专辑；若三项 D2C 配置都已开启则无需重复使用；公司冷却 6 周。',
   },
   {
-    id: 'latam_portuguese_version', market: 'latam', name: '巴西葡语版（葡萄牙语重录 / 本地封面）', icon: '🇧🇷', fromYear: 1970, costBase: 11000,
+    id: 'latam_portuguese_version', market: 'latam', name: '巴西葡语版（葡萄牙语重录 / 本地封面）', icon: '🇧🇷', fromYear: 1970, costBase: 22000,
     kinds: ['single', 'album'], maxAgeWeeks: 4,
     genres: ['latin', 'reggaeton', 'pop', 'rock', 'folk', 'reggae', 'soul', 'funk', 'disco', 'edm', 'hiphop', 'rnb'],
     summary: '拉美不是单一市场：巴西讲葡萄牙语且占拉美人口/流媒体大盘极大。为巴西重录葡语版、换本地封面并主攻巴西电台/流媒体/电视。',
@@ -628,7 +628,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '适合拉丁/雷鬼顿/流行/摇滚/民谣/雷鬼/R&B 等；发行 4 周内或待发行。',
   },
   {
-    id: 'global_album_cut', market: 'global', name: '专辑后追加单曲 / 粉丝呼声曲', icon: '🎯', fromYear: 1960, costBase: 9000,
+    id: 'global_album_cut', market: 'global', name: '专辑后追加单曲 / 粉丝呼声曲', icon: '🎯', fromYear: 1960, costBase: 25000,
     kinds: ['album'], maxAgeWeeks: 26, cooldownWeeks: 2, repeatable: true, maxUses: 3,
     summary: '专辑发行后根据市场与歌迷反馈，从尚未打单的曲目里挑出 hook+质量最高的一首追加发行单曲：可接棒表现不佳的主打（Havana 式临阵换主打），也可延续专辑生命周期（宇多田《First Love》发片后应歌迷呼声补发同名曲）。',
     effect: '立即从该专辑未打单曲目中选出最优曲目，生成一张待发行单曲：新单曲热度 +20、销量 boost ×1.12（2 周）、流媒体 ×1.30（2 周）；专辑热度 +8、销量 boost ×1.10（3 周）。',
@@ -636,7 +636,7 @@ export const MARKET_PLAYS: MarketPlayDef[] = [
     caution: '目标为正式发行 26 周内的非精选/非特别版专辑，且企划里仍有未作为单曲发行过的曲目；公司冷却 2 周。',
   },
   {
-    id: 'global_rsd_vinyl', market: 'global', name: 'Record Store Day 独立店彩胶限定', icon: '💽', fromYear: 2008, costBase: 8000,
+    id: 'global_rsd_vinyl', market: 'global', name: 'Record Store Day 独立店彩胶限定', icon: '💽', fromYear: 2008, costBase: 20000,
     kinds: ['single', 'album'], requiresPhysical: true, maxAgeWeeks: 4, cooldownWeeks: 4,
     summary: '为 Record Store Day 制作独立唱片店限定的彩胶/7 寸单曲（编号、独立店独家 B 面或特殊包装），把实体收藏文化与独立店客流变成首周销量。',
     effect: '销量 boost ×1.12（2 周）、英国/欧洲/澳新实销 ×1.12（2 周）、粉圈口碑 +1.5、热度 +6。',

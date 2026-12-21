@@ -95,7 +95,7 @@ export function StudioPage() {
   const shelfProject = shelfId ? s.projects.find((p) => p.id === shelfId) : null;
 
   const needsRelease = (p: Project) => p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId);
-  const masterCost = (p: Project) => Math.round(p.weeklyCost * 0.9 + 2000 * scale);
+  const masterCost = (p: Project) => Math.round(p.weeklyCost * 0.9 + 4500 * scale);
   const doCancelProject = (p: Project) => {
     const info = projectCancelInfo(s, p);
     if (!info.ok) { toast(info.error ?? '企划不能取消', 'bad'); return; }

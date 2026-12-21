@@ -129,11 +129,11 @@ export interface OfficeDef {
 }
 
 export const OFFICES: OfficeDef[] = [
-  { name: '车库工作室', desc: '几张折叠桌、一台咖啡机和一箱旧唱片。梦想开始的地方。', rosterCap: 3, staffSlots: 1, upgradeCostBase: 0, rentBase: 900 },
-  { name: '小型办公室', desc: '有了独立会议室和像样的录音监听，可以再签几个人。', rosterCap: 4, staffSlots: 3, upgradeCostBase: 85000, rentBase: 2200 },
-  { name: '高层写字楼', desc: '落地窗、前台与专属电梯，客户开始主动找上门。', rosterCap: 6, staffSlots: 5, upgradeCostBase: 300000, rentBase: 5200 },
-  { name: '唱片大厦', desc: '整栋大楼都是你的招牌，旗下厂牌与部门各占一层。', rosterCap: 8, staffSlots: 7, upgradeCostBase: 850000, rentBase: 11000 },
-  { name: '娱乐帝国', desc: '横跨唱片、经纪与媒体的娱乐巨舰，你已是行业规则的制定者。', rosterCap: 12, staffSlots: 10, upgradeCostBase: 2400000, rentBase: 20000 },
+  { name: '车库工作室', desc: '几张折叠桌、一台咖啡机和一箱旧唱片。梦想开始的地方。', rosterCap: 3, staffSlots: 1, upgradeCostBase: 0, rentBase: 700 },
+  { name: '小型办公室', desc: '有了独立会议室和像样的录音监听，可以再签几个人。', rosterCap: 4, staffSlots: 3, upgradeCostBase: 150000, rentBase: 3500 },
+  { name: '高层写字楼', desc: '落地窗、前台与专属电梯，客户开始主动找上门。', rosterCap: 6, staffSlots: 5, upgradeCostBase: 550000, rentBase: 9500 },
+  { name: '唱片大厦', desc: '整栋大楼都是你的招牌，旗下厂牌与部门各占一层。', rosterCap: 8, staffSlots: 7, upgradeCostBase: 1800000, rentBase: 22000 },
+  { name: '娱乐帝国', desc: '横跨唱片、经纪与媒体的娱乐巨舰，你已是行业规则的制定者。', rosterCap: 12, staffSlots: 10, upgradeCostBase: 6000000, rentBase: 48000 },
 ];
 
 /* ------------------------------- 员工角色 ------------------------------- */
@@ -250,14 +250,14 @@ export interface ReinventionArchetypeDef {
 }
 
 export const REINVENTION_ARCHETYPES: ReinventionArchetypeDef[] = [
-  { id: 'mature_rnb', name: '甜心蜕变 · 成熟 R&B', emoji: '💋', targetGenre: 'rnb', costBase: 20000, weeks: 4, reference: '参考：布兰妮《I\'m a Slave 4 U》从少女偶像转向成熟流行/R&B；麦粒《Bangerz》撕掉迪士尼标签。', desc: '从青春/偶像形象转向更成熟、性感的 R&B 与流行，造型与曲风全面升级。', fanRisk: '部分老粉与家长群可能一时难以接受，初期死忠与路人盘会小幅流失。' },
-  { id: 'vocal_diva', name: '实力唱将', emoji: '🎙️', targetGenre: 'soul', costBase: 18000, weeks: 5, reference: '参考：克里斯蒂娜·阿奎莱拉《Stripped》式实力派转身。', desc: '从偶像/流行转向灵魂乐与实力唱功路线，用现场与作品说话。', fanRisk: '转型较温和，粉丝流失少，但需要舞台与唱功撑得住。' },
-  { id: 'rock_rebel', name: '摇滚叛逆', emoji: '🎸', targetGenre: 'rock', costBase: 16000, weeks: 3, reference: '参考：麦粒《Plastic Hearts》摇滚化；无数流行偶像的“叛逆期”。', desc: '甩掉甜美包装，换上皮夹克与电吉他，转向摇滚。', fanRisk: '死忠可能分裂，但容易赢得乐评人与摇滚电台的好感。' },
-  { id: 'pop_crossover', name: '主流流行化', emoji: '🌟', targetGenre: 'pop', costBase: 20000, weeks: 3, reference: '参考：乡村歌手转向流行、无数独立乐队的主流化。', desc: '把原有的摇滚/民谣/乡村底色装进更抓耳的流行制作里，冲击 Top 40 与流媒体。', fanRisk: '老乐迷可能指责“商业化了”，但大众市场会明显变宽。' },
-  { id: 'art_experimental', name: '艺术实验转身', emoji: '🔮', targetGenre: 'synthpop', costBase: 22000, weeks: 5, reference: '参考：麦当娜《Ray of Light》；电台司令《Kid A》式电子/合成器转向。', desc: '转向合成器流行与实验电子，追求乐评口碑与概念完整性。', fanRisk: '大众可能一时跟不上，死忠中的保守派会流失。' },
-  { id: 'country_cross', name: '乡村跨界', emoji: '🤠', targetGenre: 'country', costBase: 15000, weeks: 4, reference: '参考：多位流行歌手的纳什维尔转身；乡村电台的庞大基本盘。', desc: '转向乡村与民谣叙事，吃下忠诚的乡村听众与实体长销。', fanRisk: '原粉丝群可能觉得突兀，但换来的是乡村电台与稳定的实体盘。' },
-  { id: 'hiphop_switch', name: '嘻哈态度', emoji: '🎤', targetGenre: 'hiphop', costBase: 18000, weeks: 3, reference: '参考：流行/R&B 歌手全面拥抱说唱与 Trap 制作。', desc: '转向嘻哈与说唱，拥抱流媒体与短视频时代的最大流派。', fanRisk: '若本人缺乏说唱实力或街头气质，容易被质疑“硬蹭”。' },
-  { id: 'dance_queen', name: '舞曲天后', emoji: '🪩', targetGenre: 'disco', costBase: 21000, weeks: 4, reference: '参考：凯莉·米洛、杜阿·利帕式迪斯科复兴；舞池与 TikTok 的双重红利。', desc: '转向迪斯科/舞曲，用华丽舞美与洗脑节拍统治舞池与短视频。', fanRisk: '容易被说“没有灵魂的舞曲”，但路人盘与话题度会大涨。' },
+  { id: 'mature_rnb', name: '甜心蜕变 · 成熟 R&B', emoji: '💋', targetGenre: 'rnb', costBase: 140000, weeks: 4, reference: '参考：布兰妮《I\'m a Slave 4 U》从少女偶像转向成熟流行/R&B；麦粒《Bangerz》撕掉迪士尼标签。', desc: '从青春/偶像形象转向更成熟、性感的 R&B 与流行，造型与曲风全面升级。', fanRisk: '部分老粉与家长群可能一时难以接受，初期死忠与路人盘会小幅流失。' },
+  { id: 'vocal_diva', name: '实力唱将', emoji: '🎙️', targetGenre: 'soul', costBase: 125000, weeks: 5, reference: '参考：克里斯蒂娜·阿奎莱拉《Stripped》式实力派转身。', desc: '从偶像/流行转向灵魂乐与实力唱功路线，用现场与作品说话。', fanRisk: '转型较温和，粉丝流失少，但需要舞台与唱功撑得住。' },
+  { id: 'rock_rebel', name: '摇滚叛逆', emoji: '🎸', targetGenre: 'rock', costBase: 110000, weeks: 3, reference: '参考：麦粒《Plastic Hearts》摇滚化；无数流行偶像的“叛逆期”。', desc: '甩掉甜美包装，换上皮夹克与电吉他，转向摇滚。', fanRisk: '死忠可能分裂，但容易赢得乐评人与摇滚电台的好感。' },
+  { id: 'pop_crossover', name: '主流流行化', emoji: '🌟', targetGenre: 'pop', costBase: 140000, weeks: 3, reference: '参考：乡村歌手转向流行、无数独立乐队的主流化。', desc: '把原有的摇滚/民谣/乡村底色装进更抓耳的流行制作里，冲击 Top 40 与流媒体。', fanRisk: '老乐迷可能指责“商业化了”，但大众市场会明显变宽。' },
+  { id: 'art_experimental', name: '艺术实验转身', emoji: '🔮', targetGenre: 'synthpop', costBase: 150000, weeks: 5, reference: '参考：麦当娜《Ray of Light》；电台司令《Kid A》式电子/合成器转向。', desc: '转向合成器流行与实验电子，追求乐评口碑与概念完整性。', fanRisk: '大众可能一时跟不上，死忠中的保守派会流失。' },
+  { id: 'country_cross', name: '乡村跨界', emoji: '🤠', targetGenre: 'country', costBase: 105000, weeks: 4, reference: '参考：多位流行歌手的纳什维尔转身；乡村电台的庞大基本盘。', desc: '转向乡村与民谣叙事，吃下忠诚的乡村听众与实体长销。', fanRisk: '原粉丝群可能觉得突兀，但换来的是乡村电台与稳定的实体盘。' },
+  { id: 'hiphop_switch', name: '嘻哈态度', emoji: '🎤', targetGenre: 'hiphop', costBase: 125000, weeks: 3, reference: '参考：流行/R&B 歌手全面拥抱说唱与 Trap 制作。', desc: '转向嘻哈与说唱，拥抱流媒体与短视频时代的最大流派。', fanRisk: '若本人缺乏说唱实力或街头气质，容易被质疑“硬蹭”。' },
+  { id: 'dance_queen', name: '舞曲天后', emoji: '🪩', targetGenre: 'disco', costBase: 145000, weeks: 4, reference: '参考：凯莉·米洛、杜阿·利帕式迪斯科复兴；舞池与 TikTok 的双重红利。', desc: '转向迪斯科/舞曲，用华丽舞美与洗脑节拍统治舞池与短视频。', fanRisk: '容易被说“没有灵魂的舞曲”，但路人盘与话题度会大涨。' },
 ];
 
 export const DIFFICULTY_DEFS = {

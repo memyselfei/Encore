@@ -124,16 +124,16 @@ export function albumWaiverPrice(s: GameState, a: Artist): number {
   const scale = dollarScale(s.date.year);
   const info = albumCommitmentOf(a, s.date.absWeek);
   if (info.left <= 0) return 0;
-  const perAlbum = (2500 + a.fame * a.fame * 16 + (a.diehardFans ?? 0) * 0.05 + (a.fans ?? 0) * 0.006) * scale;
+  const perAlbum = (10000 + a.fame * a.fame * 55 + (a.diehardFans ?? 0) * 0.3 + (a.fans ?? 0) * 0.035) * scale;
   const typeMult = a.contract.type === 'full360' ? 1.2 : a.contract.type === 'recording' ? 1.0 : 0.6;
   const termPart = Math.max(0, info.termLeftWeeks) / 52 * perAlbum * 0.45;
-  return Math.max(2500 * scale, Math.round((perAlbum * info.left * typeMult + termPart) / 1000) * 1000);
+  return Math.max(10000 * scale, Math.round((perAlbum * info.left * typeMult + termPart) / 1000) * 1000);
 }
 
 /** 谈判追加 1 张专辑承诺的费用（专辑已交齐、年限未到时的续录谈判） */
 export function extraAlbumNegotiationCost(s: GameState, a: Artist): number {
   const scale = dollarScale(s.date.year);
-  const base = (1200 + a.fame * 60 + (a.diehardFans ?? 0) * 0.02) * scale;
+  const base = (4000 + a.fame * 320 + (a.diehardFans ?? 0) * 0.12 + (a.fans ?? 0) * 0.012) * scale;
   const moodMult = a.loyalty >= 70 ? 0.85 : a.loyalty < 45 ? 1.35 : 1;
-  return Math.max(1000 * scale, Math.round(base * moodMult / 500) * 500);
+  return Math.max(4000 * scale, Math.round(base * moodMult / 500) * 500);
 }

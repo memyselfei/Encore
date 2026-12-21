@@ -19,7 +19,7 @@ export function createUnit(d: GameState, input: { name?: string; memberIds: stri
   if (members.length !== ids.length) return { ok: false, error: '成员中有艺人已不在公司' };
   const busy = ids.find((id) => activeUnitOf(d, id));
   if (busy) return { ok: false, error: `${d.artists.find((a) => a.id === busy)?.name ?? '某位成员'} 已在活动的限定组合中，先等组合解散或到期。` };
-  const cost = Math.round(6000 * dollarScale(d.date.year) / 100) * 100;
+  const cost = Math.round(20000 * dollarScale(d.date.year) / 100) * 100;
   if (d.label.cash < cost) return { ok: false, error: `现金不足：组建与宣传限定组合需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   const weeks = clamp(Math.round(input.weeks ?? 26), 8, 52);
@@ -61,7 +61,7 @@ export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleIn
   }
   const lead = members[0];
   const year = d.date.year;
-  const cost = Math.round(8500 * dollarScale(year) / 100) * 100;
+  const cost = Math.round(30000 * dollarScale(year) / 100) * 100;
   if (d.label.cash < cost) return { ok: false, error: `现金不足：录制与制作限定单曲需要 $${cost.toLocaleString()}` };
   d.label.cash -= cost; d.label.totalCosts += cost;
   const genre = lead.genre;

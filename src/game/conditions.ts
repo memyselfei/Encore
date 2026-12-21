@@ -168,10 +168,10 @@ export interface TreatmentDef {
 }
 
 export const TREATMENTS: TreatmentDef[] = [
-  { id: 'rehab', name: '康复中心戒断疗程', icon: '🏥', target: ['addiction', 'alcohol', 'depression'], kind: 'rehab', weeks: 6, upfrontCostBase: 18000, weeklyCostBase: 4500, desc: '停工 6 周进入专业康复中心：戒断、心理治疗与健康重建。出营后状态大幅恢复，并获得「重获新生」正面状态。' },
-  { id: 'therapy', name: '心理咨询疗程', icon: '🛋️', target: ['depression', 'anxiety', 'insomnia', 'burnout'], kind: 'therapy', weeks: 4, upfrontCostBase: 4500, weeklyCostBase: 1200, desc: '停工 4 周接受定期心理咨询与作息调整，逐步走出抑郁、焦虑与失眠。' },
-  { id: 'surgery', name: '声带手术 + 禁声休养', icon: '🩺', target: ['vocal_damage'], kind: 'surgery', weeks: 5, upfrontCostBase: 14000, weeklyCostBase: 1500, desc: '停工 5 周手术并严格禁声休养，根治声带受损。' },
-  { id: 'vacation', name: '长假疗养', icon: '🏝️', target: ['burnout', 'insomnia', 'anxiety', 'writer_block', 'depression'], kind: 'vacation', weeks: 3, upfrontCostBase: 5000, weeklyCostBase: 800, desc: '停工 3 周彻底离开工作去度假采风：大幅恢复体力、缓解压力与灵感枯竭（重度抑郁/成瘾仅靠度假无效）。' },
+  { id: 'rehab', name: '康复中心戒断疗程', icon: '🏥', target: ['addiction', 'alcohol', 'depression'], kind: 'rehab', weeks: 6, upfrontCostBase: 65000, weeklyCostBase: 6000, desc: '停工 6 周进入专业康复中心：戒断、心理治疗与健康重建。出营后状态大幅恢复，并获得「重获新生」正面状态。' },
+  { id: 'therapy', name: '心理咨询疗程', icon: '🛋️', target: ['depression', 'anxiety', 'insomnia', 'burnout'], kind: 'therapy', weeks: 4, upfrontCostBase: 6000, weeklyCostBase: 1000, desc: '停工 4 周接受定期心理咨询与作息调整，逐步走出抑郁、焦虑与失眠。' },
+  { id: 'surgery', name: '声带手术 + 禁声休养', icon: '🩺', target: ['vocal_damage'], kind: 'surgery', weeks: 5, upfrontCostBase: 35000, weeklyCostBase: 2000, desc: '停工 5 周手术并严格禁声休养，根治声带受损。' },
+  { id: 'vacation', name: '长假疗养', icon: '🏝️', target: ['burnout', 'insomnia', 'anxiety', 'writer_block', 'depression'], kind: 'vacation', weeks: 3, upfrontCostBase: 8000, weeklyCostBase: 1000, desc: '停工 3 周彻底离开工作去度假采风：大幅恢复体力、缓解压力与灵感枯竭（重度抑郁/成瘾仅靠度假无效）。' },
 ];
 
 export const TREATMENT_MAP: Record<string, TreatmentDef> = Object.fromEntries(TREATMENTS.map((t) => [t.id, t]));

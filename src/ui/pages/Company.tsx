@@ -319,7 +319,7 @@ function StaffTab() {
               <option value="">人才市场：不限岗位</option>
               {ROLES.map((r) => <option key={r.id} value={r.id}>重点寻找：{r.title}（{r.id === 'head' ? '创立子厂牌需要' : r.id === 'manager' ? '带更多艺人需要' : ''}）</option>)}
             </select>
-            <button className="btn small primary" onClick={() => reportResult(perform((d) => refreshStaffCandidatesAction(d, focus || undefined)))}>🔄 刷新人才市场（${Math.round(400 * dollarScale(year)).toLocaleString()}）</button>
+            <button className="btn small primary" onClick={() => reportResult(perform((d) => refreshStaffCandidatesAction(d, focus || undefined)))}>🔄 刷新人才市场（${Math.round(1500 * dollarScale(year)).toLocaleString()}）</button>
           </div>
         </div>
         <div className="grid g4" style={{ gap: 9, marginTop: 10 }}>
@@ -609,7 +609,7 @@ function AutoTab() {
             <div className="card-title">💵 宣传预算与默认参数</div>
             <div className="field">
               <label>每周宣传预算上限：<b>{fmtMoney(budget, false)}</b>（当前价格水平；实际按年代购买力折算）</label>
-              <input type="range" min={Math.round(3000 * scale / 100) * 100} max={Math.round(200000 * scale / 100) * 100} step={Math.round(500 * scale / 100) * 100} value={budget} onChange={(e) => perform((d) => setPromoBudget(d, Number(e.target.value)))} />
+              <input type="range" min={Math.round(15000 * scale / 100) * 100} max={Math.round(1500000 * scale / 100) * 100} step={Math.round(2500 * scale / 100) * 100} value={Math.max(Math.round(15000 * scale / 100) * 100, Math.min(Math.round(1500000 * scale / 100) * 100, budget))} onChange={(e) => perform((d) => setPromoBudget(d, Number(e.target.value)))} />
               <div className="row wrap" style={{ gap: 5 }}>
                 {[0.5, 0.75, 1, 1.5, 2, 3, 4].map((mult) => {
                   const v = budgetCap(mult, s);
@@ -628,17 +628,17 @@ function AutoTab() {
             </div>
             <div className="hr-dashed" />
             <div className="field">
-              <label>规划经理人 · 每张自动企划预算上限：<b>{fmtMoney(a.autoProduceBudget ?? Math.round(60000 * scale), false)}</b></label>
-              <input type="range" min={Math.round(8000 * scale)} max={Math.round(800000 * scale)} step={Math.round(2000 * scale)} value={Math.max(Math.round(8000 * scale), Math.min(Math.round(800000 * scale), a.autoProduceBudget ?? Math.round(60000 * scale)))} onChange={(e) => perform((d) => setAutoProduceBudget(d, Number(e.target.value)))} />
+              <label>规划经理人 · 每张自动企划预算上限：<b>{fmtMoney(a.autoProduceBudget ?? Math.round(150000 * scale), false)}</b></label>
+              <input type="range" min={Math.round(20000 * scale)} max={Math.round(1500000 * scale)} step={Math.round(5000 * scale)} value={Math.max(Math.round(20000 * scale), Math.min(Math.round(1500000 * scale), a.autoProduceBudget ?? Math.round(150000 * scale)))} onChange={(e) => perform((d) => setAutoProduceBudget(d, Number(e.target.value)))} />
               <div className="row wrap" style={{ gap: 5 }}>
-                {[['省着来', 20000], ['常规', 60000], ['精品', 150000], ['大手笔', 400000]].map(([lab, base]) => <button key={lab as string} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} onClick={() => perform((d) => setAutoProduceBudget(d, Math.round((base as number) * dollarScale(s.date.year) / 1000) * 1000))}>{lab}（{fmtMoney(Math.round((base as number) * dollarScale(s.date.year)))}）</button>)}
+                {[['省着来', 60000], ['常规', 150000], ['精品', 400000], ['大手笔', 900000]].map(([lab, base]) => <button key={lab as string} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} onClick={() => perform((d) => setAutoProduceBudget(d, Math.round((base as number) * dollarScale(s.date.year) / 1000) * 1000))}>{lab}（{fmtMoney(Math.round((base as number) * dollarScale(s.date.year)))}）</button>)}
               </div>
-              <div className="tiny muted">游戏里所有花费都是公司的钱，没有“个人预算”这一说；但既然把规划交给经理人（制作主管/托管），就给 TA 一笔每张企划预算：TA 会在预算内精打细算挑制作人、录音棚与方案，花超预算就不立项。预算太低可能只够做单曲或干脆按兵不动，预算高才能做精品专辑/大制作。默认按当前年代价格约 {fmtMoney(Math.round(60000 * scale))}。</div>
+              <div className="tiny muted">游戏里所有花费都是公司的钱，没有“个人预算”这一说；但既然把规划交给经理人（制作主管/托管），就给 TA 一笔每张企划预算：TA 会在预算内精打细算挑制作人、录音棚与方案，花超预算就不立项。预算太低可能只够做单曲或干脆按兵不动，预算高才能做精品专辑/大制作。默认按当前年代价格约 {fmtMoney(Math.round(150000 * scale))}。</div>
             </div>
             <div className="hr-dashed" />
             <div className="field">
               <label>商务经纪自动接单最低周报酬门槛：<b>{fmtMoney(a.bookingMinWeeklyFee, false)}</b></label>
-              <input type="range" min={Math.round(500 * scale)} max={Math.round(30000 * scale)} step={Math.round(200 * scale)} value={a.bookingMinWeeklyFee} onChange={(e) => set({ bookingMinWeeklyFee: Number(e.target.value) } as any)} />
+              <input type="range" min={Math.round(2000 * scale)} max={Math.round(150000 * scale)} step={Math.round(500 * scale)} value={Math.max(Math.round(2000 * scale), Math.min(Math.round(150000 * scale), a.bookingMinWeeklyFee))} onChange={(e) => set({ bookingMinWeeklyFee: Number(e.target.value) } as any)} />
               <div className="tiny muted">低于该周报酬的商务通告会自动谢绝；唱片约/发行授权约艺人的通告本就不受理。</div>
             </div>
           </div>
@@ -665,7 +665,7 @@ function AutoTab() {
 function budgetCap(mult: number, s: any): number {
   // r40 修复：此前用 initialCash × 极小系数并 Math.max(2000)，所有档位都塌缩成 $2,000；现按当年价格水平以 $15,000 为基准乘以倍数
   const curScale = dollarScale(s.date.year);
-  return Math.max(1000, Math.round(15000 * curScale * mult / 500) * 500);
+  return Math.max(1500, Math.round(40000 * curScale * mult / 500) * 500);
 }
 
 
@@ -711,7 +711,7 @@ function AcquisitionTab() {
               </div>
               {t.artists.length > 0 && <div className="tiny muted" style={{ marginTop: 5 }}>继承艺人合约：{t.artists.join('、')}</div>}
               <div className="row wrap" style={{ gap: 6, marginTop: 8, alignItems: 'center' }}>
-                <button className="btn small" disabled={!!dd || s.label.cash < Math.round(6000 * dollarScale(s.date.year))} title={dd ? '该目标已完成尽职调查' : s.label.cash < Math.round(6000 * dollarScale(s.date.year)) ? `现金不足：需 ${fmtMoney(Math.round(6000 * dollarScale(s.date.year)), false)}` : '付费调查隐藏负债/诉讼，并把交易价压低 5%'} onClick={() => { const fee = Math.round(6000 * dollarScale(s.date.year)); if (!dd && s.label.cash >= fee && confirm(`对「${t.name}」做尽职调查（${fmtMoney(fee, false)}）？`)) reportResult(perform((d) => dueDiligenceAction(d, t.id))); }}>{dd ? (dd.hiddenDebt > 0 ? `🔎 尽调：隐藏负债 ${fmtMoney(dd.hiddenDebt)}` : '🔎 尽调：财务干净 · 已压价 5%') : `🔎 尽职调查（${fmtMoney(Math.round(6000 * dollarScale(s.date.year)))}）`}</button>
+                <button className="btn small" disabled={!!dd || s.label.cash < Math.round(75000 * dollarScale(s.date.year))} title={dd ? '该目标已完成尽职调查' : s.label.cash < Math.round(75000 * dollarScale(s.date.year)) ? `现金不足：需 ${fmtMoney(Math.round(75000 * dollarScale(s.date.year)), false)}` : '付费调查隐藏负债/诉讼，并把交易价压低 5%'} onClick={() => { const fee = Math.round(75000 * dollarScale(s.date.year)); if (!dd && s.label.cash >= fee && confirm(`对「${t.name}」做尽职调查（${fmtMoney(fee, false)}）？`)) reportResult(perform((d) => dueDiligenceAction(d, t.id))); }}>{dd ? (dd.hiddenDebt > 0 ? `🔎 尽调：隐藏负债 ${fmtMoney(dd.hiddenDebt)}` : '🔎 尽调：财务干净 · 已压价 5%') : `🔎 尽职调查（${fmtMoney(Math.round(75000 * dollarScale(s.date.year)))}）`}</button>
                 <button className="btn small primary" disabled={!can} onClick={() => { if (confirm(`确认以 ${fmtMoney(total)} 收购「${t.name}」？将整包继承其曲库版权、电台/友好电台、艺人合约与团队。`)) { const r = perform((d) => acquireTargetAction(d, t.id)); reportResult(r); } }}>{can ? `收购（合计 ${fmtMoney(total)}）` : `现金不足（需 ${fmtMoney(total)}）`}</button>
                 <span className="tiny muted">投资额不回冲当期成本；回本周期约 {t.catalogIncome + (t.radio?.weeklyAdIncome ?? 0) > 0 ? Math.round(total / ((t.catalogIncome + (t.radio?.weeklyAdIncome ?? 0)) || 1)) + ' 周' : '—'}</span>
               </div>

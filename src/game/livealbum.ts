@@ -26,7 +26,7 @@ export function liveAlbumEligible(s: GameState, tour: Tour): { ok: boolean; reas
 export function liveAlbumCost(s: GameState, tour: Tour): number {
   const year = s.date.year;
   const prod = clamp(tour.productionLevel ?? 5, 1, 10);
-  return Math.round((6500 + prod * 450) * dollarScale(year) / 100) * 100;
+  return Math.round((25000 + prod * 1800) * dollarScale(year) / 100) * 100;
 }
 
 /** 从巡演录制场制作一张已完成的现场专辑企划（随后可正常筹备发行 / 加入日本连发） */

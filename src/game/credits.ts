@@ -85,7 +85,7 @@ export function ensureSongwriters(s: GameState, rng?: Rng): Songwriter[] {
 
 export function buyoutFeeFor(s: GameState, type: Project['type']): number {
   const scale = dollarScale(s.date.year);
-  return Math.round((type === 'single' ? 7000 : type === 'ep' ? 11000 : 16000) * scale);
+  return Math.round((type === 'single' ? 25000 : type === 'ep' ? 40000 : 70000) * scale);
 }
 
 /** 词曲买断费：按作者身份/水平/曲风匹配与项目类型计算 */
@@ -282,7 +282,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
         internal.energy = clamp(internal.energy - 6, 0, 100);
         internal.stress = clamp(internal.stress + 2, 0, 100);
         internal.history.producedCount = (internal.history.producedCount ?? 0) + 1;
-        const labor = Math.round(1800 * scale);
+        const labor = Math.round(4000 * scale);
         d.label.cash -= labor; d.label.totalCosts += labor; project.totalCost += labor; project.weeklyCost = Math.round(project.weeklyCost * 0.93);
         msg.push(`制作人改由公司艺人 ${internal.name} 操刀：返还外包预付 $${refund.toLocaleString()}，支付内部劳务 $${labor.toLocaleString()}，版税 ${next.producerPoints} 点；${internal.name} 快乐 +4 / 忠诚 +3 / 体力 -6，制作履历 +1。`);
       } else {
