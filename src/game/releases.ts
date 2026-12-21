@@ -302,6 +302,7 @@ export function campaignEffects(s: GameState, release: Release, artist: Artist |
     if (ch === 'tv' || ch === 'tour' || ch === 'tv_showcase' as string) {
       const stageFactor = clamp(0.72 + 0.55 * (stats.stage / 100), 0.6, 1.32) * (artist ? clamp(0.62 + artist.energy / 170, 0.62, 1.16) : 1);
       eff *= stageFactor;
+      if (artist && hasTrait(artist, 'liveking')) eff *= 1.25; // r56：现场之王——电视打歌与现场舞台效果 +25%
     }
     if (ch === 'creator' || ch === 'tiktok') eff *= clamp(0.82 + hook / 260, 0.85, 1.3);
     if (ch === 'radio') eff *= 1 + 0.04 * w.ownedRadioGroups;

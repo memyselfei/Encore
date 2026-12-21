@@ -238,7 +238,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   const stageStats = effectiveStats(artist);
   const cmod = conditionMods(artist);
   const liveSkill = roleStaff(s, 'live')?.skill ?? 0;
-  const liveFillMult = 1 + liveSkill * 0.02; // 巡演与周边总监：每星上座/票房 +2%
+  const liveFillMult = (1 + liveSkill * 0.02) * (hasTrait(artist, 'liveking') ? 1.25 : 1); // 巡演与周边总监：每星上座/票房 +2%；现场之王：现场舞台 +25%
   const liveMerchMult = 1 + liveSkill * 0.04; // 每星巡演周边销量 +4%
   const price = Math.max(1, params.ticketPrice);
   const priceFactor = clamp(Math.pow(suggested / price, 0.7), 0.35, 1.5);
@@ -493,7 +493,7 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const w = tour.weeksDone;
     const repNow = tour.liveRep ?? 64;
     const liveSkill = roleStaff(s, 'live')?.skill ?? 0;
-    const liveFillMult = 1 + liveSkill * 0.02;
+    const liveFillMult = (1 + liveSkill * 0.02) * (hasTrait(artist, 'liveking') ? 1.25 : 1);
     const liveMerchMult = 1 + liveSkill * 0.04;
     const momentum = 1 + (repNow - 68) / 100 * 0.55 + (clamp(artist.buzz ?? 25, 0, 100) - 30) / 650;
     const fill = clamp(tour.demandBase * def.tierFit * priceFactor * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * worldTour * purposeFill * (1 + (tourDiscPct / 100) * 1.6) * (1 - 0.028 * w) * clamp(1 + overseasTourFactor2 * 0.5, 0.85, 2.4) * liveFillMult, 0.03, 1.05);

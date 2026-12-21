@@ -456,14 +456,31 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
 
 /* ------------------------------- 商务通告（经纪业务） ------------------------------- */
 
-const BRANDS = ['可口可乐式汽水', '全国运动鞋品牌', '国民快餐连锁', '新款智能手机', '能量饮料', '时尚牛仔品牌', '豪华汽车', '碳酸饮料新口味', '流媒体平台', '运动腕表', '香水品牌', '大型零售商', '支付 App', '能量棒', '耳机品牌'];
-const SHOWS = ['深夜脱口秀', '周末综艺', '真人秀', '音乐竞技节目', '跨年晚会', '美食旅行综艺', '脱口秀大会', '直播带货专场', '访谈节目', '户外挑战真人秀'];
-const VENUE_EVENTS = ['州立音乐节', '夏季嘉年华', '跨年演唱会', '慈善晚会', '品牌商演', '体育馆拼盘演唱会', '大学城巡演之夜'];
-const CROSSOVER = ['热门电影客串', '电视剧原声带', '动画电影配音', '时尚周走秀', '纪录片旁白', '品牌联名设计', '电影主题曲'];
+// r56：通告品牌 / 节目 / 场地 / 跨界项目按年代分池，避免 1950–2000 年代出现智能手机、流媒体、直播带货等时代错位
+const BRANDS_BASE = ['可口可乐式汽水', '全国运动鞋品牌', '国民快餐连锁', '时尚牛仔品牌', '豪华汽车', '碳酸饮料新口味', '运动腕表', '香水品牌', '大型零售商'];
+const BRANDS_GATED: [number, string][] = [
+  [1980, '能量棒'], [1980, '耳机品牌'], [1995, '能量饮料'], [2007, '新款智能手机'], [2010, '流媒体平台'], [2012, '支付 App'],
+];
+const SHOWS_BASE = ['周末黄金档', '音乐竞技节目', '访谈节目'];
+const SHOWS_GATED: [number, string][] = [
+  [1954, '深夜脱口秀'], [1960, '跨年晚会'], [1992, '真人秀'], [1998, '美食旅行综艺'], [2000, '户外挑战真人秀'], [2012, '单口喜剧大赛'], [2018, '直播带货专场'],
+];
+const VENUE_EVENTS_BASE = ['夏季嘉年华', '跨年演唱会', '慈善晚会', '品牌商演', '体育馆拼盘演唱会', '大学城巡演之夜'];
+const VENUE_EVENTS_GATED: [number, string][] = [[1960, '州立音乐节']];
+const CROSSOVER_BASE = ['热门电影客串', '电视剧原声带', '动画电影配音', '时尚周走秀', '纪录片旁白', '电影主题曲'];
+const CROSSOVER_GATED: [number, string][] = [[1980, '品牌联名设计']];
 
-function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): BookingOffer {
+/** 按年份取可用池：统一只调用一次 rng.pick，保持每次通告的随机数消耗不变 */
+function eraPool<T>(year: number, base: readonly T[], gated: readonly [number, T][]): T[] {
+  const out = base.slice();
+  for (const [from, v] of gated) if (year >= from) out.push(v);
+  return out;
+}
+
+export function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): BookingOffer {
   const year = s.date.year;
   const scale = dollarScale(year);
+  const bookingSkill = roleStaff(s, 'booking')?.skill ?? 0; // r56：商务经纪议价，每星 +4% 通告报酬
   const types: BookingOffer['type'][] = ['商演', '商演', '代言', '综艺', '跨界'];
   if (year >= 1955) types.push('电台节目');
   if (year >= 1992) types.push('合唱', '合唱');
@@ -480,7 +497,7 @@ function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): BookingOffer
   };
   // 艺人形象影响通告质量（公众口碑好更容易拿到大品牌）
   const repF = 0.7 + clamp((artist.publicRep ?? 55) / 100, 0.2, 1.0) * 0.5;
-  const fee = Math.round(((1400 + Math.pow(artist.fame, 1.35) * 190 + (artist.diehardFans ?? 0) * 0.055) * dieIdx * (0.5 + fameIdx) * typeMult[type] * eraMult[type] * repF * rng.range(0.8, 1.3) * scale) / 100) * 100;
+  const fee = Math.round(((1400 + Math.pow(artist.fame, 1.35) * 190 + (artist.diehardFans ?? 0) * 0.055) * dieIdx * (0.5 + fameIdx) * typeMult[type] * eraMult[type] * repF * (1 + bookingSkill * 0.04) * rng.range(0.8, 1.3) * scale) / 100) * 100;
   const durationWeeks: Record<BookingOffer['type'], [number, number]> = { 商演: [1, 2], 代言: [4, 8], 综艺: [2, 4], 跨界: [2, 4], 直播: [1, 3], 巡演: [2, 3], 电台节目: [1, 2], 合唱: [2, 4] };
   const [dlo, dhi] = durationWeeks[type];
   const duration = rng.int(dlo, dhi);
@@ -489,10 +506,10 @@ function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): BookingOffer
   const famePerWeek: Record<BookingOffer['type'], number> = { 商演: 0.16, 代言: 0.12, 综艺: 0.28, 跨界: 0.22, 直播: 0.2, 巡演: 0.22, 电台节目: 0.2, 合唱: 0.26 };
   const fansPct: Record<BookingOffer['type'], number> = { 商演: 0.006, 代言: 0.003, 综艺: 0.011, 跨界: 0.006, 直播: 0.012, 巡演: 0.008, 电台节目: 0.005, 合唱: 0.009 };
   let title = '', desc = '', icon = '💼', riskNote: string | undefined;
-  const brand = rng.pick(BRANDS);
-  const show = rng.pick(SHOWS);
-  const venue = rng.pick(VENUE_EVENTS);
-  const cross = rng.pick(CROSSOVER);
+  const brand = rng.pick(eraPool(year, BRANDS_BASE, BRANDS_GATED));
+  const show = rng.pick(eraPool(year, SHOWS_BASE, SHOWS_GATED));
+  const venue = rng.pick(eraPool(year, VENUE_EVENTS_BASE, VENUE_EVENTS_GATED));
+  const cross = rng.pick(eraPool(year, CROSSOVER_BASE, CROSSOVER_GATED));
   if (type === '商演') {
     title = `${venue} · 压轴商演（${duration} 场）`;
     desc = `${artist.name} 受邀在「${venue}」压轴登台，主办方开出每周 $${fee.toLocaleString()} 的打包价（共 ${duration} 周）。现场能直接带动死忠粉增长与实体/现场摊位销量。`;
@@ -1142,7 +1159,7 @@ export function advanceWeek(state: GameState): GameState {
       report.revenueTotal += companyRev; report.bookingRevenue += companyRev; report.divisions.management.revenue += companyRev;
       report.bookingFeeRevenue = (report.bookingFeeRevenue ?? 0) + companyRev;
       artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRev;
-      artist.energy = clamp(artist.energy - bk.energyPerWeek, 0, 100);
+      artist.energy = clamp(artist.energy - bk.energyPerWeek * (artist.traits.includes('nightowl') ? 1.2 : 1), 0, 100);
       artist.stress = clamp(artist.stress + bk.stressPerWeek, 0, 100);
       artist.fame = clamp(artist.fame + bk.famePerWeek, 0, 100);
       addFans(artist, 1 + bk.fansPctPerWeek, 0.0015, 0.0005);
@@ -1471,7 +1488,7 @@ function chooseAutoAssignment(s: GameState, artist: Artist, rng: Rng): ArtistAss
   return r < 0.42 ? 'write' : r < 0.74 ? 'rehearse' : 'promo';
 }
 
-function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignment, rng: Rng, report?: FinanceReport): void {
+export function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignment, rng: Rng, report?: FinanceReport): void {
   const agent = agentOf(s, artist);
   const aSkill = agent && agent.enabled ? agent.skill : 0;
   const scale = dollarScale(s.date.year);
@@ -1484,7 +1501,7 @@ function applyAssignment(s: GameState, artist: Artist, assignment: ArtistAssignm
       artist.fatigue = clamp((artist.fatigue ?? 10) - 2.2, 0, 100);
       break;
     case 'write':
-      artist.creativity = clamp(artist.creativity + (6 + (artist.traits.includes('genius') ? 2.4 : 0) + (artist.traits.includes('nightowl') ? 1.6 : 0)) * (1 + aSkill * 0.05), 0, 100);
+      artist.creativity = clamp(artist.creativity + (6 + (artist.traits.includes('genius') ? 1.8 : 0) + (artist.traits.includes('nightowl') ? 1.5 : 0)) * (1 + aSkill * 0.05), 0, 100);
       artist.stress = clamp(artist.stress + 1.8, 0, 100);
       artist.energy = clamp(artist.energy - 1.8, 0, 100);
       artist.happiness = clamp(artist.happiness + (artist.prefs?.artistic && artist.prefs.artistic > 60 ? 0.9 : 0.3), 0, 100);

@@ -1,4 +1,4 @@
-/* 市场风向仪表盘：7 个市场 × 17 个流派的热力矩阵（分数、趋势箭头、未来预测） */
+/* 市场风向仪表盘：7 个市场 × 34 个流派的热力矩阵（分数、趋势箭头、未来预测） */
 import React, { useState } from 'react';
 import { GENRE_MAP } from '../game/genres';
 import { WIND_MARKETS, marketWindTable, marketWindScore, marketWindTrend, marketWindTop, type MarketId } from '../game/marketwind';

@@ -159,7 +159,7 @@ export const ROLES: RoleDef[] = [
   {
     id: 'booking', title: '商务经纪总监', division: 'management', divisionName: '经纪事业部', icon: '🤵',
     desc: '负责接洽商演、代言、综艺、跨界等经纪通告，为厂牌赚取唱片以外的收入（巡演与周边由巡演与周边总监负责）。',
-    duties: ['自动筛选并接下报酬达标的商务通告', '评估艺人档期与体力，避免过度压榨', '提升通告报酬议价（技能越高，接通告越赚）'],
+    duties: ['自动筛选并接下报酬达标的商务通告', '评估艺人档期与体力，避免过度压榨', '提升通告报酬议价（每星约 +4%，按团队等效星级计算）'],
     salaryBase: 2000,
   },
   {
@@ -171,12 +171,12 @@ export const ROLES: RoleDef[] = [
   {
     id: 'promo', title: '宣传与电台总监', division: 'label', divisionName: '唱片事业部', icon: '📣',
     desc: '打理所有在宣作品的媒体投放与电台关系，控制每周宣传预算。',
-    duties: ['在预算上限内自动维护各渠道投放强度', '按年代与打单期阶段切换主攻阵地（电台 / 电视 / YouTube / 歌单 / TikTok）', '收尾停投，避免无效烧钱', '投放成本打折（每级技能 -5%）'],
+    duties: ['在预算上限内自动维护各渠道投放强度', '按年代与打单期阶段切换主攻阵地（电台 / 电视 / YouTube / 歌单 / TikTok）', '收尾停投，避免无效烧钱', '投放成本打折（每星 -5%，最高 -25%）'],
     salaryBase: 2400,
   },
   {
     id: 'production', title: '制作与企划总监', division: 'label', divisionName: '唱片事业部', icon: '🎚️',
-    desc: 'A&R 负责人：为闲置艺人自动立项，挑选流派、主题、制作人与录音棚。',
+    desc: '企划制作负责人：为闲置艺人自动立项，挑选流派、主题、制作人与录音棚。',
     duties: ['为开启“自动企划”的艺人自动启动新项目', '按预算挑选高性价比制作人与录音棚', '规避现金流风险，账上没钱不乱开项目'],
     salaryBase: 2400,
   },
@@ -189,19 +189,19 @@ export const ROLES: RoleDef[] = [
   {
     id: 'finance', title: '财务总监（CFO）', division: 'corporate', divisionName: '集团总部', icon: '🧮',
     desc: '管好钱袋子：优化成本、提示现金流风险，让每一分钱花得明白。',
-    duties: ['所有运营与制作、制造成本按技能打折（每级 -2%，最高 -10%）', '每周财务简报与现金流预警', '帮助老板看清两个事业部的真实盈利'],
+    duties: ['制作周成本与实体制造成本按技能打折（每星 -2%，最高 -10%）', '每周财务简报与现金流预警', '帮助老板看清两个事业部的真实盈利'],
     salaryBase: 2200,
   },
   {
     id: 'ar', title: 'A&R / 选秀总监', division: 'label', divisionName: '唱片事业部', icon: '🎼',
-    desc: '负责发掘新人、企划选秀节目与把控作品气质：让星探名单更有质量，选秀选手天赋/魅力更高。',
-    duties: ['举办选秀时提升选手天赋与魅力（每星 +3.5）', '选秀周话题与人气滚动更稳', '（后续）自动筛选高潜新人并优先推荐给老板'],
+    desc: '负责企划选秀节目与把控作品气质：举办选秀时提升选手的天赋与魅力。',
+    duties: ['举办选秀时提升选手天赋（每星 +3.5）与魅力（每星 +2.1）'],
     salaryBase: 2600,
   },
   {
     id: 'supply', title: '渠道与供应链总监', division: 'corporate', divisionName: '集团总部', icon: '🚚',
-    desc: '统管代工制造、库存与发行渠道：在体量议价基础上进一步压低实体代工单价，并在排产延误时降低加急费。',
-    duties: ['实体代工单价在体量等级之上再降（每星 -1.5%）', '统筹全球工厂排产：各厂区周产能每星 +4%，自动接管库存补货（按补货倍数排产），并在排产延误时降低加急费', '对接经销商、下载/流媒体/网购平台与友好电台网络'],
+    desc: '统管实体代工制造与库存排产：在体量议价基础上进一步压低代工单价、提升各厂区周产能，并在排产延误时降低加急费。',
+    duties: ['实体代工单价在体量等级之上再降（每星 -1.5%）', '统筹全球工厂排产：各厂区周产能每星 +4%', '排产延误时加急费每星 -10%（最高 -50%）'],
     salaryBase: 2400,
   },
 ];
@@ -264,7 +264,7 @@ export const DIFFICULTY_DEFS = {
   easy: { name: '轻松', desc: '起始资金充裕，收入 +12%，成本 -6%，对手温和。适合熟悉玩法。', cashMult: 1.6, revMult: 1.12, costMult: 0.94, rivalMult: 0.88 },
   normal: { name: '标准', desc: '推荐体验。资金刚好够起步，每个决定都要精打细算。', cashMult: 1.0, revMult: 1.0, costMult: 1.0, rivalMult: 1.0 },
   hard: { name: '硬核', desc: '起始资金紧张，收入 -8%，成本 +8%，对手更强势。献给老练的唱片大亨。', cashMult: 0.65, revMult: 0.92, costMult: 1.08, rivalMult: 1.1 },
-  sandbox: { name: '沙盒', desc: '起始资金 500 万，不会破产，随便折腾你的音乐帝国。', cashMult: 12, revMult: 1.0, costMult: 1.0, rivalMult: 0.95 },
+  sandbox: { name: '沙盒', desc: '起始资金为标准难度的 12 倍（2020 年开局 $600 万），不会破产，随便折腾你的音乐帝国。', cashMult: 12, revMult: 1.0, costMult: 1.0, rivalMult: 0.95 },
 };
 
 export type DifficultyKey = keyof typeof DIFFICULTY_DEFS;

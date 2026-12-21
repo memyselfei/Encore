@@ -118,7 +118,8 @@ export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, o
     case 'tv_showcase': {
       const energyF = clamp(0.6 + artist.energy / 160, 0.6, 1.15);
       const stageF = clamp(0.72 + 0.55 * (stats.stage / 100), 0.65, 1.32);
-      const f = clamp(mult * stageF * energyF, 0.45, 1.6);
+      const baseF = clamp(mult * stageF * energyF, 0.45, 1.6);
+      const f = baseF * (hasTrait(artist, 'liveking') ? 1.25 : 1); // r56：现场之王——电视打歌舞台效果 +25%
       release.heat = clamp(release.heat + 14 * f, 0, 100);
       release.radioMomentum = clamp(release.radioMomentum + 0.17 * f, 0, 1.25);
       applySalesBoost(release, { weeks: 1, mult: 1 + 0.22 * f, label: '电视打歌舞台' });

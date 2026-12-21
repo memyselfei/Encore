@@ -1,4 +1,4 @@
-/* 市场风向：7 个市场 × 17 个流派的逐年受欢迎程度（0–100）。完整版不简化：年代曲线 + 市场偏好倍率 + 本地乐坛微调 + 预测 */
+/* 市场风向：7 个市场 × 34 个流派的逐年受欢迎程度（0–100）。完整版不简化：年代曲线 + 市场偏好倍率 + 本地乐坛微调 + 预测 */
 import type { GenreId } from './types';
 import { genreAvailable } from './genres';
 import { palateScore, ALL_GENRE_IDS } from './regionspalate';
