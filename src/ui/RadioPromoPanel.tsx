@@ -11,6 +11,7 @@ import {
 import { scheduleUsRadioVisitAction } from '../game/actions';
 import { campaignWeeklyCost } from '../game/releases';
 import { Bar, fmtMoney, fmtNum } from './components';
+import { roleStaff } from '../game/roles';
 
 function fmtAudience(m: number): string {
   if (!Number.isFinite(m) || m <= 0) return '0';
@@ -67,7 +68,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
   const prevPos = hist.length >= 2 ? hist[hist.length - 2].singlePos ?? null : null;
   const rankDiff = rel.lastSinglePos != null && prevPos != null ? prevPos - rel.lastSinglePos : null;
   const radioLevel = rel.campaign.levels.radio ?? 0;
-  const promoStaff = s.staff.find((x) => x.role === 'promo' && x.enabled);
+  const promoStaff = roleStaff(s, 'promo');
   const bannedWeeks = Math.ceil(artist?.radioBanWeeks ?? 0);
   const processedWeek = log;
   const lastHist = hist.length ? hist[hist.length - 1] : null;

@@ -11,6 +11,7 @@ import { liveAlbumEligible, liveAlbumCost } from '../../game/livealbum';
 import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, merchUnitCost, merchShareFor } from '../../game/extras';
 import { dollarScale } from '../../game/eras';
 import { contractExitBlocker } from '../../game/contracts';
+import { roleStaff } from '../../game/roles';
 import { Avatar, Modal, Seg, Stars, Bar, fmtMoney, fmtNum, fmtFans, CoverArt } from '../components';
 import { TourDvdButton } from '../WorkExtras';
 
@@ -385,7 +386,7 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
   const def = TOUR_TIERS[tier];
   const scale = dollarScale(s.date.year);
   const avail = artist ? tourTierAvailable(tier, s.date.year, artist) : { ok: false, reason: '请选择艺人' };
-  const liveStaff = s.staff.find((x) => x.role === 'live' && x.enabled);
+  const liveStaff = roleStaff(s, 'live');
   const venuePlan = useMemo(() => buildVenuePlanFromCounts(tier, venueCounts), [tier, venueCounts]);
   const flatVenues = useMemo(() => venuePlan.flatMap((p) => Array.from({ length: p.shows }, () => p.venue)), [venuePlan]);
   const totalDates = flatVenues.length;

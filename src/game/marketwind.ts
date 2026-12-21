@@ -15,16 +15,9 @@ export const WIND_MARKETS: { id: MarketId; name: string; flag: string; note: str
   { id: 'anz', name: '澳新', flag: '🌏', note: '口味接近英美主流：摇滚、乡村、流行、EDM 吃香，独立与合成器流行稳定。' },
 ];
 
-const WIND_SCORE_CACHE = new Map<string, number>();
-/** 某市场某流派某年的风向分 0–100（直接由 regionspalate 的地区口味曲线换算：与海外销量、分地区打单、排行图鉴同源，每年都在变） */
+// r55：palateScore 已按年份整表缓存（数值下标），这里直接复用，不再维护独立字符串键缓存
 export function marketWindScore(market: MarketId, genre: GenreId, year: number): number {
-  const key = `${market}:${genre}:${year}`;
-  const hit = WIND_SCORE_CACHE.get(key);
-  if (hit !== undefined) return hit;
-  const v = palateScore(market, genre, year);
-  if (WIND_SCORE_CACHE.size > 30000) WIND_SCORE_CACHE.clear();
-  WIND_SCORE_CACHE.set(key, v);
-  return v;
+  return palateScore(market, genre, year);
 }
 
 export function marketWindTrend(market: MarketId, genre: GenreId, year: number): { delta: number; dir: 'up' | 'down' | 'flat' } {

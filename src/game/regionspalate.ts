@@ -381,37 +381,66 @@ function cycleFactor(regionIdx: number, genreIdx: number, year: number): number 
   return 1 + 0.085 * Math.sin((2 * Math.PI * t) / period1 + p) + 0.045 * Math.sin((2 * Math.PI * t) / period2 + p * 1.9);
 }
 
-const TASTE_CACHE = new Map<string, number>();
-const RANKING_CACHE = new Map<string, RegionGenreRank[]>();
+/* r55：按年份整表预计算（7 市场 × 34 流派，数值下标；数值与逐次计算完全一致） */
+const PALATE_REGION_INDEX = new Map<string, number>(PALATE_MARKET_IDS.map((id, i) => [id, i]));
+const PALATE_GENRE_INDEX = new Map<string, number>(ALL_GENRE_IDS.map((id, i) => [id, i]));
+interface TasteTable { taste: Float64Array; score: Uint8Array }
+const N_REGION = PALATE_MARKET_IDS.length;
+const N_GENRE = ALL_GENRE_IDS.length;
+const TASTE_TABLES = new Map<number, TasteTable>();
+function tasteTable(year: number): TasteTable {
+  let tb = TASTE_TABLES.get(year);
+  if (tb) return tb;
+  if (TASTE_TABLES.size > 400) TASTE_TABLES.clear();
+  const taste = new Float64Array(N_REGION * N_GENRE);
+  const score = new Uint8Array(N_REGION * N_GENRE);
+  for (let rIdx = 0; rIdx < N_REGION; rIdx++) {
+    const def = DEFS[PALATE_MARKET_IDS[rIdx]];
+    if (!def) continue;
+    for (let gIdx = 0; gIdx < N_GENRE; gIdx++) {
+      const genre = ALL_GENRE_IDS[gIdx];
+      const cyc = cycleFactor(rIdx, gIdx, year);
+      const wave = def.waves[genre] ? evalCurve(def.waves[genre]!, year) : 1;
+      let t: number;
+      if (def.id === 'us') {
+        const fit = genreFit(genre, year);
+        t = (0.76 + (fit - 0.62) * 1.85) * wave * cyc;
+      } else {
+        const base = def.base[genre] ?? DEFAULT_BASE;
+        t = base * wave * cyc;
+      }
+      const val = Math.round(Math.min(1.9, Math.max(0.3, t)) * 1000) / 1000;
+      const idx = rIdx * N_GENRE + gIdx;
+      taste[idx] = val;
+      score[idx] = Math.min(99, Math.max(4, Math.round(12 + (val - 0.3) * 60)));
+    }
+  }
+  tb = { taste, score };
+  TASTE_TABLES.set(year, tb);
+  return tb;
+}
 
 /** 某地区某曲风某年的口味倍率（海外销量、地区营销、分地区打单共用；0.3 冷门 ~ 1.9 狂爱；带缓存，周结算与界面高频调用） */
 export function palateTaste(regionId: string, genre: GenreId, year: number): number {
-  const key = `${regionId}:${genre}:${year}`;
-  const hit = TASTE_CACHE.get(key);
-  if (hit !== undefined) return hit;
-  const def = DEFS[regionId];
-  if (!def) return DEFAULT_BASE;
-  const rIdx = PALATE_MARKET_IDS.indexOf(regionId as PalateMarketId);
-  const gIdx = ALL_GENRE_IDS.indexOf(genre);
-  const cyc = cycleFactor(Math.max(0, rIdx), Math.max(0, gIdx), year);
-  const wave = def.waves[genre] ? evalCurve(def.waves[genre]!, year) : 1;
-  let t: number;
-  if (regionId === 'us') {
-    // 美国：以流派流行度曲线（genreFit，0.62–1.10）为底，再叠加美国本地浪潮与周期
-    const fit = genreFit(genre, year);
-    t = (0.76 + (fit - 0.62) * 1.85) * wave * cyc;
-  } else {
-    const base = def.base[genre] ?? DEFAULT_BASE;
-    t = base * wave * cyc;
+  const rIdx = PALATE_REGION_INDEX.get(regionId);
+  if (rIdx === undefined) return DEFAULT_BASE;
+  const gIdx = PALATE_GENRE_INDEX.get(genre);
+  if (gIdx === undefined) {
+    // 理论外的曲风 id：保持旧兜底语义（base 0.62，无浪潮曲线，周期按下标 0）
+    const cyc = cycleFactor(rIdx, 0, year);
+    const t = (regionId === 'us' ? (0.76 + (genreFit(genre, year) - 0.62) * 1.85) : DEFAULT_BASE) * cyc;
+    return Math.round(Math.min(1.9, Math.max(0.3, t)) * 1000) / 1000;
   }
-  const val = Math.round(Math.min(1.9, Math.max(0.3, t)) * 1000) / 1000;
-  if (TASTE_CACHE.size > 24000) TASTE_CACHE.clear();
-  TASTE_CACHE.set(key, val);
-  return val;
+  return tasteTable(year).taste[rIdx * N_GENRE + gIdx];
 }
 
 /** 口味倍率换算成 0–100 的风向/排行分（12 = 极冷门，99 = 狂爱） */
 export function palateScore(regionId: string, genre: GenreId, year: number): number {
+  const rIdx = PALATE_REGION_INDEX.get(regionId);
+  if (rIdx !== undefined) {
+    const gIdx = PALATE_GENRE_INDEX.get(genre);
+    if (gIdx !== undefined) return tasteTable(year).score[rIdx * N_GENRE + gIdx];
+  }
   const t = palateTaste(regionId, genre, year);
   return Math.min(99, Math.max(4, Math.round(12 + (t - 0.3) * 60)));
 }
@@ -444,6 +473,7 @@ export interface RegionGenreRank {
   nextRank: number;
 }
 
+const RANKING_CACHE = new Map<string, RegionGenreRank[]>();
 /** 某地区某年的完整曲风口味排行（从最喜欢到最不喜欢；只含当年存在的曲风；带缓存） */
 export function regionGenreRanking(regionId: string, year: number): RegionGenreRank[] {
   const cacheKey = `${regionId}:${year}`;

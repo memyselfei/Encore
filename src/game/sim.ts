@@ -1260,8 +1260,12 @@ export function advanceWeek(state: GameState): GameState {
 
   profMark('1_artistsAndProduction', __t); __t = profStart();
   // 6) 周边、巡演、发行周结算
+  const __tm = profStart();
   processMerch(s, rng, report);
+  profMark('2a_merch', __tm);
+  const __tt = profStart();
   processTours(s, rng, report, world);
+  profMark('2b_tours', __tt);
   // 先单曲后专辑，保证专辑 TEA/SEA 能读到本周关联单曲数据
   // 仅结算仍活跃的作品：未发行的、发行 130 周内的、热度尚存的、仍在投放/俱乐部/地区营销的、节日季的、带临时加成的
   // （休眠作品冻结在曲库中，不再每周重复结算，大幅提升后期性能）
@@ -1285,10 +1289,12 @@ export function advanceWeek(state: GameState): GameState {
   refundOrphanRadioPlans(s, report);
   const dueReleases = s.releases.filter(isActiveRelease);
   dueReleases.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'single' ? -1 : 1));
+  const __tr = profStart();
   for (const rel of dueReleases) {
     if (!rel.launched && rel.releaseAbsWeek > absWeek) continue;
     processReleaseWeek(s, rel, ctx);
   }
+  profMark('2c_releases', __tr);
 
   profMark('2_merchToursReleases', __t); __t = profStart();
   // 7) 对手世界刷新

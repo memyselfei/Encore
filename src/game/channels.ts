@@ -135,18 +135,77 @@ export const RETAIL_CHANNELS: RetailChannelDef[] = [
 
 export const CHANNEL_DEF_MAP: Record<string, RetailChannelDef> = Object.fromEntries(RETAIL_CHANNELS.map((c) => [c.id, c]));
 
+// r55：渠道份额 / 渠道可用集 / 渠道快照按年份表预计算（原实现每次调用都 evalCurve + filter + sort）
+const CHANNEL_INDEX = new Map<string, number>(RETAIL_CHANNELS.map((c, i) => [c.id, i]));
+const CHANNEL_SHARE_TABLES = new Map<number, Float64Array>();
+function channelShareTable(year: number): Float64Array {
+  let t = CHANNEL_SHARE_TABLES.get(year);
+  if (t) return t;
+  if (CHANNEL_SHARE_TABLES.size > 400) CHANNEL_SHARE_TABLES.clear();
+  t = new Float64Array(RETAIL_CHANNELS.length);
+  for (let i = 0; i < RETAIL_CHANNELS.length; i++) t[i] = evalCurve(RETAIL_CHANNELS[i].share, year);
+  CHANNEL_SHARE_TABLES.set(year, t);
+  return t;
+}
+const PAID_SHARE_TABLES = new Map<number, Float64Array>();
+function paidShareTable(year: number): Float64Array {
+  let t = PAID_SHARE_TABLES.get(year);
+  if (t) return t;
+  if (PAID_SHARE_TABLES.size > 400) PAID_SHARE_TABLES.clear();
+  t = new Float64Array(RETAIL_CHANNELS.length);
+  for (let i = 0; i < RETAIL_CHANNELS.length; i++) {
+    const p = RETAIL_CHANNELS[i];
+    if (p.streaming === 'audio') t[i] = evalCurve(p.paidShare ?? [[2000, 0.5]], year);
+    else if (p.streaming === 'programmed') t[i] = evalCurve(p.paidShare ?? [[2000, 0.05]], year);
+  }
+  PAID_SHARE_TABLES.set(year, t);
+  return t;
+}
+
 export function channelShareAt(id: string, year: number): number {
-  const c = CHANNEL_DEF_MAP[id];
-  if (!c) return 0;
-  return evalCurve(c.share, year);
+  const idx = CHANNEL_INDEX.get(id);
+  if (idx === undefined) return 0;
+  return channelShareTable(year)[idx];
 }
 
 export function retailChannelAvailable(c: RetailChannelDef, year: number): boolean {
-  return year >= c.from && year <= c.to && channelShareAt(c.id, year) > 0.008;
+  const idx = CHANNEL_INDEX.get(c.id);
+  return year >= c.from && year <= c.to && (idx !== undefined && channelShareTable(year)[idx] > 0.008);
 }
 
+const CATEGORY_INDEX: Record<string, number> = { physical: 0, digital: 1, stream: 2 };
+interface RetailEntrySnap { c: RetailChannelDef; share: number; powShare: number }
+interface RetailSnap { avail: RetailChannelDef[]; ids: string[]; entries: RetailEntrySnap[]; fullCoverage: number }
+const RETAIL_SNAPSHOTS = new Map<number, (RetailSnap | undefined)[]>();
+function retailSnapshot(category: ChannelCategory, year: number): RetailSnap {
+  let byCat = RETAIL_SNAPSHOTS.get(year);
+  if (!byCat) {
+    if (RETAIL_SNAPSHOTS.size > 400) RETAIL_SNAPSHOTS.clear();
+    byCat = new Array(3);
+    RETAIL_SNAPSHOTS.set(year, byCat);
+  }
+  const ci = CATEGORY_INDEX[category] ?? 0;
+  let snap = byCat[ci];
+  if (snap) return snap;
+  const avail = RETAIL_CHANNELS.filter((c) => c.category === category && retailChannelAvailable(c, year))
+    .sort((a, b) => channelShareAt(b.id, year) - channelShareAt(a.id, year));
+  let rawTotal = 0;
+  for (const c of avail) rawTotal += channelShareAt(c.id, year);
+  rawTotal = rawTotal || 1;
+  const entries: RetailEntrySnap[] = [];
+  let fullCoverage = 0;
+  for (const c of avail) {
+    const share = channelShareAt(c.id, year) / rawTotal;
+    const powShare = Math.pow(share, 0.72);
+    entries.push({ c, share, powShare });
+    fullCoverage += powShare;
+  }
+  snap = { avail, ids: avail.map((c) => c.id), entries, fullCoverage: fullCoverage || 1 };
+  byCat[ci] = snap;
+  return snap;
+}
 export function availableRetailChannels(category: ChannelCategory, year: number): RetailChannelDef[] {
-  return RETAIL_CHANNELS.filter((c) => c.category === category && retailChannelAvailable(c, year)).sort((a, b) => channelShareAt(b.id, year) - channelShareAt(a.id, year));
+  return retailSnapshot(category, year).avail;
 }
 
 export function suggestRetailChannels(year: number): string[] {
@@ -154,60 +213,8 @@ export function suggestRetailChannels(year: number): string[] {
   return RETAIL_CHANNELS.filter((c) => retailChannelAvailable(c, year)).map((c) => c.id);
 }
 
-/** 汇总实体/数字下载渠道：selected 缺省视为全选。覆盖度不足会让总需求下降（铺货不全） */
-export function computeRetailMix(
-  category: 'physical' | 'digital',
-  year: number,
-  selected: string[] | undefined,
-  ctx: { explicit: boolean; holidaySeason: boolean; touring: boolean; diehardRatio: number; genre: GenreId },
-): { coverage: number; demandMult: number; priceMult: number; lines: { id: string; name: string; share: number; priceMult: number; demandMult: number }[] } {
-  const avail = availableRetailChannels(category, year);
-  if (!avail.length) return { coverage: 1, demandMult: 1, priceMult: 1, lines: [] };
-  const rawTotal = avail.reduce((t, c) => t + channelShareAt(c.id, year), 0) || 1;
-  const selSet = new Set(selected ?? avail.map((c) => c.id));
-  // 全选时覆盖度为 1；少选渠道会损失部分触达（按份额^0.7 计）
-  let coverageRaw = 0;
-  const lines: { id: string; name: string; share: number; priceMult: number; demandMult: number }[] = [];
-  for (const c of avail) {
-    if (!selSet.has(c.id)) continue;
-    const share = channelShareAt(c.id, year) / rawTotal;
-    coverageRaw += Math.pow(share, 0.72);
-    let dm = 1;
-    if (ctx.explicit && c.explicitMult != null) dm *= c.explicitMult;
-    if (ctx.holidaySeason && c.holidayMult != null) dm *= 1 + (c.holidayMult - 1) * 0.7;
-    if (ctx.touring && c.tourMult != null) dm *= 1 + (c.tourMult - 1) * 0.65;
-    if (c.diehardMult != null) dm *= 1 + (c.diehardMult - 1) * clamp(ctx.diehardRatio / 0.25, 0.4, 1.6);
-    if (c.genres && c.genres[ctx.genre]) dm *= c.genres[ctx.genre]!;
-    const pm = c.priceMult ?? 1;
-    lines.push({ id: c.id, name: c.short, share, priceMult: pm, demandMult: dm });
-  }
-  const fullCoverage = avail.reduce((t, c) => t + Math.pow(channelShareAt(c.id, year) / rawTotal, 0.72), 0) || 1;
-  const coverage = clamp(coverageRaw / fullCoverage, 0.3, 1);
-  const wSum = lines.reduce((t, l) => t + l.share, 0) || 1;
-  let priceMult = 0;
-  let demandMult = 0;
-  for (const l of lines) {
-    // 归一化到“相对全选时的平均表现”
-    const allDm = dmAll(category, year, ctx, l.id);
-    priceMult += (l.share / wSum) * l.priceMult;
-    demandMult += (selSet.size ? (l.share / wSum) : 0) * (l.demandMult / allDm);
-  }
-  void wSum;
-  if (!lines.length) return { coverage: 0.3, demandMult: 0.5, priceMult: 1, lines: [] };
-  // 需求 = 渠道覆盖 × 已选渠道相对表现（相对全选平均）
-  const fullAvg = avail.reduce((t, c) => {
-    const share = channelShareAt(c.id, year) / rawTotal;
-    return t + share * dmAll(category, year, ctx, c.id);
-  }, 0) || 1;
-  const selAvgRaw = lines.reduce((t, l) => t + (l.share / wSum) * l.demandMult, 0);
-  const selShare = lines.reduce((t, l) => t + l.share, 0);
-  const relDemand = (selAvgRaw * 1) / fullAvg;
-  return { coverage, demandMult: relDemand, priceMult, lines };
-}
-
-function dmAll(category: 'physical' | 'digital', year: number, ctx: { explicit: boolean; holidaySeason: boolean; touring: boolean; diehardRatio: number; genre: GenreId }, id: string): number {
-  const c = CHANNEL_DEF_MAP[id];
-  if (!c) return 1;
+type RetailCtx = { explicit: boolean; holidaySeason: boolean; touring: boolean; diehardRatio: number; genre: GenreId };
+function dmAll(c: RetailChannelDef, ctx: RetailCtx): number {
   let dm = 1;
   if (ctx.explicit && c.explicitMult != null) dm *= c.explicitMult;
   if (ctx.holidaySeason && c.holidayMult != null) dm *= 1 + (c.holidayMult - 1) * 0.7;
@@ -215,6 +222,49 @@ function dmAll(category: 'physical' | 'digital', year: number, ctx: { explicit: 
   if (c.diehardMult != null) dm *= 1 + (c.diehardMult - 1) * clamp(ctx.diehardRatio / 0.25, 0.4, 1.6);
   if (c.genres && c.genres[ctx.genre]) dm *= c.genres[ctx.genre]!;
   return dm;
+}
+/** 汇总实体/数字下载渠道：selected 缺省视为全选。覆盖度不足会让总需求下降（铺货不全） */
+export function computeRetailMix(
+  category: 'physical' | 'digital',
+  year: number,
+  selected: string[] | undefined,
+  ctx: RetailCtx,
+): { coverage: number; demandMult: number; priceMult: number; lines: { id: string; name: string; share: number; priceMult: number; demandMult: number }[] } {
+  const snap = retailSnapshot(category, year);
+  const avail = snap.avail;
+  const entries = snap.entries;
+  if (!avail.length) return { coverage: 1, demandMult: 1, priceMult: 1, lines: [] };
+  const fullCoverage = snap.fullCoverage;
+  const selSet = new Set(selected ?? snap.ids);
+  // 全选时覆盖度为 1；少选渠道会损失部分触达（按份额^0.7 计）
+  let coverageRaw = 0;
+  const lines: { id: string; name: string; share: number; priceMult: number; demandMult: number }[] = [];
+  const dms: number[] = new Array(entries.length);
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const c = e.c;
+    // 与原 dmAll 相同的运算顺序；同时供 lines 与 fullAvg 复用
+    const dm = dmAll(c, ctx);
+    dms[i] = dm;
+    if (!selSet.has(c.id)) continue;
+    coverageRaw += e.powShare;
+    lines.push({ id: c.id, name: c.short, share: e.share, priceMult: c.priceMult ?? 1, demandMult: dm });
+  }
+  const coverage = clamp(coverageRaw / fullCoverage, 0.3, 1);
+  if (!lines.length) return { coverage: 0.3, demandMult: 0.5, priceMult: 1, lines: [] };
+  const wSum = lines.reduce((t, l) => t + l.share, 0) || 1;
+  let priceMult = 0;
+  for (const l of lines) {
+    // 归一化到“相对全选时的平均表现”（l.demandMult / 同一渠道的 dm 恒为 1，与原式等价）
+    priceMult += (l.share / wSum) * l.priceMult;
+  }
+  // 需求 = 渠道覆盖 × 已选渠道相对表现（相对全选平均）
+  let fullAvg = 0;
+  for (let i = 0; i < entries.length; i++) fullAvg += entries[i].share * dms[i];
+  fullAvg = fullAvg || 1;
+  const selAvgRaw = lines.reduce((t, l) => t + (l.share / wSum) * l.demandMult, 0);
+  const relDemand = (selAvgRaw * 1) / fullAvg;
+  return { coverage, demandMult: relDemand, priceMult, lines };
 }
 
 /* ------------------------------- 流媒体平台分配 ------------------------------- */
@@ -248,6 +298,27 @@ export interface StreamAllocation {
  * 将原始流媒体总播放量按已选平台分配，并计算付费/广告/被动/视频占比与播放收入。
  * 基准“媒体构成”由年代决定（mix）；平台选择会在此之上做结构性调整。
  */
+const STREAM_PLATFORM_CACHE = new Map<number, { platforms: RetailChannelDef[]; shares: Float64Array; paidShares: Float64Array }>();
+function streamPlatformsOf(year: number): { platforms: RetailChannelDef[]; shares: Float64Array; paidShares: Float64Array } {
+  let c = STREAM_PLATFORM_CACHE.get(year);
+  if (c) return c;
+  if (STREAM_PLATFORM_CACHE.size > 400) STREAM_PLATFORM_CACHE.clear();
+  // 渠道顺序 = 份额降序（r54 语义）；streaming 字段在流媒体类别中恒存在
+  const platforms = retailSnapshot('stream', year).avail.filter((p) => p.streaming);
+  const shareTbl = channelShareTable(year);
+  const shares = new Float64Array(platforms.length);
+  const paidShares = paidShareTable(year);
+  const ps = new Float64Array(platforms.length);
+  for (let i = 0; i < platforms.length; i++) {
+    const idx = CHANNEL_INDEX.get(platforms[i].id)!;
+    shares[i] = shareTbl[idx];
+    ps[i] = paidShares[idx];
+  }
+  c = { platforms, shares, paidShares: ps };
+  STREAM_PLATFORM_CACHE.set(year, c);
+  return c;
+}
+
 export function allocateStreams(
   year: number,
   rawTotal: number,
@@ -256,14 +327,18 @@ export function allocateStreams(
   ctx: { playlistBonus: number; videoBonus: number; mvOn: boolean; tiktokOn: boolean; creatorOn: boolean },
 ): StreamAllocation {
   const rates = streamRates(year);
-  const streamPlatforms = availableRetailChannels('stream', year).filter((c) => c.streaming);
+  const sp = streamPlatformsOf(year);
+  const streamPlatforms = sp.platforms;
   const empty: StreamAllocation = { paid: 0, ad: 0, programmed: 0, video: 0, total: rawTotal, revenue: 0, discovery: 0, platformTotalShare: 1, lines: [] };
   if (year < 2013 || !streamPlatforms.length || rawTotal <= 0) return empty;
 
-  const rawShares = new Map<string, number>();
+  const n = streamPlatforms.length;
+  const rawShares = new Float64Array(n);
+  const inner = new Float64Array(n);
   let sumShare = 0;
-  for (const p of streamPlatforms) {
-    let sh = channelShareAt(p.id, year);
+  for (let i = 0; i < n; i++) {
+    const p = streamPlatforms[i];
+    let sh = sp.shares[i];
     // 歌单/短视频/网红/MV 渠道对对应平台的加成
     if (p.id === 'spotify') sh *= 1 + ctx.playlistBonus * 0.18;
     if (p.id === 'appleMusic') sh *= 1 + ctx.playlistBonus * 0.06;
@@ -272,16 +347,18 @@ export function allocateStreams(
     if (p.id === 'vevo') sh *= 1 + (ctx.mvOn ? 0.35 : 0) + ctx.videoBonus * 0.1;
     if (p.id === 'pandora') sh *= 1;
     sh = Math.max(0, sh);
-    rawShares.set(p.id, sh);
+    rawShares[i] = sh;
     sumShare += sh;
   }
   // 内部份额（已含渠道加成）
-  const innerShare = new Map<string, number>();
-  for (const p of streamPlatforms) innerShare.set(p.id, (rawShares.get(p.id) ?? 0) / (sumShare || 1));
+  const sumDen = sumShare || 1;
+  for (let i = 0; i < n; i++) inner[i] = rawShares[i] / sumDen;
   // 玩家已选平台的内部覆盖比例：缺省视为全选
-  const selSet = new Set(selected ?? streamPlatforms.map((p) => p.id));
+  let selSet: Set<string>;
+  if (selected) selSet = new Set(selected);
+  else { selSet = new Set(); for (let i = 0; i < n; i++) selSet.add(streamPlatforms[i].id); }
   let selInner = 0;
-  for (const p of streamPlatforms) if (selSet.has(p.id)) selInner += innerShare.get(p.id) ?? 0;
+  for (let i = 0; i < n; i++) if (selSet.has(streamPlatforms[i].id)) selInner += inner[i];
   if (selInner <= 0) return empty;
 
   // 基准构成的总量（paid+ad+video+programmed = rawTotal）；平台选择决定各类型权重与变现
@@ -291,33 +368,26 @@ export function allocateStreams(
   // 计算各平台的“类别贡献权重”
   type Row = { p: RetailChannelDef; w: number; group: 'audio' | 'programmed' | 'video'; paidShare: number };
   const rows: Row[] = [];
-  for (const p of streamPlatforms) {
+  let wAudio = 0, wProg = 0, wVideo = 0;
+  let fAudio = 0, fProg = 0, fVideo = 0;
+  for (let i = 0; i < n; i++) {
+    const p = streamPlatforms[i];
+    const w = inner[i];
+    // 全选时各组总量（供 targetMix 归一化）
+    if (p.streaming === 'audio') fAudio += w;
+    else if (p.streaming === 'programmed') fProg += w;
+    else fVideo += w;
     if (!selSet.has(p.id)) continue;
-    const w = innerShare.get(p.id) ?? 0;
-    if (p.streaming === 'audio') rows.push({ p, w, group: 'audio', paidShare: evalCurve(p.paidShare ?? [[2000, 0.5]], year) });
-    else if (p.streaming === 'programmed') rows.push({ p, w, group: 'programmed', paidShare: evalCurve(p.paidShare ?? [[2000, 0.05]], year) });
-    else rows.push({ p, w, group: 'video', paidShare: 0 });
+    if (p.streaming === 'audio') { rows.push({ p, w, group: 'audio', paidShare: sp.paidShares[i] }); wAudio += w; }
+    else if (p.streaming === 'programmed') { rows.push({ p, w, group: 'programmed', paidShare: sp.paidShares[i] }); wProg += w; }
+    else { rows.push({ p, w, group: 'video', paidShare: 0 }); wVideo += w; }
   }
   // 覆盖度：已选平台占全市场（全选=1）
   const platformTotalShare = clamp(selInner, 0.15, 1);
   // 总量因“只上架部分平台”而减少（粉丝找不到歌）——以平台总份额为基数的 0.85 次方
   const coverage = clamp(Math.pow(platformTotalShare, 0.82) * 1.0, 0.25, 1);
-  // 类别总量：在基准构成上，由所选平台组份额决定偏向
-  const wAudio = rows.filter((r) => r.group === 'audio').reduce((t, r) => t + r.w, 0);
-  const wProg = rows.filter((r) => r.group === 'programmed').reduce((t, r) => t + r.w, 0);
-  const wVideo = rows.filter((r) => r.group === 'video').reduce((t, r) => t + r.w, 0);
   // 若全选，类别占比 = mixBase；若部分选择，按全选时该组总权重与当前组权重的比例缩放（保留基准年代的 paid/ad 结构修正）
-  const fullGroup = (g: 'audio' | 'programmed' | 'video') => {
-    let t = 0;
-    for (const p of streamPlatforms) {
-      const w = innerShare.get(p.id) ?? 0;
-      if (p.streaming === 'audio') { if (g === 'audio') t += w; }
-      else if (p.streaming === 'programmed') { if (g === 'programmed') t += w; }
-      else if (g === 'video') t += w;
-    }
-    return t;
-  };
-  const fAudio = fullGroup('audio') || 1, fProg = fullGroup('programmed') || 1, fVideo = fullGroup('video') || 1;
+  fAudio = fAudio || 1; fProg = fProg || 1; fVideo = fVideo || 1;
   const targetMix = {
     audio: baseAudioFrac * (wAudio / fAudio),
     prog: baseProgFrac * (wProg / fProg),
@@ -332,25 +402,21 @@ export function allocateStreams(
   // 各平台内部分配 & 音频平台的付费/广告拆分（以 Spotify/Amazon 等的 paidShare 加权，Apple 全付费）
   let paid = 0, ad = 0, programmed = 0, video = 0, revenue = 0, discovery = 0;
   const lines: PlatformLine[] = [];
-  const fullProgShare = innerShare.get('pandora') ?? 1;
-  void fullProgShare;
+  const audioSelW = wAudio || 1, progSelW = wProg || 1, vidSelW = wVideo || 1;
+  const basePaidRatio = baseAudioFrac > 0 ? mixBase.paid / baseAudioFrac : 0.5;
   for (const r of rows) {
     let str = 0, pPaid = 0, pAd = 0, pProg = 0, pVid = 0;
     if (r.group === 'audio') {
-      const audioSelW = rows.filter((x) => x.group === 'audio').reduce((t, x) => t + x.w, 0) || 1;
       str = audioTotal * (r.w / audioSelW);
       // 付费占比：平台自身 paidShare 与年代基准 paid 比例的中点，防止完全脱离年代
-      const basePaidRatio = baseAudioFrac > 0 ? mixBase.paid / baseAudioFrac : 0.5;
       const ratio = clamp(r.paidShare * 0.72 + basePaidRatio * 0.28, 0.05, 1);
       pPaid = str * ratio;
       pAd = str - pPaid;
     } else if (r.group === 'programmed') {
-      const progSelW = rows.filter((x) => x.group === 'programmed').reduce((t, x) => t + x.w, 0) || 1;
       str = progTotal * (r.w / progSelW);
       pProg = str * (1 - 0.08);
       pAd = str * 0.08;
     } else {
-      const vidSelW = rows.filter((x) => x.group === 'video').reduce((t, x) => t + x.w, 0) || 1;
       str = videoTotal * (r.w / vidSelW);
       pVid = str;
     }
@@ -364,7 +430,6 @@ export function allocateStreams(
     discovery += disc * (str / (rawTotal * coverage || 1));
     lines.push({ id: r.p.id, name: r.p.short, icon: r.p.icon, streams: str, paid: pPaid, ad: pAd, programmed: pProg, video: pVid, revenue: rev, share: str / (totalAvail || 1) });
   }
-  void fullGroup; void fullProgShare;
   return { paid, ad, programmed, video, total: paid + ad + programmed + video, revenue, discovery, platformTotalShare, lines };
 }
 

@@ -27,6 +27,7 @@ import { pressingCap, initFirstPressing, initPlannedPressing, hasPhysicalStockFo
 import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
 import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChannels, type PlatformLine } from './channels';
 import { imprintHeadBonus } from './staff';
+import { roleStaff } from './roles';
 import { computeOverseas, growRegionPopFromSales } from './global';
 import { recordAlbumDelivery } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
@@ -40,6 +41,10 @@ export const PUB_RATE = 0.10; // 词曲版权池占唱片收入比例（机械+�
 export const SINGLE_BASE_PRICE_UNIT = 1;
 
 export type ChannelLevels = Partial<Record<ChannelId, 0 | 1 | 2 | 3>>;
+
+/* 可选性能剖析（同 sim.ts：仅当 globalThis.__ENCORE_PROF__ 存在时累计，正常游玩零开销） */
+function profStart(): number { return typeof (globalThis as any).__ENCORE_PROF__ === 'object' && (globalThis as any).__ENCORE_PROF__ !== null ? performance.now() : 0; }
+function profMark(name: string, t0: number): void { if (t0) { const pr = (globalThis as any).__ENCORE_PROF__; pr[name] = (pr[name] ?? 0) + (performance.now() - t0); } }
 
 export function findArtistById(s: GameState, id: string): Artist | undefined {
   return s.artists.find((a) => a.id === id) ?? s.alumni.find((a) => a.id === id);
@@ -83,12 +88,11 @@ export function news(s: GameState, title: string, tone: import('./types').NewsTo
 }
 
 export function defaultPromoStaffSkill(s: GameState): number {
-  const st = s.staff.find((x) => x.role === 'promo' && x.enabled);
-  return st ? st.skill : 0;
+  return roleStaff(s, 'promo')?.skill ?? 0;
 }
 
 export function financeDiscount(s: GameState): number {
-  const st = s.staff.find((x) => x.role === 'finance' && x.enabled);
+  const st = roleStaff(s, 'finance');
   return st ? Math.min(0.1, st.skill * 0.02) : 0;
 }
 
@@ -1240,6 +1244,7 @@ export function companyLifetimeUnits(s: GameState): number {
 }
 
 export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx): void {
+  const __p0 = profStart();
   const { year, week, absWeek, scale, world, report, rng } = ctx;
   const artist = findArtistById(s, release.artistId);
   if (!artist) return;
@@ -1272,9 +1277,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const mfgCostMult = mfgUnitCostMult(s);
   const chM = channelMults(s);
   const refs = refsFor(year);
+  const __pe = profStart();
   const statsEff = effectiveStats(artist);
   const cmod = conditionMods(artist);
+  profMark('relp_stats', __pe);
+  const __pc = profStart();
   const cEff = campaignEffects(s, release, artist, isAlbum, world);
+  profMark('relp_campaign', __pc);
   const rev = release.review;
   const userLift = rev ? 1 + clamp((rev.userScore - 6.5) / 10 * 0.24, -0.05, 0.06) * (wk <= 20 ? 1 : 0.3) : 1;
   const criticLift = rev ? 1 + clamp((rev.mediaScore - 65) / 100 * 0.3, -0.06, 0.08) * (isAlbum ? 1 : 0.5) : 1;
@@ -1333,8 +1342,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     diehardRatio: clamp((artist.diehardFans ?? 0) / Math.max(1, artist.fans), 0.03, 0.95),
     genre: release.genre,
   };
+  const __pr = profStart();
   const physMix = computeRetailMix('physical', year, release.distChannels, retailCtx);
   const digMix = computeRetailMix('digital', year, release.distChannels, retailCtx);
+  profMark('relp_retail', __pr);
 
   // 节日经典：每年 11–12 月自动回榜
   if (isHoliday) {
@@ -1356,6 +1367,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   let streamRevenueFromPlatforms = 0;
   let platformDiscovery = 0;
   let platformLines: PlatformLine[] = [];
+  profMark('rel_prep', __p0);
+  const __p1 = profStart();
   // ---------- 单曲指标 ----------
   let singleInputs: SingleWeekInputs | null = null;
   let salesPotential = 0;
@@ -1414,7 +1427,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const tierMult = 1; // 售价由价格弹性单独处理
     void tierMult;
     const firstWeekMult = wk === 0 ? ((slowburn || countryFamily) ? 0.88 : 1.06) : 1;
+    const __pcomp = profStart();
     const pressure = competingPressure(s, release).pressure;
+    profMark('rel_core_compete', __pcomp);
     const rawSales = refs.sales * 0.58 * Math.pow(fameIdx, 1.15) * appealIdx * heatIdx * Math.pow(fanIdx, 0.5) * decay * genreF * affIdx * imprintB
       * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift * genreSeason * world.salesMult * chartBoost * firstWeekMult
       * (1 - pressure) * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.08 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.16) * rng.range(0.92, 1.08)
@@ -1508,6 +1523,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // ---------- 实销、格式分账、合作单曲、俱乐部 ----------
+  profMark('rel_core', __p1);
+  const __p2 = profStart();
   const metrics = emptyMetrics();
   let salesRevenue = 0, streamRevenue = 0, manufacturingCost = 0, royaltyPaid = 0, pubPool = 0;
   let linkedTrackDigitalSales = 0;
@@ -1698,6 +1715,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // 先行单曲为专辑蓄水：卖得越好、热度/榜单/电台越强，专辑 funnel 越高（专辑首周与早期销量加成）
+  profMark('rel_formats', __p2);
+  const __p3 = profStart();
   if (!isAlbum && release.singleRole === 'pre' && project) {
     const posPrev = release.lastSinglePos;
     const posBoost = posPrev ? Math.max(0, (101 - posPrev) / 100) : 0;
@@ -1728,6 +1747,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // 制作人/母带等前期成本由 actions 直接扣现金，这里只算发行周运营账
+  profMark('rel_overseas', __p3);
+  const __p4 = profStart();
   // 版税与预付金回收 & 词曲版权
   const grossRecordRevenue = salesRevenue + streamRevenue;
   const royaltyRate = artist.contract.type === 'management' ? 0 : artist.contract.royalty;
@@ -1793,6 +1814,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // ---------- 写回累计数据 ----------
+  profMark('rel_points', __p4);
+  const __p5 = profStart();
+  let __pw = profStart();
   if (platformLines.length) metrics.platforms = platformLines.map((l) => ({ id: l.id, name: l.name, streams: l.streams, revenue: l.revenue }));
   release.metrics = metrics;
   release.lastMetricsAbsWeek = absWeek;
@@ -1820,6 +1844,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // 艺人粉丝/知名度/身心变化
+  profMark('relw_accum', __pw); __pw = profStart();
   const fanMult = clamp(cmod.fanGrowth * (inCycle ? 1.03 : 1) * (1 + Math.min(0.08, cEff.fansPct)), 0.7, 1.2);
   const fanHeatMult = 1 + clamp(release.heat - 40, -20, 60) * 0.0011 * (isHoliday ? 0.25 : 1);
   addFans(artist, clamp(fanMult * fanHeatMult, 0.7, 1.35), inCycle ? 0.004 : 0, 0.0006 + (inCycle ? 0.0005 : 0) + (touringNow ? 0.0015 : 0));
@@ -1861,6 +1886,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // 写本周历史
+  profMark('relw_fansheat', __pw); __pw = profStart();
   const rec: ReleaseWeekRecord = {
     absWeek, year, week, units: metrics.units, clubUnits: metrics.clubUnits ?? 0, streamsTotal: metrics.streamsTotal, airplay: metrics.airplay,
     revenue: metrics.revenue, profit: metrics.profit, heat: Math.round(release.heat),
@@ -1892,6 +1918,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   artist.history.totalUnits += metrics.units;
 
   // 递减各种周计数器
+  profMark('relw_historyreport', __pw); __pw = profStart();
   if (release.dropBoostWeeks && release.dropBoostWeeks > 0) release.dropBoostWeeks -= 1;
   if (release.djSupportWeeks && release.djSupportWeeks > 0) release.djSupportWeeks -= 1;
   if (release.viralBoost) { release.viralBoost.weeksLeft -= 1; if (release.viralBoost.weeksLeft <= 0) delete release.viralBoost; }
@@ -1907,6 +1934,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // r42：美国单曲拍台 & 逐台表现（在 metrics/heat/周计数器之后处理；拍台会提高下周 radioMomentum 并写 DJ 余温）
+  profMark('relw_counters', __pw); __pw = profStart();
   if (!isAlbum && !release.soldCatalog) {
     const radioRes = processUsRadioWeek(s, release, artist, rng, { absWeek, year, week, airplay: metrics.airplay, report: ctx.report });
     if (radioRes?.manualTrip) {
@@ -1919,6 +1947,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
 
   // 供排版/其他模块使用（避免未使用告警）
+  profMark('relw_radio', __pw); __pw = profStart();
+  profMark('rel_write', __p5);
   void linkedTrackDigitalSales;
 }
 

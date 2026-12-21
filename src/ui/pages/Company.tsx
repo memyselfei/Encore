@@ -5,6 +5,7 @@ import { OFFICES, ROLES, ROLE_MAP, IMPRINT_ARCHETYPES } from '../../game/content
 import type { RoleId } from '../../game/types';
 import { officeDef, rentFor, upgradeCostFor, staffSlotsUsed, feeFor, BOSS_AGENT_CAP } from '../../game/staff';
 import { dollarScale } from '../../game/eras';
+import { roleTeamInfo } from '../../game/roles';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
   setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
@@ -304,7 +305,8 @@ function StaffTab() {
   const staffByRole = (role: RoleId) => s.staff.filter((x) => x.role === role);
   const enabledByRole = (role: RoleId) => s.staff.some((x) => x.role === role && x.enabled);
   const roleState = (role: RoleId): { label: string; cls: string } => {
-    if (enabledByRole(role)) return { label: '在岗运转中', cls: 'green' };
+    const active = staffByRole(role).filter((x) => x.enabled).length;
+    if (active > 0) return { label: active > 1 ? `在岗 ${active} 人` : '在岗运转中', cls: 'green' };
     if (staffByRole(role).length > 0) return { label: '已雇佣·未启用', cls: '' };
     if (s.automation.masterAutopilot) return { label: '空缺 · 老板托管代管基础流程', cls: 'gold' };
     return { label: '空缺 · 未托管（需老板亲自操作）', cls: 'red' };
@@ -322,14 +324,17 @@ function StaffTab() {
             <button className="btn small primary" onClick={() => reportResult(perform((d) => refreshStaffCandidatesAction(d, focus || undefined)))}>🔄 刷新人才市场（${Math.round(1500 * dollarScale(year)).toLocaleString()}）</button>
           </div>
         </div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>每个岗位可雇佣多位员工：经纪人每人最多带 3 组艺人，厂牌主理人分别管理子厂牌；其余岗位由星级最高者主责，其他在岗同岗员工提供<b>团队协作加成</b>（每星 +0.16，合计最多 +2.5 星，等效星级决定该岗位加成强度）。娱乐帝国最多可容纳 80 名员工、48 组旗下艺人。</div>
         <div className="grid g4" style={{ gap: 9, marginTop: 10 }}>
           {ROLES.map((r) => {
             const st = roleState(r.id);
             const mine = staffByRole(r.id);
+            const team = r.id !== 'manager' && r.id !== 'head' ? roleTeamInfo(s, r.id) : null;
             return (
               <div key={r.id} className="card flat" style={{ padding: '9px 11px', background: 'var(--card-2)' }}>
                 <div className="row between"><b className="small">{r.icon} {r.title}</b><span className={`chip ${st.cls}`}>{st.label}</span></div>
                 <div className="tiny muted" style={{ marginTop: 3 }}>{r.divisionName} · {r.desc}</div>
+                {team && team.bonus > 0 && <div className="tiny" style={{ marginTop: 4, color: 'var(--good)' }}>团队等效星级 ★{team.effectiveSkill.toFixed(2)}（主责 ★{team.lead?.skill} + 协作 +{team.bonus.toFixed(2)}）</div>}
                 {mine.length > 0 && <div className="tiny" style={{ marginTop: 4 }}>{mine.map((m) => <div key={m.id}>• {m.name} <Stars n={m.skill} size={10} />（{fmtMoney(m.salary, false)}/周{!m.enabled ? ' · 已停用' : ''}）{m.role === 'manager' ? ` · 带 ${m.assignedArtistIds?.length ?? 0}/3 组` : ''}{m.role === 'head' ? ` · 负责 ${s.imprints.find((i) => i.headStaffId === m.id)?.name ?? '未分配'}` : ''}</div>)}</div>}
               </div>
             );
@@ -399,6 +404,7 @@ function StaffTab() {
                       <span className="chip gold">签约金 {fmtMoney(c.fee, false)}</span><span className="chip">周薪 {fmtMoney(c.salary, false)}</span>
                       {c.trait && <span className="chip purple">{c.trait}</span>}{c.specialtyGenre && <span className="chip">擅长 {GENRE_MAP[c.specialtyGenre]?.name}</span>}{c.style && <span className="chip">{c.style}</span>}
                       {c.role === 'manager' && <span className="chip green">可带 3 组艺人</span>}
+                      {c.role !== 'manager' && c.role !== 'head' && roleTeamInfo(s, c.role).count > 0 && <span className="chip blue">可加入同岗团队（协作加成）</span>}
                       {hc && <span className="chip blue">唯一主理人候选：可用于创立子厂牌</span>}
                     </div>
                   </div>

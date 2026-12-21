@@ -7,6 +7,7 @@ import { computeWeeklyCharts } from './charts';
 import { effectiveStats } from './conditions';
 import { activeTourOf, suggestedTicketPrice } from './tours';
 import { rentFor } from './staff';
+import { roleStaff } from './roles';
 import { GENRE_MAP } from './genres';
 import { projectWeeklyBill } from './projects';
 
@@ -48,7 +49,7 @@ function emptyReport(year: number, week: number, absWeek: number, cash: number):
 }
 
 function financier(s: GameState): number {
-  const st = s.staff.find((x) => x.role === 'finance' && x.enabled);
+  const st = roleStaff(s, 'finance');
   return st ? Math.min(0.1, st.skill * 0.02) : 0;
 }
 

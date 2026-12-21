@@ -21,7 +21,7 @@ import { archiveRegionYearSnapshots } from './chartarchive';
 import { marketWindScore } from './marketwind';
 import {
   ensureLocalScene, simulateLocalScene, localArtistsOf, localReleaseUnits, localUnitsBase, marketFlag,
-  type SceneMarketId, type LocalRelease,
+  type SceneMarketId, type LocalRelease, type LocalArtist,
 } from './localscene';
 
 export interface RegionChartDef {
@@ -218,7 +218,7 @@ interface RawEntry {
 const PHYSICAL_FORMATS: FormatId[] = ['rpm78', 'vinyl45', 'cassingle', 'cdsingle', 'vinylSingle', 'vinylLP', 'cassetteAlbum', 'cdAlbum', 'cdvd'];
 
 export function hasPhysicalFormat(rel: Release): boolean {
-  return rel.formats.some((f) => PHYSICAL_FORMATS.includes(f));
+  return releaseHasPhysical(rel);
 }
 
 function hash01(str: string): number {
@@ -260,8 +260,10 @@ function playerWeeklyUnits(s: GameState, rel: Release, market: string, absWeek: 
   // 美国本土：regionWeekly.units 只存海外地区（computeOverseas 不回填 us），此前导致美国 VHS/DVD 影像榜永远查不到玩家销量、现场 DVD 与 MV 合集等无法上榜
   if (market === 'us') {
     if (rel.lastMetricsAbsWeek === absWeek && rel.metrics) return Math.max(0, rel.metrics.units ?? 0);
-    const h = [...(rel.history ?? [])].reverse().find((x) => x.absWeek === absWeek);
-    if (h) return Math.max(0, h.units ?? 0);
+    const hist = rel.history;
+    if (hist) {
+      for (let i = hist.length - 1; i >= 0; i--) if (hist[i].absWeek === absWeek) return Math.max(0, hist[i].units ?? 0);
+    }
     return 0;
   }
   if (rel.regionWeekly?.absWeek === absWeek) return rel.regionWeekly.units?.[market] ?? 0;
@@ -271,6 +273,20 @@ function playerWeeklyUnits(s: GameState, rel: Release, market: string, absWeek: 
     if (last.absWeek === absWeek) return (last.units ?? 0) * 0.35;
   }
   return 0;
+}
+
+const PHYSICAL_FORMAT_SET = new Set<FormatId>(PHYSICAL_FORMATS);
+const hasPhysicalCache = new WeakMap<Release, { ref: FormatId[]; len: number; has: boolean }>();
+function releaseHasPhysical(rel: Release): boolean {
+  const fmts = rel.formats;
+  let c = hasPhysicalCache.get(rel);
+  if (!c || c.ref !== fmts || c.len !== fmts.length) {
+    let has = false;
+    for (let i = 0; i < fmts.length; i++) if (PHYSICAL_FORMAT_SET.has(fmts[i])) { has = true; break; }
+    c = { ref: fmts, len: fmts.length, has };
+    hasPhysicalCache.set(rel, c);
+  }
+  return c.has;
 }
 
 function playerReleaseUnits(s: GameState, rel: Release, market: SceneMarketId, kind: 'single' | 'album', absWeek: number, year: number, purePhysical: boolean): number {
@@ -296,12 +312,64 @@ function playerReleaseUnits(s: GameState, rel: Release, market: SceneMarketId, k
   return units;
 }
 
-function localCandidates(s: GameState, market: SceneMarketId, kind: 'single' | 'album', absWeek: number, year: number): RawEntry[] {
+/* r55：每击局部索引（艺人/发行品 Map、本地乐坛按市场/品类预分组），替代热路径上的全量 find/filter 扫描 */
+interface LocalRelRef { a: LocalArtist; r: LocalRelease }
+interface ChartCtx {
+  year: number;
+  absWeek: number;
+  artistOf: Map<string, Artist>;
+  releaseOf: Map<string, Release>;
+  localActive: Map<string, LocalArtist[]>;
+  localTop: Map<string, LocalArtist[]>;
+  localRels: Map<string, LocalRelRef[]>;
+  playerSingles: Release[];
+  playerAlbums: Release[];
+  playerDvds: Release[];
+  playerCombined: Release[];
+}
+function buildChartCtx(s: GameState, absWeek: number, year: number): ChartCtx {
+  const artistOf = new Map<string, Artist>();
+  for (const a of s.alumni ?? []) artistOf.set(a.id, a);
+  for (const a of s.artists) artistOf.set(a.id, a); // 与 find(artists) ?? find(alumni) 同优先级
+  const releaseOf = new Map<string, Release>();
+  const playerSingles: Release[] = [], playerAlbums: Release[] = [], playerDvds: Release[] = [], playerCombined: Release[] = [];
+  for (const r of s.releases) {
+    releaseOf.set(r.id, r);
+    if (!r.launched || r.soldCatalog) continue;
+    if (r.kind === 'single') { playerSingles.push(r); playerCombined.push(r); }
+    if (r.kind === 'album' && !isStandaloneDvd(r)) { playerAlbums.push(r); playerCombined.push(r); }
+    if (isDvdRelease(r)) playerDvds.push(r);
+  }
+  const localActive = new Map<string, LocalArtist[]>();
+  const localTop = new Map<string, LocalArtist[]>();
+  const localRels = new Map<string, LocalRelRef[]>();
+  for (const market of ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'] as SceneMarketId[]) {
+    const all = localArtistsOf(s, market);
+    const active: LocalArtist[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i];
+      if (!a.active) continue;
+      active.push(a);
+      for (let j = 0; j < a.releases.length; j++) {
+        const r = a.releases[j];
+        const key = `${market}:${r.kind}`;
+        let arr = localRels.get(key);
+        if (!arr) { arr = []; localRels.set(key, arr); }
+        arr.push({ a, r });
+      }
+    }
+    localActive.set(market, active);
+    localTop.set(market, active.slice().sort((x, y) => y.heat - x.heat).slice(0, 9));
+  }
+  return { year, absWeek, artistOf, releaseOf, localActive, localTop, localRels, playerSingles, playerAlbums, playerDvds, playerCombined };
+}
+
+function localCandidates(ctx: ChartCtx, market: SceneMarketId, kind: 'single' | 'album', absWeek: number, year: number): RawEntry[] {
   const out: RawEntry[] = [];
-  for (const a of localArtistsOf(s, market)) {
-    if (!a.active) continue;
-    for (const r of a.releases) {
-      if (r.kind !== kind) continue;
+  const list = ctx.localRels.get(`${market}:${kind}`);
+  if (list) {
+    for (let i = 0; i < list.length; i++) {
+      const { a, r } = list[i];
       const units = localReleaseUnits(market, r, absWeek, year);
       if (units >= 1) out.push({ id: r.id, title: r.title, artist: a.name, isPlayer: false, units, genre: r.genre });
     }
@@ -309,50 +377,54 @@ function localCandidates(s: GameState, market: SceneMarketId, kind: 'single' | '
   return out;
 }
 
-function marketCandidates(s: GameState, market: SceneMarketId, kind: 'single' | 'album', absWeek: number, year: number): RawEntry[] {
+function marketCandidates(s: GameState, ctx: ChartCtx, market: SceneMarketId, kind: 'single' | 'album', absWeek: number, year: number): RawEntry[] {
   const spec = marketSpec(market);
   const purePhysical = !!spec?.purePhysical;
-  const raw = localCandidates(s, market, kind, absWeek, year);
-  for (const rel of s.releases) {
+  const raw = localCandidates(ctx, market, kind, absWeek, year);
+  const rels = kind === 'single' ? ctx.playerSingles : ctx.playerAlbums;
+  for (let i = 0; i < rels.length; i++) {
+    const rel = rels[i];
     const units = playerReleaseUnits(s, rel, market, kind, absWeek, year, purePhysical);
     if (units < 1) continue;
-    const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
+    const artist = ctx.artistOf.get(rel.artistId);
     if (!artist) continue;
     raw.push({ id: rel.id, title: rel.title, artist: artist.name, artistId: artist.id, releaseId: rel.id, isPlayer: true, units, genre: releaseGenreForMarket(s, rel, market, year) });
   }
   return raw;
 }
 
-function combinedCandidates(s: GameState, market: SceneMarketId, absWeek: number, year: number): RawEntry[] {
+function combinedCandidates(s: GameState, ctx: ChartCtx, market: SceneMarketId, absWeek: number, year: number): RawEntry[] {
   const raw: RawEntry[] = [
-    ...localCandidates(s, market, 'single', absWeek, year),
-    ...localCandidates(s, market, 'album', absWeek, year),
+    ...localCandidates(ctx, market, 'single', absWeek, year),
+    ...localCandidates(ctx, market, 'album', absWeek, year),
   ];
-  for (const rel of s.releases) {
+  const rels = ctx.playerCombined;
+  for (let i = 0; i < rels.length; i++) {
+    const rel = rels[i];
     const kind = rel.kind === 'single' ? 'single' : 'album';
     const units = playerReleaseUnits(s, rel, market, kind, absWeek, year, true);
     if (units < 1) continue;
-    const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
+    const artist = ctx.artistOf.get(rel.artistId);
     if (!artist) continue;
     raw.push({ id: rel.id, title: rel.title, artist: artist.name, artistId: artist.id, releaseId: rel.id, isPlayer: true, units, genre: releaseGenreForMarket(s, rel, market, year) });
   }
   return raw;
 }
 
-function dvdCandidates(s: GameState, market: SceneMarketId, absWeek: number, year: number): RawEntry[] {
+function dvdCandidates(s: GameState, ctx: ChartCtx, market: SceneMarketId, absWeek: number, year: number): RawEntry[] {
   const raw: RawEntry[] = [];
   // 本地乐坛影像作品
-  for (const a of localArtistsOf(s, market)) {
-    if (!a.active) continue;
-    for (const r of a.releases) {
-      if (r.kind !== 'dvd') continue;
+  const list = ctx.localRels.get(`${market}:dvd`);
+  if (list) {
+    for (let i = 0; i < list.length; i++) {
+      const { a, r } = list[i];
       const units = localReleaseUnits(market, r, absWeek, year);
       if (units >= 1) raw.push({ id: r.id, title: r.title, artist: a.name, isPlayer: false, units, genre: r.genre });
     }
   }
   // 本地乐坛头部艺人的演唱会/ MV 合集影像（合成供给，保证影像榜常年有竞争）
   const base = localUnitsBase(market, 'dvd', year);
-  const tops = localArtistsOf(s, market).filter((a) => a.active).sort((x, y) => y.heat - x.heat).slice(0, 9);
+  const tops = ctx.localTop.get(market) ?? [];
   const suffix = market === 'japan' ? ['LIVE DVD', 'MV COLLECTION', '武道館ライブ'] : market === 'korea' ? ['LIVE DVD', 'MV COLLECTION'] : ['LIVE', 'MV COLLECTION', 'TOUR DVD'];
   for (const a of tops) {
     for (let j = 0; j < 2; j++) {
@@ -364,9 +436,8 @@ function dvdCandidates(s: GameState, market: SceneMarketId, absWeek: number, yea
     }
   }
   // 玩家影像作品（独立影像作品 + 巡演精选 DVD + 带 dvdInfo 的旧版巡演 DVD）
-  for (const rel of s.releases) {
-    if (!rel.launched || rel.soldCatalog) continue;
-    if (!isDvdRelease(rel)) continue;
+  for (let i = 0; i < ctx.playerDvds.length; i++) {
+    const rel = ctx.playerDvds[i];
     if (market !== 'us' && !isReleasedOverseas(rel, market)) continue;
     const age = absWeek - (rel.regionReleaseAbsWeek?.[market] ?? rel.releaseAbsWeek);
     if (age < 0 || age > 104) continue;
@@ -375,26 +446,28 @@ function dvdCandidates(s: GameState, market: SceneMarketId, absWeek: number, yea
     const wind = marketWindScore(market, rel.genre, year);
     units *= 0.72 + (wind / 100) * 0.56;
     units *= editionUnitsMult(rel, market);
-    const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
+    const artist = ctx.artistOf.get(rel.artistId);
     raw.push({ id: rel.id, title: rel.title, artist: artist?.name ?? rel.dvdInfo?.tourName ?? 'Unknown', artistId: artist?.id, releaseId: rel.id, isPlayer: true, units, genre: rel.genre });
   }
   return raw;
 }
 
-function tourCandidates(s: GameState, absWeek: number, year: number): RawEntry[] {
+function tourCandidates(s: GameState, ctx: ChartCtx, absWeek: number, year: number): RawEntry[] {
   const raw: RawEntry[] = [];
   // 玩家巡演：取本周 weeklyLog 的 gross
   for (const t of s.tours) {
-    const log = [...(t.weeklyLog ?? [])].reverse().find((l) => l.absWeek === absWeek);
-    if (!log || log.gross <= 0) continue;
-    const artist = s.artists.find((a) => a.id === t.artistId) ?? s.alumni.find((a) => a.id === t.artistId);
-    raw.push({ id: `tour_${t.id}`, title: t.name, artist: artist?.name ?? 'Unknown', artistId: t.artistId, releaseId: undefined, isPlayer: true, units: Math.round(log.gross), gross: Math.round(log.gross), attendance: log.attendance });
+    const log = t.weeklyLog ?? [];
+    let hit = null;
+    for (let i = log.length - 1; i >= 0; i--) if (log[i].absWeek === absWeek) { hit = log[i]; break; }
+    if (!hit || hit.gross <= 0) continue;
+    const artist = ctx.artistOf.get(t.artistId);
+    raw.push({ id: `tour_${t.id}`, title: t.name, artist: artist?.name ?? 'Unknown', artistId: t.artistId, releaseId: undefined, isPlayer: true, units: Math.round(hit.gross), gross: Math.round(hit.gross), attendance: hit.attendance });
   }
   // 竞争巡演（全球乐坛大牌 + 对手厂牌艺人）
   const dScale = dollarScale(year);
   const names: { artist: string; title: string }[] = [];
   for (const m of ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'] as SceneMarketId[]) {
-    const tops = localArtistsOf(s, m).filter((a) => a.active).sort((x, y) => y.heat - x.heat).slice(0, 2);
+    const tops = (ctx.localTop.get(m) ?? []).slice(0, 2);
     for (const a of tops) names.push({ artist: a.name, title: m === 'japan' ? `${a.name} 全国ツアー` : m === 'korea' ? `${a.name} WORLD TOUR` : `${a.name} World Tour` });
   }
   const rivalTop = s.rivals.activeAlbums.filter((r) => !r.ended).sort((a, b) => b.points - a.points).slice(0, 5);
@@ -416,19 +489,24 @@ function tourCandidates(s: GameState, absWeek: number, year: number): RawEntry[]
 
 // 周榜快照：当年完整保留在工作集（年末由 archiveRegionYearSnapshots 压缩进 regionChartsArchive 永久留存）
 
+function profStart(): number { return typeof (globalThis as any).__ENCORE_PROF__ === 'object' && (globalThis as any).__ENCORE_PROF__ !== null ? performance.now() : 0; }
+function profMark(name: string, t0: number): void { if (t0) { const pr = (globalThis as any).__ENCORE_PROF__; pr[name] = (pr[name] ?? 0) + (performance.now() - t0); } }
+
 export function processRegionCharts(s: GameState, rng: Rng): void {
   const absWeek = s.date.absWeek;
   const year = s.date.year;
   const week = s.date.week;
   // 本地乐坛持续推演（7 市场）
+  const __tl = profStart();
   ensureLocalScene(s, rng);
   simulateLocalScene(s, rng);
+  profMark('4b0_localScene', __tl);
 
   if (!s.regionCharts) s.regionCharts = [];
   if (!s.regionChartsMeta) s.regionChartsMeta = {};
   const meta = s.regionChartsMeta;
   if (!s.regionSeason || s.regionSeasonYear !== year) { s.regionSeason = {}; s.regionSeasonYear = year; }
-  const newPositions: Record<string, Record<string, number>> = {};
+  const newPositions = new Map<Release, Record<string, number>>();
   for (const r of s.releases) { if (r.regionChartPos) r.regionChartPos = undefined; }
 
   const jobs: { regionId: string; kind: RegionChartKind }[] = [];
@@ -437,6 +515,10 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
   }
   jobs.push({ regionId: 'global', kind: 'tour' });
 
+  const __tc0 = profStart();
+  const ctx = buildChartCtx(s, absWeek, year);
+  profMark('4b1_candidates', __tc0);
+
   for (const job of jobs) {
     const { regionId, kind } = job;
     if (regionId !== 'global') {
@@ -444,17 +526,20 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
       if (spec?.videoStartYear && kind === 'dvd' && year < spec.videoStartYear) continue;
     }
     const chartKey = `${regionId}:${kind}`;
+    const __tc = profStart();
     let raw: RawEntry[];
-    if (regionId === 'global') raw = tourCandidates(s, absWeek, year);
+    if (regionId === 'global') raw = tourCandidates(s, ctx, absWeek, year);
     else if (regionId === 'us' && (kind === 'single' || kind === 'album')) raw = usMainCandidates(s, kind);
-    else if (kind === 'dvd') raw = dvdCandidates(s, regionId as SceneMarketId, absWeek, year);
-    else if (kind === 'combined') raw = combinedCandidates(s, regionId as SceneMarketId, absWeek, year);
-    else raw = marketCandidates(s, regionId as SceneMarketId, kind === 'album' ? 'album' : 'single', absWeek, year);
+    else if (kind === 'dvd') raw = dvdCandidates(s, ctx, regionId as SceneMarketId, absWeek, year);
+    else if (kind === 'combined') raw = combinedCandidates(s, ctx, regionId as SceneMarketId, absWeek, year);
+    else raw = marketCandidates(s, ctx, regionId as SceneMarketId, kind === 'album' ? 'album' : 'single', absWeek, year);
 
     raw.sort((a, b) => b.units - a.units);
     const top = raw.slice(0, 20);
     const extraPlayer = raw.slice(20).filter((x) => x.isPlayer && x.units > 0).slice(0, 6);
     const listed = [...top, ...extraPlayer];
+    profMark('4b1_candidates', __tc);
+    const __ts = profStart();
     const entries: RegionChartEntry[] = listed.map((x, i) => {
       const pos = i + 1;
       const mKey = `${chartKey}:${x.id}`;
@@ -499,16 +584,20 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
     }
 
     // 玩家反馈：名次热度 / 地区欢迎度 / 日本卖气 / 巡演声望
+    profMark('4b2_snapshots', __ts);
+    const __tf = profStart();
+    let jobDef: RegionChartDef | undefined;
+    let jobChartLabel: string | undefined;
     for (const e of entries) {
       if (!e.isPlayer || !e.releaseId) continue;
       if (regionId === 'us' && (kind === 'single' || kind === 'album')) continue; // 美国主榜反馈由 charts.ts 负责
-      const rel = s.releases.find((r) => r.id === e.releaseId);
+      const rel = ctx.releaseOf.get(e.releaseId);
       if (!rel) continue;
-      const artist = s.artists.find((a) => a.id === rel.artistId);
+      const artist = ctx.artistOf.get(rel.artistId);
       if (!artist) continue;
-      (newPositions[rel.id] ??= {})[chartKey] = e.pos;
-      const def = regionMarketDef(regionId as MarketId7);
-      const chartLabel = regionChartTitle(regionId, kind, year);
+      let posMap = newPositions.get(rel);
+      if (!posMap) { posMap = {}; newPositions.set(rel, posMap); }
+      posMap[chartKey] = e.pos;
       if (e.pos === 1) {
         if (regionId !== 'global') bumpRegionPop(artist, regionId, 0.9);
         rel.heat = clamp(rel.heat + (kind === 'dvd' ? 5 : 3), 0, 100);
@@ -521,6 +610,8 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
         artist.cooldowns[`no1:${chartKey}`] = absWeek;
         if (!wasNo1) {
           if (regionId === 'japan' || regionId === 'global') artist.fame = clamp(artist.fame + 0.5, 0, 100);
+          const def = jobDef ?? (jobDef = regionMarketDef(regionId as MarketId7));
+          const chartLabel = jobChartLabel ?? (jobChartLabel = regionChartTitle(regionId, kind, year));
           const flag = regionId === 'global' ? '🌐' : marketFlag(regionId as SceneMarketId);
           const body = regionId === 'global'
             ? `本周全球巡演票房榜出炉：${artist.name} 的《${rel.title}》以约 $${Math.round(e.gross ?? e.units).toLocaleString()} 的周票房登顶第 1 名（在榜 ${e.weeks} 周）。`
@@ -537,12 +628,10 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
         artist.japanBaiqi = clamp(japanBaiqiOf(artist) + 0.12, 0, 100);
       }
     }
+    profMark('4b3_feedback', __tf);
   }
   // 写回名次
-  for (const [relId, posMap] of Object.entries(newPositions)) {
-    const rel = s.releases.find((r) => r.id === relId);
-    if (rel) rel.regionChartPos = posMap;
-  }
+  for (const [rel, posMap] of newPositions) rel.regionChartPos = posMap;
 }
 
 /* ------------------------------- 地区分部 / 合作与卖气每周演化 ------------------------------- */

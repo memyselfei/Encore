@@ -129,11 +129,11 @@ export interface OfficeDef {
 }
 
 export const OFFICES: OfficeDef[] = [
-  { name: '车库工作室', desc: '几张折叠桌、一台咖啡机和一箱旧唱片。梦想开始的地方。', rosterCap: 3, staffSlots: 1, upgradeCostBase: 0, rentBase: 700 },
-  { name: '小型办公室', desc: '有了独立会议室和像样的录音监听，可以再签几个人。', rosterCap: 4, staffSlots: 3, upgradeCostBase: 150000, rentBase: 3500 },
-  { name: '高层写字楼', desc: '落地窗、前台与专属电梯，客户开始主动找上门。', rosterCap: 6, staffSlots: 5, upgradeCostBase: 550000, rentBase: 9500 },
-  { name: '唱片大厦', desc: '整栋大楼都是你的招牌，旗下厂牌与部门各占一层。', rosterCap: 8, staffSlots: 7, upgradeCostBase: 1800000, rentBase: 22000 },
-  { name: '娱乐帝国', desc: '横跨唱片、经纪与媒体的娱乐巨舰，你已是行业规则的制定者。', rosterCap: 12, staffSlots: 10, upgradeCostBase: 6000000, rentBase: 48000 },
+  { name: '车库工作室', desc: '几张折叠桌、一台咖啡机和一箱旧唱片。梦想开始的地方。', rosterCap: 3, staffSlots: 3, upgradeCostBase: 0, rentBase: 700 },
+  { name: '小型办公室', desc: '有了独立会议室和像样的录音监听，可以再签几个人。', rosterCap: 6, staffSlots: 10, upgradeCostBase: 150000, rentBase: 3500 },
+  { name: '高层写字楼', desc: '落地窗、前台与专属电梯，客户开始主动找上门。', rosterCap: 12, staffSlots: 20, upgradeCostBase: 550000, rentBase: 9500 },
+  { name: '唱片大厦', desc: '整栋大楼都是你的招牌，旗下厂牌与部门各占一层。', rosterCap: 24, staffSlots: 40, upgradeCostBase: 1800000, rentBase: 22000 },
+  { name: '娱乐帝国', desc: '横跨唱片、经纪与媒体的娱乐巨舰，你已是行业规则的制定者。', rosterCap: 48, staffSlots: 80, upgradeCostBase: 6000000, rentBase: 48000 },
 ];
 
 /* ------------------------------- 员工角色 ------------------------------- */

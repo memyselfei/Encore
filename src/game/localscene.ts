@@ -101,8 +101,26 @@ function hash01(str: string): number {
   return (h >>> 0) / 4294967296;
 }
 
+// r55：pickGenre 的权重表按（年份表 → 市场）缓存；rng.weighted 仍每次正常消费
+const LOCAL_MARKET_INDEX: Record<string, number> = { us: 0, uk: 1, europe: 2, japan: 3, korea: 4, latam: 5, anz: 6 };
+const PICK_GENRE_TABLES = new Map<number, ({ value: GenreId; weight: number }[] | undefined)[]>();
 function pickGenre(rng: Rng, market: SceneMarketId, year: number): GenreId {
-  const items = SCENE_GENRES.filter((g) => genreAvailable(g, year)).map((g) => ({ value: g, weight: Math.pow(Math.max(4, marketWindScore(market, g, year)), 1.9) }));
+  let byMarket = PICK_GENRE_TABLES.get(year);
+  if (!byMarket) {
+    if (PICK_GENRE_TABLES.size > 400) PICK_GENRE_TABLES.clear();
+    byMarket = new Array(7);
+    PICK_GENRE_TABLES.set(year, byMarket);
+  }
+  const mIdx = LOCAL_MARKET_INDEX[market] ?? 0;
+  let items = byMarket[mIdx];
+  if (!items) {
+    items = [];
+    for (const g of SCENE_GENRES) {
+      if (!genreAvailable(g, year)) continue;
+      items.push({ value: g, weight: Math.pow(Math.max(4, marketWindScore(market, g, year)), 1.9) });
+    }
+    byMarket[mIdx] = items;
+  }
   return rng.weighted(items);
 }
 
@@ -149,8 +167,23 @@ export function ensureLocalScene(s: GameState, rng: Rng): LocalSceneState {
   return st;
 }
 
+// r55：按 scene.artists 数组引用 + 长度缓存各市场的子数组（数组 push 或替换即失效；成员对象属性如 active 实时读取）
+const localArtistsCache = new WeakMap<LocalArtist[], { len: number; byMarket: Map<string, LocalArtist[]> }>();
 export function localArtistsOf(s: GameState, market: SceneMarketId): LocalArtist[] {
-  return (s.localScene?.artists ?? []).filter((a) => a.market === market);
+  const arr = s.localScene?.artists;
+  if (!arr) return [];
+  let c = localArtistsCache.get(arr);
+  if (!c || c.len !== arr.length) {
+    const byMarket = new Map<string, LocalArtist[]>();
+    for (let i = 0; i < arr.length; i++) {
+      const a = arr[i];
+      let list = byMarket.get(a.market);
+      if (list) list.push(a); else byMarket.set(a.market, [a]);
+    }
+    c = { len: arr.length, byMarket };
+    localArtistsCache.set(arr, c);
+  }
+  return c.byMarket.get(market) ?? [];
 }
 
 export function localSceneItem(s: GameState, market: SceneMarketId, rng: Rng, genre?: GenreId): { artist: string; title: string; label: string; genre: GenreId } {
@@ -168,9 +201,16 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
   if (scene.lastAbsWeek === absWeek) return;
   scene.lastAbsWeek = absWeek;
 
+  // r55：开场按市场分组一次（原实现每个市场全量 filter 6 次）；不改变任何 RNG 调用顺序
+  const grouped = new Map<SceneMarketId, LocalArtist[]>();
+  for (const a of scene.artists) {
+    const arr = grouped.get(a.market);
+    if (arr) arr.push(a); else grouped.set(a.market, [a]);
+  }
   for (const market of SCENE_MARKETS) {
-    let list = scene.artists.filter((a) => a.market === market && a.active);
-    const usedNames = new Set(scene.artists.filter((a) => a.market === market).map((a) => a.name));
+    const allOfMarket = grouped.get(market) ?? [];
+    const list = allOfMarket.filter((a) => a.active);
+    const usedNames = new Set(allOfMarket.map((a) => a.name));
 
     // 1) 热度演化 + 发片
     for (const a of list) {
@@ -233,8 +273,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
       }
     }
 
-    // 2) 淡出与新人：本地乐坛持续换代
-    list = scene.artists.filter((a) => a.market === market && a.active);
+    // 2) 淡出与新人：本地乐坛持续换代（list 在步骤 1 中不会改变 active 状态，无需重新过滤）
     for (const a of list) {
       const last = a.releases[a.releases.length - 1];
       const stale = !last || absWeek - last.absWeek > 80;
@@ -243,15 +282,17 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
         if (rng.chance(0.25)) news(s, `🍂 ${localLabel(market, 'retire', a.name, '')}`, 'info', `${a.name} 与 ${a.label} 合约到期后淡出乐坛。`, 'world', marketFlag(market));
       }
     }
-    const activeCount = scene.artists.filter((a) => a.market === market && a.active).length;
+    let activeCount = 0;
+    for (const a of list) if (a.active) activeCount++;
     if (activeCount < ARTISTS_PER_MARKET) {
       const newcomer = makeLocalArtist(rng, market, year, usedNames, 0, year);
       newcomer.heat = rng.range(10, 24);
       scene.artists.push(newcomer);
+      allOfMarket.push(newcomer);
       if (rng.chance(0.45)) news(s, `🌱 ${localLabel(market, 'debut', newcomer.name, '')}`, 'info', `新人 ${newcomer.name} 签约 ${newcomer.label}，被视为当地乐坛值得关注的新面孔。`, 'world', marketFlag(market));
     }
     // 控制艺人池上限
-    const all = scene.artists.filter((a) => a.market === market);
+    const all = allOfMarket;
     if (all.length > ARTISTS_PER_MARKET * 2) {
       const drop = all.filter((a) => !a.active).sort((x, y) => x.heat - y.heat);
       const dropSet = new Set(drop.slice(0, all.length - ARTISTS_PER_MARKET * 2).map((a) => a.id));
@@ -310,18 +351,38 @@ const TOP_SINGLE_CURVES: Record<SceneMarketId, [number, number][]> = {
 /** 影像制品相对专辑量级（VHS/DVD 黄金期最高，流媒体后萎缩） */
 const TOP_DVD_FACTOR: [number, number][] = [[1950, 0.01], [1984, 0.02], [1986, 0.07], [1998, 0.12], [2008, 0.14], [2012, 0.06], [2020, 0.025], [2050, 0.02]];
 
+// r55：年代/市场/品类基数表（21 项/年），避免每次调用 2–3 次 evalCurve
+const LOCAL_BASE_TABLES = new Map<number, Float64Array>();
+function localBaseTable(year: number): Float64Array {
+  let t = LOCAL_BASE_TABLES.get(year);
+  if (t) return t;
+  if (LOCAL_BASE_TABLES.size > 400) LOCAL_BASE_TABLES.clear();
+  t = new Float64Array(7 * 3);
+  const dvdFactor = evalCurve(TOP_DVD_FACTOR, year);
+  for (let m = 0; m < SCENE_MARKETS.length; m++) {
+    const market = SCENE_MARKETS[m];
+    const albumTop = evalCurve(TOP_ALBUM_CURVES[market], year);
+    const singleTop = evalCurve(TOP_SINGLE_CURVES[market], year);
+    const o = m * 3;
+    t[o] = Math.max(40, singleTop / 0.58);
+    t[o + 1] = Math.max(40, albumTop / 0.42);
+    t[o + 2] = Math.max(30, (albumTop * dvdFactor) / 0.45);
+  }
+  LOCAL_BASE_TABLES.set(year, t);
+  return t;
+}
 /** 本地乐坛单周单位基数（按市场/年代/品类）：按当地「榜首周销量」参考曲线 / 头部强度系数换算 */
 export function localUnitsBase(market: SceneMarketId, kind: LocalReleaseKind, year: number): number {
-  const albumTop = evalCurve(TOP_ALBUM_CURVES[market], year);
-  const singleTop = evalCurve(TOP_SINGLE_CURVES[market], year);
-  if (kind === 'dvd') return Math.max(30, (albumTop * evalCurve(TOP_DVD_FACTOR, year)) / 0.45);
-  const top = kind === 'single' ? singleTop : albumTop;
-  // 本地作品首周爆发强、随后衰减，任一随机周的榜首通常来自发行 1–3 周的作品：用经验系数把「任一周末榜首」校准到参考曲线
-  return Math.max(40, top / (kind === 'single' ? 0.58 : 0.42));
+  const mIdx = LOCAL_MARKET_INDEX[market] ?? 0;
+  const kIdx = kind === 'single' ? 0 : kind === 'album' ? 1 : 2;
+  return localBaseTable(year)[mIdx * 3 + kIdx];
 }
 
 void refsFor; void regionScale;
 
+// r55：同一本地作品在同一年内 wind/qual/base 不变，同一 absWeek 内 noise 不变（周榜会按单曲/专辑/综合/影像多次求值）
+interface LocalUnitsCache { market: SceneMarketId; year: number; wind: number; qual: number; base: number; absWeek: number; noise: number }
+const localUnitsCache = new WeakMap<LocalRelease, LocalUnitsCache>();
 /** 某条本地作品在本周的单位数（首周爆发 + 衰减 + 流派风向 × 品质 × 周噪声） */
 export function localReleaseUnits(market: SceneMarketId, lr: LocalRelease, absWeek: number, year: number): number {
   const age = absWeek - lr.absWeek;
@@ -331,11 +392,19 @@ export function localReleaseUnits(market: SceneMarketId, lr: LocalRelease, absWe
   if (lr.kind === 'single') decay = age === 0 ? 1 : age === 1 ? 0.58 : age === 2 ? 0.4 : Math.pow(0.81, age - 2) * 0.4;
   else if (lr.kind === 'dvd') decay = age === 0 ? 1 : age === 1 ? 0.46 : Math.pow(0.74, age - 1) * 0.46;
   else decay = age === 0 ? 1 : age === 1 ? 0.52 : age === 2 ? 0.36 : age <= 8 ? 0.36 * Math.pow(0.93, age - 2) : 0.36 * Math.pow(0.93, 6) * Math.pow(0.975, age - 8);
-  const wind = 0.55 + (marketWindScore(market, lr.genre, year) / 100) * 0.95;
-  const qual = 0.5 + (lr.quality / 100) * 0.65 + (lr.hook / 100) * 0.3;
-  const noise = 0.85 + hash01(lr.id + ':' + absWeek) * 0.3;
-  const base = localUnitsBase(market, lr.kind, year);
-  return Math.max(1, base * lr.power * decay * wind * qual * noise);
+  let c = localUnitsCache.get(lr);
+  if (!c || c.market !== market || c.year !== year) {
+    const wind = 0.55 + (marketWindScore(market, lr.genre, year) / 100) * 0.95;
+    const qual = 0.5 + (lr.quality / 100) * 0.65 + (lr.hook / 100) * 0.3;
+    const base = localUnitsBase(market, lr.kind, year);
+    c = { market, year, wind, qual, base, absWeek: -1, noise: 0 };
+    localUnitsCache.set(lr, c);
+  }
+  if (c.absWeek !== absWeek) {
+    c.absWeek = absWeek;
+    c.noise = 0.85 + hash01(lr.id + ':' + absWeek) * 0.3;
+  }
+  return Math.max(1, c.base * lr.power * decay * c.wind * c.qual * c.noise);
 }
 
 /** 最近本地乐坛动态（UI 用，按市场取最近发行的作品） */

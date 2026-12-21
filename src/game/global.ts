@@ -23,6 +23,10 @@ export interface RegionDef {
 
 export const BASE_TASTE = 0.62;
 
+/* 可选性能剖析（同 sim.ts：仅当 globalThis.__ENCORE_PROF__ 存在时累计，正常游玩零开销） */
+function profStart(): number { return typeof (globalThis as any).__ENCORE_PROF__ === 'object' && (globalThis as any).__ENCORE_PROF__ !== null ? performance.now() : 0; }
+function profMark(name: string, t0: number): void { if (t0) { const pr = (globalThis as any).__ENCORE_PROF__; pr[name] = (pr[name] ?? 0) + (performance.now() - t0); } }
+
 /** 美国本土基准曲线（其他地区的 scale 均相对美国） */
 export const US_MARKET_SCALE: [number, number][] = [[1950, 1], [1975, 1], [2000, 1], [2025, 1], [2040, 1]];
 export const US_FAN_POOL: [number, number][] = [[1950, 55], [1970, 85], [1990, 115], [2010, 140], [2025, 155], [2040, 160]];
@@ -74,6 +78,35 @@ export const REGIONS: RegionDef[] = [
 
 export type RegionId = string;
 
+// r55：数值索引与年份表缓存（regionDef / regionScale / regionFanPool 在海外结算与地区榜高频调用）
+const REGION_MAP = new Map<string, RegionDef>(REGIONS.map((r) => [r.id, r]));
+const REGION_INDEX = new Map<string, number>(REGIONS.map((r, i) => [r.id, i + 1])); // 0 = us 基准
+const REGION_COUNT = REGIONS.length + 1;
+const REGION_SCALE_TABLES = new Map<number, Float64Array>();
+function regionScaleTable(year: number): Float64Array {
+  let t = REGION_SCALE_TABLES.get(year);
+  if (t) return t;
+  if (REGION_SCALE_TABLES.size > 400) REGION_SCALE_TABLES.clear();
+  t = new Float64Array(REGION_COUNT);
+  t[0] = 1;
+  for (let i = 0; i < REGIONS.length; i++) t[i + 1] = evalCurve(REGIONS[i].scale, year);
+  REGION_SCALE_TABLES.set(year, t);
+  return t;
+}
+const REGION_FAN_TABLES = new Map<number, Float64Array>();
+function regionFanTable(year: number): Float64Array {
+  let t = REGION_FAN_TABLES.get(year);
+  if (t) return t;
+  if (REGION_FAN_TABLES.size > 400) REGION_FAN_TABLES.clear();
+  t = new Float64Array(REGION_COUNT);
+  t[0] = evalCurve(US_FAN_POOL, year);
+  for (let i = 0; i < REGIONS.length; i++) t[i + 1] = evalCurve(REGIONS[i].fanPool, year);
+  REGION_FAN_TABLES.set(year, t);
+  return t;
+}
+const ALL_OVERSEAS_REGION_IDS: string[] = REGIONS.map((r) => r.id);
+const REGION_AFFINITY: Record<string, number> = { uk: 0.85, anz: 0.75, europe: 0.62, latam: 0.48, japan: 0.55, korea: 0.42 };
+
 export interface RegionContribution {
   id: string;
   name: string;
@@ -96,25 +129,25 @@ export interface OverseasResult {
 }
 
 export function regionDef(id: string): RegionDef | undefined {
-  return REGIONS.find((r) => r.id === id);
+  return REGION_MAP.get(id);
 }
 
 export function regionName(id: string): string {
-  return regionDef(id)?.name ?? id;
+  return REGION_MAP.get(id)?.name ?? id;
 }
 
 /** 当前年代某地区的市场规模（相对美国；us=1） */
 export function regionScale(id: string, year: number): number {
   if (id === 'us') return 1;
-  const r = regionDef(id);
-  return r ? evalCurve(r.scale, year) : 0;
+  const idx = REGION_INDEX.get(id);
+  return idx === undefined ? 0 : regionScaleTable(year)[idx];
 }
 
 /** 某地区的听众/粉丝大盘（百万音乐受众；us 走美国基准曲线） */
 export function regionFanPool(id: string, year: number): number {
-  if (id === 'us') return evalCurve(US_FAN_POOL, year);
-  const r = regionDef(id);
-  return r ? evalCurve(r.fanPool, year) : 0;
+  if (id === 'us') return regionFanTable(year)[0];
+  const idx = REGION_INDEX.get(id);
+  return idx === undefined ? 0 : regionFanTable(year)[idx];
 }
 
 /** 7 个地区的市场大盘摘要（界面展示用） */
@@ -143,7 +176,15 @@ export function regionPopOf(artist: Artist, regionId: string): number {
 }
 
 export function bumpRegionPop(artist: Artist, regionId: string, delta: number): void {
-  if (!artist.regionPop) artist.regionPop = initRegionPop({ next: () => 0.5, int: () => 5, range: (a: number, b: number) => (a + b) / 2, chance: () => false, pick: (arr: readonly number[]) => arr[0], shuffle: (arr: readonly number[]) => arr.slice(), weighted: (it: readonly { value: number }[]) => it[0].value, gauss: () => 0 } as unknown as Rng, artist.fame, artist.genre);
+  // 缺省地区欢迎度：旧逻辑每次调用都用固定桩 RNG 重建整个对象（每地区一次 → 每张专辑 7 次），r55 直接按同一公式一次建好
+  if (!artist.regionPop) {
+    const out: Record<string, number> = {};
+    for (const r of REGIONS) {
+      const taste = artist.genre ? (r.tastes[artist.genre] ?? BASE_TASTE) : 1;
+      out[r.id] = Math.round(clamp(4 + artist.fame * 0.38 + (taste - 1) * 10 + 0.5, 2, 60));
+    }
+    artist.regionPop = out;
+  }
   artist.regionPop[regionId] = clamp(regionPopOf(artist, regionId) + delta, 0, 100);
 }
 
@@ -206,9 +247,8 @@ function regionChartLift(release: Release, regionId: string): number {
 
 /** 某发行品已发行的海外地区（未设置 = 全部海外地区，兼容旧存档；空数组 = 仅美国本土） */
 export function overseasRegionsOf(rel: Release): string[] {
-  const all = REGIONS.map((r) => r.id);
-  if (!rel.overseasRegions) return all;
-  return all.filter((id) => rel.overseasRegions!.includes(id));
+  if (!rel.overseasRegions) return ALL_OVERSEAS_REGION_IDS.slice();
+  return ALL_OVERSEAS_REGION_IDS.filter((id) => rel.overseasRegions!.includes(id));
 }
 
 export function isReleasedOverseas(rel: Release, regionId: string): boolean {
@@ -248,15 +288,52 @@ const OVERSEAS_PHYSICAL_BIAS_JAPAN: [number, number][] = [[1970, 1.0], [1988, 1.
 function regionFanPools(artist: Artist, year: number): Record<string, number> {
   const total = Math.max(0, artist.fans);
   const out: Record<string, number> = {};
-  const shares: Record<string, number> = {};
+  const fp = regionFanTable(year);
+  const usPool = Math.max(1, fp[0]);
+  const shares: number[] = new Array(REGIONS.length);
   let sum = 0;
-  for (const r of REGIONS) { const v = rawRegionShare(artist, r.id, year); shares[r.id] = v; sum += v; }
+  for (let i = 0; i < REGIONS.length; i++) {
+    const r = REGIONS[i];
+    const poolRatio = fp[i + 1] / usPool;
+    const taste = regionTaste(r.id, artist.genre, year);
+    const pop = regionPopOf(artist, r.id);
+    const affinity = REGION_AFFINITY[r.id] ?? 0.55;
+    const v = poolRatio * taste * affinity * (0.25 + 0.9 * pop / 100);
+    shares[i] = v; sum += v;
+  }
   const den = 1 + sum;
-  for (const r of REGIONS) out[r.id] = Math.round(total * shares[r.id] / den);
-  let overseas = 0;
-  for (const r of REGIONS) overseas += shares[r.id];
-  out.us = Math.round(total / (1 + overseas));
+  for (let i = 0; i < REGIONS.length; i++) out[REGIONS[i].id] = Math.round(total * shares[i] / den);
+  out.us = Math.round(total / (1 + sum));
   return out;
+}
+
+// r55：同企划单曲索引（按 releases 数组引用 + 长度校验；单曲的 launched/heat 等变化在查询时实时读取，不缓存结果）
+const singlesByProjectCache = new WeakMap<Release[], { len: number; map: Map<string, Release[]> }>();
+function singlesByProject(releases: Release[]): Map<string, Release[]> {
+  let c = singlesByProjectCache.get(releases);
+  if (!c || c.len !== releases.length) {
+    const map = new Map<string, Release[]>();
+    for (let i = 0; i < releases.length; i++) {
+      const r = releases[i];
+      if (r.kind !== 'single' || r.projectId == null) continue;
+      const arr = map.get(r.projectId);
+      if (arr) arr.push(r); else map.set(r.projectId, [r]);
+    }
+    c = { len: releases.length, map };
+    singlesByProjectCache.set(releases, c);
+  }
+  return c.map;
+}
+
+const JP_PHYS_BIAS_TABLES = new Map<number, number>();
+function jpPhysBias(year: number): number {
+  let v = JP_PHYS_BIAS_TABLES.get(year);
+  if (v === undefined) {
+    v = evalCurve(OVERSEAS_PHYSICAL_BIAS_JAPAN, year);
+    if (JP_PHYS_BIAS_TABLES.size > 400) JP_PHYS_BIAS_TABLES.clear();
+    JP_PHYS_BIAS_TABLES.set(year, v);
+  }
+  return v;
 }
 
 /** 同企划单曲在某海外地区对专辑销量的引流（promoSingles 已由 computeOverseas 预先筛好同企划在打单期内的单曲） */
@@ -297,23 +374,29 @@ export function computeOverseas(
   const regions: RegionContribution[] = [];
   let totalUnits = 0, totalUnitRev = 0, totalStreamRev = 0;
   // r54：海外粉丝盘一次算完；同企划单曲预先筛出（原实现每个地区都全量扫描 s.releases，后期 300+ 发行品时每张专辑每周扫描 2000+ 次）
+  const __ov0 = profStart();
   const fanPools = regionFanPools(artist, year);
   let projectSingles: Release[] | null = null;
   if (input.isAlbum) {
     const absW = s.date.absWeek;
     projectSingles = [];
-    for (let i = 0; i < s.releases.length; i++) {
-      const r = s.releases[i];
-      if (r.kind !== 'single' || !r.launched || r.projectId !== release.projectId) continue;
-      if (release.editionType && r.releaseAbsWeek > release.releaseAbsWeek) continue;
-      const age = absW - r.releaseAbsWeek;
-      if (age < 0 || age > 60) continue;
-      projectSingles.push(r);
+    const candidates = singlesByProject(s.releases).get(release.projectId);
+    if (candidates) {
+      for (let i = 0; i < candidates.length; i++) {
+        const r = candidates[i];
+        if (!r.launched) continue;
+        if (release.editionType && r.releaseAbsWeek > release.releaseAbsWeek) continue;
+        const age = absW - r.releaseAbsWeek;
+        if (age < 0 || age > 60) continue;
+        projectSingles.push(r);
+      }
     }
   }
+  profMark('ov_prep', __ov0);
+  const __ov1 = profStart();
   for (const r of REGIONS) {
     if (!isReleasedOverseas(release, r.id)) continue; // 未发行地区：不产生销量、流媒体与榜单成绩
-    const scale = evalCurve(r.scale, year);
+    const scale = regionScale(r.id, year);
     if (scale <= 0.001) continue;
     const marketGenre = releaseGenreForMarket(s, release, r.id, year);
     const taste = regionTaste(r.id, marketGenre, year);
@@ -325,7 +408,7 @@ export function computeOverseas(
     const mk = release.regionMarketing?.[r.id];
     const mkBoost = mk && mk.weeksLeft > 0 ? 1 + (REGION_MARKETING_LEVELS[clamp(mk.level, 1, 3) - 1]?.boost ?? 0.25) : 1;
     const noise = rng.range(0.86, 1.14);
-    const physicalBias = r.id === 'japan' ? evalCurve(OVERSEAS_PHYSICAL_BIAS_JAPAN, year) : 1;
+    const physicalBias = r.id === 'japan' ? jpPhysBias(year) : 1;
     // 当地粉丝盘：市场规模与口味越大、欢迎度越高，当地粉丝越多（对销量有温和加成）
     const localFans = fanPools[r.id] ?? 0;
     const fanF = 0.86 + 0.26 * clamp(Math.log10(1 + localFans) / 5.6, 0, 1);
@@ -333,7 +416,10 @@ export function computeOverseas(
     const opMult = op?.mode === 'branch' ? BRANCH_DEF.unitsMult : op?.mode === 'partner' ? PARTNER_DEF.unitsMult : 1;
     let units = input.usUnits * 0.62 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * mkBoost * physicalBias * (hasPhysical || release.streaming ? 1 : 0.85) * fanF * opMult;
     // 地区榜单热度
-    if (r.id === 'japan' || r.id === 'korea') units *= regionChartLift(release, r.id) - 1 > 0 ? Math.max(1, (regionChartLift(release, r.id) - 1) * 0.8 + 1) : 1;
+    if (r.id === 'japan' || r.id === 'korea') {
+      const lift = regionChartLift(release, r.id);
+      if (lift - 1 > 0) units *= Math.max(1, (lift - 1) * 0.8 + 1);
+    }
     // 日本专属：卖气（首周爆发与精选号召力）
     if (r.id === 'japan') {
       if (isBestOf) units *= 1 + (baiqi / 100) * 1.35;
@@ -350,7 +436,9 @@ export function computeOverseas(
     let streamRev = input.usStreamRevenue * 0.8 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * r.streamFactor * 1.9 * mkBoost * regionFormatPref(r.id, 'stream', year) * fanF * playStream;
     // 专辑：同企划单曲在该地区的打单引流（美国打乡村单曲 / 欧洲打流行单曲都能带动当地专辑）
     if (input.isAlbum) {
+      const __op = profStart();
       const promoMul = 1 + singleRegionPromoLift(s, release, r.id, year, projectSingles ?? []);
+      profMark('ov_promo', __op);
       units *= promoMul; streamRev *= promoMul;
       unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
     }
@@ -359,6 +447,7 @@ export function computeOverseas(
     totalUnits += units; totalUnitRev += unitRev; totalStreamRev += streamRev;
     regions.push({ id: r.id, name: r.name, flag: r.flag, units, unitRevenue: unitRev, streamRevenue: streamRev, revenue, taste, scale, pop });
   }
+  profMark('ov_regions', __ov1);
   regions.sort((a, b) => b.revenue - a.revenue);
   return { units: totalUnits, revenue: totalUnitRev + totalStreamRev, unitRevenue: totalUnitRev, streamRevenue: totalStreamRev, regions };
 }
@@ -394,14 +483,14 @@ export function regionFansOf(artist: Artist, regionId: string, year: number): nu
 }
 function rawRegionShare(artist: Artist, regionId: string, year: number): number {
   if (regionId === 'us') return 1;
-  const r = regionDef(regionId);
-  if (!r) return 0;
+  if (!REGION_MAP.has(regionId)) return 0;
   // 粉丝盘按真实听众大盘（人口 × 音乐受众）比例分摊，再乘文化亲缘、流派口味与地区欢迎度
-  const poolRatio = regionFanPool(regionId, year) / Math.max(1, regionFanPool('us', year));
+  const fp = regionFanTable(year);
+  const poolRatio = fp[REGION_INDEX.get(regionId)!] / Math.max(1, fp[0]);
   const taste = regionTaste(regionId, artist.genre, year);
   const pop = regionPopOf(artist, regionId);
   // 英语市场的文化亲近度加成：英国/澳新/欧洲对美国艺人接受度更高，日韩/拉美相对本地化
-  const affinity = regionId === 'uk' ? 0.85 : regionId === 'anz' ? 0.75 : regionId === 'europe' ? 0.62 : regionId === 'latam' ? 0.48 : regionId === 'japan' ? 0.55 : regionId === 'korea' ? 0.42 : 0.55;
+  const affinity = REGION_AFFINITY[regionId] ?? 0.55;
   return poolRatio * taste * affinity * (0.25 + 0.9 * pop / 100);
 }
 
@@ -415,39 +504,54 @@ export function regionTrendScore(regionId: string, genre: GenreId, year: number)
   return palateScore(regionId, genre, year);
 }
 
-const REGION_FORMAT_PREF_CACHE = new Map<string, number>();
+const JP_PREF = {
+  physical: [[1950, 1], [1975, 1.2], [1985, 1.5], [1998, 1.65], [2008, 1.4], [2018, 1.15], [2030, 1.1]] as [number, number][],
+  download: [[2004, .7], [2008, .9], [2015, .8], [2025, .7]] as [number, number][],
+  stream: [[2010, .6], [2015, .85], [2020, 1.0], [2030, 1.0]] as [number, number][],
+};
+const KR_PREF = {
+  physical: [[1950, .8], [1995, 1.15], [2005, 1.3], [2012, 1.25], [2020, 1.15]] as [number, number][],
+  download: [[2002, .9], [2008, .75], [2014, .6]] as [number, number][],
+  stream: [[2010, .85], [2015, 1.15], [2020, 1.25]] as [number, number][],
+};
+const LATAM_PREF = {
+  physical: [[1950, .9], [1995, .85], [2003, .65], [2015, .7]] as [number, number][],
+  download: [[2004, .8], [2010, .95], [2016, .85]] as [number, number][],
+  stream: [[2012, .9], [2016, 1.2], [2020, 1.25]] as [number, number][],
+};
+const EU_DL: [number, number][] = [[2004, 1.05], [2010, 1.15], [2014, 1.0]];
+const UK_DL: [number, number][] = [[2004, 1.05], [2009, 1.1]];
+const FORMAT_PREF_TABLES = new Map<number, Float64Array>();
+const FORMAT_KIND_INDEX: Record<string, number> = { physical: 0, download: 1, stream: 2 };
+function formatPrefTable(year: number): Float64Array {
+  let t = FORMAT_PREF_TABLES.get(year);
+  if (t) return t;
+  if (FORMAT_PREF_TABLES.size > 400) FORMAT_PREF_TABLES.clear();
+  t = new Float64Array(REGION_COUNT * 3);
+  t.fill(1);
+  for (let i = 0; i < REGIONS.length; i++) {
+    const id = REGIONS[i].id;
+    const o = (i + 1) * 3;
+    if (id === 'japan') {
+      t[o] = evalCurve(JP_PREF.physical, year); t[o + 1] = evalCurve(JP_PREF.download, year); t[o + 2] = evalCurve(JP_PREF.stream, year);
+    } else if (id === 'korea') {
+      t[o] = evalCurve(KR_PREF.physical, year); t[o + 1] = evalCurve(KR_PREF.download, year); t[o + 2] = evalCurve(KR_PREF.stream, year);
+    } else if (id === 'latam') {
+      t[o] = evalCurve(LATAM_PREF.physical, year); t[o + 1] = evalCurve(LATAM_PREF.download, year); t[o + 2] = evalCurve(LATAM_PREF.stream, year);
+    } else if (id === 'europe') {
+      t[o + 1] = evalCurve(EU_DL, year);
+    } else if (id === 'uk') {
+      t[o + 1] = evalCurve(UK_DL, year);
+    }
+  }
+  FORMAT_PREF_TABLES.set(year, t);
+  return t;
+}
 /** 各地区实体 / 下载 / 流媒体的时代红利（贴紧现实：日本实体强、韩国实体+流媒体、拉美流媒体跳跃等） */
 export function regionFormatPref(regionId: string, kind: 'physical' | 'download' | 'stream', year: number): number {
-  const ck = `${regionId}|${kind}|${year}`;
-  const hit = REGION_FORMAT_PREF_CACHE.get(ck);
-  if (hit !== undefined) return hit;
-  const v = regionFormatPrefRaw(regionId, kind, year);
-  if (REGION_FORMAT_PREF_CACHE.size > 6000) REGION_FORMAT_PREF_CACHE.clear();
-  REGION_FORMAT_PREF_CACHE.set(ck, v);
-  return v;
-}
-function regionFormatPrefRaw(regionId: string, kind: 'physical' | 'download' | 'stream', year: number): number {
-  switch (regionId) {
-    case 'japan':
-      if (kind === 'physical') return evalCurve([[1950, 1], [1975, 1.2], [1985, 1.5], [1998, 1.65], [2008, 1.4], [2018, 1.15], [2030, 1.1]], year);
-      if (kind === 'download') return evalCurve([[2004, .7], [2008, .9], [2015, .8], [2025, .7]], year);
-      return evalCurve([[2010, .6], [2015, .85], [2020, 1.0], [2030, 1.0]], year);
-    case 'korea':
-      if (kind === 'physical') return evalCurve([[1950, .8], [1995, 1.15], [2005, 1.3], [2012, 1.25], [2020, 1.15]], year);
-      if (kind === 'download') return evalCurve([[2002, .9], [2008, .75], [2014, .6]], year);
-      return evalCurve([[2010, .85], [2015, 1.15], [2020, 1.25]], year);
-    case 'latam':
-      if (kind === 'physical') return evalCurve([[1950, .9], [1995, .85], [2003, .65], [2015, .7]], year);
-      if (kind === 'download') return evalCurve([[2004, .8], [2010, .95], [2016, .85]], year);
-      return evalCurve([[2012, .9], [2016, 1.2], [2020, 1.25]], year);
-    case 'europe':
-      if (kind === 'download') return evalCurve([[2004, 1.05], [2010, 1.15], [2014, 1.0]], year);
-      return 1;
-    case 'uk':
-      if (kind === 'download') return evalCurve([[2004, 1.05], [2009, 1.1]], year);
-      return 1;
-    default: return 1;
-  }
+  const idx = REGION_INDEX.get(regionId);
+  if (idx === undefined) return 1;
+  return formatPrefTable(year)[idx * 3 + FORMAT_KIND_INDEX[kind]];
 }
 
 /** 当地合作企划费用（打开知名度后可与当地顶流/厂牌合作） */

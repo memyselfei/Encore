@@ -68,10 +68,23 @@ export function pickGenreForMarket(genres: GenreId[], mainGenre: GenreId, market
   return best;
 }
 
+// r55：releaseGenreForMarket 结果按（发行品 → 曲风数组引用 + 年份）缓存；市场最多 7 个，年内不变
+const rgmCache = new WeakMap<Release, { genres: GenreId[]; year: number; byMarket: Map<string, GenreId> }>();
 /** 发行品在某市场的代表曲风（单曲=该曲曲风；专辑=该市场最吃香的收录曲风） */
 export function releaseGenreForMarket(s: GameState, rel: Release, market: string, year: number): GenreId {
   const gs = releaseTrackGenres(s, rel);
-  return pickGenreForMarket(gs, rel.genre, market, year);
+  if (gs.length <= 1) return gs.length === 0 ? rel.genre : gs[0];
+  let c = rgmCache.get(rel);
+  if (!c || c.genres !== gs || c.year !== year) {
+    c = { genres: gs, year, byMarket: new Map() };
+    rgmCache.set(rel, c);
+  }
+  let g = c.byMarket.get(market);
+  if (g === undefined) {
+    g = pickGenreForMarket(gs, rel.genre, market, year);
+    c.byMarket.set(market, g);
+  }
+  return g;
 }
 
 /** 企划在某市场的代表曲风（发行前向导/评估用） */

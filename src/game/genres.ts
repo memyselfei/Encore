@@ -221,15 +221,22 @@ export const GENRES: GenreDef[] = [
 
 export const GENRE_MAP: Record<GenreId, GenreDef> = Object.fromEntries(GENRES.map((g) => [g.id, g])) as Record<GenreId, GenreDef>;
 
-const GENRE_POP_CACHE = new Map<string, number>();
+const GENRE_INDEX = new Map<string, number>(GENRES.map((g, i) => [g.id, i]));
+// r55：按年份整表预计算（数值下标，避免高频调用时字符串键 Map 与重复 evalCurve）
+const GENRE_POP_TABLES = new Map<number, Float64Array>();
+function genrePopTable(year: number): Float64Array {
+  let t = GENRE_POP_TABLES.get(year);
+  if (t) return t;
+  if (GENRE_POP_TABLES.size > 400) GENRE_POP_TABLES.clear();
+  t = new Float64Array(GENRES.length);
+  for (let i = 0; i < GENRES.length; i++) t[i] = evalCurve(GENRES[i].popularity, year);
+  GENRE_POP_TABLES.set(year, t);
+  return t;
+}
 export function genrePopularity(id: GenreId, year: number): number {
-  const key = `${id}:${year}`;
-  const hit = GENRE_POP_CACHE.get(key);
-  if (hit !== undefined) return hit;
-  const v = evalCurve(GENRE_MAP[id].popularity, year);
-  if (GENRE_POP_CACHE.size > 12000) GENRE_POP_CACHE.clear();
-  GENRE_POP_CACHE.set(key, v);
-  return v;
+  const idx = GENRE_INDEX.get(id);
+  if (idx === undefined) return evalCurve(GENRE_MAP[id].popularity, year);
+  return genrePopTable(year)[idx];
 }
 
 /** 流派适配系数：0.62（冷门）~1.15（当红） */
@@ -277,7 +284,8 @@ const GENRE_AVAILABILITY: Partial<Record<GenreId, [number, number][]>> = {
 export function genreAvailable(id: GenreId, year: number): boolean {
   const w = GENRE_AVAILABILITY[id];
   if (!w) return true;
-  return w.some(([a, b]) => year >= a && year <= b);
+  for (let i = 0; i < w.length; i++) if (year >= w[i][0] && year <= w[i][1]) return true;
+  return false;
 }
 
 export function availableGenres(year: number): GenreDef[] {
