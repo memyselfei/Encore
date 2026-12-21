@@ -10,6 +10,7 @@ import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost
 import { roleEnabled } from './roles';
 import { GENRE_MAP } from './genres';
 import { scandalHitRegions } from './global';
+import { albumCommitmentOf, albumWaiverPrice } from './contracts';
 
 /* ------------------------------- 效果执行 ------------------------------- */
 
@@ -146,6 +147,11 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
         const idx = s.artists.findIndex((a) => a.id === eff.artistId);
         if (idx >= 0) {
           const a = s.artists[idx];
+          const commit = albumCommitmentOf(a, s.date.absWeek);
+          if (commit.left > 0 && !eff.waivedAlbums) {
+            news(s, `⛔ ${a.name} 的合约仍未履行完毕`, 'bad', `${a.name} 的合约还欠 ${commit.left} 张原创录音室专辑（已交付 ${commit.delivered}/${commit.required}），不能单方面解约；请续签新约或通过谈判豁免解决。`, 'player', '⛔');
+            break;
+          }
           a.leftAbsWeek = s.date.absWeek;
           a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording';
           a.status = 'active';
@@ -153,13 +159,14 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
           a.promoCycle = null;
           a.tourId = null;
           a.booking = null;
-          // 结束其进行中的计时项目（保留已完成的）
-          for (const p of s.projects) if (p.artistId === a.id && p.status === 'recording') p.status = 'abandoned';
+          // 结束其进行中的计时项目与未发行的已完成企划（保留已发行作品作为厂牌曲库档案）
+          for (const p of s.projects) if (p.artistId === a.id && (p.status === 'recording' || p.status === 'finished')) p.status = 'abandoned';
           for (const st of s.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
           // 取消未开始/进行中的巡演
           for (const t of s.tours) if (t.artistId === a.id && (t.status === 'rehearsal' || t.status === 'active')) t.status = 'cancelled';
           s.alumni.push(a);
           s.artists.splice(idx, 1);
+          s.pendingEvents = s.pendingEvents.filter((e) => !(e.artistId === a.id && (e.defId === 'contract_renewal' || e.defId === 'contract_album_overdue')));
           s.bookings.offers = s.bookings.offers.filter((o) => o.artistId !== a.id);
           news(s, `👋 ${a.name} 离开 ${s.label.name}`, 'drama', `${a.name} 与公司的合约正式终止，即日起不再属于旗下艺人。其过往作品母带仍归${(a.contract.type === 'full360' || a.contract.type === 'recording') ? '公司所有' : '艺人所有'}。`, 'player', '🚪');
         }
@@ -205,7 +212,8 @@ function cashLabel(v: number): string {
 }
 
 function eligibleArtists(s: GameState): Artist[] {
-  return s.artists.filter((a) => !a.rehab || a.rehab.kind === 'jail' ? false : true);
+  // 休养/治疗/服刑中的艺人不参与常规周事件（此前三元表达式写反，导致健康艺人被排除、所有常规艺人事件几乎不触发）
+  return s.artists.filter((a) => !a.rehab);
 }
 
 function pickReleaseForArtist(s: GameState, artistId: string, recentWeeks = 16): Release | undefined {
@@ -275,11 +283,13 @@ function buildJail(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   ], { artistId: artist.id });
 }
 
-function buildBuyout(s: GameState, rng: Rng, artist: Artist, price: number): BuiltEvent {
+function buildBuyout(s: GameState, rng: Rng, artist: Artist, price: number, albumComp = 0): BuiltEvent {
   const scale = dollarScale(s.date.year);
   const raise = Math.round((artist.contract.advance * 0.35 + 4000 * scale));
-  return mk(s, 'buyout_request', 'label', `💰 ${artist.name} 提出赎买合约`, `${artist.name} 的团队带着一笔钱找上门来：对方希望买断剩余合约，自立门户。按合约类型与剩余年限估算，赎买金约为 $${Math.round(price).toLocaleString()}。若拒绝，艺人可能心灰意冷；若接受，公司将失去一位艺人，且其若为创作型歌手可能重录旧作。`, [
-    { id: 'a', label: `接受赎买，收下 $${Math.round(price).toLocaleString()}`, hint: `入账 ${cashLabel(price)} · 艺人离队成为前旗下艺人`, outcomeText: `双方体面分手，$${Math.round(price).toLocaleString()} 赎买金到账。${artist.name} 正式离开公司。`, effects: [{ kind: 'cash', amount: Math.round(price) }, { kind: 'artistLeave', artistId: artist.id }] },
+  const commit = albumCommitmentOf(artist, s.date.absWeek);
+  const compNote = albumComp > 0 ? `赎买金中还包含未完成专辑承诺（还欠 ${commit.left} 张原创录音室专辑）的补偿 $${Math.round(albumComp).toLocaleString()}。` : '';
+  return mk(s, 'buyout_request', 'label', `💰 ${artist.name} 提出赎买合约`, `${artist.name} 的团队带着一笔钱找上门来：对方希望买断剩余合约，自立门户。按合约类型、剩余年限${albumComp > 0 ? '与未完成专辑承诺' : ''}估算，赎买金约为 $${Math.round(price).toLocaleString()}。${compNote}若拒绝，艺人可能心灰意冷；若接受，公司将失去一位艺人，且其若为创作型歌手可能重录旧作。`, [
+    { id: 'a', label: `接受赎买，收下 $${Math.round(price).toLocaleString()}`, hint: `入账 ${cashLabel(price)} · 艺人离队成为前旗下艺人${albumComp > 0 ? ' · 含未完成专辑补偿' : ''}`, outcomeText: `双方体面分手，$${Math.round(price).toLocaleString()} 赎买金到账。${artist.name} 正式离开公司。`, effects: [{ kind: 'cash', amount: Math.round(price) }, { kind: 'artistLeave', artistId: artist.id, waivedAlbums: true }] },
     { id: 'b', label: '拒绝赎买，合约必须履行', hint: '快乐 -10、忠诚 -12、粉圈口碑 -2', outcomeText: '你拒绝了对方。艺人表面服从，心里却已经凉了半截。', effects: [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -10 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -12 }, { kind: 'reputation', artistId: artist.id, fandomRep: -2 }] },
     { id: 'c', label: `提高待遇挽留（发放 $${raise.toLocaleString()} 特别奖金并承诺更多自主权）`, hint: `${cashLabel(-raise)} · 快乐 +14、忠诚 +10、粉圈口碑 +3`, recommended: true, outcomeText: '诚意留住了人：奖金与承诺让艺人团队重新坐回了谈判桌这边。', effects: [{ kind: 'cash', amount: -raise }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 14 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: 10 }, { kind: 'reputation', artistId: artist.id, fandomRep: 3, publicRep: 1 }] },
   ], { artistId: artist.id });
@@ -561,7 +571,7 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
   // 优先保证“高危状态 → 对应事件”
   let event: BuiltEvent | null = null;
   const pendingDefIds = new Set(s.pendingEvents.map((e) => `${e.defId}:${e.artistId}`));
-  const can = (a: Artist, defId: string) => !pendingDefIds.has(`${defId}:${a.id}`) && !(a.cooldowns[defId] && absWeek - a.cooldowns[defId] < 20);
+  const can = (a: Artist, defId: string) => !pendingDefIds.has(`${defId}:${a.id}`) && !(a.cooldowns[defId] != null && absWeek - a.cooldowns[defId] < 20);
 
   // A. 新出现的成瘾（addiction 条件存在 && 无 pending addiction_crisis && cooldown）
   if (!event) {
@@ -580,7 +590,8 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
       const yearsLeft = Math.max(0.5, (a.contract.endAbsWeek - absWeek) / 52);
       const typeMult = a.contract.type === 'full360' ? 1.5 : a.contract.type === 'recording' ? 1.2 : a.contract.type === 'management' ? 0.7 : 0.45;
       const price = (a.fame * a.fame * 38 + a.diehardFans * 0.25 + a.fans * 0.03) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
-      event = buildBuyout(s, rng, a, Math.max(5000 * scale, price));
+      const albumComp = albumWaiverPrice(s, a);
+      event = buildBuyout(s, rng, a, Math.max(5000 * scale, price) + albumComp, albumComp);
     }
   }
   // C. 酒驾 / 入狱（酒精、派对动物、成瘾、高压、高名气）

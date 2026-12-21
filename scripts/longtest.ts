@@ -581,7 +581,8 @@ function tryArtistLifecycle(year: number) {
   if (!covered('artist:buyout') && !lastBuyoutTried && year >= 1992 && d.artists.length < 7) {
     // 临时签一位新人再买断，验证合约买断离职流程
     if (d.scoutPool.length) {
-      const cand = d.scoutPool[0]; const r = signCandidate(cand, 'full360');
+      // r52：唱片约/全约默认带 ≥1 张专辑承诺，欠专辑期间不能买断；用不含专辑承诺的经纪约验证买断离职流程
+      const cand = d.scoutPool[0]; const r = signCandidate(cand, 'management');
       if (r) {
         const a = d.artists[d.artists.length - 1] as any;
         const rr = A.buyoutArtistAction(d, a.id);
@@ -972,7 +973,11 @@ for (let w = 0; w < years * 52; w++) {
   if (d.artists.length < 4) ensureRoster(5);
   // 待决事件每回合处理
   for (const ev of [...(d.pendingEvents ?? [])]) {
-    const ch = (ev as any).choices?.[0]; if (ch) A.resolveEventChoiceAction(d, ev.id, ch.id);
+    const chs = (ev as any).choices ?? [];
+    // 艺人主动赎买选「拒绝」、欠专辑谈判选「暂不处理」，避免长测中途主动放走核心艺人导致后续覆盖项无人可用
+    const ch = ev.defId === 'buyout_request' ? (chs.find((c: any) => c.id === 'b') ?? chs[0])
+      : ev.defId === 'contract_album_overdue' ? (chs.find((c: any) => c.id === 'c') ?? chs[0]) : chs[0];
+    if (ch) A.resolveEventChoiceAction(d, ev.id, ch.id);
   }
   housekeepingProjects();
   for (const a of d.artists as any[]) createForArtist(a);

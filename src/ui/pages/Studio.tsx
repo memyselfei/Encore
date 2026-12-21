@@ -11,11 +11,12 @@ import {
   addReleasedSingleToAlbumAction, createAlbumAndCollectSingleAction, cancelScheduledReleaseAction,
 } from '../../game/actions';
 import {
-  addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, producerMatch, artistVaultTracks, vaultReclaimCost, trackSingleRelease, isTrackSingled,
+  addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, albumPromoProject, producerMatch, artistVaultTracks, vaultReclaimCost, trackSingleRelease, isTrackSingled,
   projectWeeklyBill, TRACK_WEEKLY_COST_STEP, featCandidates, trackDisplayTitle, recordedSongsOf, COLLECTION_ALBUM_MAX_TRACKS, ALBUM_MIN_TRACKS,
   collectReleasedSingleCost, collectedSingleAlbum, releasedSingleCollectBlocker, projectCancelInfo,
 } from '../../game/projects';
 import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
+import { contractRecordingBlocker } from '../../game/contracts';
 import { dollarScale, FORMAT_MAP } from '../../game/eras';
 import { actualPrice, suggestedUnitPrice } from '../../game/releases';
 import { Avatar, CoverArt, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, fmtPrice } from '../components';
@@ -47,7 +48,7 @@ export function StudioPage() {
     if (!st) return 'active';
     if (st.projects.some((p) => p.status === 'recording')) return 'active';
     if (st.releases.some((r) => !r.launched)) return 'finished';
-    if (st.projects.some((p) => p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId))) return 'finished';
+    if (st.projects.some((p) => p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(st, p, p.tracks[0])) : !p.releaseId))) return 'finished';
     return 'active';
   };
   const [filter, setFilter] = useState<'active' | 'finished' | 'released' | 'all'>(initFilter);
@@ -60,10 +61,18 @@ export function StudioPage() {
   if (!state) return null;
   const s = state;
   const scale = dollarScale(s.date.year);
+  const recordable = s.artists.filter((a) => !contractRecordingBlocker(a, s.date.absWeek));
+  const anyRecordable = recordable.length > 0;
+  const recordBlockTitle = !anyRecordable && s.artists.length > 0
+    ? (() => {
+      const names = s.artists.slice(0, 3).map((a) => `${a.name}：${contractRecordingBlocker(a, s.date.absWeek) ?? '不可开启录音企划'}`).join('；');
+      return s.artists.length > 3 ? `${names} 等共 ${s.artists.length} 位艺人` : names;
+    })()
+    : '';
   const primaryRelOf = (p: Project): Release | undefined => {
     if (p.type === 'single') {
       const tr = p.tracks[0];
-      return s.releases.find((r) => r.kind === 'single' && (r.id === tr?.singleReleaseId || (r.projectId === p.id && r.trackIds?.[0] === tr?.id)));
+      return tr ? trackSingleRelease(s, p, tr) : undefined;
     }
     const own = s.releases.filter((r) => r.kind === 'album' && r.projectId === p.id && !r.editionType);
     return own.find((r) => r.id === p.releaseId) ?? own.slice().sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek)[0];
@@ -85,7 +94,7 @@ export function StudioPage() {
   const collectProject = collectId ? s.projects.find((p) => p.id === collectId) : null;
   const shelfProject = shelfId ? s.projects.find((p) => p.id === shelfId) : null;
 
-  const needsRelease = (p: Project) => p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId);
+  const needsRelease = (p: Project) => p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId);
   const masterCost = (p: Project) => Math.round(p.weeklyCost * 0.9 + 2000 * scale);
   const doCancelProject = (p: Project) => {
     const info = projectCancelInfo(s, p);
@@ -149,7 +158,7 @@ export function StudioPage() {
     const collectedAlbum = p.type === 'single' && mainRel ? collectedSingleAlbum(s, mainRel.id) : undefined;
     const canCollectReleased = done && p.type === 'single' && !!mainRel && mainRel.launched && (!mainRel.singleRole || mainRel.singleRole === 'standalone') && !collectedAlbum;
     const unsingled = p.type !== 'single' ? unsingledTracks(s, p) : [];
-    const albumPromoReady = done && p.type !== 'single' && p.variant !== 'live';
+    const albumPromoReady = !!primaryRel && albumPromoProject(s, primaryRel)?.id === p.id;
     const cancelInfo = projectCancelInfo(s, p);
     const statusLabel = p.status === 'recording'
       ? (p.openEnded ? `录制中 · ${p.progress >= 100 ? '可完成' : `基础周期剩 ${p.weeksLeft} 周`} · 已录 ${p.tracks.length} 首` : `录制中 · 剩 ${p.weeksLeft} 周`)
@@ -238,7 +247,7 @@ export function StudioPage() {
                   {!p.mastered && p.tracks.length > 0 && <button className="btn tiny teal" title="全部曲目质量 +4、整体性 +3" onClick={() => reportResult(perform((d) => masterProjectAction(d, p.id)))}>✨ 精修母带（{fmtMoney(masterCost(p))}）</button>}
                   {p.type === 'single' ? (
                     <>
-                      <button className="btn tiny primary" disabled={!!p.tracks[0]?.singleReleaseId} title="把这首歌直接作为单曲发行（筹备发行向导）" onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: p.tracks[0]?.id })}>{p.tracks[0]?.singleReleaseId ? '已筹备发行' : '💿 发单曲（筹备单曲发行）'}</button>
+                      <button className="btn tiny primary" disabled={!!(p.tracks[0] && isTrackSingled(s, p, p.tracks[0]))} title="把这首歌直接作为单曲发行（筹备发行向导）" onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: p.tracks[0]?.id })}>{p.tracks[0] && isTrackSingled(s, p, p.tracks[0]) ? '已筹备发行' : '💿 发单曲（筹备单曲发行）'}</button>
                       <button className="btn tiny teal" title="把这首歌收进某张已有专辑 / EP 企划，或新建一张专辑并收进来（歌曲保留自己的曲风/主题/制作人/质量）" onClick={() => setAlbumPicker({ songId: p.id })}>📀 收进专辑…</button>
                       <button className="btn tiny ghost" title="这张 era 用不上 / 不想要这首歌：放入艺人曲库留待以后用（可再收进专辑或精选集）" onClick={() => { if (confirm(`把已录歌曲《${p.title}》放入 ${artist?.name ?? '艺人'} 的曲库？\n放入后不会丢：可在专辑企划里「从曲库收歌」重新收进专辑（重制排期费），也可用于精选集 / 厂牌合辑。`)) reportResult(perform((d) => moveRecordedSongToVaultAction(d, p.id) as any)); }}>🗄️ 放入曲库</button>
                     </>
@@ -289,10 +298,13 @@ export function StudioPage() {
           <button className="btn pa-sec" disabled={s.artists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })} title="精选集企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气）">📀 发精选集</button>
           <button className="btn pa-sec" disabled={s.artists.length < 2} onClick={() => openModal({ type: 'compilation', kind: 'label' })} title="厂牌合辑企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 2 位艺人、6–24 首，每两年一张）">🏢 发合辑</button>
           <button className="btn ghost pa-sec" onClick={() => { (useStore.getState() as any).setPage('japan'); }} title="日本专属的连发企划（单曲/现场专辑/混音专辑多弹连发）">🗾 日本企划</button>
-          <button className="btn pa-album" disabled={s.artists.length === 0} onClick={() => setAlbumPicker({ songId: null })} title="新建空专辑 / EP 合集企划：把已单独录好的歌曲、已发行的独立单曲（旧作新收）或曲库歌曲收进来；专辑至少 8 首，不足 8 首自动按 EP 判定（不自动录歌、无录制周成本、不收费）">📀 新建专辑 / EP</button>
-          <button className="btn primary big pa-primary" disabled={s.artists.length === 0} onClick={() => setWizardArtist(undefined)} title={s.artists.length === 0 ? '请先签约艺人' : '每首歌单独录制：选流派、主题、制作人、录音棚、脏标与封面，录完再决定发单曲 / 收进专辑 / 放入曲库'}>🎙️ 录一首新歌</button>
+          <button className="btn pa-album" disabled={s.artists.length === 0 || !anyRecordable} onClick={() => setAlbumPicker({ songId: null })} title={!anyRecordable && s.artists.length > 0 ? `⛔ ${recordBlockTitle}` : '新建空专辑 / EP 合集企划：把已单独录好的歌曲、已发行的独立单曲（旧作新收）或曲库歌曲收进来；专辑至少 8 首，不足 8 首自动按 EP 判定（不自动录歌、无录制周成本、不收费）'}>📀 新建专辑 / EP</button>
+          <button className="btn primary big pa-primary" disabled={s.artists.length === 0 || !anyRecordable} onClick={() => setWizardArtist(recordable[0]?.id)} title={s.artists.length === 0 ? '请先签约艺人' : !anyRecordable ? `⛔ ${recordBlockTitle}` : '每首歌单独录制：选流派、主题、制作人、录音棚、脏标与封面，录完再决定发单曲 / 收进专辑 / 放入曲库'}>🎙️ 录一首新歌</button>
         </div>
       </div>
+      {s.artists.length > 0 && !anyRecordable && (
+        <div className="notice warn small" style={{ marginBottom: 10 }}>⛔ <b>当前没有可以开启录音企划的艺人：</b>{recordBlockTitle} 仍可安排巡演、现场演出、商务通告等非录音活动；合约问题可到「艺人档案 → 合约」续签或谈判。</div>
+      )}
 
       <div className="grid" style={{ gridTemplateColumns: '1fr 320px', gap: 14 }}>
         <div className="col">
@@ -328,7 +340,7 @@ export function StudioPage() {
               <button className="btn tiny" title="豪华版 / 现场版 / 周年纪念版企划：选原专辑与版本 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'edition' })}>✨ 特别版本企划</button>
               <button className="btn tiny" disabled={s.artists.length === 0} title="影像作品企划：MV 合集 / 现场精选 / 纪录片 → 制作档位与发行定价方案 → 定档" onClick={() => openModal({ type: 'videoWork', artistId: s.artists[0]?.id })}>📼 影像作品企划</button>
               <button className="btn tiny" title="巡演现场 DVD 企划：选已收官巡演的录制场 → 制作档位与发行定价方案 → 定档" onClick={() => openModal({ type: 'tourDvd' })}>🎥 现场 DVD 企划</button>
-              <button className="btn tiny" disabled={s.artists.length === 0} title="混音专辑企划：重混艺人已发行旧作，走完整录制与筹备发行方案" onClick={() => openModal({ type: 'newProject', variant: 'remix' })}>🎛️ 混音专辑</button>
+              <button className="btn tiny" disabled={s.artists.length === 0 || !anyRecordable} title={!anyRecordable && s.artists.length > 0 ? `⛔ ${recordBlockTitle}` : '混音专辑企划：重混艺人已发行旧作，走完整录制与筹备发行方案'} onClick={() => openModal({ type: 'newProject', variant: 'remix', artistId: recordable[0]?.id })}>🎛️ 混音专辑</button>
             </div>
           </div>
           <details className="card flat" style={{ padding: 12 }}>
@@ -429,7 +441,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
           ? <button className="btn" title={`从已发行的专辑《${project.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: unsingled[0].id }); }}>🎵 选曲打后续单曲（剩 {unsingled.length} 首）</button>
           : <span className="chip">🎵 全部曲目已打单</span>)}
         {project.status !== 'abandoned' && cancelInfo.ok && <button className="btn ghost" title="取消企划（已正式上线的作品不可取消；合集取消时未发行歌曲退回「待发行」池）" onClick={() => { const lines = [`确定取消企划《${project.title}》吗？`]; if (cancelInfo.restoresSongs) lines.push(`${cancelInfo.restoresSongs} 首未发行歌曲会退回「待发行」池，可重新决定去向。`); if (cancelInfo.dropsRolledSingles) lines.push(`${cancelInfo.dropsRolledSingles} 首「旧作新收」副本会随专辑移除（原独立单曲与榜单不受影响）。`); if (cancelInfo.pendingLaunch) lines.push('未正式上线的定档发行方案会被撤回。'); lines.push(`已投入的 ${fmtMoney(project.totalCost)} 不退回。`); if (confirm(lines.join('\n'))) { reportResult(perform((d) => cancelProjectAction(d, project.id) as any)); onClose(); } }}>🗑️ 取消企划</button>}
-        {project.status === 'finished' && (project.type === 'single' ? !project.tracks[0]?.singleReleaseId : !project.releaseId) ? <button className="btn primary" disabled={!!project.collection && project.tracks.length === 0} title={project.collection && project.tracks.length === 0 ? '专辑里还没有歌曲：先在专辑卡片「收进歌曲 / 已发单曲 / 曲库」收歌' : ''} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: project.type === 'single' ? 'single' : 'album', trackId: project.tracks[0]?.id }); }}>去筹备发行 →</button> : null}
+        {project.status === 'finished' && (project.type === 'single' ? !(project.tracks[0] && isTrackSingled(s, project, project.tracks[0])) : !project.releaseId) ? <button className="btn primary" disabled={!!project.collection && project.tracks.length === 0} title={project.collection && project.tracks.length === 0 ? '专辑里还没有歌曲：先在专辑卡片「收进歌曲 / 已发单曲 / 曲库」收歌' : ''} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: project.type === 'single' ? 'single' : 'album', trackId: project.tracks[0]?.id }); }}>去筹备发行 →</button> : null}
       </>}>
       <div className="grid" style={{ gridTemplateColumns: '1fr 1.25fr', gap: 14 }}>
         <div>
@@ -698,7 +710,8 @@ function AlbumPickerModal({ songId, releaseId, onClose }: { songId: string | nul
   const [title, setTitle] = useState('');
   const artist = sourceArtistId ? songArtist : s.artists.find((a) => a.id === artistId);
   const albums = artist ? s.projects.filter((p) => p.collection && p.artistId === artist.id && !p.releaseId && p.status === 'finished') : [];
-  const canCreate = !!artist && artist.contract.type !== 'management';
+  const createBlock = artist ? contractRecordingBlocker(artist, s.date.absWeek) : null;
+  const canCreate = !!artist && !createBlock;
   const collectCost = collectReleasedSingleCost(s);
   const singleBlock = singleRel ? releasedSingleCollectBlocker(s, singleRel.id) : null;
   const isSingleMode = !!singleRel;
@@ -764,16 +777,17 @@ function AlbumPickerModal({ songId, releaseId, onClose }: { songId: string | nul
                 <label>艺人（专辑里每首歌保留自己的曲风与制作人；只能收入同一位艺人的歌曲）</label>
                 {s.artists.length === 0 ? <div className="empty">还没有签约艺人，请先到「星探与签约」签下艺人。</div> : (
                   <div className="row wrap" style={{ gap: 5 }}>
-                    {s.artists.map((a) => (
-                      <button key={a.id} className={`opt-btn ${artistId === a.id ? 'sel' : ''}`} onClick={() => setArtistId(a.id)}>{a.name}{a.contract.type === 'management' ? '（经纪约不可发片）' : ''}</button>
-                    ))}
+                    {s.artists.map((a) => {
+                      const blk = contractRecordingBlocker(a, s.date.absWeek);
+                      return <button key={a.id} className={`opt-btn ${artistId === a.id ? 'sel' : ''}`} title={blk ?? ''} onClick={() => setArtistId(a.id)}>{a.name}{blk ? '（⛔ 合约不可新建录音企划）' : ''}</button>;
+                    })}
                   </div>
                 )}
               </div>
             )}
             {(song || singleRel) && songArtist && (
               <div className="tiny muted" style={{ marginBottom: 8 }}>
-                艺人：<b>{songArtist.name}</b>{songArtist.contract.type === 'management' ? '（经纪约艺人没有唱片发行权，不能建专辑）' : ''}
+                艺人：<b>{songArtist.name}</b>{contractRecordingBlocker(songArtist, s.date.absWeek) ? `（⛔ ${contractRecordingBlocker(songArtist, s.date.absWeek)}）` : ''}
                 {isSingleMode && singleRel ? ` · 已发单曲《${singleRel.title}》${singleRel.releaseYear} 年发行${singleRel.peakSingle ? ` · 最高 #${singleRel.peakSingle}` : ''}` : ''}
               </div>
             )}
@@ -787,14 +801,14 @@ function AlbumPickerModal({ songId, releaseId, onClose }: { songId: string | nul
               <input className="input" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} placeholder="例如：Midnight Radio / 月光大道" />
             </div>
             <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-              <button className="btn primary" disabled={!canCreate || (isSingleMode && !!singleBlock)} title={!artist ? '请先选择艺人' : artist.contract.type === 'management' ? '经纪约艺人没有唱片发行权' : ''} onClick={createNew}>
+              <button className="btn primary" disabled={!canCreate || (isSingleMode && !!singleBlock)} title={!artist ? '请先选择艺人' : createBlock ?? ''} onClick={createNew}>
                 {isSingleMode && singleRel
                   ? `📼 新建并旧作新收《${singleRel.title}》${s.label.cash < collectCost ? '（现金不足）' : `（付 ${fmtMoney(collectCost)}）`}`
                   : song
                     ? `📀 新建${type === 'ep' ? ' EP ' : '专辑'}并收进《${song.title}》`
                     : `📀 新建${type === 'ep' ? ' EP ' : '专辑'}企划`}
               </button>
-              {!canCreate && <span className="tiny muted">需要一位有唱片发行权的签约艺人（经纪约不可建专辑）。</span>}
+              {!canCreate && <span className="tiny muted">{createBlock ? `⛔ ${createBlock}` : '需要一位有唱片发行权的签约艺人。'}</span>}
             </div>
             <div className="tiny muted" style={{ marginTop: 6 }}>新建专辑 / EP 本身不收费、不占录制工期、不会自动录歌；每首歌的录制费与周期都发生在「🎙️ 录一首新歌」时。{isSingleMode ? '收进第 1 首后若不足 8 首会自动按 EP 判定；旧作新收只收母带重制与排期费。' : ''}</div>
           </div>

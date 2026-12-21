@@ -41,6 +41,7 @@ import { startDiscount, type StartDiscountOpts } from './discounts';
 import { setProjectCredit, type CreditPatch } from './credits';
 import { releaseLyricVideo, releaseOfficialMv, remasterRelease, anniversaryRelease, releaseRemixAlbum, releaseTourDvd, releaseVideoWork, shootTrackMv } from './releaseextras';
 import { resolveEventChoice } from './events';
+import { albumCommitmentOf, albumWaiverPrice, contractExitBlocker, contractRecordingBlocker, extraAlbumNegotiationCost } from './contracts';
 
 export interface ActionResult {
   ok: boolean;
@@ -188,12 +189,15 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
   if (d.label.cash < offer.advance) return fail(`现金不足：需要支付预付金 $${offer.advance.toLocaleString()}`);
   d.label.cash -= offer.advance; d.label.totalCosts += offer.advance;
   const artist = cand.artist;
+  const hasAlbumCommit = offer.type === 'full360' || offer.type === 'recording';
+  const albumsRequired = hasAlbumCommit ? Math.max(1, Math.round(offer.albums || 1)) : 0;
   artist.contract = {
     type: offer.type, signedAbsWeek: d.date.absWeek, startYear: d.date.year, endAbsWeek: d.date.absWeek + Math.round(offer.years * 52),
     advance: offer.advance, royalty: offer.type === 'management' ? 0 : offer.royalty,
     publishingShare: offer.type === 'full360' || offer.type === 'recording' ? offer.publishingShare : 0,
     bookingShare: offer.type === 'full360' || offer.type === 'management' ? offer.bookingShare : 0,
     recouped: 0, totalPaid: 0, totalEarned: 0,
+    albumsRequired, albumsDelivered: 0, overdueNotified: false,
   };
   artist.joinedYear = d.date.year;
   artist.imprintId = d.imprints[0].id;
@@ -205,8 +209,11 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
   d.scoutPool.splice(idx, 1);
   refreshArtistStatuses(d, { silent: true });
   const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约' }[offer.type];
-  news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
-  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : '前往「制作」为 TA 开启第一个音乐企划吧。'}`);
+  const albumNote = albumsRequired > 0
+    ? `；合约专辑承诺：${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑（年限到了没交齐不能解约；交齐后剩余年限仅可演出/商务，想继续发片需续签或谈判追加）`
+    : '';
+  news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}${albumNote}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
+  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。前往「制作」为 TA 开启第一个音乐企划吧。`}`);
 }
 
 export function computeBuyoutPrice(d: GameState, artist: Artist): number {
@@ -220,6 +227,8 @@ export function computeBuyoutPrice(d: GameState, artist: Artist): number {
 export function buyoutArtistAction(d: GameState, artistId: string): ActionResult {
   const artist = d.artists.find((a) => a.id === artistId);
   if (!artist) return fail('找不到艺人');
+  const albumBlock = contractExitBlocker(artist, d.date.absWeek);
+  if (albumBlock) return fail(albumBlock);
   const remain = artist.contract.endAbsWeek - d.date.absWeek;
   if (remain < 26) return fail('合约剩余不足半年，等它自然到期即可。');
   if (artist.happiness >= 66 && artist.loyalty >= 62) return fail('艺人目前很满意，没有赎买离队的打算。');
@@ -242,10 +251,11 @@ function leaveArtistInternal(d: GameState, artistId: string): void {
   a.leftAbsWeek = d.date.absWeek;
   a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording';
   a.promoCycle = null; a.tourId = null; a.booking = null;
-  for (const p of d.projects) if (p.artistId === a.id && p.status === 'recording') p.status = 'abandoned';
+  for (const p of d.projects) if (p.artistId === a.id && (p.status === 'recording' || p.status === 'finished')) p.status = 'abandoned';
   for (const st of d.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
   for (const t of d.tours) if (t.artistId === a.id && (t.status === 'rehearsal' || t.status === 'active')) t.status = 'cancelled';
   d.bookings.offers = d.bookings.offers.filter((o) => o.artistId !== a.id);
+  d.pendingEvents = d.pendingEvents.filter((e) => !(e.artistId === a.id && (e.defId === 'contract_renewal' || e.defId === 'contract_album_overdue')));
   d.alumni.push(a);
   d.artists.splice(idx, 1);
 }
@@ -253,6 +263,7 @@ function leaveArtistInternal(d: GameState, artistId: string): void {
 export function renewArtistAction(d: GameState, artistId: string, mode: 'accept' | 'haggle' = 'accept'): ActionResult {
   const artist = d.artists.find((a) => a.id === artistId);
   if (!artist) return fail('找不到艺人');
+  if (d.tours.some((t) => t.artistId === artist.id && t.purpose === 'farewell' && (t.status === 'rehearsal' || t.status === 'active'))) return fail('该艺人正在举行隐退 Farewell 巡演，收官后即将正式隐退，无法续约。');
   const terms = computeRenewalTerms(d, artist);
   let pay = terms.advance;
   let okHaggle = true;
@@ -270,11 +281,47 @@ export function renewArtistAction(d: GameState, artistId: string, mode: 'accept'
   artist.contract.advance = pay; artist.contract.recouped = 0; artist.contract.royalty = terms.royalty;
   artist.contract.publishingShare = terms.publishingShare; artist.contract.bookingShare = terms.bookingShare;
   artist.contract.type = terms.type; artist.contract.startYear = d.date.year;
+  artist.contract.albumsRequired = terms.albums; artist.contract.albumsDelivered = 0; artist.contract.albumDeliveryReleaseIds = []; artist.contract.overdueNotified = false;
   artist.loyalty = clamp(artist.loyalty + 8, 0, 100); artist.happiness = clamp(artist.happiness + 6, 0, 100);
-  // 清除该艺人的待处理续约事件
-  d.pendingEvents = d.pendingEvents.filter((e) => !(e.defId === 'contract_renewal' && e.artistId === artistId));
-  news(d, `📝 ${artist.name} 与公司续签 ${terms.years} 年`, 'good', `提前续约完成：预付金 $${pay.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%。`, 'player', '📝');
-  return ok(`续约成功！${artist.name} 将留队至 ${Math.floor(artist.contract.endAbsWeek / 52)} 年前后。`);
+  // 清除该艺人的待处理续约事件（含欠专辑到期谈判事件）
+  d.pendingEvents = d.pendingEvents.filter((e) => !(e.artistId === artistId && (e.defId === 'contract_renewal' || e.defId === 'contract_album_overdue')));
+  news(d, `📝 ${artist.name} 与公司续签 ${terms.years} 年`, 'good', `续约完成：预付金 $${pay.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张` : ''}。`, 'player', '📝');
+  return ok(`续约成功！${artist.name} 将留队至 ${Math.floor(artist.contract.endAbsWeek / 52)} 年前后${terms.albums > 0 ? `，新合约需交付 ${terms.albums} 张原创录音室专辑` : ''}。`);
+}
+
+/** r52：谈判追加 1 张录音室专辑承诺——专辑承诺已交齐但年限未到时，想继续发片需重新谈定进棚义务 */
+export function negotiateExtraAlbumsAction(d: GameState, artistId: string): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  if (!artist) return fail('找不到艺人');
+  if (artist.contract.type === 'management' || artist.contract.type === 'distribution') return fail('当前合约类型不含录音室专辑义务，无法追加专辑承诺。');
+  const info = albumCommitmentOf(artist, d.date.absWeek);
+  if (!info.hasCommitment) return fail('当前是旧版合约（没有专辑承诺条款），无需追加；可等合约到期后按新规续签。');
+  if (info.termExpired) return fail('合约年限已到：请直接续签新约或谈判豁免解约。');
+  if (!info.albumsDone) return fail(`合约还欠 ${info.left} 张录音室专辑，尚未到需要追加承诺的阶段。`);
+  if (artist.happiness < 28 || artist.loyalty < 22) return fail(`艺人目前状态/信任过低（快乐 ${Math.round(artist.happiness)} / 忠诚 ${Math.round(artist.loyalty)}），不愿再进棚录新作；先改善关系或等合约到期。`);
+  const cost = extraAlbumNegotiationCost(d, artist);
+  if (d.label.cash < cost) return fail(`现金不足：谈判追加 1 张专辑承诺需要 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  artist.contract.albumsRequired = info.required + 1;
+  artist.contract.overdueNotified = false;
+  artist.happiness = clamp(artist.happiness + 3, 0, 100); artist.loyalty = clamp(artist.loyalty + 4, 0, 100);
+  news(d, `🎙️ ${artist.name} 与公司谈定追加 1 张录音室专辑`, 'good', `专辑承诺已交齐但合约期未满：公司支付 $${cost.toLocaleString()} 追加签约/激励金后，${artist.name} 同意追加 1 张原创录音室专辑（新承诺 ${artist.contract.albumsRequired} 张，已交付 ${info.delivered} 张）。`, 'player', '🎙️');
+  return ok(`谈判成功：${artist.name} 同意追加 1 张录音室专辑承诺（费用 $${cost.toLocaleString()}），现在可以继续开启录音企划。`);
+}
+
+/** r52：谈判豁免剩余专辑义务并解约——只要合约还欠专辑，可由艺人/新东家补偿公司后解约 */
+export function negotiateContractWaiverAction(d: GameState, artistId: string): ActionResult {
+  const artist = d.artists.find((a) => a.id === artistId);
+  if (!artist) return fail('找不到艺人');
+  const info = albumCommitmentOf(artist, d.date.absWeek);
+  if (info.left <= 0) return fail('合约专辑承诺已交齐，没有需要谈判豁免的专辑义务。');
+  const price = albumWaiverPrice(d, artist);
+  const name = artist.name;
+  const left = info.left;
+  d.label.cash += price; d.label.totalRevenue += price;
+  leaveArtistInternal(d, artistId);
+  news(d, `🤝 与 ${name} 谈判豁免剩余 ${left} 张专辑义务并解约`, 'money', `双方达成谈判解约：对方/新东家支付 $${price.toLocaleString()} 补偿剩余 ${left} 张录音室专辑及未履行合约义务，${name} 即日起离开 ${d.label.name}。`, 'player', '🤝');
+  return ok(`谈判解约完成：收取 $${price.toLocaleString()} 补偿，${name} 离队。`);
 }
 
 /* ------------------------------- 制作与发行 ------------------------------- */
@@ -1002,7 +1049,10 @@ export function resolveEventChoiceAction(d: GameState, eventId: string, choiceId
       artist.contract.endAbsWeek = Math.max(artist.contract.endAbsWeek, d.date.absWeek) + t.years * 52;
       artist.contract.advance = t.advance; artist.contract.recouped = 0; artist.contract.royalty = t.royalty;
       artist.contract.publishingShare = t.publishingShare; artist.contract.bookingShare = t.bookingShare; artist.contract.type = t.type; artist.contract.startYear = d.date.year;
-      news(d, `📝 ${artist.name} 续约完成（${t.years} 年）`, 'good', `预付金 $${t.advance.toLocaleString()}，艺人版税 ${(t.royalty * 100).toFixed(1)}%。`, 'player', '📝');
+      artist.contract.albumsRequired = t.albums ?? 0; artist.contract.albumsDelivered = 0; artist.contract.albumDeliveryReleaseIds = []; artist.contract.overdueNotified = false;
+      // 续签后清除该艺人其他待处理的合约续约 / 欠专辑谈判事件，避免旧条件重复生效
+      d.pendingEvents = d.pendingEvents.filter((e) => !(e.artistId === artist.id && (e.defId === 'contract_renewal' || e.defId === 'contract_album_overdue')));
+      news(d, `📝 ${artist.name} 续约完成（${t.years} 年）`, 'good', `预付金 $${t.advance.toLocaleString()}，艺人版税 ${(t.royalty * 100).toFixed(1)}%${(t.albums ?? 0) > 0 ? `，新合约专辑承诺 ${t.albums} 张` : ''}。`, 'player', '📝');
     }
   }
   const optNote = (choice as unknown as { payload?: { leaveAfterWeeks?: number } })?.payload?.leaveAfterWeeks;

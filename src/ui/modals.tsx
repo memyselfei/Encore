@@ -5,6 +5,7 @@ import type { ContractType, AvatarLook, GenreId } from '../game/types';
 import type { ContractOffer } from '../game/artists';
 import { GENRE_MAP, GENRES, genrePopularity } from '../game/genres';
 import { demandForType, evaluateOffer } from '../game/artists';
+import { albumCommitmentForYears } from '../game/contracts';
 import { dollarScale } from '../game/eras';
 import { addCustomCandidate, signArtistAction, updateArtistLook } from '../game/actions';
 import { BOSS_AGENT_CAP, officeDef } from '../game/staff';
@@ -57,7 +58,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
   const [presetNote, setPresetNote] = useState('');
   useEffect(() => {
     if (cand) setOffer(demandForType(cand, type));
-  }, [type, candidateId]);
+  }, [candidateId]);
   if (!s || !cand || !offer) return <Modal title="谈判签约" onClose={onClose}><div className="empty">该候选人已不在星探名单中。</div></Modal>;
   const a = cand.artist;
   const year = s.date.year;
@@ -74,22 +75,31 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
   const maxAdvance = Math.round(Math.max(base.advance * 2.6, 30000 * scale) / 500) * 500;
   const upd = (patch: Partial<ContractOffer>) => setOffer({ ...offer, ...patch });
   const r500 = (v: number) => Math.max(0, Math.round(v / 500) * 500);
+  const recAlbumsFor = (years: number) => albumCommitmentForYears(years, { tier: cand.tier, fame: a.fame, age: a.age });
+  const hasAlbumCommit = type === 'full360' || type === 'recording';
+  const maxAlbums = Math.max(8, Math.ceil(Math.max(base.years, offer.years) * 2));
+  const changeYears = (years: number) => {
+    // 年限变化时同步推荐专辑承诺张数；经纪约/发行授权约始终为 0
+    upd(offer.type === 'full360' || offer.type === 'recording' ? { years, albums: recAlbumsFor(years) } : { years, albums: 0 });
+  };
   const applyHarshFull = () => {
     const b = demandForType(cand, 'full360');
     setType('full360');
-    setOffer({ type: 'full360', advance: r500(b.advance * 2.2), royalty: Math.max(0.06, Math.round(b.royalty * 0.7 * 200) / 200), publishingShare: Math.min(0.55, Math.round((b.publishingShare + 0.07) * 100) / 100), bookingShare: Math.min(0.45, Math.round((b.bookingShare + 0.05) * 100) / 100), years: Math.min(10, Math.floor(b.years) + 2) });
-    setPresetNote('已套用「苛刻新人全约（高预付长约）」：约 2.2 倍高额预付换来更长年限、更低版税与更高的词曲/商务分成——非创作型的新人最可能接受；创作型歌手或要价太狠时会被拒绝，可再提高预付金。');
+    const years = Math.min(10, Math.floor(b.years) + 2);
+    setOffer({ type: 'full360', advance: r500(b.advance * 2.2), royalty: Math.max(0.06, Math.round(b.royalty * 0.7 * 200) / 200), publishingShare: Math.min(0.55, Math.round((b.publishingShare + 0.07) * 100) / 100), bookingShare: Math.min(0.45, Math.round((b.bookingShare + 0.05) * 100) / 100), years, albums: recAlbumsFor(years) });
+    setPresetNote('已套用「苛刻新人全约（高预付长约）」：约 2.2 倍高额预付换来更长年限、更低版税与更高的词曲/商务分成；年限越长约定的专辑张数也越多——非创作型的新人最可能接受；创作型歌手或要价太狠时会被拒绝，可再提高预付金或减少专辑承诺。');
   };
   const applyCreatorRecord = () => {
     const b = demandForType(cand, 'recording');
     setType('recording');
-    setOffer({ type: 'recording', advance: r500(b.advance * 1.35), royalty: Math.round((b.royalty + 0.03) * 200) / 200, publishingShare: 0, bookingShare: 0, years: Math.floor(b.years) });
+    const years = Math.floor(b.years);
+    setOffer({ type: 'recording', advance: r500(b.advance * 1.35), royalty: Math.round((b.royalty + 0.03) * 200) / 200, publishingShare: 0, bookingShare: 0, years, albums: recAlbumsFor(years) });
     setPresetNote('已套用「创作型唱片约」：词曲版权 100% 归艺人，公司持有母带并负责发行，预付更慷慨——创作型歌手最买账；但若未来不欢而散，艺人可能重录旧专辑。');
   };
   const applyCreatorDist = () => {
     const b = demandForType(cand, 'distribution');
     setType('distribution');
-    setOffer({ type: 'distribution', advance: r500(b.advance * 1.25), royalty: Math.min(0.72, Math.max(0.55, b.royalty)), publishingShare: 0, bookingShare: 0, years: Math.min(3, Math.floor(b.years)) });
+    setOffer({ type: 'distribution', advance: r500(b.advance * 1.25), royalty: Math.min(0.72, Math.max(0.55, b.royalty)), publishingShare: 0, bookingShare: 0, years: Math.min(3, Math.floor(b.years)), albums: 0 });
     setPresetNote('已套用「发行授权约」：艺人保留母带、拿唱片收入 55–72%，预付极低，创作型歌手的首选。');
   };
   const submit = () => {
@@ -133,7 +143,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
             <div className="section-label" style={{ marginTop: 0 }}>选择合约类型</div>
             <div className="grid g4" style={{ gap: 8 }}>
               {(['full360', 'recording', 'management', 'distribution'] as ContractType[]).map((t) => (
-                <button key={t} className={`pick-card ${type === t ? 'sel' : ''}`} style={{ padding: '8px 10px' }} onClick={() => { setType(t); setPresetNote(''); }}>
+                <button key={t} className={`pick-card ${type === t ? 'sel' : ''}`} style={{ padding: '8px 10px' }} onClick={() => { setType(t); setOffer(demandForType(cand, t)); setPresetNote(''); }}>
                   <div className="pick-title" style={{ fontSize: 13 }}>{CONTRACT_LABEL[t]}</div>
                   <div className="pick-desc" style={{ fontSize: 11 }}>{CONTRACT_DESC[t]}</div>
                 </button>
@@ -150,7 +160,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
           </div>
 
           <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 15 }}>报价条款（对方期望：{CONTRACT_LABEL[type]} · 预付 {fmtMoney(base.advance)} · {base.years} 年{type !== 'management' ? ` · 艺人版税 ${(base.royalty * 100).toFixed(1)}%` : ''}{type === 'full360' ? ` · 词曲 ${(base.publishingShare * 100).toFixed(0)}% · 商务 ${(base.bookingShare * 100).toFixed(0)}%` : ''}）</div>
+            <div className="card-title" style={{ fontSize: 15 }}>报价条款（对方期望：{CONTRACT_LABEL[type]} · 预付 {fmtMoney(base.advance)} · {base.years} 年{base.albums > 0 ? ` · ${base.albums} 张专辑` : ''}{type !== 'management' ? ` · 艺人版税 ${(base.royalty * 100).toFixed(1)}%` : ''}{type === 'full360' ? ` · 词曲 ${(base.publishingShare * 100).toFixed(0)}% · 商务 ${(base.bookingShare * 100).toFixed(0)}%` : ''}）</div>
             <div className="field" style={{ marginBottom: 10 }}>
               <label>预付金（签约金，立即支付）：<b>{fmtMoney(offer.advance, false)}</b> <span className="muted">· 相对对方期望 {(offer.advance / Math.max(1, base.advance) * 100).toFixed(0)}%（越慷慨越能换到苛刻条款；唱片约/全约的预付会从艺人版税中回收）</span></label>
               <input type="range" min={0} max={maxAdvance} step={500} value={Math.min(maxAdvance, offer.advance)} onChange={(e) => upd({ advance: Number(e.target.value) })} />
@@ -179,8 +189,22 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
             )}
             <div className="field">
               <label>合约年限：<b>{offer.years} 年</b> <span className="muted">· 对方期望 {base.years} 年</span></label>
-              <input type="range" min={1} max={10} step={1} value={offer.years} onChange={(e) => upd({ years: Number(e.target.value) })} />
+              <input type="range" min={1} max={10} step={1} value={offer.years} onChange={(e) => changeYears(Number(e.target.value))} />
             </div>
+            {hasAlbumCommit ? (
+              <div className="field">
+                <label>合约专辑张数（原创录音室专辑）：<b>{offer.albums} 张</b> <span className="muted">· 对方期望 {base.albums} 张 · 推荐 {recAlbumsFor(offer.years)} 张</span></label>
+                <input type="range" min={1} max={maxAlbums} step={1} value={Math.min(maxAlbums, Math.max(1, offer.albums))} onChange={(e) => upd({ albums: Number(e.target.value) })} />
+                <div className="row wrap" style={{ gap: 5 }}>
+                  <button className="opt-btn" style={{ padding: '2px 7px', fontSize: 11.5 }} onClick={() => upd({ albums: recAlbumsFor(offer.years) })}>按年限推荐（{recAlbumsFor(offer.years)} 张）</button>
+                  <button className="opt-btn" style={{ padding: '2px 7px', fontSize: 11.5 }} onClick={() => upd({ albums: Math.max(1, offer.albums - 1) })}>−1 张</button>
+                  <button className="opt-btn" style={{ padding: '2px 7px', fontSize: 11.5 }} onClick={() => upd({ albums: Math.min(maxAlbums, offer.albums + 1) })}>+1 张</button>
+                </div>
+                <div className="tiny muted" style={{ marginTop: 4 }}>合约年限内至少交付这么多张<b>原创录音室专辑</b>（≥8 首新歌的专辑 / 专辑合集；现场/混音专辑、精选集、再版/豪华/纪念版、巡演 DVD、单曲/EP 与以旧作新收旧单曲为主的拼盘不计入）。年限到了没交齐不能解约；交齐后剩余年限只能巡演、现场与商务，想继续发片需续签或谈判追加。要求张数高于对方期望会降低接受度，少要则略有加分。</div>
+              </div>
+            ) : (
+              <div className="tiny muted" style={{ marginBottom: 8 }}>经纪约 / 发行授权约不含录音室专辑交付承诺（0 张）：只能接经纪通告或做发行授权，不能要求艺人进棚发片。</div>
+            )}
           </div>
 
           <div className={`card flat ${ev.ok ? '' : 'notice warn'}`} style={{ padding: 12 }}>

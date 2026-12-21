@@ -173,7 +173,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
       openModal({ type: 'releaseDetail', releaseId: res.releaseId });
     }
   };
-  const alreadyReleased = mode === 'album' ? !!project.releaseId : project.type === 'single' && !!project.tracks[0]?.singleReleaseId;
+  const mainTrack = project.type === 'single' ? project.tracks[0] : undefined;
+  const alreadyReleased = mode === 'album' ? !!project.releaseId : !!mainTrack && isTrackSingled(s, project, mainTrack);
   const selTrack = singleTracks.find((t) => t.id === activeTrackId);
   const releaseTitle = mode === 'single' ? (selTrack?.title ?? '') : project.title;
   // 多曲风专辑：按各地今年口味推荐当地主打曲目（美国打乡村、欧洲打流行…）
@@ -542,7 +543,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
 
 function modesExcluded(project: any, mode: 'single' | 'album', s: any): boolean {
   if (mode === 'album') return !!project.releaseId;
-  return project.type === 'single' && !!project.tracks[0]?.singleReleaseId;
+  const main = project.type === 'single' ? project.tracks[0] : undefined;
+  return !!main && isTrackSingled(s, project, main);
 }
 
 /* ============================ 发行档案 ============================ */

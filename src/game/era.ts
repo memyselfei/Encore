@@ -2,6 +2,7 @@
 import type { AccumEntry, AllTimeEntry, Artist, GameState, Project, Release } from './types';
 import { clamp } from './rng';
 import { certLabelFromLevel, certLevelFromUnits, nextCertAt } from './releases';
+import { isTrackSingled } from './projects';
 
 export type EraCycle = 'idle' | 'standalone' | 'burst' | 'burning' | 'aging' | 'spiral' | 'recover' | 'steady';
 
@@ -49,7 +50,7 @@ export function computeEraState(s: GameState, artist: Artist): EraStateInfo {
   const recentReleases = [...rels].sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek).slice(0, 12);
   const focusRelease = activeSingles[0] ?? activeAlbums[0] ?? recentReleases[0];
   const recordingProjects = s.projects.filter((p) => p.artistId === artist.id && p.status === 'recording');
-  const finishedProjects = s.projects.filter((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId));
+  const finishedProjects = s.projects.filter((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId));
   const anchorProject = (focusRelease ? s.projects.find((p) => p.id === focusRelease.projectId) : undefined) ?? recordingProjects[0] ?? finishedProjects[0];
   const tour = artist.tourId ? s.tours.find((t) => t.id === artist.tourId && (t.status === 'active' || t.status === 'rehearsal')) : undefined;
   const isTouring = !!tour;

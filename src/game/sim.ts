@@ -17,8 +17,9 @@ import {
 } from './conditions';
 import {
   computeUpfrontCost, createProject, defaultTrackCount, estimateQuality, finalizeProject, finishOpenProject, imprintMatch, imprintNameOf, makeProducers, pickLeadTrack,
-  producerFee, projectWeeklyBill, projectWeeks, rollOpenEndedTrack, unsingledTracks, type CreateProjectParams,
+  producerFee, projectWeeklyBill, projectWeeks, rollOpenEndedTrack, unsingledTracks, isTrackSingled, type CreateProjectParams,
 } from './projects';
+import { albumCommitmentOf, albumWaiverPrice, contractRecordingBlocker } from './contracts';
 import { makeSongwriters, ensureSongwriters } from './credits';
 import {
   applyAwardEffects, buildDecadeArchive, buildYearArchive, checkReinventionOnRelease, computeWeeklyCharts,
@@ -252,7 +253,7 @@ export function healStuckProjects(s: GameState): void {
   // r46：旧存档（8 家老厂牌时代）一次性迁移为随机数量的梯队竞争公司世界；新存档/已迁移存档无操作
   try { ensureRivalsUpgraded(s); } catch { /* 迁移失败不阻塞读档，推进周时 refreshRivals 会再次尝试 */ }
   for (const p of s.projects) {
-    if (p.status === 'finished' && (p.type === 'single' ? !!p.tracks[0]?.singleReleaseId : !!p.releaseId)) p.status = 'released';
+    if (p.status === 'finished' && (p.type === 'single' ? !!(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !!p.releaseId)) p.status = 'released';
   }
   // r48：旧存档单曲命名统一——修复旧版单曲企划「企划标题一个名、点进筹备发行却是另一首歌」的错位
   for (const p of s.projects ?? []) {
@@ -365,7 +366,10 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
     // 1) 专辑发行日
     if (plan.albumTargetAbsWeek != null && !plan.albumDone && absWeek >= plan.albumTargetAbsWeek) {
       if (!project.releaseId) {
-        if (project.status === 'finished' && artistActive && !artist!.rehab) {
+        if (project.variant === 'live') {
+          plan.albumDone = true;
+          plan.albumNote = '现场专辑不走回归企划自动发行';
+        } else if (project.status === 'finished' && artistActive && !artist!.rehab) {
           const res = createAlbumRelease(s, rng, project.id, { campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist!, projectGenres(project), s.date.year) });
           if (res.ok) {
             plan.albumDone = true;
@@ -380,16 +384,25 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
           plan.albumTargetAbsWeek = absWeek + 1; // 项目未完成/艺人休养中：自动顺延一周
           plan.albumNote = project.status !== 'finished' && project.status !== 'released' ? '企划尚未完成，发行日自动顺延一周' : '艺人休养中，发行日自动顺延一周';
         }
-      } else { plan.albumDone = true; plan.albumNote = plan.albumNote ?? '专辑已发行'; }
+      } else {
+        const albumRel = findReleaseById(s, project.releaseId);
+        if (!albumRel) { plan.albumDone = true; plan.albumNote = '专辑发行记录缺失，已取消排期'; }
+        else if (!albumRel.launched) { plan.albumTargetAbsWeek = absWeek + 1; plan.albumNote = '专辑已定档，等待正式上线'; }
+        else { plan.albumDone = true; plan.albumNote = plan.albumNote ?? '专辑已发行'; }
+      }
     }
     // 2) 单曲打单时间表
+    const albumRelNow = project.releaseId ? findReleaseById(s, project.releaseId) : undefined;
+    const albumLaunched = !!albumRelNow?.launched;
     for (const sp of plan.singles ?? []) {
       if (sp.done || sp.cancelled || absWeek < sp.targetAbsWeek) continue;
+      if (project.variant === 'live') { sp.cancelled = true; sp.resultNote = '现场专辑不可拆单曲'; continue; }
       if ((project.status !== 'finished' && project.status !== 'released') || !artistActive || artist!.rehab) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = (project.status !== 'finished' && project.status !== 'released') ? '企划尚未完成，自动顺延' : '艺人休养中，自动顺延'; continue; }
       const track = project.tracks.find((t) => t.id === sp.trackId);
       if (!track) { sp.cancelled = true; sp.resultNote = '曲目不存在'; continue; }
-      if (track.singleReleaseId) { sp.cancelled = true; sp.resultNote = '该曲目已经发行过单曲'; continue; }
-      const albumOut = !!project.releaseId;
+      if (isTrackSingled(s, project, track)) { sp.cancelled = true; sp.resultNote = '该曲目已经发行过单曲'; continue; }
+      if (project.releaseId && !albumLaunched) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = '专辑已定档但尚未上线，后续单曲顺延'; continue; }
+      const albumOut = albumLaunched;
       const role = albumOut ? 'promo' : 'pre';
       if (role === 'pre' && project.preSinglesReleased >= 3) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = '先行曲已满 3 首，等待专辑发行'; continue; }
       const res = createSingleRelease(s, rng, project.id, sp.trackId, { salesPlan: sp.salesPlan, limited: sp.limited, campaignAuto: true, overseasRegions: sp.overseasRegions ?? suggestOverseasRegions(s, artist!, [trackGenreOf(project, track)], s.date.year) });
@@ -640,10 +653,12 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
   const availCash = () => s.label.cash + report.revenueTotal - report.costTotal;
   for (const artist of s.artists) {
     if (!artist.autoProduce || artist.policy === 'manual' || artist.policy === 'recover') continue;
-    if (artist.contract.type === 'management' || artist.rehab || artist.tourId) continue;
+    if (artist.rehab || artist.tourId) continue;
+    // r52：合约限制（经纪约 / 专辑承诺已交齐但年限未到）不自动开新录音企划
+    if (contractRecordingBlocker(artist, s.date.absWeek)) continue;
     if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording')) continue;
     // 有已完成但未发行的作品：等待发行，不急着开新项目
-    if (s.projects.some((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !p.tracks[0]?.singleReleaseId : !p.releaseId))) continue;
+    if (s.projects.some((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId))) continue;
     // 发片节奏：同一艺人两次发行之间留出打单间隔（冲榜型 8 周，均衡型 12 周），避免机器刷歌般周周发片
     const gapWeeks = artist.policy === 'hit' ? 8 : 12;
     let lastLaunchAge = 9999;
@@ -725,7 +740,7 @@ function autoReleasePass(s: GameState, rng: Rng): void {
     if (!artist || artist.rehab || artist.contract.type === 'management') continue;
     if (project.type === 'single') {
       const track = project.tracks[0];
-      if (!track || track.singleReleaseId) continue;
+      if (!track || isTrackSingled(s, project, track)) continue;
       const plan = autoPickSinglePlan(s, artist, track.hook);
       const res = createSingleRelease(s, rng, project.id, track.id, { ...plan, campaignAuto: true, overseasRegions: suggestOverseasRegions(s, artist, [trackGenreOf(project, track)], s.date.year) });
       if (res.ok) news(s, `📅 发行主管为 ${artist.name} 安排单曲《${track.title}》发行`, 'info', `主打歌由发行主管从已完成企划中选出（hook ${track.hook} / 质量 ${track.quality}），采用${plan.salesPlan === 'radio_first' ? '电台预热→择机上架' : '全面首发'}。`, 'staff', '📅');
@@ -805,16 +820,57 @@ function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void 
   // r47：自动续约预付金记入当周财报（艺人版税/预付 / 唱片事业部），周终统一结算现金
   const availCash = () => s.label.cash + report.revenueTotal - report.costTotal;
   for (const artist of [...s.artists]) {
+    // 正在举行隐退 Farewell 巡演的艺人收官后即隐退，不再触发续约（避免续约后借隐退离队、绕开专辑承诺）
+    if (artist.tourId && s.tours.some((t) => t.id === artist.tourId && t.purpose === 'farewell' && (t.status === 'rehearsal' || t.status === 'active'))) continue;
     const remain = artist.contract.endAbsWeek - absWeek;
     if (remain > 10) continue;
-    // 到期离队
+    const commit = albumCommitmentOf(artist, absWeek);
+    // 年限已到
     if (remain <= 0) {
+      // 欠专辑：不能单方面解约，艺人必须留下继续履行；定期给出续签 / 谈判豁免的选择
+      if (commit.left > 0) {
+        if (!artist.contract.overdueNotified) {
+          artist.contract.overdueNotified = true;
+          news(s, `⏳ ${artist.name} 合约年限已到，但仍欠 ${commit.left} 张录音室专辑`, 'drama', `${artist.name} 的合约期已届满，但合约约定的 ${commit.required} 张原创录音室专辑只交付了 ${commit.delivered} 张。按合约，年限到了也不能单方面解约——TA 必须留下继续履行，或由双方谈判豁免、续签新约解决。`, 'player', '⏳');
+        }
+        const pendingOverdue = s.pendingEvents.some((e) => e.defId === 'contract_album_overdue' && e.artistId === artist.id);
+        if (pendingOverdue) continue;
+        if (artist.cooldowns['renewPromptAbs'] != null && absWeek - artist.cooldowns['renewPromptAbs'] < 30) continue;
+        // 清除该艺人过期未处理的普通续约提醒，避免与欠专辑谈判事件重复弹出
+        s.pendingEvents = s.pendingEvents.filter((e) => !(e.artistId === artist.id && e.defId === 'contract_renewal'));
+        artist.cooldowns['renewPromptAbs'] = absWeek;
+        const overdueTerms = computeRenewalTerms(s, artist);
+        const waiver = albumWaiverPrice(s, artist);
+        const overdueEv: PendingEvent = {
+          id: `ev${s.seq++}_o`, defId: 'contract_album_overdue', category: 'label',
+          title: `⏳ ${artist.name} 合约年限已到，但还欠 ${commit.left} 张专辑`,
+          text: `${artist.name} 的合约期已届满，但 ${commit.required} 张原创录音室专辑只交付了 ${commit.delivered} 张，还欠 ${commit.left} 张。按合约，年限到了也不能单方面解约。双方可以：① 续签新约（重置专辑承诺，预付金 $${overdueTerms.advance.toLocaleString()}，${overdueTerms.years} 年 / ${overdueTerms.albums} 张）；② 谈判豁免剩余专辑义务，由艺人/新东家补偿公司 $${waiver.toLocaleString()} 后解约；③ 暂不处理，让 TA 继续履行合约。`,
+          absWeek, year: s.date.year, week: s.date.week, artistId: artist.id,
+          choices: [
+            {
+              id: 'a', label: `续签新约（预付 $${overdueTerms.advance.toLocaleString()}，${overdueTerms.years} 年 / ${overdueTerms.albums} 张）`, hint: `支付 ${overdueTerms.advance.toLocaleString()} · 重置专辑承诺 · 忠诚 +8、快乐 +6`, recommended: true,
+              outcomeText: `双方续签了 ${overdueTerms.years} 年新约，${artist.name} 的专辑承诺重置为 ${overdueTerms.albums} 张。`,
+              effects: [{ kind: 'cash', amount: -overdueTerms.advance }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: 8 }, { kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: 6 }],
+              payload: { renew: overdueTerms } as never,
+            },
+            {
+              id: 'b', label: `谈判豁免剩余 ${commit.left} 张并解约（补偿 $${waiver.toLocaleString()}）`, hint: `入账 ${waiver.toLocaleString()} · 艺人离队 · 未完成专辑义务一笔勾销`,
+              outcomeText: `${artist.name} 一方支付 $${waiver.toLocaleString()} 补偿未完成的 ${commit.left} 张专辑义务，双方解约。`,
+              effects: [{ kind: 'cash', amount: waiver }, { kind: 'artistLeave', artistId: artist.id, waivedAlbums: true }],
+            },
+            { id: 'c', label: '暂不处理，让 TA 继续履行合约', hint: '艺人留在公司，仍可继续录制合约专辑；30 周内不再提醒', outcomeText: `公司决定先让 ${artist.name} 继续履行剩余的 ${commit.left} 张专辑承诺。`, effects: [] },
+          ],
+        };
+        s.pendingEvents.push(overdueEv);
+        continue;
+      }
+      // 专辑已交齐（或本就没有专辑承诺）：正常到期离队
       applyEffects(s, [{ kind: 'artistLeave', artistId: artist.id }, { kind: 'news', text: `${artist.name} 合约到期，正式离开 ${s.label.name}。`, tone: 'drama' }]);
       continue;
     }
     const pendingRenew = s.pendingEvents.some((e) => e.defId === 'contract_renewal' && e.artistId === artist.id);
     if (pendingRenew) continue;
-    if (artist.cooldowns['renewPromptAbs'] && absWeek - artist.cooldowns['renewPromptAbs'] < 30) continue;
+    if (artist.cooldowns['renewPromptAbs'] != null && absWeek - artist.cooldowns['renewPromptAbs'] < 30) continue;
     const terms = computeRenewalTerms(s, artist);
     const managerOn = roleEnabled(s, 'manager');
     const agent = agentOf(s, artist);
@@ -824,8 +880,9 @@ function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void 
       if (terms.advance > 0) { report.royalties += terms.advance; report.costTotal += terms.advance; report.divisions.label.costs += terms.advance; }
       artist.contract.advance += terms.advance; artist.contract.royalty = terms.royalty; artist.contract.publishingShare = terms.publishingShare; artist.contract.bookingShare = terms.bookingShare;
       artist.contract.endAbsWeek = absWeek + terms.years * 52; artist.contract.recouped = 0; artist.contract.startYear = s.date.year; artist.contract.type = terms.type;
+      artist.contract.albumsRequired = terms.albums; artist.contract.albumsDelivered = 0; artist.contract.albumDeliveryReleaseIds = []; artist.contract.overdueNotified = false;
       artist.loyalty = clamp(artist.loyalty + 8, 0, 100); artist.happiness = clamp(artist.happiness + 6, 0, 100);
-      news(s, `📝 【自动续约】${artist.name} 与公司续签 ${terms.years} 年`, 'good', `${staff?.name ?? '经纪人'} 按自动续约授权与 ${artist.name} 完成续约：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.type === 'full360' ? `，词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%，商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : ''}。`, 'staff', '📝');
+      news(s, `📝 【自动续约】${artist.name} 与公司续签 ${terms.years} 年`, 'good', `${staff?.name ?? '经纪人'} 按自动续约授权与 ${artist.name} 完成续约：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.type === 'full360' ? `，词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%，商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : ''}${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张` : ''}。`, 'staff', '📝');
       continue;
     }
     // 否则生成续约谈判事件（留给老板 / 或未授权自动续约时）
@@ -835,7 +892,7 @@ function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void 
     const ev: PendingEvent = {
       id: `ev${s.seq++}_r`, defId: 'contract_renewal', category: 'label',
       title: `📝 ${artist.name} 的合约即将到期`,
-      text: `${artist.name} 的${typeName}将在约 ${remain} 周后到期（艺人快乐 ${Math.round(artist.happiness)} / 忠诚 ${Math.round(artist.loyalty)}）。对方提出的续约条件：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%，年限 ${terms.years} 年${terms.type === 'full360' ? `，公司词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%、商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : terms.type === 'distribution' ? `（艺人保留母带，拿 ${(terms.royalty * 100).toFixed(0)}% 唱片收入分成）` : ''}。若到期前未续约，艺人将离队；创作型歌手离队后若母带归公司，可能重录旧作。`,
+      text: `${artist.name} 的${typeName}将在约 ${remain} 周后到期（艺人快乐 ${Math.round(artist.happiness)} / 忠诚 ${Math.round(artist.loyalty)}）。对方提出的续约条件：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%，年限 ${terms.years} 年${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张原创录音室专辑` : ''}${terms.type === 'full360' ? `，公司词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%、商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : terms.type === 'distribution' ? `（艺人保留母带，拿 ${(terms.royalty * 100).toFixed(0)}% 唱片收入分成）` : ''}。${commit.left > 0 ? `当前合约还欠 ${commit.left} 张录音室专辑（已交付 ${commit.delivered}/${commit.required}），年限到了也不能单方面解约；续签会重置专辑承诺。` : '若到期前未续约，艺人将离队；创作型歌手离队后若母带归公司，可能重录旧作。'}`,
       absWeek, year: s.date.year, week: s.date.week, artistId: artist.id,
       choices: [
         {
@@ -852,7 +909,7 @@ function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void 
             : [{ kind: 'artistStat', artistId: artist.id, stat: 'happiness', delta: -10 }, { kind: 'artistStat', artistId: artist.id, stat: 'loyalty', delta: -10 }],
           payload: artist.loyalty >= 52 ? { renew: { ...terms, advance: reduceAdv } } : undefined as never,
         },
-        { id: 'c', label: '不再续约，到期后好聚好散', hint: '艺人将在约 10 周内离队（或更早：立即解约）', outcomeText: `公司决定不再续约，${artist.name} 将在合约到期后离开。`, effects: [] },
+        { id: 'c', label: commit.left > 0 ? '不续约，先履行完剩余专辑承诺' : '不再续约，到期后好聚好散', hint: commit.left > 0 ? `还欠 ${commit.left} 张专辑：交齐前不会离队，到期后需谈判豁免或续签` : '艺人将在约 10 周内离队（或更早：立即解约）', outcomeText: commit.left > 0 ? `公司暂不续约，${artist.name} 将先履行剩余的 ${commit.left} 张专辑承诺。` : `公司决定不再续约，${artist.name} 将在合约到期后离开。`, effects: [] },
       ],
     };
     s.pendingEvents.push(ev);
@@ -1146,9 +1203,9 @@ export function advanceWeek(state: GameState): GameState {
     driftReputationAndFans(s, artist, rng);
     // 技能成长
     growArtistWeekly(s, artist, rng);
-    // 合约到期保护（正常在 autoRenewOrPrompt 已处理，这里再确保一次）
+    // 合约到期保护（正常在 autoRenewOrPrompt 已处理，这里再确保一次；欠专辑的艺人不能离队）
     if (artist.contract.endAbsWeek <= absW && s.artists.includes(artist)) {
-      applyEffects(s, [{ kind: 'artistLeave', artistId: artist.id }]);
+      if (albumCommitmentOf(artist, absW).left <= 0) applyEffects(s, [{ kind: 'artistLeave', artistId: artist.id }]);
     }
     artist.history.weeks = (artist.history.weeks ?? 0) + 1;
   }

@@ -11,6 +11,7 @@ import type { WorldAgg } from './releases';
 import { BASE_TASTE, BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, bumpRegionPop, regionDef, regionPopOf, regionScale, regionTaste } from './global';
 import { getVenuePool } from './venues';
 import { roleStaff } from './roles';
+import { contractExitBlocker } from './contracts';
 
 export interface TourTierDef {
   id: TourTier;
@@ -256,6 +257,10 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   })();
   const vmF = VOCAL_MODES[params.vocalMode ?? 'live'];
   const purposeF = params.purpose ?? 'era';
+  if (purposeF === 'farewell') {
+    const eb = contractExitBlocker(artist, s.date.absWeek);
+    if (eb) { fa.error = `隐退巡演收官即隐退，但${eb}`; return fa; }
+  }
   const purposeFillF = purposeF === 'independent' ? 0.84 : purposeF === 'farewell' ? 1.3 : (hasRecentWork(s, artist) ? 1.1 : 0.94);
   const purposeCostF = purposeF === 'independent' ? 0.8 : 1;
   if (purposeF === 'farewell' && !(artist.age >= 42 || artist.fame >= 55)) { fa.error = '隐退 Farewell 巡演需要艺人年满 42 岁或知名度 ≥ 55（传奇级谢幕）'; return fa; }
@@ -323,6 +328,10 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
   const def = TOUR_TIERS[params.tier];
   const purpose: TourPurpose = params.purpose ?? 'era';
   if (purpose === 'farewell' && !(artist.age >= 42 || artist.fame >= 55)) return { ok: false, error: '隐退 Farewell 巡演需要艺人年满 42 岁或知名度 ≥ 55（传奇级谢幕）' };
+  if (purpose === 'farewell') {
+    const eb = contractExitBlocker(artist, s.date.absWeek);
+    if (eb) return { ok: false, error: `隐退巡演收官即隐退，但${eb}` };
+  }
   // r36：玩家自选场馆排期（地区 → 当地现实场馆 → 场次；同一场馆可连开多场）
   const customVenuePlan = (params.venuePlan ?? [])
     .map((p) => ({ regionId: p.regionId, venue: p.venue, shows: Math.max(0, Math.round(p.shows)) }))
@@ -668,14 +677,20 @@ function finishTour(s: GameState, tour: Tour, artist: Artist): void {
   const canceledNote = tour.cancelledShows > 0 ? `，取消 ${tour.cancelledShows} 场` : '';
   news(s, `🎉 ${artist.name}「${tour.name}」圆满收官！`, tour.companyProfit >= 0 ? 'good' : 'info',
     `共完成 ${tour.totalDates - tour.cancelledShows}/${tour.totalDates} 场${canceledNote}，累计观众 ${Math.round(tour.totalAttendance).toLocaleString()} 人次，平均现场评分 ${tour.avgRating.toFixed(0)} ${stars}；总票房约 $${Math.round(tour.totalGross).toLocaleString()}，实时巡演口碑 ${Math.round(tour.liveRep ?? 0)}，公司分成净利 $${Math.round(tour.companyProfit).toLocaleString()}。`, 'player', '🏟️');
-  // 隐退 Farewell 巡演：收官后艺人正式隐退
+  // 隐退 Farewell 巡演：收官后艺人正式隐退（仍欠合约专辑时不能借隐退离队，需先履行/续签/谈判豁免）
   if (tour.purpose === 'farewell') {
+    const exitBlock = contractExitBlocker(artist, s.date.absWeek);
+    if (exitBlock) {
+      news(s, `⛔ ${artist.name}「${tour.name}」收官，但合约未履行完毕暂不能隐退`, 'bad', `隐退巡演已收官，但${exitBlock}`, 'player', '⛔');
+      return;
+    }
     news(s, `🕊️ 传奇谢幕：${artist.name} 在「${tour.name}」收官后宣布隐退`, 'era', `「${tour.name}」成为 ${artist.name} 舞台生涯的最后一舞：共 ${tour.totalDates} 场、累计观众 ${Math.round(tour.totalAttendance).toLocaleString()} 人次，平均现场评分 ${tour.avgRating.toFixed(0)}。即日起 ${artist.name} 正式隐退，不再发行新作与巡演，其作品成为乐坛传奇。`, 'player', '🕊️');
     artist.leftAbsWeek = s.date.absWeek;
     artist.promoCycle = null; artist.tourId = null; artist.booking = null;
     for (const st of s.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== artist.id);
     const idx = s.artists.indexOf(artist);
     if (idx >= 0) { s.alumni.push(artist); s.artists.splice(idx, 1); }
+    s.pendingEvents = s.pendingEvents.filter((e) => !(e.artistId === artist.id && (e.defId === 'contract_renewal' || e.defId === 'contract_album_overdue')));
     s.label.fame = clamp(s.label.fame + 4, 0, 100);
     return;
   }

@@ -5,6 +5,7 @@ import { GENRE_MAP } from '../../game/genres';
 import { Avatar, StatusBadge, fmtFans, Bar, Stars } from '../components';
 import { CONTRACT_LABEL } from '../labels';
 import { TRAIT_MAP } from '../../game/artists';
+import { albumCommitmentOf } from '../../game/contracts';
 
 export function RosterPage() {
   const { state, openModal, openArtistEra } = useStore();
@@ -41,6 +42,13 @@ export function RosterPage() {
                   <div className="tiny muted">{a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · {(a.gender === 'm' ? '男' : a.gender === 'f' ? '女' : '') ? `${a.gender === 'm' ? '男' : '女'} · ` : ''}{GENRE_MAP[a.genre]?.name}{a.secondaryGenre ? ` / ${GENRE_MAP[a.secondaryGenre]?.name}` : ''} · 年龄 {a.age}</div>
                   <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
                     <span className={`chip ${a.contract.type === 'full360' ? 'red' : a.contract.type === 'recording' ? 'blue' : a.contract.type === 'management' ? 'gold' : 'green'}`}>{CONTRACT_LABEL[a.contract.type]}</span>
+                    {(() => {
+                      const c = albumCommitmentOf(a, s.date.absWeek);
+                      if (!c.hasCommitment) return null;
+                      if (c.overdue) return <span className="chip red" title={`合约年限已到但仍欠 ${c.left} 张录音室专辑：不能单方面解约，需续签或谈判豁免`}>⏳ 欠专辑 {c.left} 张</span>;
+                      if (c.exhausted) return <span className="chip gold" title={`专辑承诺已交齐 ${c.delivered}/${c.required}：年限未到前只能巡演/现场/商务，不能再开录音企划`}>✅ 专辑已交齐 {c.delivered}/{c.required}</span>;
+                      return <span className="chip" title={`合约期内需交付 ${c.required} 张原创录音室专辑，已交付 ${c.delivered} 张，还欠 ${c.left} 张`}>💿 合约专辑 {c.delivered}/{c.required}</span>;
+                    })()}
                     {imp && <span className="tag" style={{ background: imp.color + '22', color: imp.color }}>{imp.isMain ? '主厂牌' : imp.name}</span>}
                     {a.radioBanWeeks ? <span className="chip red">📵 封杀 {a.radioBanWeeks} 周</span> : null}
                     {a.reinvention && <span className="chip purple">🔄 转型中</span>}

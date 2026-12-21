@@ -8,6 +8,7 @@ import { hasTrait } from './artists';
 import { genAlbumTitle, genSongTitle, NameLang } from './names';
 import { randomCover } from './avatar';
 import { DJ_COLLABS, djById, djFee, type DjCollab } from './djs';
+import { contractRecordingBlocker } from './contracts';
 
 interface ProducerArchetype {
   title: string;
@@ -279,10 +280,10 @@ export function setTrackFeat(s: GameState, projectId: string, trackId: string, f
   if (!project) return { ok: false, error: '找不到企划' };
   if (project.status === 'abandoned') return { ok: false, error: '企划已放弃' };
   if (project.releaseId || project.status === 'released') return { ok: false, error: '企划已经发行，不能再修改曲目合作嘉宾' };
-  if (project.type === 'single' && project.tracks[0]?.singleReleaseId) return { ok: false, error: '单曲已经发行，不能再修改合作嘉宾' };
+  if (project.type === 'single' && project.tracks[0] && isTrackSingled(s, project, project.tracks[0])) return { ok: false, error: '单曲已经发行，不能再修改合作嘉宾' };
   const track = project.tracks.find((t) => t.id === trackId);
   if (!track) return { ok: false, error: '找不到该曲目' };
-  if (track.singleReleaseId) return { ok: false, error: '这首歌已作为单曲发行，不能再修改合作嘉宾' };
+  if (isTrackSingled(s, project, track)) return { ok: false, error: '这首歌已作为单曲发行，不能再修改合作嘉宾' };
   // 先撤销旧 Feat.
   if (track.feat) {
     const old = track.feat;
@@ -446,7 +447,8 @@ export function finishOpenProject(s: GameState, rng: Rng, project: Project, arti
 export function createProject(s: GameState, rng: Rng, params: CreateProjectParams, report?: FinanceReport): { ok: boolean; error?: string; project?: Project } {
   const artist = s.artists.find((a) => a.id === params.artistId);
   if (!artist) return { ok: false, error: '找不到该艺人' };
-  if (artist.contract.type === 'management') return { ok: false, error: '经纪约艺人没有唱片发行权，无法开启音乐企划。可先为其加签唱片约。' };
+  const recBlock = contractRecordingBlocker(artist, s.date.absWeek);
+  if (recBlock) return { ok: false, error: recBlock };
   if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused)) {
     return { ok: false, error: '该艺人已有一个正在录制的企划，请先完成或暂停它。' };
   }
@@ -988,6 +990,14 @@ export function unsingledTracks(s: GameState, project: Project): Track[] {
   return project.tracks.filter((t) => !isTrackSingled(s, project, t));
 }
 
+/** 专辑上线后可打后续单曲的企划（原始专辑/EP 正式上线；排除现场专辑、特别版本、精选集、DVD 与缺失/错配企划） */
+export function albumPromoProject(s: GameState, rel: Release | undefined | null): Project | undefined {
+  if (!rel || rel.kind !== 'album' || !rel.launched || rel.editionType || rel.compilation || rel.category === 'dvd') return undefined;
+  const proj = s.projects.find((p) => p.id === rel.projectId);
+  if (!proj || proj.releaseId !== rel.id || proj.variant === 'live') return undefined;
+  return proj;
+}
+
 /** 检查此单曲是否可以是后续单曲（专辑已发行） */
 export function canReleaseFollowUp(s: GameState, project: Project, artist: Artist): { ok: boolean; reason?: string } {
   if (!project.releaseId) return { ok: false, reason: '专辑尚未发行' };
@@ -1151,7 +1161,7 @@ export function removeTrackToVault(s: GameState, projectId: string, trackId: str
   const idx = project.tracks.findIndex((t) => t.id === trackId);
   if (idx < 0) return { ok: false, error: '找不到这首曲目' };
   const track = project.tracks[idx];
-  const isSingle = !!track.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds[0] === track.id);
+  const isSingle = isTrackSingled(s, project, track);
   if (isSingle) return { ok: false, error: '这首歌已经作为单曲发行，不能移出专辑' };
   if (project.tracks.length <= 1) return { ok: false, error: '专辑至少保留 1 首歌' };
   const g = track.genre ?? project.genre;
@@ -1253,8 +1263,7 @@ export function normalizeCollectionType(s: GameState, project: Project, log = tr
 export function isRecordedSongProject(s: GameState, project: Project | undefined | null): boolean {
   if (!project || project.type !== 'single' || project.status !== 'finished') return false;
   const main = project.tracks[0];
-  if (!main || main.singleReleaseId) return false;
-  if (s.releases.some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === main.id)) return false;
+  if (!main || isTrackSingled(s, project, main)) return false;
   return true;
 }
 
@@ -1267,7 +1276,8 @@ export function recordedSongsOf(s: GameState, artistId?: string): Project[] {
 export function createAlbumCollection(s: GameState, rng: Rng, params: { artistId: string; type: 'album' | 'ep'; title?: string; cover?: Project['cover'] }): { ok: boolean; error?: string; project?: Project } {
   const artist = s.artists.find((a) => a.id === params.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
-  if (artist.contract.type === 'management') return { ok: false, error: '经纪约艺人没有唱片发行权，无法新建专辑企划。可先为其加签唱片约。' };
+  const recBlock = contractRecordingBlocker(artist, s.date.absWeek);
+  if (recBlock) return { ok: false, error: recBlock };
   const type: 'album' | 'ep' = params.type === 'ep' ? 'ep' : 'album';
   const usedTitles = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((p) => p.title), ...s.projects.flatMap((p) => p.tracks.map((t) => t.title))]);
   const lang: NameLang = /[\u4e00-\u9fff]/.test(s.label.name) || rng.chance(0.12) ? 'zh' : 'en';
@@ -1295,7 +1305,7 @@ export function addRecordedSongToAlbum(s: GameState, songProjectId: string, albu
   if (!source) return { ok: false, error: '找不到这首已录歌曲（可能已收进专辑或放入曲库）' };
   if (!isRecordedSongProject(s, source)) {
     const main = source.tracks[0];
-    if (source.type === 'single' && main?.singleReleaseId) return { ok: false, error: `《${main.title}》已经作为单曲发行，不能再按“待发行歌曲”方式收进专辑——请在已发行单曲卡片点「📀 收进专辑…」，或在专辑的「收进歌曲」里按「旧作新收」收录` };
+    if (source.type === 'single' && main && isTrackSingled(s, source, main)) return { ok: false, error: `《${main.title}》已经作为单曲发行，不能再按“待发行歌曲”方式收进专辑——请在已发行单曲卡片点「📀 收进专辑…」，或在专辑的「收进歌曲」里按「旧作新收」收录` };
     return { ok: false, error: '只有录制完成且尚未发行的歌曲才能收进专辑' };
   }
   const target = s.projects.find((p) => p.id === albumProjectId);
@@ -1340,7 +1350,7 @@ export function moveRecordedSongToVault(s: GameState, songProjectId: string): { 
   if (!source) return { ok: false, error: '找不到这首已录歌曲（可能已收进专辑或放入曲库）' };
   if (!isRecordedSongProject(s, source)) {
     const main = source.tracks[0];
-    if (source.type === 'single' && main?.singleReleaseId) return { ok: false, error: `《${main.title}》已经作为单曲发行，不能放入曲库` };
+    if (source.type === 'single' && main && isTrackSingled(s, source, main)) return { ok: false, error: `《${main.title}》已经作为单曲发行，不能放入曲库` };
     return { ok: false, error: '只有录制完成且尚未发行的歌曲才能放入曲库' };
   }
   const song = source.tracks[0];
@@ -1478,7 +1488,7 @@ export function projectCancelInfo(s: GameState, project: Project | undefined | n
   const rels = (s.releases ?? []).filter((r) => r.projectId === project.id);
   if (rels.some((r) => r.launched)) return { ok: false, error: '企划已经正式发行，不能取消（已上线作品会保留在曲库、榜单与历史里）' };
   if (project.status === 'recording') return { ok: true };
-  const pendingLaunch = rels.length > 0 || !!project.releaseId || (project.type === 'single' && !!project.tracks[0]?.singleReleaseId);
+  const pendingLaunch = rels.length > 0 || !!project.releaseId || (project.type === 'single' && !!project.tracks[0] && isTrackSingled(s, project, project.tracks[0]));
   if (project.collection) {
     const restore = project.tracks.filter((t) => !t.fromReleaseId).length;
     return { ok: true, pendingLaunch, restoresSongs: restore, dropsRolledSingles: project.tracks.length - restore };
@@ -1498,7 +1508,7 @@ export function cancelProject(s: GameState, projectId: string): { ok: boolean; e
   if (!info.ok || !project) return { ok: false, error: info.error ?? '企划不能取消' };
   const rels = (s.releases ?? []).filter((r) => r.projectId === project.id);
   const relIds = new Set(rels.map((r) => r.id));
-  const wasRolledBack = rels.length > 0 || !!project.releaseId || (project.type === 'single' && !!project.tracks[0]?.singleReleaseId);
+  const wasRolledBack = rels.length > 0 || !!project.releaseId || (project.type === 'single' && !!project.tracks[0] && isTrackSingled(s, project, project.tracks[0]));
   if (relIds.size > 0) s.releases = s.releases.filter((r) => !relIds.has(r.id));
   if (project.releaseId) project.releaseId = undefined;
   // 撤回未上线的定档方案时，解除这些方案占用的 singleReleaseId（不会碰已发行独立单曲的标记）
@@ -1513,7 +1523,7 @@ export function cancelProject(s: GameState, projectId: string): { ok: boolean; e
     let dropped = 0;
     for (const t of project.tracks) {
       if (t.fromReleaseId) { dropped += 1; continue; } // 旧作新收副本：原独立单曲与发行保留
-      if (t.singleReleaseId) { dropped += 1; continue; } // 兜底：仍挂着独立单曲发行的曲目不复制，避免重复
+      if (isTrackSingled(s, project, t)) { dropped += 1; continue; } // 兜底：仍挂着单曲发行的曲目不复制，避免重复
       const { singleReleaseId: _sr, fromReleaseId: _fr, ...clean } = t;
       const prodSkill = s.producers.find((x) => x.id === (t.producerId ?? project.producerId))?.skill ?? 2;
       const sp: Project = {

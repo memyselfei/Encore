@@ -8,6 +8,7 @@ import { renpatsuStatus, RENPATSU_MILESTONES, RENPATSU_GAP_WEEKS } from '../../g
 import { japanBaiqiOf, baiqiLabel } from '../../game/regioncharts';
 import { Avatar, Bar, fmtMoney } from '../components';
 import { dollarScale } from '../../game/eras';
+import { isTrackSingled } from '../../game/projects';
 
 const KIND_META: Record<string, { label: string; icon: string }> = {
   single: { label: '单曲', icon: '🎵' },
@@ -321,7 +322,7 @@ export function JapanPage() {
                           <div className="row wrap" style={{ gap: 4, marginTop: 5 }}>
                             {u.singles.map((pid) => {
                               const pj = s.projects.find((x) => x.id === pid);
-                              return pj ? <span key={pid} className="chip gold">🎵《{pj.title}》{pj.status === 'finished' && !pj.tracks[0]?.singleReleaseId ? ' · 待发行' : ' · 已发行'}</span> : null;
+                              return pj ? <span key={pid} className="chip gold">🎵《{pj.title}》{pj.status === 'finished' && !(pj.tracks[0] && isTrackSingled(s, pj, pj.tracks[0])) ? ' · 待发行' : ' · 已发行'}</span> : null;
                             })}
                           </div>
                         )}

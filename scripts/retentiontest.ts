@@ -14,7 +14,8 @@ const pj = createProjectAction(d, { artistId: a.id, type: 'single', genre: a.gen
 const proj = d.projects.find((p) => p.id === pj.projectId) ?? d.projects[d.projects.length - 1];
 proj.progress = 99; proj.weeksLeft = 1; advanceWeek(d);
 releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', streaming: true, formats: ['digitalSingle', 'cdsingle'], campaignAuto: true } as never);
-advanceWeeksAuto(d, 52 * 2 + 8);
+// 常规周事件恢复后会弹出待决事件导致 advanceWeeksAuto 提前停在决策点；本脚本只测榜单历史留存，直接推进完整 112 周并清空待决事件
+for (let i = 0; i < 52 * 2 + 8; i++) { advanceWeek(d); if (d.pendingEvents.length) d.pendingEvents = []; }
 const s = d as any;
 log('date now', s.date.year, 'W', s.date.week);
 log('US archive years', Object.keys(s.charts.archiveUS ?? {}).join(','), '| weeklyArchive len', s.charts.weeklyArchive.length);

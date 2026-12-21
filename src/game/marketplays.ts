@@ -927,7 +927,13 @@ function resolveMatchup(s: GameState, m: MarketMatchup, rel: Release): void {
   }
 }
 
-function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, def: MarketPlayDef): { message: string; outcome?: string } {
+function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, def: MarketPlayDef): { ok: boolean; message: string; outcome?: string; error?: string } {
+  const raw = applyPlayEffectRaw(s, rng, rel, artist, def);
+  if (raw.error) return { ok: false, message: '', error: raw.error };
+  return { ok: true, message: raw.message, outcome: raw.outcome };
+}
+
+function applyPlayEffectRaw(s: GameState, rng: Rng, rel: Release, artist: Artist, def: MarketPlayDef): { message: string; outcome?: string; error?: string } {
   const year = s.date.year;
   const st = ensureMarketPlays(s);
   const title = `《${rel.title}》`;
@@ -993,7 +999,7 @@ function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, d
     }
     case 'jp_best_of_showdown': {
       const opp = duelOpponentCandidates(s, 'album', 1)[0];
-      if (!opp) return { message: '' };
+      if (!opp) return { message: '', error: '当前没有可对撞的对手专辑（需要竞争公司近期有同档期作品）' };
       opp.strength = clamp(opp.strength * 1.12, 0.26, 1.42);
       const oppArtist = rivalArtistName(s, opp.artistId);
       addRegionBoost(rel, 'japan', '精选正撞·话题红利', 1.32, 3, 1.15);
@@ -1329,7 +1335,7 @@ function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, d
     /* ---------- 全球对撞 ---------- */
     case 'global_head_to_head': {
       const opp = duelOpponentCandidates(s, rel.kind === 'single' ? 'single' : 'album', 1)[0];
-      if (!opp) return { message: '' };
+      if (!opp) return { message: '', error: '当前没有可对撞的对手作品（需要竞争公司近期有同档期作品）' };
       opp.strength = clamp(opp.strength * 1.10, 0.26, 1.42);
       const oppArtist = rivalArtistName(s, opp.artistId);
       applySalesBoost(rel, { weeks: 2, mult: 1.20, label: '档期正面对撞·对撞预热' });
@@ -1394,12 +1400,12 @@ function applyPlayEffect(s: GameState, rng: Rng, rel: Release, artist: Artist, d
     }
     case 'global_album_cut': {
       const project = s.projects.find((p) => p.id === rel.projectId);
-      if (!project) return { message: '找不到专辑企划，无法追加单曲' };
+      if (!project) return { message: '', error: '找不到专辑企划，无法追加单曲' };
       const unsingled = unsingledTracks(s, project);
-      if (!unsingled.length) return { message: '没有可追加的未打单曲目' };
+      if (!unsingled.length) return { message: '', error: '没有可追加的未打单曲目' };
       const best = [...unsingled].sort((a, b) => (b.hook + b.quality) - (a.hook + a.quality))[0];
       const res = createSingleRelease(s, rng, project.id, best.id, { salesPlan: 'wide', campaignAuto: true });
-      if (!res.ok || !res.release) return { message: `追加单曲失败：${res.error ?? '未知原因'}` };
+      if (!res.ok || !res.release) return { message: '', error: `追加单曲失败：${res.error ?? '未知原因'}` };
       const nr = res.release;
       nr.heat = Math.max(nr.heat, 20);
       applySalesBoost(nr, { weeks: 2, mult: 1.12, label: '专辑后追加单曲' });
@@ -1454,6 +1460,7 @@ export function applyMarketPlay(d: GameState, releaseId: string, playId: string)
   const artist = d.artists.find((a) => a.id === rel.artistId)!;
   // 成本（可重复打法按次数递增）
   const cost = status.cost;
+  const prevCooldown = def.cooldownWeeks ? st.cooldowns[def.id] : undefined;
   d.label.cash -= cost;
   d.label.totalCosts += cost;
   rel.totalCost += cost;
@@ -1462,6 +1469,18 @@ export function applyMarketPlay(d: GameState, releaseId: string, playId: string)
   if (def.cooldownWeeks) st.cooldowns[def.id] = d.date.absWeek + def.cooldownWeeks;
   const rng = stateRng(d);
   const out = applyPlayEffect(d, rng, rel, artist, def);
+  if (!out.ok) {
+    // r52：打法未能生效（如没有对撞对手 / 无可追加曲目）时完整回滚预扣费用、used 与冷却，不写历史、不触发版本通胀反噬
+    d.label.cash += cost;
+    d.label.totalCosts -= cost;
+    rel.totalCost -= cost;
+    delete st.used[usedKey];
+    if (def.cooldownWeeks) {
+      if (prevCooldown === undefined) delete st.cooldowns[def.id];
+      else st.cooldowns[def.id] = prevCooldown;
+    }
+    return { ok: false, error: out.error ?? '该市场打法当前未能生效' };
+  }
   let summary = out.message || `${def.name} 已启动`;
   let outcome = out.outcome;
   // r41：版本通胀（SPV 过低）争议——在效果结算后追加口碑反噬与新闻

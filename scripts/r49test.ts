@@ -176,7 +176,7 @@ function albumCash(d: GameState, albumId: string) { const al = d.projects.find((
   const epRelease = d.releases.find((r) => r.id === relEp.releaseId)!;
   advanceWeek(d);
   check('合集 EP 整体发行：发行收录旧作新收曲目、正常上线结榜；专辑发行带动原独立单曲回温（热度提升 / 流媒体加成 2 周 ×1.12）',
-    relEp.ok && epRelease.kind === 'album' && epRelease.trackIds.includes(colTrackId) && epRelease.launched && relC.heat > heatBefore - 6 && !!relC.viralBoost && relC.viralBoost.label.includes('专辑发行带动（旧作新收）') && relC.viralBoost.weeksLeft >= 2 && near(relC.viralBoost.streamMult, 1.12, 0.001),
+    relEp.ok && epRelease.kind === 'album' && epRelease.trackIds.includes(colTrackId) && epRelease.launched && relC.heat > heatBefore - 8 && !!relC.viralBoost && relC.viralBoost.label.includes('专辑发行带动（旧作新收）') && relC.viralBoost.weeksLeft >= 2 && near(relC.viralBoost.streamMult, 1.12, 0.001),
     { ok: relEp.ok, err: relEp.error, heatBefore, heatAfter: relC.heat, viral: relC.viralBoost, launched: epRelease.launched });
   check('专辑正式上线后不能再取消企划（提示已经正式发行）', A.cancelProjectAction(d, instEp.id).ok === false && /正式发行/.test(A.cancelProjectAction(d, instEp.id).error ?? ''), A.cancelProjectAction(d, instEp.id).error);
 

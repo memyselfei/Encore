@@ -6,6 +6,7 @@ import { GENRE_MAP, trendingGenres } from '../../game/genres';
 import { dismissOnboarding } from '../../game/actions';
 import { CoverArt, StatusBadge, fmtMoney, fmtFans, fmtNum, Sparkline, KPI, CoverArt as Cover } from '../components';
 import { statusOf } from '../../game/status';
+import { isTrackSingled } from '../../game/projects';
 import { playSfx } from '../../audio';
 
 export function DashboardPage() {
@@ -37,7 +38,7 @@ export function DashboardPage() {
 
   const todos: { icon: string; text: string; btn: string; page?: any; act?: () => void }[] = [];
   for (const p of s.pendingEvents.slice(0, 3)) todos.push({ icon: '📨', text: `待决事件：${p.title}`, btn: '去拍板', page: 'inbox' });
-  for (const p of s.projects.filter((x) => x.status === 'finished' && (x.type === 'single' ? !x.tracks[0]?.singleReleaseId : !x.releaseId)).slice(0, 3)) {
+  for (const p of s.projects.filter((x) => x.status === 'finished' && (x.type === 'single' ? !(x.tracks[0] && isTrackSingled(s, x, x.tracks[0])) : !x.releaseId)).slice(0, 3)) {
     const ar = s.artists.find((a) => a.id === p.artistId);
     todos.push({ icon: '🎵', text: `《${p.title}》（${ar?.name ?? ''}）已录制完成，等待筹备发行${p.mastered ? '' : '，可先精修母带'}`, btn: '去筹备', act: () => openModal({ type: 'releaseWizard', projectId: p.id, kind: p.type === 'single' ? 'single' : 'album', trackId: p.tracks[0]?.id }) });
   }

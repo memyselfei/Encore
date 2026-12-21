@@ -5,6 +5,7 @@ import { dollarScale } from './eras';
 import { news } from './releases';
 import { genSongTitle } from './names';
 import { randomCover } from './avatar';
+import { contractRecordingBlocker } from './contracts';
 
 export function activeUnitOf(s: GameState, artistId: string): SpecialUnit | undefined {
   return (s.units ?? []).find((u) => u.active && u.memberIds.includes(artistId));
@@ -53,6 +54,11 @@ export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleIn
   if (!u.active) return { ok: false, error: '限定组合已解散或到期，无法再录制合作单曲' };
   const members = u.memberIds.map((id) => d.artists.find((a) => a.id === id)).filter(Boolean) as NonNullable<ReturnType<typeof d.artists.find>>[];
   if (members.length < 2) return { ok: false, error: '限定组合成员不足' };
+  // r52：合约限制同样约束限定组合录音（经纪约无唱片发行权；专辑承诺已交齐但年限未到的艺人只能参加非录音活动）
+  for (const m of members) {
+    const blk = contractRecordingBlocker(m, d.date.absWeek);
+    if (blk) return { ok: false, error: `${m.name} 当前不能参与录音：${blk}` };
+  }
   const lead = members[0];
   const year = d.date.year;
   const cost = Math.round(8500 * dollarScale(year) / 100) * 100;

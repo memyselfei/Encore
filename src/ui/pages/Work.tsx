@@ -17,7 +17,7 @@ import { RadioPromoPanel } from '../RadioPromoPanel';
 import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
-import { isTrackSingled, trackSingleRelease, unsingledTracks } from '../../game/projects';
+import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks } from '../../game/projects';
 import type { GameState, Release } from '../../game/types';
 
 function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
@@ -67,7 +67,7 @@ export function WorkPage() {
   const singleCard = isSingle ? singleScorecard(s, rel) : null;
   const creditProj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
   // 专辑曲目打单：原始专辑/EP 正式上线后，可从尚未打单的曲目里选曲发后续单曲（现场专辑不打单；特别版本/精选集/影像作品不适用）
-  const promoProject = (!isSingle && rel.kind === 'album' && rel.launched && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && creditProj && creditProj.releaseId === rel.id && creditProj.variant !== 'live') ? creditProj : undefined;
+  const promoProject = albumPromoProject(s, rel);
   const promoUnsingled = promoProject ? unsingledTracks(s, promoProject) : [];
   const label = rel.category === 'dvd' ? (rel.dvdInfo ? '巡演现场 DVD' : '影像作品') : rel.kind === 'album' && !rel.category && !rel.compilation && !rel.editionType && creditProj?.type === 'ep' ? 'EP' : releaseKindLabel(rel);
   const creditText = creditProj ? (creditProj.credit ? creditSummary(s, creditProj) : '歌手本人写歌（词曲池分成 100%）→ 企划合作制作人预付制（0 点版税）') : '';
@@ -659,7 +659,7 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
   const tracks = proj?.tracks ?? [];
   const bonus = rel.bonusTracks ?? [];
   const br = proj?.bundledRemix;
-  const promoEligible = !!(rel.kind === 'album' && rel.launched && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && proj && proj.releaseId === rel.id && proj.variant !== 'live');
+  const promoEligible = proj?.id === albumPromoProject(s, rel)?.id;
   if (tracks.length === 0 && !br && bonus.length === 0) return null;
   const genres = new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre));
   const totalDur = tracks.reduce((t, x) => t + x.durationSec, 0) + (br?.durationSec ?? 0) + bonus.reduce((t, x) => t + x.durationSec, 0);

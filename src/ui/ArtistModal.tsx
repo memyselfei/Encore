@@ -10,8 +10,9 @@ import { effectiveStats } from '../game/conditions';
 import {
   updateArtistLook, renameArtist, setArtistThemePref, setArtistPolicy, setArtistAutoProduce, setArtistAssignment,
   assignAgent, setArtistImprint, renewArtistAction, buyoutArtistAction, computeBuyoutPrice, startTreatmentAction,
-  startReinventionAction,
+  startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction,
 } from '../game/actions';
+import { albumCommitmentOf, contractRecordingBlocker, albumWaiverPrice, extraAlbumNegotiationCost } from '../game/contracts';
 import { computeRenewalTerms, evaluateOffer, demandForType, TRAIT_MAP, isTeenIdol } from '../game/artists';
 import { statusOf } from '../game/status';
 import { forecastCareer } from '../game/forecast';
@@ -44,7 +45,9 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
   const managers = s.staff.filter((x) => x.role === 'manager');
   const bossManaged = s.artists.filter((x) => !x.agentId).length;
   const renewal = useMemo(() => computeRenewalTerms(s, a), [s, a]);
-  const renewalEval = useMemo(() => evaluateOffer({ ...({ id: 'renew', tier: '过气明星', artist: a } as any), demands: { advance: renewal.advance, royalty: renewal.royalty, years: renewal.years }, expectShares: { publishingShare: renewal.publishingShare, bookingShare: renewal.bookingShare } } as any, renewal, s.label.fame), [renewal, s.label.fame, a]);
+  const renewalEval = useMemo(() => evaluateOffer({ ...({ id: 'renew', tier: '过气明星', artist: a } as any), demands: { advance: renewal.advance, royalty: renewal.royalty, years: renewal.years, albums: renewal.albums }, expectShares: { publishingShare: renewal.publishingShare, bookingShare: renewal.bookingShare } } as any, renewal, s.label.fame), [renewal, s.label.fame, a]);
+  const commit = albumCommitmentOf(a, s.date.absWeek);
+  const recBlock = contractRecordingBlocker(a, s.date.absWeek);
   const baiqi = japanBaiqiOf(a);
   const bqLab = baiqiLabel(baiqi);
   const dieShare = a.fans > 0 ? (a.diehardFans / a.fans) * 100 : 0;
@@ -189,7 +192,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <div className="tiny muted" style={{ marginTop: 4 }}>制作企划时选择 TA 偏好的主题/流派会提升质量、口碑与快乐。</div>
             </div>
             <div className="row wrap" style={{ gap: 8 }}>
-              <button className="btn primary" disabled={a.contract.type === 'management'} onClick={startProject} title={a.contract.type === 'management' ? '经纪约没有唱片发行权' : ''}>🎵 为 TA 开启新企划</button>
+              <button className="btn primary" disabled={!!recBlock} onClick={startProject} title={recBlock ?? ''}>🎵 为 TA 开启新企划</button>
               <button className="btn" onClick={goTours}>🎫 筹办巡演</button>
             </div>
           </div>
@@ -269,8 +272,18 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <span className="k">公司词曲版权分成</span><span className="v">{a.contract.publishingShare > 0 ? `${(a.contract.publishingShare * 100).toFixed(0)}%` : '不享有（归艺人）'}</span>
               <span className="k">公司商务/经纪分成</span><span className="v">{a.contract.bookingShare > 0 ? `${(a.contract.bookingShare * 100).toFixed(0)}%` : '仅经纪约/全约有效'}</span>
               <span className="k">母带归属</span><span className="v">{a.contract.type === 'distribution' ? '艺人保留母带（离队后可重录风险低）' : '公司持有母带'}</span>
+              <span className="k">合约专辑承诺</span><span className="v">{commit.hasCommitment ? `已交付 ${commit.delivered} / 共 ${commit.required} 张原创录音室专辑 · 还欠 ${commit.left} 张` : '无专辑承诺（旧版合约，或经纪约/发行授权约）'}</span>
               <span className="k">累计为公司带来</span><span className="v">{fmtMoney(a.contract.totalEarned ?? 0)}</span>
             </div>
+            {commit.overdue && (
+              <div className="notice warn small" style={{ marginTop: 8 }}>⏳ <b>合约年限已到，但仍欠 {commit.left} 张专辑</b>（已交付 {commit.delivered}/{commit.required}）：按合约不能单方面解约，{a.name} 会留下继续履行。可续签新约（重置专辑承诺），或在下方「谈判豁免」由艺人/新东家补偿后解约。</div>
+            )}
+            {commit.exhausted && (
+              <div className="notice blue small" style={{ marginTop: 8 }}>✅ <b>合约专辑承诺已交齐（{commit.delivered}/{commit.required} 张）</b>：剩余约 {Math.max(0, Math.round(commit.termLeftWeeks / 52 * 10) / 10)} 年期限只能安排巡演、现场演出、商务通告等非录音活动，<b>不能开启新的录音企划</b>（单曲/EP/专辑/混音均不可）。如需继续发片，可在下方「谈判追加 1 张专辑承诺」或续签新约。</div>
+            )}
+            {commit.hasCommitment && !commit.overdue && !commit.exhausted && (
+              <div className="tiny muted" style={{ marginTop: 8 }}>合约期内还需交付 {commit.left} 张原创录音室专辑（≥8 首新歌的专辑 / 专辑合集计入；现场/混音专辑、精选集、再版/豪华/纪念版、巡演 DVD、单曲/EP 与以旧作新收旧单曲为主的拼盘不计入）。年限到了没交齐不能解约；交齐后剩余年限只能演出/商务，想继续发片需续签或谈判追加。</div>
+            )}
             <div className="small muted" style={{ marginTop: 8 }}>词曲版权池 = 唱片收入 × 10%；其中公司分成比例归公司，其余计入成本支付给创作方。唱片约/全约的预付金会先从艺人版税中抵扣直至回收完成（recouped）。</div>
             {(a.contract.type === 'distribution' || a.contract.type === 'management') && <div className="notice blue" style={{ marginTop: 8 }}>{a.contract.type === 'management' ? '经纪约：不能为 TA 开启音乐企划，只能接商务通告、巡演与周边（巡演按分成抽佣）。' : '发行授权约：艺人对唱片收入分成 55–72%，但巡演由艺人自理，公司无巡演经营权。'}</div>}
           </div>
@@ -279,7 +292,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <div className="card-title">🔄 续约谈判</div>
               {renewalEval.acceptance >= 70 ? (
                 <>
-                  <div className="notice good small">对方愿意续约（接受度 {renewalEval.acceptance}%）：预付 {fmtMoney(renewal.advance)} · 版税 {(renewal.royalty * 100).toFixed(1)}% · 词曲 {(renewal.publishingShare * 100).toFixed(0)}% · 商务 {(renewal.bookingShare * 100).toFixed(0)}% · {renewal.years} 年（{CONTRACT_LABEL[renewal.type]}）</div>
+                  <div className="notice good small">对方愿意续约（接受度 {renewalEval.acceptance}%）：预付 {fmtMoney(renewal.advance)} · 版税 {(renewal.royalty * 100).toFixed(1)}% · 词曲 {(renewal.publishingShare * 100).toFixed(0)}% · 商务 {(renewal.bookingShare * 100).toFixed(0)}% · {renewal.years} 年{renewal.albums > 0 ? ` · 新合约专辑承诺 ${renewal.albums} 张` : ''}（{CONTRACT_LABEL[renewal.type]}）</div>
                   <div className="small muted" style={{ margin: '6px 0' }}>建议：让对方按当前身价续约。压价（haggle）若接受度不够会被拒绝，需多给些诚意。</div>
                   <div className="row wrap">
                     <button className="btn primary" onClick={() => reportResult(perform((d) => renewArtistAction(d, a.id, 'accept')))}>按条款续约</button>
@@ -289,20 +302,50 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               ) : (
                 <div className="notice warn small">对方目前对现有条件不满意（接受度 {renewalEval.acceptance}%）：{renewalEval.advice.join('；')}。可以先用更好的合约条件（提升快乐/忠诚/口碑），待身价与关系改善后再谈，或在事件中接受续约报价。</div>
               )}
-              <div className="tiny muted" style={{ marginTop: 6 }}>合约到期时若未续约，艺人将离队成为自由身。</div>
+              <div className="tiny muted" style={{ marginTop: 6 }}>续约会在到期日基础上延长新年限，并重置专辑承诺（重新计算交付张数）。{commit.left > 0 ? `当前合约还欠 ${commit.left} 张专辑：期限到了也不能单方面解约，续约是解决路径之一。` : '合约到期且专辑已交齐后若未续约，艺人将离队成为自由身。'}</div>
             </div>
+            {(commit.left > 0 || commit.exhausted) && (
+              <div className="card flat">
+                <div className="card-title">🤝 合约专辑谈判</div>
+                {commit.exhausted && (
+                  <>
+                    <div className="small">专辑承诺已交齐但年限未到：可支付签约/激励金与艺人谈定<b>追加 1 张原创录音室专辑</b>，谈成后即可继续开启录音企划。</div>
+                    <div className="row between" style={{ marginTop: 8 }}>
+                      <span className="small">追加 1 张谈判费用：<b className="mono">{fmtMoney(extraAlbumNegotiationCost(s, a), false)}</b></span>
+                      <button className="btn small primary" disabled={s.label.cash < extraAlbumNegotiationCost(s, a)} onClick={() => reportResult(perform((d) => negotiateExtraAlbumsAction(d, a.id)))}>谈判追加 1 张专辑承诺</button>
+                    </div>
+                  </>
+                )}
+                {commit.left > 0 && (
+                  <>
+                    <div className="small">合约还欠 <b>{commit.left}</b> 张原创录音室专辑（已交付 {commit.delivered}/{commit.required}）：不能单方面解约。可与艺人/新东家谈判<b>豁免剩余专辑义务</b>——对方补偿公司后立即解约。</div>
+                    <div className="row between" style={{ marginTop: 8 }}>
+                      <span className="small">豁免补偿金：<b className="mono">{fmtMoney(albumWaiverPrice(s, a), false)}</b></span>
+                      <button className="btn small" onClick={() => { if (confirm(`确定与 ${a.name} 谈判豁免剩余 ${commit.left} 张专辑义务并解约吗？\n对方将补偿公司 ${fmtMoney(albumWaiverPrice(s, a), false)}，${a.name} 立即离队。`)) { const r = perform((d) => negotiateContractWaiverAction(d, a.id)); if (reportResult(r)) onClose(); } }}>谈判豁免 {commit.left} 张并解约</button>
+                    </div>
+                  </>
+                )}
+                <div className="tiny muted" style={{ marginTop: 6 }}>也可以直接在「续约谈判」中续签新约：新合约会重新约定专辑张数并清零交付进度。</div>
+              </div>
+            )}
             <div className="card flat">
               <div className="card-title">💔 赎买 / 解约</div>
               <div className="small">当艺人不开心、忠诚过低或另有公司挖角时，可能有人出资<b>赎买合约</b>（全约最贵、经纪约最便宜、发行授权约最低）。你也可以主动放人。</div>
-              <div className="row between" style={{ marginTop: 8 }}>
-                <span className="small">当前赎买估值：<b className="mono">{fmtMoney(buyoutPrice, false)}</b></span>
-                {!confirmBuyout ? <button className="btn small" onClick={() => setConfirmBuyout(true)}>查看解约选项</button> : (
-                  <div className="row" style={{ gap: 6 }}>
-                    <button className="btn small" onClick={() => setConfirmBuyout(false)}>再想想</button>
-                    <button className="btn small primary" onClick={() => { const r = perform((d) => buyoutArtistAction(d, a.id)); if (reportResult(r)) onClose(); }}>确认有偿解约（收入 {fmtMoney(buyoutPrice)}）</button>
+              {commit.left > 0 ? (
+                <div className="notice warn small" style={{ marginTop: 8 }}>⛔ 合约仍欠 {commit.left} 张录音室专辑：不能主动赎买/单方面解约；请先履行、续签新约，或用上方「谈判豁免」由对方补偿后解约。艺人主动提出的赎买则会包含未完成专辑的补偿金。</div>
+              ) : (
+                <>
+                  <div className="row between" style={{ marginTop: 8 }}>
+                    <span className="small">当前赎买估值：<b className="mono">{fmtMoney(buyoutPrice, false)}</b></span>
+                    {!confirmBuyout ? <button className="btn small" onClick={() => setConfirmBuyout(true)}>查看解约选项</button> : (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button className="btn small" onClick={() => setConfirmBuyout(false)}>再想想</button>
+                        <button className="btn small primary" onClick={() => { const r = perform((d) => buyoutArtistAction(d, a.id)); if (reportResult(r)) onClose(); }}>确认有偿解约（收入 {fmtMoney(buyoutPrice)}）</button>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              )}
               <div className="tiny muted" style={{ marginTop: 6 }}>若创作型歌手带着“公司持有母带”离队，未来可能发起重录旧专辑（重录旧作式反击），分流旧作收入。经纪约/发行授权约的赎买价最低。</div>
             </div>
           </div>

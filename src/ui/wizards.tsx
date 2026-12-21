@@ -5,7 +5,8 @@ import type { Project, ProjectApproach, ProjectType, GenreId, SalesPlan, Special
 import { THEMES, STUDIO_TIERS, APPROACHES, APPROACH_MAP } from '../game/content';
 import { GENRES, GENRE_MAP, genreFit, trendingGenres, availableGenres, genreAvailable } from '../game/genres';
 import { createProjectAction, updateEraPlanAction } from '../game/actions';
-import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost } from '../game/projects';
+import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, isTrackSingled, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost } from '../game/projects';
+import { contractRecordingBlocker } from '../game/contracts';
 import { DJ_COLLABS, djFee } from '../game/djs';
 import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName } from '../game/eras';
 import { randomCover, randomLook } from '../game/avatar';
@@ -134,8 +135,9 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   if (artists.length === 0) {
     return <Modal title="开启新企划" onClose={onClose}><div className="empty">还没有签约艺人。请先到「星探与签约」签下艺人。</div></Modal>;
   }
+  const recBlock = artist ? contractRecordingBlocker(artist, s.date.absWeek) : null;
   const remixBlocked = type === 'remix' && (remixPool.length < 1 || remixKeys.length < 1 || djIds.length < 1);
-  const canSubmit = !!artist && artist.contract.type !== 'management' && s.label.cash >= upfront + buyoutFee && !creditErr && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer && !remixBlocked;
+  const canSubmit = !!artist && !recBlock && s.label.cash >= upfront + buyoutFee && !creditErr && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer && !remixBlocked;
   if (initialVariant === 'live') {
     return (
       <Modal title="🎤 现场专辑要在巡演/演唱会里录制" sub="不能凭空在录音棚里录现场专辑" icon="🎤" size="wide" onClose={onClose}
@@ -169,15 +171,19 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
 
       {step === 1 && (
         <div className="col">
+          {recBlock && <div className="notice warn small">⛔ {recBlock}</div>}
           <div>
             <div className="section-label" style={{ marginTop: 0 }}>选择艺人</div>
             {pickArtistMode || !artist ? (
               <div className="grid g4" style={{ gap: 8 }}>
-                {artists.map((a) => (
-                  <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''}`} onClick={() => pickArtist(a.id)}>
-                    <div className="row" style={{ gap: 8 }}><Avatar look={a.look} size={36} /><div><div className="pick-title">{a.name}</div><div className="tiny muted">{GENRE_MAP[a.genre]?.name}{a.contract.type === 'management' ? ' · 经纪约不可发片' : ''}</div></div></div>
-                  </button>
-                ))}
+                {artists.map((a) => {
+                  const blk = contractRecordingBlocker(a, s.date.absWeek);
+                  return (
+                    <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''}`} onClick={() => pickArtist(a.id)}>
+                      <div className="row" style={{ gap: 8 }}><Avatar look={a.look} size={36} /><div><div className="pick-title">{a.name}</div><div className="tiny muted">{GENRE_MAP[a.genre]?.name}{blk ? ' · ⛔ 合约不可开启录音企划' : ''}</div></div></div>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <div className="row wrap">
@@ -369,7 +375,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
                 <div className="hr-dashed" />
                 {imprintMatch(s, artist) ? <div className="tiny good">✓ 厂牌定位契合：作品质量 +4</div> : <div className="tiny muted">厂牌定位与流派不匹配（无加成）</div>}
                 {type !== 'remix' && ((artist.prefs?.themes ?? []).includes(themeName) ? <div className="tiny good">✓ 这是 TA 喜欢的主题：质量 +3、快乐上升</div> : <div className="tiny muted">非 TA 偏好的主题</div>)}
-                {artist.contract.type === 'management' && <div className="tiny bad">✗ 经纪约没有唱片发行权</div>}
+                {recBlock && <div className="tiny bad">✗ {recBlock}</div>}
                 {s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && <div className="tiny bad">✗ 该艺人已有正在录制的企划</div>}
                 {s.label.cash < upfront && <div className="tiny bad">✗ 现金不足支付前期费用</div>}
                 {artist.energy < 40 && <div className="tiny" style={{ color: 'var(--warn-text)' }}>⚠️ 艺人当前体力偏低（{Math.round(artist.energy)}），录制期间会消耗体力，注意安排休整。</div>}
@@ -438,7 +444,8 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
   }
   // r36：单曲企划直接筹备发行，不走回归企划 / 打单排期，更不会给单曲排「巡演计划」
   if (project.type === 'single') {
-    const released = !!project.tracks[0]?.singleReleaseId;
+    const mainTrack = project.tracks[0];
+    const released = !!mainTrack && isTrackSingled(s, project, mainTrack);
     return (
       <Modal title={`🎵 单曲《${project.title}》· 直接发行`} sub="单曲不做回归企划、不打单排期、也不设巡演计划——直接筹备单曲发行即可" icon="🎵" size="wide" onClose={onClose}
         footer={<><div className="grow small muted">回归企划（先行曲 / 后续单曲 / 宣传节点 / 巡演计划）只属于专辑与 EP 周期。</div><button className="btn ghost" onClick={onClose}>关闭</button><button className="btn primary" disabled={released} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: project.tracks[0]?.id }); }}>{released ? '已发行' : '🎵 直接筹备发行单曲'}</button></>}>
@@ -449,8 +456,10 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
   const absWeek = s.date.absWeek;
   const year = s.date.year;
   const isAlbumType = true; // 单曲与现场专辑已在上方直接发行分支返回；此处仅处理专辑 / EP / 混音专辑的回归企划
-  const candidates = (project.status === 'finished' || project.status === 'released') ? unsingledTracks(s, project) : project.tracks;
-  const tracksList = candidates.length ? candidates : project.tracks;
+  const tracksList = unsingledTracks(s, project);
+  const noTrackReason = tracksList.length > 0 ? ''
+    : project.tracks.length === 0 ? '还没有曲目（企划完成后生成）。'
+      : '当前所有曲目都已作为单曲发行 / 已定档单曲，或属于「旧作新收」的已发行单曲，没有可再排入打单的曲目。';
   const specialsAvail = availableSpecials(year);
   const save = (p: EraPlan) => { setPlan(p); perform((d) => updateEraPlanAction(d, project.id, p)); };
   const weekLabel = (target: number) => {
@@ -459,7 +468,9 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
   };
   const addSingle = () => {
     const tid = newTrackId || tracksList[0]?.id;
-    if (!tid) { toast('没有可打单的曲目', 'bad'); return; }
+    const tr = tracksList.find((x) => x.id === tid);
+    if (!tr) { toast(noTrackReason || '没有可打单的曲目', 'bad'); return; }
+    if (isTrackSingled(s, project, tr)) { toast('这首歌已经作为单曲发行或已定档单曲，不能重复打单', 'bad'); return; }
     if (plan.singles.some((x) => !x.cancelled && x.trackId === tid)) { toast('该曲目已在打单排期中', 'bad'); return; }
     const item: EraSinglePlan = { id: `es${Date.now().toString(36)}${Math.floor(Math.random() * 999)}`, trackId: tid, targetAbsWeek: absWeek + Math.max(1, offset), salesPlan, limited };
     save({ ...plan, singles: [...plan.singles, item] });
@@ -504,8 +515,8 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
             <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <div className="field">
                 <label>选择曲目</label>
-                <select className="input" value={newTrackId || tracksList[0]?.id || ''} onChange={(e) => setNewTrackId(e.target.value)}>
-                  {tracksList.map((t) => <option key={t.id} value={t.id}>{t.title}（质 {t.quality} / 钩 {t.hook}）{t.singleReleaseId ? ' · 已发行' : ''}</option>)}
+                <select className="input" value={newTrackId || tracksList[0]?.id || ''} disabled={tracksList.length === 0} onChange={(e) => setNewTrackId(e.target.value)}>
+                  {tracksList.map((t) => <option key={t.id} value={t.id}>{t.title}（质 {t.quality} / 钩 {t.hook}）</option>)}
                 </select>
               </div>
               <div className="field">
@@ -521,9 +532,9 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
               <span className="small">发行周：</span>
               <div className="stepper"><button onClick={() => setOffset(Math.max(1, offset - 1))}>−</button><span>{offset} 周后</span><button onClick={() => setOffset(Math.min(104, offset + 1))}>＋</button></div>
               <label className="row small" style={{ gap: 4, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} /> 限量控货</label>
-              <button className="btn small primary" onClick={addSingle}>＋ 加入排期</button>
+              <button className="btn small primary" onClick={addSingle} disabled={tracksList.length === 0} title={tracksList.length === 0 ? noTrackReason : ''}>＋ 加入排期</button>
             </div>
-            {tracksList.length === 0 && <div className="tiny muted" style={{ marginTop: 6 }}>还没有曲目（企划完成后生成）。</div>}
+            {tracksList.length === 0 && <div className="tiny muted" style={{ marginTop: 6 }}>{noTrackReason}</div>}
           </div>
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 14 }}>✨ 重点宣传节点（到周自动投放特别企划）</div>

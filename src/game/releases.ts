@@ -28,6 +28,7 @@ import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
 import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChannels, type PlatformLine } from './channels';
 import { imprintHeadBonus } from './staff';
 import { computeOverseas, growRegionPopFromSales } from './global';
+import { recordAlbumDelivery } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { japanBaiqiOf } from './regioncharts';
 import { generateAlbumReview, generateSingleReview, mediaLabel, userLabel } from './reviews';
@@ -1963,6 +1964,19 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   const artist = findArtistById(s, release.artistId);
   if (!artist) return;
   const project = findProjectById(s, release.projectId);
+  // r52：合约专辑承诺——原创录音室专辑首发上线时登记交付（现场/混音/精选/再版/DVD 不计入）
+  const albumDelivery = recordAlbumDelivery(s, artist, project, release);
+  if (albumDelivery.counted) {
+    const info = albumDelivery.info;
+    if (albumDelivery.completedNow) {
+      const termNote = info.termExpired
+        ? '合约期也已届满，艺人将在近期离队。'
+        : '剩余合约期只能安排巡演、现场演出与商务通告等非录音活动；如需继续发片，请续签新约或谈判追加专辑承诺。';
+      news(s, `📝 ${artist.name} 已交齐合约专辑承诺（${info.delivered}/${info.required} 张）`, 'good', `《${release.title}》正式上线，${artist.name} 完成了合约要求的 ${info.required} 张原创录音室专辑。${termNote}`, 'player', '📝');
+    } else {
+      news(s, `💿 ${artist.name} 交付合约专辑《${release.title}》（${info.delivered}/${info.required} 张）`, 'info', `合约内还需交付 ${info.left} 张原创录音室专辑（现场/混音/精选/再版不计入）。`, 'player', '💿');
+    }
+  }
   const comp = release.compilation;
   const isAlbum = release.kind === 'album';
   const isHoliday = !!release.isHoliday;

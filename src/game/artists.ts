@@ -1,5 +1,6 @@
 /* 艺人：特质、成员数值合成、生成、星探候选、签约条件评估、续约 */
 import { Artist, ArtistMember, ArtistStats, AvatarLook, ContractType, GameState, GenreId, MemberStats, ScoutCandidate } from './types';
+import { albumCommitmentForYears } from './contracts';
 import { Rng, clamp, round, stateRng } from './rng';
 import { GENRE_MAP, GENRES, availableGenres } from './genres';
 import { dollarScale } from './eras';
@@ -509,20 +510,24 @@ export interface ContractOffer {
   publishingShare: number;
   bookingShare: number;
   years: number;
+  albums: number; // 合约期内应交付的原创录音室专辑张数（经纪约/发行授权约为 0）
 }
 
 export function demandForType(cand: ScoutCandidate, type: ContractType): ContractOffer {
   const d = cand.demands;
   const ex = cand.expectShares;
+  const albumsFor = (years: number) => Math.max(1, Math.round(d.albums ?? albumCommitmentForYears(years, {
+    tier: cand.tier, fame: cand.artist.fame, age: cand.artist.age,
+  })));
   switch (type) {
     case 'full360':
-      return { type, advance: roundMoney(d.advance), royalty: d.royalty, publishingShare: ex.publishingShare, bookingShare: ex.bookingShare, years: d.years };
+      return { type, advance: roundMoney(d.advance), royalty: d.royalty, publishingShare: ex.publishingShare, bookingShare: ex.bookingShare, years: d.years, albums: albumsFor(d.years) };
     case 'recording':
-      return { type, advance: roundMoney(d.advance * 1.28), royalty: Math.round((d.royalty + 0.025) * 200) / 200, publishingShare: 0, bookingShare: 0, years: d.years };
+      return { type, advance: roundMoney(d.advance * 1.28), royalty: Math.round((d.royalty + 0.025) * 200) / 200, publishingShare: 0, bookingShare: 0, years: d.years, albums: albumsFor(d.years) };
     case 'management':
-      return { type, advance: roundMoney(d.advance * 0.34), royalty: 0, publishingShare: 0, bookingShare: Math.round(clamp(ex.bookingShare * 0.88, 0.10, 0.25) * 200) / 200, years: d.years };
+      return { type, advance: roundMoney(d.advance * 0.34), royalty: 0, publishingShare: 0, bookingShare: Math.round(clamp(ex.bookingShare * 0.88, 0.10, 0.25) * 200) / 200, years: d.years, albums: 0 };
     case 'distribution':
-      return { type, advance: roundMoney(d.advance * 0.2), royalty: Math.round(clamp(0.72 - (d.royalty - 0.12) * 0.9, 0.55, 0.72) * 100) / 100, publishingShare: 0, bookingShare: 0, years: Math.min(3, d.years) };
+      return { type, advance: roundMoney(d.advance * 0.2), royalty: Math.round(clamp(0.72 - (d.royalty - 0.12) * 0.9, 0.55, 0.72) * 100) / 100, publishingShare: 0, bookingShare: 0, years: Math.min(3, d.years), albums: 0 };
   }
 }
 
@@ -579,6 +584,16 @@ export function evaluateOffer(cand: ScoutCandidate, offer: ContractOffer, labelF
     }
     total += yearsScoreOf(18) + prestige;
     if (offer.years > base.years + 1) advice.push('合约年限太长');
+    // 合约专辑承诺：要求比对方期望多，接受度下降；少要一点可小幅加分
+    const offeredAlbums = Math.max(0, Math.round(offer.albums ?? base.albums));
+    const albumOver = Math.max(0, offeredAlbums - base.albums);
+    const albumFree = Math.max(0, tolerance) * Math.max(1, base.albums) * 0.8;
+    const albumExcess = Math.max(0, albumOver - albumFree);
+    const albumUnder = Math.max(0, base.albums - offeredAlbums);
+    if (albumOver > 0) total -= Math.min(22, albumExcess * 2.2 + albumOver * 0.6);
+    if (albumUnder > 0) total += Math.min(4, albumUnder * 0.8);
+    if (albumOver > 0 && albumExcess > 0.25) advice.push(`合约要求 ${offeredAlbums} 张专辑偏多（对方期望 ${base.albums} 张）`);
+    else if (albumUnder > 0) advice.push(`专辑承诺偏少（对方期望至少 ${base.albums} 张），对方可能要求更多预付或更长年限`);
   } else if (offer.type === 'management') {
     const bookExp = Math.max(0.05, base.bookingShare - tolerance * 0.4);
     const bookScore = clamp(1 - (offer.bookingShare - bookExp) / 0.28, 0, 1.15);
@@ -616,13 +631,14 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
   if (artist.happiness < 40) adv *= 1.2;
   const advance = Math.max(500 * scale, Math.round(adv / 500) * 500);
   const type = c.type;
+  const years = artist.age > 33 ? 3 : 4;
   if (type === 'management') {
     const bookingShare = Math.round(clamp(c.bookingShare + (artist.happiness < 45 ? 0.04 : 0.01) - (artist.loyalty > 75 ? 0.02 : 0), 0.08, 0.35) * 200) / 200;
-    return { type, advance, royalty: 0, publishingShare: 0, bookingShare, years: artist.age > 33 ? 3 : 4 };
+    return { type, advance, royalty: 0, publishingShare: 0, bookingShare, years, albums: 0 };
   }
   if (type === 'distribution') {
     const royalty = Math.round(clamp(c.royalty - (artist.happiness < 45 ? 0.03 : 0.01) + (artist.loyalty > 75 ? 0.02 : 0), 0.5, 0.78) * 100) / 100;
-    return { type, advance, royalty, publishingShare: 0, bookingShare: 0, years: 3 };
+    return { type, advance, royalty, publishingShare: 0, bookingShare: 0, years: 3, albums: 0 };
   }
   let royalty = c.royalty + (artist.happiness < 45 ? 0.025 : 0.008) - (artist.loyalty > 75 ? 0.012 : 0);
   if (hasTrait(artist, 'stubborn')) royalty += 0.012;
@@ -630,7 +646,8 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
   royalty = Math.round(clamp(royalty, 0.08, 0.32) * 200) / 200;
   const publishingShare = type === 'full360' ? Math.round(clamp(c.publishingShare + (artist.happiness < 45 ? 0.05 : 0) - (artist.loyalty > 75 ? 0.05 : 0), 0, 0.55) * 100) / 100 : 0;
   const bookingShare = type === 'full360' ? Math.round(clamp(c.bookingShare + (artist.happiness < 45 ? 0.04 : 0) - (artist.loyalty > 75 ? 0.04 : 0), 0, 0.45) * 100) / 100 : 0;
-  return { type, advance, royalty, publishingShare, bookingShare, years: artist.age > 33 ? 3 : 4 };
+  const albums = albumCommitmentForYears(years, { fame: artist.fame, age: artist.age });
+  return { type, advance, royalty, publishingShare, bookingShare, years, albums };
 }
 
 /**

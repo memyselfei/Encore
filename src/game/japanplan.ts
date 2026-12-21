@@ -5,7 +5,8 @@ import type { GameState, JapanPlanItem, JapanRenpatsuPlan, Project, Track } from
 import type { Rng } from './rng';
 import { clamp } from './rng';
 import { news } from './releases';
-import { createSingleRelease, createAlbumRelease } from './releases';
+import { createSingleRelease, createAlbumRelease, findReleaseById } from './releases';
+import { isTrackSingled } from './projects';
 
 export type JapanWorkKind = 'single' | 'album' | 'live' | 'remix';
 
@@ -44,22 +45,28 @@ export function japanWorkPool(s: GameState, artistId: string): JapanWorkOption[]
     const t0 = tracks[0];
     const isSingleProject = p.type === 'single';
     if (p.status === 'finished' && isSingleProject && t0) {
-      const used = !!t0.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === p.id && r.trackIds[0] === t0.id);
-      if (!used) out.push({ key: `single:${p.id}:${t0.id}`, kind: 'single', projectId: p.id, trackId: t0.id, title: t0.title, projectTitle: p.title, quality: trackScore(t0), source: '待发行单曲' });
+      if (!isTrackSingled(s, p, t0)) out.push({ key: `single:${p.id}:${t0.id}`, kind: 'single', projectId: p.id, trackId: t0.id, title: t0.title, projectTitle: p.title, quality: trackScore(t0), source: '待发行单曲' });
       continue;
     }
-    if (p.status === 'finished' && !isSingleProject && !p.releaseId) {
+    if (isSingleProject) continue;
+    const albumRel = p.releaseId ? findReleaseById(s, p.releaseId) : undefined;
+    const albumScheduled = !!p.releaseId;
+    const albumLaunched = !!albumRel?.launched;
+    // 待发行专辑 / EP / 现场专辑 / 混音专辑（尚未定档）
+    if (p.status === 'finished' && !albumScheduled) {
       const kind: JapanWorkKind = p.variant === 'live' ? 'live' : p.variant === 'remix' ? 'remix' : 'album';
       const source = kind === 'live' ? '待发行现场专辑' : kind === 'remix' ? '待发行混音专辑' : p.type === 'ep' ? '待发行EP' : '待发行专辑';
       out.push({ key: `${kind}:${p.id}`, kind, projectId: p.id, title: p.title, projectTitle: p.title, quality: avgQ, source });
     }
-    if (isSingleProject) continue;
-    const albumOut = !!p.releaseId;
+    // 现场专辑不可拆单曲（r51 守卫）
+    if (p.variant === 'live') continue;
+    // 已定档未上线的专辑：不允许插入先行/后续单曲，等待上线
+    if (albumScheduled && !albumLaunched) continue;
     const preCount = p.preSinglesReleased ?? 0;
-    if (!albumOut && preCount >= 3) continue; // 先行曲名额已满
+    if (!albumScheduled && preCount >= 3) continue; // 先行曲名额已满
     for (const t of tracks) {
-      if (t.singleReleaseId || s.releases.some((r) => r.kind === 'single' && r.projectId === p.id && r.trackIds[0] === t.id)) continue;
-      const source = albumOut ? '后续单曲' : '先行单曲';
+      if (isTrackSingled(s, p, t)) continue;
+      const source = albumLaunched ? '后续单曲' : '先行单曲';
       out.push({ key: `single:${p.id}:${t.id}`, kind: 'single', projectId: p.id, trackId: t.id, title: t.title, projectTitle: p.title, quality: trackScore(t), source });
     }
   }

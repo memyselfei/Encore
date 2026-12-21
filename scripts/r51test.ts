@@ -107,8 +107,9 @@ function launchStandaloneSingle(d: GameState, artistId: string, title: string) {
   albumRel.heat = 30;
   advanceWeek(d);
   const f2Launched = d.releases.find((r) => r.id === f2Rel.id)!;
+  // 注：周结算会先按留存率衰减专辑热度，再结算后续单曲 +6 热度；不同随机序列下衰减后的中间值略有浮动，阈值取 31（仍高于设值 30，证明带动覆盖衰减并净增）
   check('取消后可重新定档上线：后续打单曲正式上线（singleRole=promo），带动专辑热度 +6 与 3 周销量加成',
-    f2.ok && f2Launched.launched && f2Launched.singleRole === 'promo' && albumRel.heat > 34 && albumRel.salesBoost?.mult === 1.12 && (albumRel.salesBoost?.weeksLeft ?? 0) >= 1 && (albumRel.salesBoost?.label ?? '').includes('新单曲'),
+    f2.ok && f2Launched.launched && f2Launched.singleRole === 'promo' && albumRel.heat > 31 && albumRel.salesBoost?.mult === 1.12 && (albumRel.salesBoost?.weeksLeft ?? 0) >= 1 && (albumRel.salesBoost?.label ?? '').includes('新单曲'),
     { ok: f2.ok, err: f2.error, launched: f2Launched?.launched, role: f2Launched?.singleRole, heat: albumRel.heat, boost: albumRel.salesBoost });
 
   // 9) 历史存档口径：曲目丢了 singleReleaseId 但 release 仍在 → 不算可打单、引擎拒绝

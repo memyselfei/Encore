@@ -259,6 +259,11 @@ export interface ArtistContract {
   recouped: number;         // 已通过版税抵扣回收的预付金
   totalPaid: number;        // 累计支付给艺人的版税+分成（公司口径）
   totalEarned: number;      // 累计为公司带来的收入
+  // r52：合约专辑承诺（旧存档缺省 = 0，不追溯）
+  albumsRequired?: number;  // 合约期内应交付的原创录音室专辑张数
+  albumsDelivered?: number; // 已交付并计入合约的专辑张数
+  albumDeliveryReleaseIds?: string[]; // 已登记计入本合约的专辑发行 ID（幂等防重复计数）
+  overdueNotified?: boolean; // 年限已到但专辑未交齐：是否已发过提醒
 }
 
 export interface ArtistStats {
@@ -478,7 +483,7 @@ export interface ScoutCandidate {
   artist: Artist; // 合同字段仅作为“期望条件”的参考
   tier: string;   // 新人 / 潜力新星 / 地下传奇 / 过气明星 / 选秀红人
   tierDesc: string;
-  demands: { advance: number; royalty: number; years: number }; // 以全约(360)为基准的期望
+  demands: { advance: number; royalty: number; years: number; albums?: number }; // 以全约(360)为基准的期望；albums 缺省按年限/层级推荐
   expectShares: { publishingShare: number; bookingShare: number }; // 全约下对词曲分成/商务分成的底线期望
   scoutNote: string;
   expiresAbsWeek: number;
@@ -1300,7 +1305,7 @@ export type EventEffect =
   | { kind: 'manufactured'; artistId: string; delta: number }
   | { kind: 'startRehab'; artistId: string; treatmentId: string }
   | { kind: 'mediaPenalty'; artistId: string; weeks: number }
-  | { kind: 'artistLeave'; artistId: string }
+  | { kind: 'artistLeave'; artistId: string; waivedAlbums?: boolean }
   | { kind: 'rerecord'; artistId: string; damage: number; labelCash?: number }
   | { kind: 'projectHype'; projectId: string; delta: number }
   | { kind: 'news'; text: string; tone?: NewsTone };

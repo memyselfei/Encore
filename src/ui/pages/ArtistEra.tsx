@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { useStore, reportResult } from '../../store';
 import { computeEraState } from '../../game/era';
 import { GENRE_MAP } from '../../game/genres';
-import { projectQualitySummary, pickLeadTrack, projectCancelInfo, ALBUM_MIN_TRACKS } from '../../game/projects';
+import { projectQualitySummary, pickLeadTrack, projectCancelInfo, ALBUM_MIN_TRACKS, isTrackSingled } from '../../game/projects';
 import {
   masterProjectAction, putSingleOnSaleAction, suspendSingleSaleAction, setSingleLimitedAction, reworkSingleAction,
   applyRegionMarketingAction, regionCollabAction, cancelProjectAction,
@@ -182,6 +182,8 @@ export function ArtistEraPage() {
             const q = p.tracks.length ? projectQualitySummary(p) : null;
             const lead = pickLeadTrack(p);
             const masterCost = Math.round(p.weeklyCost * 0.9 + 2000 * scale);
+            const mainTrack = p.tracks[0];
+            const singled = !!mainTrack && isTrackSingled(s, p, mainTrack);
             return (
               <div key={p.id} className="card flat" style={{ padding: '10px 12px', marginBottom: 8, background: 'var(--card-2)' }}>
                 <div className="row top wrap" style={{ gap: 8 }}>
@@ -193,7 +195,7 @@ export function ArtistEraPage() {
                     <div className="row wrap" style={{ gap: 5, marginTop: 6 }}>
                       {!p.mastered && p.tracks.length > 0 && <button className="btn tiny teal" onClick={() => doAct((d) => masterProjectAction(d, p.id))}>✨ 精修母带（{fmtMoney(masterCost)}）</button>}
                       {p.type === 'single' ? (
-                        <button className="btn tiny primary" disabled={!!p.tracks[0]?.singleReleaseId} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: p.tracks[0]?.id })}>{p.tracks[0]?.singleReleaseId ? '已筹备发行' : '📀 筹备单曲发行'}</button>
+                        <button className="btn tiny primary" disabled={singled} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: mainTrack?.id })}>{singled ? '已筹备发行' : '📀 筹备单曲发行'}</button>
                       ) : (
                         <button className="btn tiny primary" disabled={!!p.releaseId || (!!p.collection && p.tracks.length === 0)} title={p.collection && p.tracks.length === 0 ? '空合集还不能发行：先收歌，或取消企划' : ''} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'album' })}>{p.releaseId ? `${p.type === 'ep' ? 'EP' : '专辑'}已发行` : p.collection && p.tracks.length === 0 ? '先收歌再筹备发行' : `💿 筹备${p.type === 'ep' ? ' EP' : '专辑'}发行 / 先发先行曲`}</button>
                       )}

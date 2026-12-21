@@ -10,6 +10,7 @@ import { startTourAction, cancelTourAction, startMerchAction, tourAdjustPriceAct
 import { liveAlbumEligible, liveAlbumCost } from '../../game/livealbum';
 import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, merchUnitCost, merchShareFor } from '../../game/extras';
 import { dollarScale } from '../../game/eras';
+import { contractExitBlocker } from '../../game/contracts';
 import { Avatar, Modal, Seg, Stars, Bar, fmtMoney, fmtNum, fmtFans, CoverArt } from '../components';
 import { TourDvdButton } from '../WorkExtras';
 
@@ -580,7 +581,9 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
             <div className="section-label">巡演性质：Era 巡演 / 独立巡演 / 隐退 Farewell 巡演</div>
             <div className="row wrap" style={{ gap: 6 }}>
               {TOUR_PURPOSES.map((pp) => {
-                const lockReason = pp.id === 'farewell' && !(artist.age >= 42 || artist.fame >= 55) ? '隐退巡演需要年满 42 岁或知名度 ≥ 55' : '';
+                const lockReason = pp.id !== 'farewell' ? ''
+                  : !(artist.age >= 42 || artist.fame >= 55) ? '隐退巡演需要年满 42 岁或知名度 ≥ 55'
+                    : (() => { const eb = contractExitBlocker(artist, s.date.absWeek); return eb ? `隐退巡演收官即隐退，但${eb}` : ''; })();
                 return <button key={pp.id} className={`opt-btn ${purpose === pp.id ? 'sel' : ''}`} disabled={!!lockReason} title={lockReason || pp.desc} onClick={() => setPurpose(pp.id)}>{pp.icon} {pp.name}</button>;
               })}
             </div>
