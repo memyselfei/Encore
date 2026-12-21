@@ -174,17 +174,59 @@ const ARTIST_TIER_WEIGHTS: Record<RivalCompanyTier, [number, number, number, num
 const ROSTER_MIN: Record<RivalCompanyTier, number> = { 3: 10, 2: 6, 1: 3, 0: 1 };
 const ROSTER_MAX: Record<RivalCompanyTier, number> = { 3: 12, 2: 7, 1: 4, 0: 2 };
 
+/* r54 性能：对手作品/艺人/厂牌数组在后期有 200+ / 2000+ / 60+ 条，此前每周榜结算里反复 Array.find 是 O(n²) 级扫描。
+ * 用 WeakMap 按数组对象缓存 id → 项 索引；数组被整体替换（并购/初始化）时自动失效，push/splice 导致长度变化时重建，项对象本身在原地修改时引用仍有效。 */
+const relIndexCache = new WeakMap<object, { len: number; map: Map<string, RivalRelease> }>();
+function rivalReleaseIndex(arr: RivalRelease[] | undefined): Map<string, RivalRelease> | undefined {
+  if (!arr) return undefined;
+  let c = relIndexCache.get(arr);
+  if (!c || c.len !== arr.length) {
+    const map = new Map<string, RivalRelease>();
+    for (let i = 0; i < arr.length; i++) map.set(arr[i].id, arr[i]);
+    c = { len: arr.length, map };
+    relIndexCache.set(arr, c);
+  }
+  return c.map;
+}
+const artistIndexCache = new WeakMap<object, { len: number; map: Map<string, RivalArtist> }>();
+function rivalArtistIndex(arr: RivalArtist[] | undefined): Map<string, RivalArtist> | undefined {
+  if (!arr) return undefined;
+  let c = artistIndexCache.get(arr);
+  if (!c || c.len !== arr.length) {
+    const map = new Map<string, RivalArtist>();
+    for (let i = 0; i < arr.length; i++) map.set(arr[i].id, arr[i]);
+    c = { len: arr.length, map };
+    artistIndexCache.set(arr, c);
+  }
+  return c.map;
+}
+const labelIndexCache = new WeakMap<object, { len: number; map: Map<string, RivalLabel> }>();
+function rivalLabelIndex(arr: RivalLabel[] | undefined): Map<string, RivalLabel> | undefined {
+  if (!arr) return undefined;
+  let c = labelIndexCache.get(arr);
+  if (!c || c.len !== arr.length) {
+    const map = new Map<string, RivalLabel>();
+    for (let i = 0; i < arr.length; i++) map.set(arr[i].id, arr[i]);
+    c = { len: arr.length, map };
+    labelIndexCache.set(arr, c);
+  }
+  return c.map;
+}
+
 export function findRivalRelease(s: GameState, kind: 'single' | 'album', id: string): RivalRelease | undefined {
-  const arr = kind === 'single' ? s.rivals.activeSingles : s.rivals.activeAlbums;
-  return arr.find((r) => r.id === id);
+  return rivalReleaseIndex(kind === 'single' ? s.rivals.activeSingles : s.rivals.activeAlbums)?.get(id);
+}
+
+export function findRivalArtist(s: GameState, id: string): RivalArtist | undefined {
+  return rivalArtistIndex(s.rivals.artists)?.get(id);
 }
 
 export function rivalArtistName(s: GameState, id: string): string {
-  return s.rivals.artists.find((a) => a.id === id)?.name ?? 'Various Artists';
+  return findRivalArtist(s, id)?.name ?? 'Various Artists';
 }
 
 export function rivalLabelOf(s: GameState, labelId: string): RivalLabel | undefined {
-  return s.rivals.labels.find((l) => l.id === labelId);
+  return rivalLabelIndex(s.rivals.labels)?.get(labelId);
 }
 
 function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGenres: GenreId[], year = s.date.year, forceTier?: 0 | 1 | 2 | 3, prodigy = false): RivalArtist {
@@ -588,7 +630,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   const refScaleAi = refScale * aiBoost * rivalDiffMult;
   // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算
   const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.85, 0.22, 0.84);
-  const labelPrestige = (labelId: string) => s.rivals.labels.find((l) => l.id === labelId)?.prestige ?? 55;
+  const labelPrestige = (labelId: string) => rivalLabelOf(s, labelId)?.prestige ?? 55;
   const singleUsed = new Set<string>(s.rivals.activeSingles.map((r) => r.title));
   const albumUsed = new Set<string>(s.rivals.activeAlbums.map((r) => r.title));
 

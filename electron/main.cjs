@@ -18,13 +18,14 @@ function safeSlot(slot) {
 }
 
 function registerIpc() {
-  ipcMain.handle('encore:save-write', async (_e, { slot, data }) => {
+  ipcMain.handle('encore:save-write', async (_e, { slot, data, meta: metaArg }) => {
     try {
       const dir = getSavesDir();
       const name = safeSlot(slot);
       const file = path.join(dir, `${name}.json`);
       const tmp = `${file}.tmp`;
-      // 支持传入对象（渲染进程免 JSON.stringify，主进程序列化并落盘）或旧版字符串
+      // r54：渲染进程直接传入已序列化好的完整 JSON 字符串（并附带小 meta 对象），免去整份状态对象跨 IPC 的结构化克隆；
+      // 兼容旧版调用：对象（主进程序列化）或字符串（从文本前缀提取 meta）。
       const isObj = data && typeof data === 'object';
       const text = isObj ? JSON.stringify(data) : String(data);
       fs.writeFileSync(tmp, text, 'utf8');
@@ -32,7 +33,8 @@ function registerIpc() {
       // 旁路小文件缓存 meta：列出存档时无需 JSON.parse 整个大存档
       try {
         let meta = null;
-        if (isObj && data.meta) meta = data.meta;
+        if (metaArg && typeof metaArg === 'object') meta = metaArg;
+        else if (isObj && data.meta) meta = data.meta;
         else { const m = /"meta":(\{[^}]*\})/.exec(text.slice(0, 1200)); if (m) meta = JSON.parse(m[1]); }
         if (meta) fs.writeFileSync(path.join(dir, `${name}.meta.json`), JSON.stringify(meta), 'utf8');
       } catch { /* ignore meta cache */ }

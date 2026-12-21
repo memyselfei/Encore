@@ -45,12 +45,34 @@ export function findArtistById(s: GameState, id: string): Artist | undefined {
   return s.artists.find((a) => a.id === id) ?? s.alumni.find((a) => a.id === id);
 }
 
+/* r54 性能：后期工程 250+、发行 300+，旧实现每次线性 Array.find；改为 WeakMap 按数组对象缓存 id → 项 索引。
+ * 数组被整体替换（filter/读档）时自动失效；push/splice 造成长度变化时重建；项对象原地修改时引用仍有效。 */
+const projIdxCache = new WeakMap<object, { len: number; map: Map<string, Project> }>();
 export function findProjectById(s: GameState, id: string): Project | undefined {
-  return s.projects.find((p) => p.id === id);
+  const arr = s.projects;
+  if (!arr) return undefined;
+  let c = projIdxCache.get(arr);
+  if (!c || c.len !== arr.length) {
+    const map = new Map<string, Project>();
+    for (let i = 0; i < arr.length; i++) { const p = arr[i]; if (p && p.id != null) map.set(p.id, p); }
+    c = { len: arr.length, map };
+    projIdxCache.set(arr, c);
+  }
+  return c.map.get(id);
 }
 
+const relIdxCache2 = new WeakMap<object, { len: number; map: Map<string, Release> }>();
 export function findReleaseById(s: GameState, id: string): Release | undefined {
-  return s.releases.find((r) => r.id === id);
+  const arr = s.releases;
+  if (!arr) return undefined;
+  let c = relIdxCache2.get(arr);
+  if (!c || c.len !== arr.length) {
+    const map = new Map<string, Release>();
+    for (let i = 0; i < arr.length; i++) { const r = arr[i]; if (r && r.id != null) map.set(r.id, r); }
+    c = { len: arr.length, map };
+    relIdxCache2.set(arr, c);
+  }
+  return c.map.get(id);
 }
 
 /* ------------------------------- 系统小工具 ------------------------------- */

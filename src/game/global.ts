@@ -235,16 +235,38 @@ export function regionExpandCost(s: GameState, regionId: string, year: number): 
   return Math.round(6000 * dollarScale(year) * (1 - disc) / 100) * 100;
 }
 
-/** 同企划单曲在某海外地区对专辑销量的引流（正在打单、曲风对路、有当地营销的单曲带动更强） */
-function singleRegionPromoLift(s: GameState, album: Release, regionId: string, year: number): number {
+/**
+ * 计算海外销量与收入（不影响 Hot 100/Billboard 200 的美国榜单点数与 RIAA 认证）：
+ * 只统计已发行地区（不是一发行就全球发行）；每个地区按该市场最吃香的收录曲风计算口味
+ * （如专辑里有乡村/流行/摇滚：美国吃乡村、欧洲吃流行），并叠加同企划单曲的当地打单引流。
+ */
+// 美国以外市场曲风现实：说唱/陷阱主要吃美国（海外一般）；乡村/ Americana 家族基本只在美国强势；K-Pop/J-Pop/雷鬼顿在特定地区由 regionTaste 额外放大。
+const OVERSEAS_GENRE_MULT: Partial<Record<GenreId, number>> = { hiphop: 0.86, trap: 0.82, country: 0.72, americana: 0.78, bluegrass: 0.72, rockabilly: 0.8, blues: 0.9, smoothjazz: 0.86 };
+const OVERSEAS_PHYSICAL_BIAS_JAPAN: [number, number][] = [[1970, 1.0], [1988, 1.35], [1998, 1.4], [2010, 1.1], [2020, 1.0]];
+
+/** r54：一次算出 7 个海外地区的当地粉丝盘（原实现每个地区都重复循环 7 个地区 → 每张作品每周多算 49 次份额） */
+function regionFanPools(artist: Artist, year: number): Record<string, number> {
+  const total = Math.max(0, artist.fans);
+  const out: Record<string, number> = {};
+  const shares: Record<string, number> = {};
+  let sum = 0;
+  for (const r of REGIONS) { const v = rawRegionShare(artist, r.id, year); shares[r.id] = v; sum += v; }
+  const den = 1 + sum;
+  for (const r of REGIONS) out[r.id] = Math.round(total * shares[r.id] / den);
+  let overseas = 0;
+  for (const r of REGIONS) overseas += shares[r.id];
+  out.us = Math.round(total / (1 + overseas));
+  return out;
+}
+
+/** 同企划单曲在某海外地区对专辑销量的引流（promoSingles 已由 computeOverseas 预先筛好同企划在打单期内的单曲） */
+function singleRegionPromoLift(s: GameState, album: Release, regionId: string, year: number, promoSingles: Release[]): number {
   const absWeek = s.date.absWeek;
   const scores: number[] = [];
-  for (const r of s.releases) {
-    if (r.kind !== 'single' || !r.launched || r.projectId !== album.projectId) continue;
-    if (album.editionType && r.releaseAbsWeek > album.releaseAbsWeek) continue;
+  for (let ri = 0; ri < promoSingles.length; ri++) {
+    const r = promoSingles[ri];
     if (!isReleasedOverseas(r, regionId)) continue;
     const age = absWeek - r.releaseAbsWeek;
-    if (age < 0 || age > 60) continue;
     const trackGenre = releaseGenreForMarket(s, r, regionId, year);
     const taste = regionTaste(regionId, trackGenre, year);
     const decay = Math.exp(-age / 16);
@@ -260,11 +282,6 @@ function singleRegionPromoLift(s: GameState, album: Release, regionId: string, y
   return clamp(lift, 0, 0.42);
 }
 
-/**
- * 计算海外销量与收入（不影响 Hot 100/Billboard 200 的美国榜单点数与 RIAA 认证）：
- * 只统计已发行地区（不是一发行就全球发行）；每个地区按该市场最吃香的收录曲风计算口味
- * （如专辑里有乡村/流行/摇滚：美国吃乡村、欧洲吃流行），并叠加同企划单曲的当地打单引流。
- */
 export function computeOverseas(
   s: GameState, artist: Artist, release: Release, year: number,
   input: { usUnits: number; usSalesRevenue: number; usStreamRevenue: number; rng: Rng; isAlbum: boolean; physicalRevShare?: number },
@@ -273,14 +290,27 @@ export function computeOverseas(
   const hasPhysical = release.formats.some((f) => f === 'vinylLP' || f === 'cassetteAlbum' || f === 'cdAlbum' || f === 'cdvd' || f === 'vinyl45' || f === 'rpm78' || f === 'cassingle' || f === 'cdsingle' || f === 'vinylSingle');
   const avgUnitRev = input.usUnits > 0 ? (input.usSalesRevenue / input.usUnits) * (hasPhysical ? 1.05 : 1) : 0;
   const repFactor = (0.75 + clamp((artist.publicRep ?? 55) / 100, 0.2, 1.0) * 0.3) * ((artist.radioBanWeeks ?? 0) > 0 ? 0.72 : 1);
-  // 美国以外市场曲风现实：说唱/陷阱主要吃美国（海外一般）；乡村/ Americana 家族基本只在美国强势；K-Pop/J-Pop/雷鬼顿在特定地区由 regionTaste 额外放大。
-  const OVERSEAS_GENRE_MULT: Partial<Record<GenreId, number>> = { hiphop: 0.86, trap: 0.82, country: 0.72, americana: 0.78, bluegrass: 0.72, rockabilly: 0.8, blues: 0.9, smoothjazz: 0.86 };
   const physShare = clamp(input.physicalRevShare ?? 1, 0, 1);
   const baiqi = clamp(artist.japanBaiqi ?? 20, 0, 100);
   const isBestOf = release.compilation?.kind === 'greatest';
   const ops = s.regionOps ?? {};
   const regions: RegionContribution[] = [];
   let totalUnits = 0, totalUnitRev = 0, totalStreamRev = 0;
+  // r54：海外粉丝盘一次算完；同企划单曲预先筛出（原实现每个地区都全量扫描 s.releases，后期 300+ 发行品时每张专辑每周扫描 2000+ 次）
+  const fanPools = regionFanPools(artist, year);
+  let projectSingles: Release[] | null = null;
+  if (input.isAlbum) {
+    const absW = s.date.absWeek;
+    projectSingles = [];
+    for (let i = 0; i < s.releases.length; i++) {
+      const r = s.releases[i];
+      if (r.kind !== 'single' || !r.launched || r.projectId !== release.projectId) continue;
+      if (release.editionType && r.releaseAbsWeek > release.releaseAbsWeek) continue;
+      const age = absW - r.releaseAbsWeek;
+      if (age < 0 || age > 60) continue;
+      projectSingles.push(r);
+    }
+  }
   for (const r of REGIONS) {
     if (!isReleasedOverseas(release, r.id)) continue; // 未发行地区：不产生销量、流媒体与榜单成绩
     const scale = evalCurve(r.scale, year);
@@ -295,9 +325,9 @@ export function computeOverseas(
     const mk = release.regionMarketing?.[r.id];
     const mkBoost = mk && mk.weeksLeft > 0 ? 1 + (REGION_MARKETING_LEVELS[clamp(mk.level, 1, 3) - 1]?.boost ?? 0.25) : 1;
     const noise = rng.range(0.86, 1.14);
-    const physicalBias = r.id === 'japan' ? evalCurve([[1970, 1.0], [1988, 1.35], [1998, 1.4], [2010, 1.1], [2020, 1.0]], year) : 1;
+    const physicalBias = r.id === 'japan' ? evalCurve(OVERSEAS_PHYSICAL_BIAS_JAPAN, year) : 1;
     // 当地粉丝盘：市场规模与口味越大、欢迎度越高，当地粉丝越多（对销量有温和加成）
-    const localFans = regionFansOf(artist, r.id, year);
+    const localFans = fanPools[r.id] ?? 0;
     const fanF = 0.86 + 0.26 * clamp(Math.log10(1 + localFans) / 5.6, 0, 1);
     const op = ops[r.id];
     const opMult = op?.mode === 'branch' ? BRANCH_DEF.unitsMult : op?.mode === 'partner' ? PARTNER_DEF.unitsMult : 1;
@@ -320,7 +350,7 @@ export function computeOverseas(
     let streamRev = input.usStreamRevenue * 0.8 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * r.streamFactor * 1.9 * mkBoost * regionFormatPref(r.id, 'stream', year) * fanF * playStream;
     // 专辑：同企划单曲在该地区的打单引流（美国打乡村单曲 / 欧洲打流行单曲都能带动当地专辑）
     if (input.isAlbum) {
-      const promoMul = 1 + singleRegionPromoLift(s, release, r.id, year);
+      const promoMul = 1 + singleRegionPromoLift(s, release, r.id, year, projectSingles ?? []);
       units *= promoMul; streamRev *= promoMul;
       unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
     }
@@ -385,8 +415,18 @@ export function regionTrendScore(regionId: string, genre: GenreId, year: number)
   return palateScore(regionId, genre, year);
 }
 
+const REGION_FORMAT_PREF_CACHE = new Map<string, number>();
 /** 各地区实体 / 下载 / 流媒体的时代红利（贴紧现实：日本实体强、韩国实体+流媒体、拉美流媒体跳跃等） */
 export function regionFormatPref(regionId: string, kind: 'physical' | 'download' | 'stream', year: number): number {
+  const ck = `${regionId}|${kind}|${year}`;
+  const hit = REGION_FORMAT_PREF_CACHE.get(ck);
+  if (hit !== undefined) return hit;
+  const v = regionFormatPrefRaw(regionId, kind, year);
+  if (REGION_FORMAT_PREF_CACHE.size > 6000) REGION_FORMAT_PREF_CACHE.clear();
+  REGION_FORMAT_PREF_CACHE.set(ck, v);
+  return v;
+}
+function regionFormatPrefRaw(regionId: string, kind: 'physical' | 'download' | 'stream', year: number): number {
   switch (regionId) {
     case 'japan':
       if (kind === 'physical') return evalCurve([[1950, 1], [1975, 1.2], [1985, 1.5], [1998, 1.65], [2008, 1.4], [2018, 1.15], [2030, 1.1]], year);

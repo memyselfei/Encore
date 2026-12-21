@@ -160,8 +160,14 @@ const REF_ALBUM: [number, number][] = [
   [2013, 145000], [2016, 135000], [2018, 125000], [2020, 115000], [2024, 105000], [2026, 102000], [2030, 100000], [2050, 95000],
 ];
 
-export function refsFor(year: number): { sales: number; airplay: number; jukebox: number; streamsWeighted: number; streamsRaw: number; album: number } {
-  return {
+export type RefsForYear = { sales: number; airplay: number; jukebox: number; streamsWeighted: number; streamsRaw: number; album: number };
+// r54 性能：refsFor / streamMixFor / conversionRows 都是「纯年份函数」，但此前每周被对手指标、折算与 UI 调用数百次并反复 new 对象。
+// 缓存后按年份只算一次（返回值只读；调用方均不修改这些对象）。
+const refsCache = new Map<number, RefsForYear>();
+export function refsFor(year: number): RefsForYear {
+  const hit = refsCache.get(year);
+  if (hit) return hit;
+  const v: RefsForYear = {
     sales: evalCurve(REF_SALES, year),
     airplay: evalCurve(REF_AIRPLAY, year),
     jukebox: evalCurve(REF_JUKEBOX, year),
@@ -169,6 +175,9 @@ export function refsFor(year: number): { sales: number; airplay: number; jukebox
     streamsRaw: Math.max(0, evalCurve(REF_STREAMS_RAW, year)),
     album: evalCurve(REF_ALBUM, year),
   };
+  if (refsCache.size > 256) refsCache.clear();
+  refsCache.set(year, v);
+  return v;
 }
 
 /** 电台听众折算：多少人次听众 = 1 单位（按年份平滑过渡；2026 起按新规 700 人次 = 1 单位） */
@@ -194,16 +203,28 @@ function streamDivisors(year: number): { paid: number; ad: number; programmed: n
   return { paid: 100, ad: 250, programmed: 400, video: 250 };
 }
 
+const STREAM_PAID_CURVE: [number, number][] = [[2013, .36], [2016, .39], [2017, .40], [2018, .50], [2024, .52], [2026, .48], [2050, .46]];
+const STREAM_AD_CURVE: [number, number][] = [[2013, .14], [2016, .13], [2017, .13], [2018, .20], [2025, .19], [2026, .18], [2050, .17]];
+const STREAM_PROG_CURVE: [number, number][] = [[2013, 0], [2017, 0], [2018, .07], [2025, .08], [2026, .16], [2050, .20]];
+const streamMixCache = new Map<number, { paid: number; ad: number; video: number; programmed: number }>();
 /** 各年代原始流媒体的典型构成（用于参考占比与对手指标拆分） */
 export function streamMixFor(year: number): { paid: number; ad: number; video: number; programmed: number } {
-  if (year < 2013) return { paid: 0, ad: 0, video: 0, programmed: 0 };
-  const paid = evalCurve([[2013, .36], [2016, .39], [2017, .40], [2018, .50], [2024, .52], [2026, .48], [2050, .46]], year);
-  const ad = evalCurve([[2013, .14], [2016, .13], [2017, .13], [2018, .20], [2025, .19], [2026, .18], [2050, .17]], year);
-  let programmed = evalCurve([[2013, 0], [2017, 0], [2018, .07], [2025, .08], [2026, .16], [2050, .20]], year);
-  if (year < 2017.5) programmed = 0;
-  let video = 1 - paid - ad - programmed;
-  const total = paid + ad + video + programmed;
-  return { paid: paid / total, ad: ad / total, video: video / total, programmed: programmed / total };
+  const hit = streamMixCache.get(year);
+  if (hit) return hit;
+  let out: { paid: number; ad: number; video: number; programmed: number };
+  if (year < 2013) out = { paid: 0, ad: 0, video: 0, programmed: 0 };
+  else {
+    const paid = evalCurve(STREAM_PAID_CURVE, year);
+    const ad = evalCurve(STREAM_AD_CURVE, year);
+    let programmed = evalCurve(STREAM_PROG_CURVE, year);
+    if (year < 2017.5) programmed = 0;
+    const video = 1 - paid - ad - programmed;
+    const total = paid + ad + video + programmed;
+    out = { paid: paid / total, ad: ad / total, video: video / total, programmed: programmed / total };
+  }
+  if (streamMixCache.size > 256) streamMixCache.clear();
+  streamMixCache.set(year, out);
+  return out;
 }
 
 /** 按年代权重加权的等效流媒体（付费=1；2018–2025 广告/视频 0.67、被动 0.5；2026+ 广告/视频 0.4、被动 0.25） */
@@ -214,7 +235,7 @@ export function weightedStreams(s: { paid: number; ad: number; video: number; pr
   return s.paid + 0.4 * (s.ad + s.video) + 0.25 * prog;
 }
 
-export function conversionRows(year: number): ConversionRow[] {
+function buildConversionRows(year: number): ConversionRow[] {
   const sd = streamDivisors(year);
   const airDiv = evalCurve(AIRPLAY_DIVISOR, year);
   const mix = streamMixFor(year);
@@ -268,12 +289,24 @@ export function conversionRows(year: number): ConversionRow[] {
   return rows.map(({ refPoints, ...r }) => ({ ...r, typicalShare: total > 0 ? refPoints / total : 0 }));
 }
 
+// r54：折算表按年份缓存（返回只读数组；调用方只做 map / 读取）
+const conversionRowsCache = new Map<number, ConversionRow[]>();
+export function conversionRows(year: number): ConversionRow[] {
+  const hit = conversionRowsCache.get(year);
+  if (hit) return hit;
+  const rows = buildConversionRows(year);
+  if (conversionRowsCache.size > 256) conversionRowsCache.clear();
+  conversionRowsCache.set(year, rows);
+  return rows;
+}
+
+const refPointScaleCache = new Map<number, number>();
 /** 当前年代“典型冠军量级”的综合点数（用于对手生成与参考） */
 export function refPointScale(year: number): number {
+  const hit = refPointScaleCache.get(year);
+  if (hit !== undefined) return hit;
   const refs = refsFor(year);
-  const rows = conversionRows(year);
   let total = 0;
-  for (const r of rows) total += r.typicalShare * 0; // placeholder replaced below
   // 用参考指标的折算点数直接求和
   const sd = streamDivisors(year);
   const airDiv = evalCurve(AIRPLAY_DIVISOR, year);
@@ -287,6 +320,8 @@ export function refPointScale(year: number): number {
     if (sd.programmed !== null) total += refs.streamsRaw * 1e6 * mix.programmed / sd.programmed;
     total += refs.streamsRaw * 1e6 * mix.video / (sd.video ?? sd.ad);
   }
+  if (refPointScaleCache.size > 256) refPointScaleCache.clear();
+  refPointScaleCache.set(year, total);
   return total;
 }
 
@@ -1008,20 +1043,16 @@ export function buildPointsBreakdown(metrics: WeekMetrics, year: number): { poin
   return { points: total, breakdown };
 }
 
-/** 由目标点数反推各项指标（对手歌曲与预估用） */
-export function deriveMetricsFromPoints(
-  points: number,
-  year: number,
-  skew: { sales: number; airplay: number; streams: number; video: number; jukebox: number },
-): {
-  units: number; airplay: number; jukebox: number;
-  streamsPaid: number; streamsAd: number; streamsProgrammed: number; streamsVideo: number;
-  streamsTotal: number; streamsWeighted: number;
-} {
+// r54：对手指标（每周 200+ 张专辑、100+ 首单曲）此前每次都重建折算表并分配大量临时对象；按年份预计算权重基表
+type DeriveRow = { key: ConversionRow['key']; coefficient: number; typPoints: number };
+const deriveTableCache = new Map<number, DeriveRow[]>();
+function deriveTableFor(year: number): DeriveRow[] {
+  const hit = deriveTableCache.get(year);
+  if (hit) return hit;
   const refs = refsFor(year);
   const mix = streamMixFor(year);
   const rows = conversionRows(year);
-  const items = rows.map((r) => {
+  const table: DeriveRow[] = rows.map((r) => {
     let refMetric = 0;
     switch (r.key) {
       case 'sales': refMetric = refs.sales; break;
@@ -1032,16 +1063,41 @@ export function deriveMetricsFromPoints(
       case 'programmed': refMetric = refs.streamsRaw * 1e6 * mix.programmed; break;
       case 'video': refMetric = refs.streamsRaw * 1e6 * mix.video; break;
     }
-    const k = r.key === 'paid' || r.key === 'ad' || r.key === 'programmed' ? skew.streams : r.key === 'video' ? skew.video : (skew as Record<string, number>)[r.key] ?? 1;
-    const typPoints = refMetric * r.coefficient;
-    return { r, weight: Math.max(0, typPoints * (k ?? 1)) };
+    return { key: r.key, coefficient: r.coefficient, typPoints: refMetric * r.coefficient };
   });
-  const wSum = items.reduce((t, x) => t + x.weight, 0) || 1;
+  if (deriveTableCache.size > 256) deriveTableCache.clear();
+  deriveTableCache.set(year, table);
+  return table;
+}
+
+/** 由目标点数反推各项指标（对手歌曲与预估用） */
+export function deriveMetricsFromPoints(
+  points: number,
+  year: number,
+  skew: { sales: number; airplay: number; streams: number; video: number; jukebox: number },
+): {
+  units: number; airplay: number; jukebox: number;
+  streamsPaid: number; streamsAd: number; streamsProgrammed: number; streamsVideo: number;
+  streamsTotal: number; streamsWeighted: number;
+} {
+  const table = deriveTableFor(year);
+  const n = table.length;
+  const weights = new Array<number>(n);
+  let wSum = 0;
+  for (let i = 0; i < n; i++) {
+    const r = table[i];
+    const k = r.key === 'paid' || r.key === 'ad' || r.key === 'programmed' ? skew.streams : r.key === 'video' ? skew.video : (skew as Record<string, number>)[r.key] ?? 1;
+    const weight = Math.max(0, r.typPoints * (k ?? 1));
+    weights[i] = weight;
+    wSum += weight;
+  }
+  if (!wSum) wSum = 1;
   const out = { units: 0, airplay: 0, jukebox: 0, streamsPaid: 0, streamsAd: 0, streamsProgrammed: 0, streamsVideo: 0, streamsTotal: 0, streamsWeighted: 0 };
-  for (const it of items) {
-    const pts = points * (it.weight / wSum);
-    const metric = pts / it.r.coefficient;
-    switch (it.r.key) {
+  for (let i = 0; i < n; i++) {
+    const r = table[i];
+    const pts = points * (weights[i] / wSum);
+    const metric = pts / r.coefficient;
+    switch (r.key) {
       case 'sales': out.units = metric; break;
       case 'airplay': out.airplay = metric; break;
       case 'jukebox': out.jukebox = metric; break;

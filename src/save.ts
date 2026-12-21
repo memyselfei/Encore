@@ -26,7 +26,7 @@ declare global {
   interface Window {
     encore?: {
       isElectron: boolean;
-      saveWrite: (slot: string, data: string | { meta: SaveMeta; state: GameState }) => Promise<{ ok: boolean; path?: string; time?: number; error?: string }>;
+      saveWrite: (slot: string, data: string | { meta: SaveMeta; state: GameState }, meta?: SaveMeta) => Promise<{ ok: boolean; path?: string; time?: number; error?: string }>;
       saveRead: (slot: string) => Promise<{ ok: boolean; data: string | null; time?: number; error?: string }>;
       saveMeta: () => Promise<Record<string, { time: number; size: number; meta: SaveMeta | null }>>;
       saveDelete: (slot: string) => Promise<{ ok: boolean; error?: string }>;
@@ -152,18 +152,22 @@ export function serializeSave(slot: string, state: GameState): string {
 
 export async function saveToSlot(slot: string, state: GameState): Promise<{ ok: boolean; error?: string }> {
   try {
+    // r54：后期存档体积大（40 年约 30–50MB JSON），各平台统一「先序列化为一个字符串再写」：
+    // - 网页 / iPad IndexedDB：存纯字符串 {meta, text}，避免浏览器对几十 MB 对象图做结构化克隆（主线程卡顿与额外内存峰值），读取时一次 JSON.parse；
+    // - Electron：通过 IPC 只传字符串，主进程免去对整份状态对象的跨进程克隆，直接写盘；
+    // - 旧存档 {meta, state} 对象格式仍可正常读取（见 loadSlot）。
+    const text = serializeSave(slot, state);
+    const meta = makeMeta(slot, state);
     if (isElectron()) {
-      // 直接传对象给主进程：渲染进程免去 JSON.stringify（后期存档 20MB 时省约 100ms 主线程阻塞），主进程序列化落盘
-      const r = await window.encore!.saveWrite(slot, { meta: makeMeta(slot, state), state });
+      const r = await window.encore!.saveWrite(slot, text, meta);
       return { ok: r.ok, error: r.error };
     }
     if (idbAvailable()) {
-      const meta = makeMeta(slot, state);
-      await idbPut(IDB_STORE, { meta, state }, slot);
+      await idbPut(IDB_STORE, { meta, text }, slot);
       await idbPut(IDB_META, meta, slot);
       return { ok: true };
     }
-    localStorage.setItem(LS_KEY(slot), serializeSave(slot, state));
+    localStorage.setItem(LS_KEY(slot), text);
     return { ok: true };
   } catch (e) {
     // 极端情况（如隐私模式 IndexedDB 被禁用）：回退 localStorage
@@ -186,11 +190,17 @@ export async function loadSlot(slot: string): Promise<{ ok: boolean; file?: Save
     }
     if (idbAvailable()) {
       try {
-        let rec = await idbGet<{ meta?: SaveMeta; state: GameState }>(IDB_STORE, slot);
+        // 兼容三种 IndexedDB 记录：r54 起 {meta, text}（JSON 字符串）；旧版 {meta, state}（对象）；旧版 localStorage 迁移
+        const rec = await idbGet<{ meta?: SaveMeta; state?: GameState; text?: string }>(IDB_STORE, slot);
         if (!rec) {
           const migrated = await migrateLsSlot(slot);
           if (migrated) return { ok: true, file: migrated };
           return { ok: true, file: undefined };
+        }
+        if (typeof rec.text === 'string') {
+          const parsed = JSON.parse(rec.text) as SaveFile;
+          if (!parsed?.state || !parsed.state.label) return { ok: false, error: '存档格式无效' };
+          return { ok: true, file: { meta: rec.meta ?? parsed.meta ?? makeMeta(slot, parsed.state), state: parsed.state } };
         }
         if (!rec.state || !rec.state.label) return { ok: false, error: '存档格式无效' };
         return { ok: true, file: { meta: rec.meta ?? makeMeta(slot, rec.state), state: rec.state } };

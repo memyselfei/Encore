@@ -12,7 +12,7 @@ import { addFans, hasTrait } from './artists';
 import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost, emptyMetrics, nextCertAt } from './releases';
 import { fillChartRows } from './chartfill';
 import { imprintNameOf } from './projects';
-import { findRivalRelease, rivalArtistName, rivalLabelOf, rivalLabelTier, rivalTierBasePrestige } from './rivals';
+import { findRivalRelease, findRivalArtist, rivalArtistName, rivalLabelOf, rivalLabelTier, rivalTierBasePrestige } from './rivals';
 
 const SINGLE_ROWS = 100;
 const ALBUM_ROWS = 200; // Billboard 200：完整 200 张专辑
@@ -150,7 +150,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   for (const r of s.rivals.activeSingles) {
     if (r.ended || r.points <= 0) continue;
     const label = rivalLabelOf(s, r.labelId);
-    const artist = s.rivals.artists.find((a) => a.id === r.artistId);
+    const artist = findRivalArtist(s, r.artistId);
     singleCands.push({
       row: {
         id: r.id, title: r.title, artist: artist?.name ?? 'Various Artists', artistId: r.artistId, labelId: r.labelId, labelName: label?.short ?? '独立厂牌',
@@ -239,7 +239,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   for (const r of s.rivals.activeAlbums) {
     if (r.ended || r.points <= 0) continue;
     const label = rivalLabelOf(s, r.labelId);
-    const artist = s.rivals.artists.find((a) => a.id === r.artistId);
+    const artist = findRivalArtist(s, r.artistId);
     albumCands.push({
       row: {
         id: r.id, title: r.title, artist: artist?.name ?? 'Various Artists', artistId: r.artistId, labelId: r.labelId, labelName: label?.short ?? '独立厂牌',
@@ -362,7 +362,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
     if (row.pos === 1) {
       const label = rivalLabelOf(s, r.labelId);
       if (label) label.prestige = clamp(label.prestige + 0.12, 20, 100);
-      const artist = s.rivals.artists.find((a) => a.id === r.artistId);
+      const artist = findRivalArtist(s, r.artistId);
       if (artist) artist.hits += 1;
     }
   }

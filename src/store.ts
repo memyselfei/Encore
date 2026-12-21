@@ -113,10 +113,20 @@ function shallowDraft(cur: GameState): GameState {
   return { ...cur };
 }
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
-
-function scheduleAutosave(state: GameState) {
+let autosaveSeq = 0;
+/** r54：延迟自动存档——放到 UI 渲染之后再序列化写盘，并把连续点「推进一周」合并为一次落盘（只保存最新状态） */
+function scheduleAutosave(state: GameState, delay = 600) {
   if (autosaveTimer) clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => { void saveToSlot('auto', state); }, 600);
+  autosaveTimer = setTimeout(() => {
+    autosaveTimer = null;
+    const seq = ++autosaveSeq;
+    void saveToSlot('auto', state).then((r) => { if (r.ok && seq === autosaveSeq) void useStore.getState().refreshSaves(); });
+  }, delay);
+}
+/** 切换/新建/读取存档前取消尚未落盘的延迟自动存档，避免旧对局状态覆盖新对局的自动存档 */
+function cancelPendingAutosave() {
+  if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+  autosaveSeq++;
 }
 
 export const useStore = create<Store>((set, get) => ({
@@ -134,6 +144,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   startNewGame: (opts) => {
+    cancelPendingAutosave();
     const state = newGame(opts);
     set({ state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
     void saveToSlot('auto', state);
@@ -141,6 +152,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   continueGame: async () => {
+    cancelPendingAutosave();
     const res = await loadSlot('auto');
     if (res.ok && res.file) {
       healStuckProjects(res.file.state);
@@ -151,6 +163,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   loadFromSlot: async (slot) => {
+    cancelPendingAutosave();
     const res = await loadSlot(slot);
     if (res.ok && res.file) {
       healStuckProjects(res.file.state);
@@ -172,12 +185,14 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   deleteSave: async (slot) => {
+    if (slot === 'auto') cancelPendingAutosave();
     await deleteSlot(slot);
     await get().refreshSaves();
     get().toast(`已删除「${SLOT_LABELS[slot] ?? slot}」`, 'info');
   },
 
   saveImported: (state, slot = 'slot1') => {
+    cancelPendingAutosave();
     healStuckProjects(state);
     set({ state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
     void saveToSlot(slot, state).then(() => get().refreshSaves());
@@ -185,6 +200,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   quitToMenu: async () => {
+    cancelPendingAutosave();
     const st = get().state;
     if (st) await saveToSlot('auto', st);
     await get().refreshSaves();
@@ -295,7 +311,7 @@ export const useStore = create<Store>((set, get) => ({
       return;
     }
     set({ state: draft });
-    void saveToSlot('auto', draft).then(() => get().refreshSaves());
+    scheduleAutosave(draft, 80);
     const rep = draft.finance.lastWeek;
     if (rep) {
       const net = Math.round(rep.net);
@@ -315,7 +331,7 @@ export const useStore = create<Store>((set, get) => ({
     try {
       const res = advanceWeeksAuto(draft, weeks);
       set({ state: draft });
-      void saveToSlot('auto', draft).then(() => get().refreshSaves());
+      scheduleAutosave(draft, 80);
       const msg = res.stopReason === 'decision' ? `推进了 ${res.weeksRun} 周：有事件需要你拍板，已暂停`
         : res.stopReason === 'yearEnd' ? `推进了 ${res.weeksRun} 周：新的一年来临，年度总结已生成`
           : res.stopReason === 'era' ? `推进了 ${res.weeksRun} 周：时代变了！`

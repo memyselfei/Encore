@@ -207,6 +207,14 @@ export interface TourForecast {
   bookingShare: number;
 }
 
+/** r54：巡演周口碑掷骰改为按「艺人 + 巡演周」确定性哈希，替代此前的 Math.random() —— 同一存档任何时候预测/结算结果一致，长测与复现也完全确定 */
+function detTourRoll(artistId: string, weekKey: number): number {
+  let h = (2166136261 ^ Math.imul(weekKey | 0, 2654435761)) >>> 0;
+  for (let i = 0; i < artistId.length; i++) { h ^= artistId.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
 /** 巡演预测（职业经理人/预测师）：在筹办前预估上座率、票房、成本与利润 */
 export function forecastTour(s: GameState, artist: Artist, params: Omit<TourParams, 'artistId'>, world?: WorldAgg): TourForecast {
   const def = TOUR_TIERS[params.tier];
@@ -292,7 +300,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
     const fullCost = dThis * def.prodCostBase * prodCostMult(params.productionLevel) * scale + dThis * 2500 * scale + (params.supportAct === 'star' ? dThis * 12000 * scale : 0);
     const cost = fullCost * 0.3; // 公司仅承担约 30% 的制作与营销支持，其余成本由巡演票房列支
     ticketT += ticketRev; merchT += merchRev; grossT += ticketRev + merchRev; costT += cost;
-    ratingRoll = clamp(ratingEst - w * 0.5 + (energy < 35 ? -6 : 0) + (Math.random() - 0.5) * 8, 25, 99);
+    ratingRoll = clamp(ratingEst - w * 0.5 + (energy < 35 ? -6 : 0) + (detTourRoll(artist.id, abs + w) - 0.5) * 8, 25, 99);
     energy -= showDates * 3.6;
   }
   const totalWeeksReal = Math.ceil(dates / spw);

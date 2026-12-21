@@ -16,21 +16,43 @@ export function projectGenres(project: Project | undefined, fallback?: GenreId):
   return [...set];
 }
 
+// r54 性能：releaseGenreForMarket 在每周海外结算/地区榜里按「发行品 × 市场」高频调用；
+// 用 WeakMap 缓存各数组工程索引（数组长度变化即重建），并缓存发行品→曲风集合（工程曲目数变化时失效，如开放式录制继续加歌）。
+const tmProjIdx = new WeakMap<object, { len: number; map: Map<string, Project> }>();
+function tmFindProject(s: GameState, id: string): Project | undefined {
+  const arr = s.projects;
+  if (!arr) return undefined;
+  let c = tmProjIdx.get(arr);
+  if (!c || c.len !== arr.length) {
+    const map = new Map<string, Project>();
+    for (let i = 0; i < arr.length; i++) { const p = arr[i]; if (p && p.id != null) map.set(p.id, p); }
+    c = { len: arr.length, map };
+    tmProjIdx.set(arr, c);
+  }
+  return c.map.get(id);
+}
+const tmGenreCache = new WeakMap<Release, { project: Project | undefined; trackLen: number; trackIdsLen: number; genres: GenreId[] }>();
 /** 某张发行品包含的曲风（单曲 = 该曲曲风；专辑/EP = 收录曲目的全部曲风） */
 export function releaseTrackGenres(s: GameState, rel: Release): GenreId[] {
-  const project = s.projects.find((p) => p.id === rel.projectId);
+  const project = tmFindProject(s, rel.projectId);
+  const pLen = project ? project.tracks.length : -1;
+  const cached = tmGenreCache.get(rel);
+  if (cached && cached.project === project && cached.trackLen === pLen && cached.trackIdsLen === rel.trackIds.length) return cached.genres;
+  let genres: GenreId[];
   if (rel.kind === 'single') {
     const tr = project?.tracks.find((t) => t.id === rel.trackIds[0]);
-    return [tr?.genre ?? rel.genre];
-  }
-  if (project && project.tracks.length > 0) {
+    genres = [tr?.genre ?? rel.genre];
+  } else if (project && project.tracks.length > 0) {
     const set = new Set<GenreId>();
     for (const t of project.tracks) {
       if (rel.trackIds.length === 0 || rel.trackIds.includes(t.id)) set.add(t.genre ?? project.genre);
     }
-    if (set.size > 0) return [...set];
+    genres = set.size > 0 ? [...set] : [rel.genre];
+  } else {
+    genres = [rel.genre];
   }
-  return [rel.genre];
+  tmGenreCache.set(rel, { project, trackLen: pLen, trackIdsLen: rel.trackIds.length, genres });
+  return genres;
 }
 
 /** 某市场最吃香的收录曲风：专辑里不同曲风可分别对应不同市场（美国吃乡村、欧洲吃流行……） */

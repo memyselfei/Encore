@@ -221,8 +221,15 @@ export const GENRES: GenreDef[] = [
 
 export const GENRE_MAP: Record<GenreId, GenreDef> = Object.fromEntries(GENRES.map((g) => [g.id, g])) as Record<GenreId, GenreDef>;
 
+const GENRE_POP_CACHE = new Map<string, number>();
 export function genrePopularity(id: GenreId, year: number): number {
-  return evalCurve(GENRE_MAP[id].popularity, year);
+  const key = `${id}:${year}`;
+  const hit = GENRE_POP_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const v = evalCurve(GENRE_MAP[id].popularity, year);
+  if (GENRE_POP_CACHE.size > 12000) GENRE_POP_CACHE.clear();
+  GENRE_POP_CACHE.set(key, v);
+  return v;
 }
 
 /** 流派适配系数：0.62（冷门）~1.15（当红） */

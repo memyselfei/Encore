@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('encore', {
   isElectron: true,
-  saveWrite: (slot, data) => ipcRenderer.invoke('encore:save-write', { slot, data }),
+  saveWrite: (slot, data, meta) => ipcRenderer.invoke('encore:save-write', { slot, data, meta }),
   saveRead: (slot) => ipcRenderer.invoke('encore:save-read', { slot }),
   saveMeta: () => ipcRenderer.invoke('encore:save-meta'),
   saveDelete: (slot) => ipcRenderer.invoke('encore:save-delete', { slot }),
