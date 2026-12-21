@@ -436,9 +436,45 @@ export function rollOpenEndedTrack(s: GameState, rng: Rng, project: Project, art
   return track;
 }
 
+/* ------------------------------- r57：同一艺人的录制企划队列 -------------------------------
+ * 玩家可以同时为同一位艺人排多个录制企划：每周按创建顺序（s.projects 数组顺序）逐个录制——
+ * 队首企划正常推进并计每周成本 / 体力；其余企划处于「⏳ 排队中」，不产生周成本、不耗体力，队首完成或被取消后自动接上。 */
+export const RECORDING_QUEUE_MAX = 8;
+
+/** 某艺人当前所有录制中（含排队）的企划，按创建顺序排列 */
+export function recordingQueueOf(s: GameState, artistId: string): Project[] {
+  return s.projects.filter((p) => p.artistId === artistId && p.status === 'recording');
+}
+
+export interface ProjectQueueInfo {
+  active: boolean;      // 是否队首（正在录制）
+  position: number;     // 队列位置（1 = 正在录制；0 = 不在队列里，例如已完成/已取消）
+  total: number;        // 该艺人录制队列总长度
+  aheadCount: number;   // 前面还有几个企划
+  activeId?: string;    // 正在录制的企划 id
+  activeTitle?: string; // 正在录制的企划标题
+  prevTitle?: string;   // 紧挨在它前面的企划标题（轮到它之前需要等谁）
+}
+
+export function projectQueueInfo(s: GameState, projectId: string): ProjectQueueInfo {
+  const p = s.projects.find((x) => x.id === projectId);
+  if (!p) return { active: false, position: 0, total: 0, aheadCount: 0 };
+  const q = recordingQueueOf(s, p.artistId);
+  const idx = q.findIndex((x) => x.id === projectId);
+  if (idx < 0) return { active: p.status === 'recording', position: 0, total: q.length, aheadCount: 0 };
+  const head = q[0];
+  return {
+    active: idx === 0, position: idx + 1, total: q.length, aheadCount: idx,
+    activeId: head.id, activeTitle: head.title, prevTitle: idx > 0 ? q[idx - 1].title : undefined,
+  };
+}
+
 /** 完成开放式录制：玩家随时可点「完成录制」，当前已录曲目即为专辑曲目（不预设数量） */
 export function finishOpenProject(s: GameState, rng: Rng, project: Project, artist: Artist): { ok: boolean; error?: string } {
   if (project.status !== 'recording') return { ok: false, error: '只有正在录制的企划可以完成录制' };
+  const q = recordingQueueOf(s, project.artistId);
+  const idx = q.findIndex((x) => x.id === project.id);
+  if (idx > 0) return { ok: false, error: `《${q[0]?.title ?? '前一个企划'}》还在录制中：同一艺人的企划按顺序录制，轮到《${project.title}》时才能完成。` };
   if (project.tracks.length === 0) return { ok: false, error: '还没有录下任何曲目：先等下周录出新歌，或用「收歌/加录」录一首' };
   finalizeProject(s, project, artist, rng);
   return { ok: true };
@@ -449,9 +485,14 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
   if (!artist) return { ok: false, error: '找不到该艺人' };
   const recBlock = contractRecordingBlocker(artist, s.date.absWeek);
   if (recBlock) return { ok: false, error: recBlock };
-  if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused)) {
-    return { ok: false, error: '该艺人已有一个正在录制的企划，请先完成或暂停它。' };
+  // r57：同一艺人可同时排多个企划，按创建顺序逐个录制（队首推进，其余排队等待）
+  const queueBefore = recordingQueueOf(s, artist.id);
+  if (queueBefore.length >= RECORDING_QUEUE_MAX) {
+    return { ok: false, error: `该艺人的录制队列已满（最多 ${RECORDING_QUEUE_MAX} 个企划），请等前面的企划完成或取消后再排。` };
   }
+  const queueNote = queueBefore.length > 0
+    ? `（⏳ 排队第 ${queueBefore.length + 1} 位：等《${queueBefore[queueBefore.length - 1].title}》录完后自动开始；排队期间不产生周成本、不消耗体力）`
+    : '';
   const producer = s.producers.find((p) => p.id === params.producerId) ?? s.producers.find((p) => (params.producerIds ?? []).includes(p.id));
   if (!producer) return { ok: false, error: '找不到该制作人' };
   const theme = THEME_MAP[params.theme] ?? THEMES[0];
@@ -556,7 +597,7 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
     energyDrain,
     notes: [{
       absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
-      text: `企划启动：${artist.name} 携手制作人 ${producerIds.map((id) => s.producers.find((p) => p.id === id)?.name ?? '').filter(Boolean).join('、')}，在「${STUDIO_TIERS[clamp(params.studioTier, 0, 2)].name}」开始录制${variant === 'remix' ? `混音专辑（Remix · 合作 DJ：${djIds.map((id) => djById(id)?.name ?? '').join('、')}）` : `${theme.holiday ? '节日主题' : `「${theme.name}」主题`}的${type === 'single' ? '单曲' : type === 'ep' ? 'EP' : '专辑'}`}。${openEnded ? '不预设曲目数：录制期间每周录出新歌，曲目越多每周成本越高，录到满意可随时点「完成录制」。' : ''}${type === 'single' && params.bundledRemix ? ' 同时录制 Remix 版。' : ''}`,
+      text: `企划启动：${artist.name} 携手制作人 ${producerIds.map((id) => s.producers.find((p) => p.id === id)?.name ?? '').filter(Boolean).join('、')}，在「${STUDIO_TIERS[clamp(params.studioTier, 0, 2)].name}」开始录制${variant === 'remix' ? `混音专辑（Remix · 合作 DJ：${djIds.map((id) => djById(id)?.name ?? '').join('、')}）` : `${theme.holiday ? '节日主题' : `「${theme.name}」主题`}的${type === 'single' ? '单曲' : type === 'ep' ? 'EP' : '专辑'}`}。${openEnded ? '不预设曲目数：录制期间每周录出新歌，曲目越多每周成本越高，录到满意可随时点「完成录制」。' : ''}${type === 'single' && params.bundledRemix ? ' 同时录制 Remix 版。' : ''}${queueNote}`,
     }],
     trackCount,
     tracks: [],
@@ -570,8 +611,8 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
   // 消耗部分灵感（投入创作）
   artist.creativity = clamp(artist.creativity - 12, 0, 100);
   s.projects.push(project);
-  // 开放式录制：开工即录下第一首歌（标题曲/首支 Mix）
-  if (openEnded) rollOpenEndedTrack(s, rng, project, artist);
+  // 开放式录制：开工即录下第一首歌（标题曲/首支 Mix）；排队中的企划等轮到它开始录制的那一周再录第一首
+  if (openEnded && queueBefore.length === 0) rollOpenEndedTrack(s, rng, project, artist);
   return { ok: true, project };
 }
 

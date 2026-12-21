@@ -168,7 +168,10 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
           s.artists.splice(idx, 1);
           s.pendingEvents = s.pendingEvents.filter((e) => !(e.artistId === a.id && (e.defId === 'contract_renewal' || e.defId === 'contract_album_overdue')));
           s.bookings.offers = s.bookings.offers.filter((o) => o.artistId !== a.id);
-          news(s, `👋 ${a.name} 离开 ${s.label.name}`, 'drama', `${a.name} 与公司的合约正式终止，即日起不再属于旗下艺人。其过往作品母带仍归${(a.contract.type === 'full360' || a.contract.type === 'recording') ? '公司所有' : '艺人所有'}。`, 'player', '🚪');
+          const ownsMasters = a.mastersWithCompany;
+          news(s, `👋 ${a.name} 离开 ${s.label.name}`, 'drama', `${a.name} 与公司的合约正式终止，即日起不再属于旗下艺人。${ownsMasters
+            ? '其已发行作品的母带与录音版权仍归公司所有：旧作继续为公司产生销售收入，公司也可继续制作精选集 / 再版 / 纪念版 / 混音专辑 / 影像作品，或在曲库交易中出售曲库（未发行的录制企划随离队终止）。'
+            : `按本次合约（${a.contract.type === 'management' ? '经纪约' : '发行授权约'}）母带与录音版权归艺人所有：离队后公司不再拥有新的录音版权（未发行的录制企划随离队终止）。`}`, 'player', '🚪');
         }
         break;
       }

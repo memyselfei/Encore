@@ -139,7 +139,8 @@ const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`$
   // 混音专辑：重混旧歌
   const rmix = createProjectAction(d, { artistId: artist.id, type: 'album', variant: 'remix', genre: artist.genre, theme: '爱情', producerId: d.producers[0].id, studioTier: 1, ghostWriter: false, approach: 'standard', trackCount: 5, explicitPlan: 'clean', autoRelease: false });
   const pRemix = d.projects.find((x) => x.id === rmix.projectId);
-  for (let i = 0; i < 20 && pRemix && pRemix.status === 'recording'; i++) advanceWeek(d);
+  // r57：同一艺人的录制企划按创建顺序逐个录制——前面未完成的旧式专辑企划 p2 排在队首，混音专辑需排在其后（放宽等待周数）
+  for (let i = 0; i < 60 && pRemix && pRemix.status === 'recording'; i++) advanceWeek(d);
   check('混音专辑重混旧歌而非新歌', rmix.ok && !!pRemix && pRemix.tracks.length >= 5 && pRemix.tracks.every((t) => /\((Club Mix|Extended Mix|Radio Edit|Dub Mix|12" Version|Dance Remix|House Remix|Groove Mix|Instrumental|Acoustic Remix)\)/.test(t.title) && t.note.includes('重混自')), { err: rmix.error, titles: pRemix?.tracks.map((t) => t.title) });
 }
 

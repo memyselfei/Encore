@@ -60,6 +60,10 @@ export function WorkPage() {
   const weekly = hist.slice(-12).reverse();
   const children = s.releases.filter((r) => r.originalReleaseId === rel.id);
   const parent = rel.originalReleaseId ? s.releases.find((r) => r.id === rel.originalReleaseId) : undefined;
+  // r57：特别版本（豪华版 / 现场版 / 周年纪念版）的累计销量 / 流媒体 / 榜单 / 认证已并入原版；本页展示该版本自身每周明细汇总
+  const isEditionPage = !!rel.editionType;
+  const selfUnits = isEditionPage ? hist.reduce((t, h) => t + (h.units ?? 0), 0) : rel.totalUnits;
+  const selfStreams = isEditionPage ? hist.reduce((t, h) => t + (h.streamsTotal ?? 0), 0) : rel.totalStreams;
   const cert = honors.cert;
   const profit = rel.totalRevenue - rel.totalCost;
   const fmt = fmtNum;
@@ -116,20 +120,27 @@ export function WorkPage() {
               <span className="chip">流派：{GENRE_MAP[rel.genre]?.name ?? rel.genre}</span>
               <span className="chip">发行日期：{rel.releaseYear} 年（已发行 {rel.weeksSinceRelease + 1} 周）</span>
               <span className="chip">厂牌：{s.imprints.find((i) => i.id === artist?.imprintId)?.name ?? s.label.name}</span>
-              <span className="chip gold">🏅 {cert.label}</span>
+              <span className="chip gold">🏅 {isEditionPage ? '认证计入原版' : cert.label}</span>
             </div>
             {rel.bundledRemixInfo && <div className="tiny muted" style={{ marginTop: 4 }}>🎛️ 预录 Remix 版《{rel.bundledRemixInfo.title}》随本单曲发行：质 {rel.bundledRemixInfo.quality} / 钩 {rel.bundledRemixInfo.hook} · 流媒体 3 周 ×1.12、销量 2 周 ×1.06、热度与电台 momentum 提升。</div>}
             {rel.review && <div className="small muted" style={{ marginTop: 6 }}>“{rel.review.quote}” — {rel.review.outlet} · 媒体 {rel.review.mediaScore} 分 / 用户 {rel.review.userScore.toFixed(1)}</div>}
-            {parent && <div className="tiny muted" style={{ marginTop: 4 }}>本作是《{parent.title}》的特别版本（豪华版 / 现场版 / 周年纪念版作为独立特别版本条目发行，并带动原版回温）：<span className="link" onClick={() => useStore.getState().openWork(parent.id)}>前往原版 →</span></div>}
+            {parent && <div className="small" style={{ marginTop: 5, color: 'var(--ink-2)' }}>📌 本作是《{parent.title}》的特别版本：<b>销量、流媒体、榜单成绩与认证数据已全部并入原版</b>（本页仅保留该版本自身的每周销售明细、定价配置与专属运营）：<span className="link" onClick={() => useStore.getState().openWork(parent.id)}>前往原版 →</span></div>}
             {creditText && <div className="tiny muted" style={{ marginTop: 4 }}>🎼 <b>制作时已确定的署名与分账：</b>{creditText}</div>}
           </div>
           <div className="col" style={{ minWidth: 200, gap: 6 }}>
-            <div className="notice small" style={{ padding: '8px 10px' }}>
-              <b>🏅 认证：{cert.label}</b>
-              <div className="tiny muted">认证单位 {fmtNum(cert.units)}（销量 + 官方流媒体/折算{cert.units > 0 ? '' : ''}）</div>
-              <div style={{ margin: '4px 0' }}><Bar value={cert.progress * 100} color="#c08a2e" /></div>
-              <div className="tiny muted">{cert.gap > 0 ? `距「${cert.nextLabel}」还差 ${fmtNum(cert.gap)} 单位` : '已达最高认证档'}</div>
-            </div>
+            {isEditionPage && parent ? (
+              <div className="notice small" style={{ padding: '8px 10px' }}>
+                <b>🏅 认证与榜单：计入原版</b>
+                <div className="tiny muted">《{parent.title}》的销量、流媒体与认证已包含本版本数据；本版本的每周明细见下方走势与单周记录。</div>
+              </div>
+            ) : (
+              <div className="notice small" style={{ padding: '8px 10px' }}>
+                <b>🏅 认证：{cert.label}</b>
+                <div className="tiny muted">认证单位 {fmtNum(cert.units)}（销量 + 官方流媒体/折算{cert.units > 0 ? '' : ''}）</div>
+                <div style={{ margin: '4px 0' }}><Bar value={cert.progress * 100} color="#c08a2e" /></div>
+                <div className="tiny muted">{cert.gap > 0 ? `距「${cert.nextLabel}」还差 ${fmtNum(cert.gap)} 单位` : '已达最高认证档'}</div>
+              </div>
+            )}
             <div className="tiny muted">当前年份规则：{era.name} · {isSingle ? era.singleChartName : era.albumChartName}</div>
           </div>
         </div>
@@ -138,10 +149,10 @@ export function WorkPage() {
       {/* KPI 行 */}
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <Kpi k={`本周 ${isSingle ? era.singleChartName : era.albumChartName} 排名`} v={pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'} s={`上周 ${prevChartPos ? `#${prevChartPos}` : '—'}${rankDiff != null && rankDiff !== 0 ? (rankDiff > 0 ? ` · ↑${rankDiff}` : ` · ↓${-rankDiff}`) : (pos && prevChartPos == null ? ' · 新上榜' : '')} · 最高 #${peak ?? '—'} · 在榜 ${rel.weeksOnChart} 周 · 冠军 ${rel.weeksAtNo1} 周`} />
-        <Kpi k="累计总销量（美国口径）" v={fmtNum(rel.totalUnits)} s={`本周 ${fmtNum(m.units)}${(m.clubUnits ?? 0) > 0 ? `（含俱乐部 ${fmtNum(m.clubUnits ?? 0)}，不计榜）` : ''} · 首周 ${fmtNum(hist[0]?.units ?? 0)}${(rel.totalClubUnits ?? 0) > 0 ? ` · 俱乐部累计 ${fmtNum(rel.totalClubUnits ?? 0)} 张（仅认证/累计）` : ''}`} />
+        <Kpi k="累计总销量（美国口径）" v={fmtNum(selfUnits)} s={`本周 ${fmtNum(m.units)}${(m.clubUnits ?? 0) > 0 ? `（含俱乐部 ${fmtNum(m.clubUnits ?? 0)}，不计榜）` : ''} · 首周 ${fmtNum(hist[0]?.units ?? 0)}${(rel.totalClubUnits ?? 0) > 0 ? ` · 俱乐部累计 ${fmtNum(rel.totalClubUnits ?? 0)} 张（仅认证/累计）` : ''}`} />
         <Kpi k="累计收入 / 成本 / 盈利" v={fmtMoney(rel.totalRevenue)} s={`成本 ${fmtMoney(rel.totalCost)} · 盈利 ${fmtMoney(profit)}`} tone={profit >= 0 ? 'good' : 'bad'} />
         {isSingle ? (
-          <Kpi k="收听 / MV点击" v={fmtStreams(rel.totalStreams)} s={`MV 累计点击 ${fmtNum(rel.totalVideoStreams ?? 0)} 次 · 本周视频 ${fmtNum(m.streamsVideo ?? 0)} 次`} />
+          <Kpi k="收听 / MV点击" v={fmtStreams(selfStreams)} s={`MV 累计点击 ${fmtNum(rel.totalVideoStreams ?? 0)} 次 · 本周视频 ${fmtNum(m.streamsVideo ?? 0)} 次`} />
         ) : (
           <Kpi k="乐评" v={rel.review ? `${rel.review.mediaScore} 分` : '—'} s={rel.review ? `用户 ${rel.review.userScore.toFixed(1)} / 10 · ${rel.review.mediaLabel}` : '暂无评分'} />
         )}
@@ -300,7 +311,7 @@ export function WorkPage() {
                       <tr>
                         <td><b>🇺🇸 美国</b> <span className="tiny muted">· 美国榜 / RIAA 认证口径</span></td>
                         <td className="right mono">{fmtNum(m.units)}</td>
-                        <td className="right mono b">{fmtNum(rel.totalUnits)}</td>
+                        <td className="right mono b">{fmtNum(selfUnits)}</td>
                         <td className="right mono">{fmtMoney(m.revenue)} <span className="tiny muted">本周</span></td>
                         <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">最高 #{peak ?? '—'}</span></td>
                       </tr>
@@ -322,7 +333,7 @@ export function WorkPage() {
                       <tr className="total-row">
                         <td><b>🌍 所有地区合计</b> <span className="tiny muted">· 美国 + 全部海外地区</span></td>
                         <td className="right mono b">{fmtNum(m.units + regRows.reduce((t, r) => t + (r.released ? r.units : 0), 0))}</td>
-                        <td className="right mono b">{fmtNum(rel.totalUnits + regRows.reduce((t, r) => t + (r.released ? r.cumUnits : 0), 0))}</td>
+                        <td className="right mono b">{fmtNum(selfUnits + regRows.reduce((t, r) => t + (r.released ? r.cumUnits : 0), 0))}</td>
                         <td className="right mono b">{fmtMoney(rel.totalRevenue)}</td>
                         <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">美国榜</span></td>
                       </tr>
@@ -402,7 +413,7 @@ export function WorkPage() {
             );
           })()}
           <div className="grid g4" style={{ marginTop: 12, gap: 8 }}>
-            <Kpi k="累计总销量" v={fmtNum(rel.totalUnits)} s="实销 + 数字等销量单位" />
+            <Kpi k="累计总销量" v={fmtNum(selfUnits)} s="实销 + 数字等销量单位" />
             <Kpi k="本周销量" v={fmtNum(m.units)} s={`实体 ${fmtNum(m.physicalUnits)} · 数字 ${fmtNum(m.digitalUnits)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)}` : ''}`} />
             {isSingle ? <Kpi k="本周等效单位" v={fmtNum(m.equivalentUnits ?? (m.units + m.streamsWeighted))} s="销量 + 流媒体折算" /> : <Kpi k="本周消费量（榜单口径）" v={fmtNum(m.chartUnits ?? m.equivalentUnits ?? m.units)} s={`TEA ${fmtNum(m.tea ?? 0)} · SEA ${fmtNum(m.sea ?? 0)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)} 张不计入榜单` : ''}`} />}
             <Kpi k="认证进度" v={`${Math.round(cert.progress * 100)}%`} s={`当前 ${cert.label} · 认证单位 ${fmtNum(cert.units)}`} />
@@ -419,7 +430,7 @@ export function WorkPage() {
             <div className="card">
               <div className="card-title">🎧 收听情况（流媒体）</div>
               <div className="grid g2" style={{ gap: 8 }}>
-                <Kpi k="累计总播放" v={fmtStreams(rel.totalStreams)} s="官方音频 + 视频等全平台累计" />
+                <Kpi k="累计总播放" v={fmtStreams(selfStreams)} s="官方音频 + 视频等全平台累计" />
                 <Kpi k="本周播放" v={fmtStreams(m.streamsTotal)} s={`付费 ${fmtStreams(m.streamsPaid)} · 广告 ${fmtStreams(m.streamsAd)}`} />
                 <Kpi k="被动 / 视频本周" v={`${fmtStreams(m.streamsProgrammed)} / ${fmtStreams(m.streamsVideo)}`} s="程序化电台播放 / 视频平台播放" />
                 <Kpi k="等效流媒体单位" v={fmtNum(m.streamsWeighted)} s="按当前年代规则折算" />
@@ -554,7 +565,7 @@ export function WorkPage() {
 
       {/* 版本谱系 */}
       <div className="card">
-        <div className="card-title">🧬 版本谱系 <span className="more">Remaster 重制版与 Maxi Remix / 返工记录并入原版；豪华版 / 现场版 / 周年纪念版为独立特别版本条目</span></div>
+        <div className="card-title">🧬 版本谱系 <span className="more">Remaster 重制版与 Maxi Remix / 返工记录并入原版；豪华版 / 现场版 / 周年纪念版的销量 · 榜单 · 认证数据并入原版（仅保留版本自身每周明细与配置）</span></div>
         <div className="list-row">
           <span className="chip gold">原版</span>
           <div className="grow small"><b>{rel.title}</b> · {rel.releaseYear} 年发行 · {GENRE_MAP[rel.genre]?.name} · 成绩主条目{rel.versions && rel.versions.length > 0 ? `（含 ${rel.versions.length} 次返工并入）` : ''}</div>
@@ -568,11 +579,11 @@ export function WorkPage() {
         {children.map((c) => (
           <div key={c.id} className="list-row">
             <span className="chip blue">{c.editionType === 'deluxe' ? '豪华版' : c.editionType === 'live' ? '现场版' : c.editionType === 'anniversary' ? '周年纪念版' : '版本'}</span>
-            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 累计销量 {fmtNum(c.totalUnits)}<div className="tiny muted">独立特别版本条目：进入专辑榜并带动原版回温；豪华版还能在自身作品页把附加曲目衍生为混音单曲。</div></div>
+            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 本版本累计销量 {fmtNum((c.history ?? []).reduce((t, h) => t + (h.units ?? 0), 0))}（已并入原版）<div className="tiny muted">特别版本：销量 / 流媒体 / 榜单 / 认证全部计入原版并带动原版回温（不单独上榜）；豪华版还能在自身作品页把附加曲目衍生为混音单曲。</div></div>
             <button className="btn tiny" onClick={() => useStore.getState().openWork(c.id)}>打开 →</button>
           </div>
         ))}
-        <div className="tiny muted" style={{ marginTop: 6 }}>说明：冲榜 Maxi Remix（追加混音版本，不算返工）与返工（加 Feat./重拍 MV/全面返工）均已并入原版记录；Remaster 重制版同样并入原版并获永久长尾加成；豪华版 / 现场版 / 周年纪念版作为独立特别版本条目发行。</div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>说明：冲榜 Maxi Remix（追加混音版本，不算返工）与返工（加 Feat./重拍 MV/全面返工）均已并入原版记录；Remaster 重制版同样并入原版并获永久长尾加成；豪华版 / 现场版 / 周年纪念版保留独立版本页与专属运营，但其销量、流媒体、榜单点数与认证全部并入原版（原版是唯一榜单条目，年榜 / 历史记录 / 认证均按原版合并计算）。</div>
       </div>
       </>)}
       {weeklyOpen && <WeeklyDetailModal rel={rel} artistName={artist?.name ?? ''} onClose={() => setWeeklyOpen(false)} />}

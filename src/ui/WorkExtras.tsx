@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Release, Tour } from '../game/types';
-import { DVD_TIERS, DVD_EXTRAS, mvTierDef } from '../game/releaseextras';
+import { DVD_TIERS, DVD_EXTRAS, mvTierDef, officialMvBlockerForTrack } from '../game/releaseextras';
 import { MV_TIERS, MV_STYLES } from '../game/mvdata';
 import {
   releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction,
@@ -73,7 +73,14 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
 
   const mvList = [...(rel.mvList ?? [])].sort((a, b) => b.absWeek - a.absWeek);
   const officialMvs = mvList.filter((m) => !m.isLyric);
-  const mvdTracks = new Set(officialMvs.map((m) => m.trackId).filter(Boolean));
+  // r57：同一企划下先行单曲 / 已定档单曲已经拍过或预拍过官方 MV 的曲目也算「已拍」——同一首歌只拍一支 MV，不重复收费
+  const siblingRels = s.releases.filter((r) => r.projectId === rel.projectId && r.id !== rel.id && r.category !== 'dvd' && !r.editionType);
+  const mvdTracks = new Set<string>([
+    ...officialMvs.map((m) => m.trackId).filter(Boolean) as string[],
+    ...siblingRels.flatMap((r) => (r.mvList ?? []).filter((m) => !m.isLyric && m.trackId).map((m) => m.trackId as string)),
+    ...siblingRels.flatMap((r) => (r.plannedMvs ?? []).filter((pm) => pm.tier >= 1).map((pm) => pm.trackId)),
+  ]);
+  const trackHasOfficialMv = (t: { id: string; fromReleaseId?: string }) => mvdTracks.has(t.id) || !!officialMvBlockerForTrack(s, rel.projectId, t, rel.id);
   const albumTracks = proj?.tracks ?? [];
 
   return (
@@ -166,7 +173,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                         <select className="input small" style={{ padding: '3px 6px', width: 'auto', maxWidth: 280 }} value={trackPick} onChange={(e) => setTrackPick(e.target.value)}>
                           <option value="">选择一首还没拍 MV 的曲目…</option>
                           {albumTracks.map((t) => {
-                            const shot = mvdTracks.has(t.id);
+                            const shot = trackHasOfficialMv(t);
                             return <option key={t.id} value={t.id} disabled={shot}>{t.trackNo}. {t.title}（{GENRE_MAP[t.genre ?? proj?.genre ?? rel.genre]?.name ?? ''} · 质 {t.quality} / 钩 {t.hook}）{shot ? ' · 已拍' : ''}</option>;
                           })}
                         </select>
@@ -182,11 +189,12 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                       {(() => {
                         const tk = albumTracks.find((t) => t.id === trackPick);
                         const cost = Math.round(mvTierDef(albumMvTier).costBase * scale);
-                        const disabled = !tk || s.label.cash < cost;
+                        const alreadyShot = !!tk && trackHasOfficialMv(tk);
+                        const disabled = !tk || s.label.cash < cost || alreadyShot;
                         return (
                           <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 7 }}>
-                            <button className="btn small primary" disabled={disabled} title={!tk ? '先选择要拍 MV 的曲目' : s.label.cash < cost ? '现金不足' : ''} onClick={() => { if (tk && confirm(`为《${tk.title}》拍摄「${albumMvStyle}」MV（${mvTierDef(albumMvTier).name}，${fmtMoney(cost)}）？`)) act((d) => shootTrackMvAction(d, rel.id, tk.id, albumMvTier, albumMvStyle)); }}>🎬 {tk ? `为《${tk.title}》拍摄 ${mvTierDef(albumMvTier).name}（${fmtMoney(cost)}）` : `拍摄 MV（${fmtMoney(cost)}）`}</button>
-                            <span className="tiny muted">MV 上线当周即拉动热度与点击，并在随后数周带动流媒体与销量；每首歌一支官方 MV。{mvTierDef(albumMvTier).desc}</span>
+                            <button className="btn small primary" disabled={disabled} title={!tk ? '先选择要拍 MV 的曲目' : alreadyShot ? '这首歌已经有官方 MV（含先行单曲 / 已定档单曲的预拍），无需重复拍摄' : s.label.cash < cost ? '现金不足' : ''} onClick={() => { if (tk && !alreadyShot && confirm(`为《${tk.title}》拍摄「${albumMvStyle}」MV（${mvTierDef(albumMvTier).name}，${fmtMoney(cost)}）？`)) act((d) => shootTrackMvAction(d, rel.id, tk.id, albumMvTier, albumMvStyle)); }}>🎬 {tk ? `为《${tk.title}》拍摄 ${mvTierDef(albumMvTier).name}（${fmtMoney(cost)}）` : `拍摄 MV（${fmtMoney(cost)}）`}</button>
+                            <span className="tiny muted">MV 上线当周即拉动热度与点击，并在随后数周带动流媒体与销量；每首歌一支官方 MV（先行单曲 / 已定档单曲已经拍过或预拍过的曲目不会重复收费）。{mvTierDef(albumMvTier).desc}</span>
                           </div>
                         );
                       })()}

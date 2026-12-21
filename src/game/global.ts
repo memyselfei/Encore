@@ -308,10 +308,12 @@ function regionFanPools(artist: Artist, year: number): Record<string, number> {
 }
 
 // r55：同企划单曲索引（按 releases 数组引用 + 长度校验；单曲的 launched/heat 等变化在查询时实时读取，不缓存结果）
-const singlesByProjectCache = new WeakMap<Release[], { len: number; map: Map<string, Release[]> }>();
+const singlesByProjectCache = new WeakMap<Release[], { len: number; firstId?: string; lastId?: string; map: Map<string, Release[]> }>();
 function singlesByProject(releases: Release[]): Map<string, Release[]> {
   let c = singlesByProjectCache.get(releases);
-  if (!c || c.len !== releases.length) {
+  const firstId = releases.length ? releases[0]?.id : undefined;
+  const lastId = releases.length ? releases[releases.length - 1]?.id : undefined;
+  if (!c || c.len !== releases.length || c.firstId !== firstId || c.lastId !== lastId) {
     const map = new Map<string, Release[]>();
     for (let i = 0; i < releases.length; i++) {
       const r = releases[i];
@@ -319,7 +321,7 @@ function singlesByProject(releases: Release[]): Map<string, Release[]> {
       const arr = map.get(r.projectId);
       if (arr) arr.push(r); else map.set(r.projectId, [r]);
     }
-    c = { len: releases.length, map };
+    c = { len: releases.length, firstId, lastId, map };
     singlesByProjectCache.set(releases, c);
   }
   return c.map;

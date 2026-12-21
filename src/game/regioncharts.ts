@@ -337,7 +337,8 @@ function buildChartCtx(s: GameState, absWeek: number, year: number): ChartCtx {
     releaseOf.set(r.id, r);
     if (!r.launched || r.soldCatalog) continue;
     if (r.kind === 'single') { playerSingles.push(r); playerCombined.push(r); }
-    if (r.kind === 'album' && !isStandaloneDvd(r)) { playerAlbums.push(r); playerCombined.push(r); }
+    // r57：特别版本（豪华版 / 现场版 / 周年纪念版）不单独进地区专辑榜——其本周地区销量已并入原版 regionWeekly，由原版作为唯一候选
+    if (r.kind === 'album' && !isStandaloneDvd(r) && !r.editionType) { playerAlbums.push(r); playerCombined.push(r); }
     if (isDvdRelease(r)) playerDvds.push(r);
   }
   const localActive = new Map<string, LocalArtist[]>();

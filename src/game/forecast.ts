@@ -164,7 +164,12 @@ export function forecastCashFlow(s: GameState, weeks = 8): { rows: CashFlowRow[]
   let cash = s.label.cash;
   const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
   const rent = rentFor(s);
-  const projWeekly = s.projects.filter((p) => p.status === 'recording' && !p.paused).map((p) => ({ cost: projectWeeklyBill(p), artistId: p.artistId }));
+  // r57：同一艺人排队中的企划不产生周成本——现金预测只计入每位艺人队首（正在录制）的企划
+  const queueHeadSeen = new Set<string>();
+  const projWeekly = s.projects.filter((p) => {
+    if (p.status !== 'recording' || p.paused || queueHeadSeen.has(p.artistId)) return false;
+    queueHeadSeen.add(p.artistId); return true;
+  }).map((p) => ({ cost: projectWeeklyBill(p), artistId: p.artistId }));
   // 当前在宣作品的投放成本（按自动建议或当前实际档位估算）
   const activeReleases = s.releases.filter((r) => r.launched && !r.soldCatalog && s.date.absWeek - r.releaseAbsWeek <= 26 && (r.heat >= 10 || r.campaign.levels && Object.values(r.campaign.levels).some((v) => (v ?? 0) > 0)));
   const promoPlans = activeReleases.map((r) => {

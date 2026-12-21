@@ -11,7 +11,7 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectWeeklyCost, projectWeeks, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
@@ -19,6 +19,7 @@ import {
 } from './releases';
 import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
 import { applyStunt, type StuntResult } from './stunts';
+import { takeLoan, repayLoan } from './loans';
 import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_MODES, tourSponsorById, VOCAL_MODE_LIST } from './tours';
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { createJapanPlan, cancelJapanPlan, type JapanPlanInput } from './japanplan';
@@ -239,8 +240,9 @@ export function buyoutArtistAction(d: GameState, artistId: string): ActionResult
   // 触发赎买（复用事件效果中的离队逻辑）
   import('./events').then(() => { /* noop for bundlers */ });
   leaveArtistInternal(d, artistId);
-  news(d, `💰 ${artistName} 支付 $${price.toLocaleString()} 赎买合约离队`, 'drama', `双方达成买断协议：${artistName} 支付 $${price.toLocaleString()} 买断剩余合约，即日起离开 ${d.label.name}。${artist.contract.type === 'full360' || artist.contract.type === 'recording' ? '母带仍归公司所有——如果 TA 是创作型歌手，未来可能重录旧作。' : '母带归艺人所有。'}`, 'player', '💰');
-  return ok(`已收取 $${price.toLocaleString()} 赎买金，${artistName} 离队。`);
+  const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording';
+  news(d, `💰 ${artistName} 支付 $${price.toLocaleString()} 赎买合约离队`, 'drama', `双方达成买断协议：${artistName} 支付 $${price.toLocaleString()} 买断剩余合约，即日起离开 ${d.label.name}。${ownsMasters ? '其已发行作品的母带与录音版权仍归公司所有——旧作继续为公司产生收入，公司也可继续制作精选集 / 再版 / Remix / 影像作品或出售曲库；如果 TA 是创作型歌手，未来可能重录旧作。' : '按合约（经纪约 / 发行授权约）母带与录音版权归艺人所有。'}`, 'player', '💰');
+  return ok(`已收取 $${price.toLocaleString()} 赎买金，${artistName} 离队${ownsMasters ? '；已发行作品的母带与录音版权仍归公司' : ''}。`);
 }
 
 /** 与 events.applyEffects 中的 artistLeave 相同的离队流程（避免循环依赖而内联） */
@@ -318,10 +320,11 @@ export function negotiateContractWaiverAction(d: GameState, artistId: string): A
   const price = albumWaiverPrice(d, artist);
   const name = artist.name;
   const left = info.left;
+  const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording';
   d.label.cash += price; d.label.totalRevenue += price;
   leaveArtistInternal(d, artistId);
-  news(d, `🤝 与 ${name} 谈判豁免剩余 ${left} 张专辑义务并解约`, 'money', `双方达成谈判解约：对方/新东家支付 $${price.toLocaleString()} 补偿剩余 ${left} 张录音室专辑及未履行合约义务，${name} 即日起离开 ${d.label.name}。`, 'player', '🤝');
-  return ok(`谈判解约完成：收取 $${price.toLocaleString()} 补偿，${name} 离队。`);
+  news(d, `🤝 与 ${name} 谈判豁免剩余 ${left} 张专辑义务并解约`, 'money', `双方达成谈判解约：对方/新东家支付 $${price.toLocaleString()} 补偿剩余 ${left} 张录音室专辑及未履行合约义务，${name} 即日起离开 ${d.label.name}。${ownsMasters ? '其已发行作品的母带与录音版权仍归公司所有，旧作会继续为公司产生收入。' : '按合约母带与录音版权归艺人所有。'}`, 'player', '🤝');
+  return ok(`谈判解约完成：收取 $${price.toLocaleString()} 补偿，${name} 离队${ownsMasters ? '（已发行作品母带与版权仍归公司）' : ''}。`);
 }
 
 /* ------------------------------- 制作与发行 ------------------------------- */
@@ -344,6 +347,12 @@ export function createProjectAction(d: GameState, params: CreateProjectParams & 
   }
   const kindLabel = p.variant === 'remix' ? '混音专辑' : p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑';
   const themeNote = p.variant === 'remix' ? `合作 DJ ${(p.djIds ?? []).length} 位` : `「${p.theme}」主题`;
+  const qi = projectQueueInfo(d, p.id);
+  if (!qi.active) {
+    // r57：同一艺人可同时排多个企划，按顺序逐个录制——新企划排在队尾，前一个完成后自动开录
+    news(d, `⏳ ${artist.name} 新企划《${p.title}》排入录制队列`, 'info', `${kindLabel}企划《${p.title}》已排入 ${artist.name} 的录制队列（第 ${qi.position}/${qi.total} 位）：等《${qi.prevTitle ?? qi.activeTitle ?? '前一个企划'}》录完后自动开始，排队期间不产生周成本、不消耗体力。${creditNote}`, 'player', '⏳');
+    return { ok: true, message: `《${p.title}》已排入录制队列（第 ${qi.position} 位）：等前面 ${qi.aheadCount} 个企划录完后自动开始。${creditNote}`, projectId: p.id };
+  }
   news(d, `🎵 ${artist.name} 启动新企划《${p.title}》`, 'info', `${kindLabel}企划《${p.title}》开始录制：${GENRE_MAP[p.genre].name} · ${themeNote}，${p.openEnded ? `开放式录制（不预设曲目数，开工已录 ${p.tracks.length} 首，录到满意随时可完成；每周基础成本约 $${p.weeklyCost.toLocaleString()}，曲目越多越高）` : `预计 ${p.weeksTotal} 周完成，每周成本约 $${p.weeklyCost.toLocaleString()}`}${p.producerIds && p.producerIds.length > 1 ? `，合作制作人 ${p.producerIds.length} 位` : ''}${p.makeRemix ? '，并同时录制 Remix 版' : ''}。。${creditNote}`, 'player', '🎵');
   return { ok: true, message: `《${p.title}》企划已启动！${creditNote}`, projectId: p.id };
 }
@@ -351,6 +360,8 @@ export function createProjectAction(d: GameState, params: CreateProjectParams & 
 export function abandonProjectAction(d: GameState, projectId: string): ActionResult {
   const p = findProjectById(d, projectId);
   if (!p || p.status !== 'recording') return fail('只能放弃正在录制的企划');
+  const qi = projectQueueInfo(d, projectId);
+  if (!qi.active) return fail(`《${qi.activeTitle ?? '前一个企划'}》还在录制中：同一艺人的企划按顺序录制，等轮到《${p.title}》时才能操作。`);
   p.status = 'abandoned';
   p.notes.push({ absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, text: '企划被老板叫停，所有前期投入打了水漂。' });
   return ok('企划已放弃。');
@@ -360,6 +371,8 @@ export function abandonProjectAction(d: GameState, projectId: string): ActionRes
 export function finishProjectAction(d: GameState, projectId: string): ActionResult {
   const p = findProjectById(d, projectId);
   if (!p || p.status !== 'recording') return fail('只有正在录制的企划可以完成录制');
+  const qi = projectQueueInfo(d, projectId);
+  if (!qi.active) return fail(`《${qi.activeTitle ?? '前一个企划'}》还在录制中：同一艺人的企划按顺序录制，轮到《${p.title}》时才能完成录制。`);
   const artist = findArtistById(d, p.artistId);
   if (!artist) return fail('找不到艺人');
   const rng = stateRng(d);
@@ -625,8 +638,25 @@ export function releaseCompilationAction(d: GameState, params: { kind: 'greatest
 export function applySpecialAction(d: GameState, releaseId: string, spId: SpecialId): SpecialResult {
   return applySpecial(d, releaseId, spId);
 }
-export function applyStuntAction(d: GameState, releaseId: string, id: string): StuntResult {
-  return applyStunt(d, releaseId, id);
+export function applyStuntAction(d: GameState, releaseId: string, id: string, goal?: 'balanced' | 'sales' | 'awareness'): StuntResult {
+  return applyStunt(d, releaseId, id, goal ? { goal } : undefined);
+}
+
+/* ------------------------------- r57：银行贷款与授信 ------------------------------- */
+
+export function takeLoanAction(d: GameState, amount: number, termWeeks: number): ActionResult {
+  const res = takeLoan(d, amount, termWeeks);
+  if (!res.ok || !res.loan || !res.quote) return fail(res.error ?? '贷款失败');
+  const l = res.loan, q = res.quote;
+  news(d, '🏦 银行发放贷款', 'info', `公司以获得授信额度借入 $${l.principal.toLocaleString()}：年利率 ${(l.annualRate * 100).toFixed(1)}%，${l.totalWeeks} 周等额本息，每周还款约 $${l.weeklyPayment.toLocaleString()}（最后一期约 $${q.lastPayment.toLocaleString()}），预计总利息 $${q.totalInterest.toLocaleString()}。`, 'player', '🏦');
+  return ok(`贷款 $${l.principal.toLocaleString()} 已到账：年利率 ${(l.annualRate * 100).toFixed(1)}%，每周还 $${l.weeklyPayment.toLocaleString()}（共 ${l.totalWeeks} 周，预计总利息 $${q.totalInterest.toLocaleString()}）。`);
+}
+
+export function repayLoanAction(d: GameState): ActionResult {
+  const res = repayLoan(d);
+  if (!res.ok) return fail(res.error ?? '提前还清失败');
+  news(d, '🏦 提前还清银行贷款', 'good', `公司提前还清银行贷款剩余本金 $${(res.paid ?? 0).toLocaleString()}（免违约金），后续约省下利息 $${(res.interestSaved ?? 0).toLocaleString()}。`, 'player', '🏦');
+  return ok(`已提前还清贷款：支付剩余本金 $${(res.paid ?? 0).toLocaleString()}，省下后续利息约 $${(res.interestSaved ?? 0).toLocaleString()}。`);
 }
 export function putSingleOnSaleAction(d: GameState, releaseId: string, mode: 'full' | 'limited'): SpecialResult {
   return putSingleOnSale(d, releaseId, mode);
@@ -1069,8 +1099,10 @@ export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix
   if (!rel || rel.kind !== 'single') return fail('只有单曲可以做 Maxi Remix / 返工');
   if (!rel.launched) return fail('作品尚未发行，无法做 Maxi Remix / 返工');
   if (rel.soldCatalog) return fail('曲库已出售，无法再做 Maxi Remix / 返工');
-  const artist = d.artists.find((a) => a.id === rel.artistId);
+  // r57：公司持有母带的离队艺人（全约 / 唱片约）仍可返工其旧作；母带归艺人的离队艺人不行
+  const artist = findArtistById(d, rel.artistId);
   if (!artist) return fail('找不到艺人');
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return fail('该艺人已离队且母带归艺人所有，公司无权再返工其作品');
   if (mode === 'remix' && d.date.year < 1978) return fail('Maxi Remix 冲榜盘（追加混音版本）从 1978 年前后才开始流行（当前年份尚早）');
   if (mode === 'feat' && d.date.year < 2000) return fail('找人 Feat. 重录是 2000 年代（00s）才流行起来的玩法（2000 年起可用）');
   if (mode === 'mv' && d.date.year < 1981) return fail('重拍 MV 要等音乐录影带时代（1981 年起）');

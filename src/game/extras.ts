@@ -284,6 +284,8 @@ export function catalogValue(s: GameState, artistId: string): number {
 export function canSellCatalog(s: GameState, artistId: string): { ok: boolean; reason?: string; value: number } {
   const artist = findArtistById(s, artistId);
   if (!artist) return { ok: false, reason: '找不到艺人', value: 0 };
+  // r57：离队艺人只有在母带 / 录音版权仍归公司（全约 / 唱片约）时，曲库才仍属公司资产、可挂牌出售
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return { ok: false, reason: '该艺人已离队且母带归艺人所有，公司无权出售其曲库', value: 0 };
   const rels = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.soldCatalog);
   if (rels.length < 2) return { ok: false, reason: '至少需要 2 张已发行作品才能挂牌出售曲库', value: 0 };
   const value = catalogValue(s, artistId);

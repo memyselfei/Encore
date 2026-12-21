@@ -44,6 +44,7 @@ import { processRenpatsu } from './renpatsu';
 import { processChartTools } from './charttools';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
+import { accrueLoanWeek } from './loans';
 import { compactStateWeekly } from './perf';
 import { recordFinanceWeekly } from './finreport';
 import { applyPersonaToArtist, personaName } from './artistplus';
@@ -70,7 +71,7 @@ function profMark(name: string, t0: number): void { if (t0) { const pr = (global
 export function emptyFinanceReport(year: number, week: number, absWeek: number, cashStart: number): FinanceReport {
   return {
     absWeek, year, week, revenueTotal: 0, salesRevenue: 0, streamingRevenue: 0, bookingRevenue: 0, radioAdRevenue: 0, sponsorRevenue: 0, costTotal: 0,
-    manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, otherCosts: 0, net: 0,
+    manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, loanPrincipal: 0, otherCosts: 0, net: 0,
     cashStart, cashEnd: cashStart, byRelease: [], notes: [],
     divisions: { management: { revenue: 0, costs: 0, profit: 0 }, label: { revenue: 0, costs: 0, profit: 0 }, corporate: { revenue: 0, costs: 0, profit: 0 } },
   };
@@ -1227,9 +1228,12 @@ export function advanceWeek(state: GameState): GameState {
     artist.history.weeks = (artist.history.weeks ?? 0) + 1;
   }
 
-  // 5) 录制项目推进
+  // 5) 录制项目推进（r57：同一艺人可同时排多个企划——按创建顺序逐个录制：队首正常推进并计入周成本/体力，其余「排队中」等待，不扣费不耗体力）
+  const queueActiveArtists = new Set<string>();
   for (const project of s.projects) {
     if (project.status !== 'recording') continue;
+    if (queueActiveArtists.has(project.artistId)) continue; // 该艺人已有队首企划在录，本企划排队中
+    queueActiveArtists.add(project.artistId);
     const artist = s.artists.find((a) => a.id === project.artistId);
     if (!artist) continue;
     if (artist.rehab || isTouringNow(s, artist)) {
@@ -1298,6 +1302,8 @@ export function advanceWeek(state: GameState): GameState {
     if (r.isHoliday && (week >= 42 || week <= 7)) return true;
     if ((r.viralBoost?.weeksLeft ?? 0) > 0 || (r.salesBoost?.weeksLeft ?? 0) > 0) return true;
     if ((r.dropBoostWeeks ?? 0) > 0 || (r.reissueGlow ?? false)) return true;
+    // r57：豪华版 / 现场版 / 周年纪念版等特别版本在售期间，原版保持活跃结算——特别版本的销量 / 榜单点数 / 认证会并入原版（原版必须每周先算完自身数据）
+    if (!r.editionType && r.kind === 'album' && s.releases.some((e) => e.originalReleaseId === r.id && e.launched && !e.soldCatalog && absWeek - e.releaseAbsWeek <= 130)) return true;
     // r42/r44：已付费预约拍台的当周 + 拍台结算后的 3 周跟进期保持活跃结算（老歌重新拍台会被重新激活；已售曲库不再占用活跃结算）
     if (!r.soldCatalog && ((r.usRadio?.plan && r.usRadio.plan.bookedWeekAbs >= absWeek) || (r.usRadio?.promotedUntilAbs ?? 0) >= absWeek)) return true;
     return false;
@@ -1305,7 +1311,8 @@ export function advanceWeek(state: GameState): GameState {
   // r45：先清理无法结算的孤儿拍台预约（预约后艺人离队/被解约）并退款，避免已付拍台费打水漂（r47：退款冲减当周宣传成本，随财报统一结算）
   refundOrphanRadioPlans(s, report);
   const dueReleases = s.releases.filter(isActiveRelease);
-  dueReleases.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'single' ? -1 : 1));
+  // 先单曲后专辑；同专辑内原版排在特别版本之前（r57：特别版本在 processReleaseWeek 末尾把本周数据并入原版，原版必须先完成自身结算）
+  dueReleases.sort((a, b) => (a.kind === b.kind ? ((a.editionType ? 1 : 0) - (b.editionType ? 1 : 0)) : a.kind === 'single' ? -1 : 1));
   const __tr = profStart();
   for (const rel of dueReleases) {
     if (!rel.launched && rel.releaseAbsWeek > absWeek) continue;
@@ -1392,6 +1399,24 @@ export function advanceWeek(state: GameState): GameState {
   }
   let cashBeforeFinance = report.cashStart + (report.revenueTotal - report.costTotal);
   if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -600001 * scale;
+  // r57：银行贷款周供（等额本息）——利息计入 interest、本金计入 loanPrincipal；均不受难度成本系数缩放，先于透支利息扣除
+  if (s.bankLoan && s.bankLoan.outstanding > 0) {
+    const due = accrueLoanWeek(s);
+    if (due) {
+      report.loanPrincipal = (report.loanPrincipal ?? 0) + due.principal;
+      report.interest += due.interest;
+      report.costTotal += due.payment;
+      report.divisions.corporate.costs += due.payment;
+      cashBeforeFinance -= due.payment;
+      if (due.closed) {
+        const closedLoan = s.bankLoan;
+        s.bankLoan = null;
+        news(s, '🏦 银行贷款已按期还清', 'good', `银行贷款已全部还清：本金 $${Math.round(closedLoan?.principal ?? 0).toLocaleString()}，累计支付利息 $${Math.round(closedLoan?.totalInterestPaid ?? 0).toLocaleString()}，合计 $${Math.round((closedLoan?.principal ?? 0) + (closedLoan?.totalInterestPaid ?? 0)).toLocaleString()}。`, 'player', '🏦');
+      } else if (due.payment > 0) {
+        report.notes.push(`银行贷款周供 $${due.payment.toLocaleString()}（其中利息 $${due.interest.toLocaleString()}、本金 $${due.principal.toLocaleString()}）；剩余本金 $${Math.round(s.bankLoan?.outstanding ?? 0).toLocaleString()}，还剩 ${s.bankLoan?.weeksLeft ?? 0} 周。`);
+      }
+    }
+  }
   if (cashBeforeFinance < 0) {
     const interest = Math.min(Math.round(-cashBeforeFinance * 0.015), Math.round(5000 * scale));
     report.interest += interest; report.costTotal += interest; report.divisions.corporate.costs += interest;
@@ -1406,7 +1431,7 @@ export function advanceWeek(state: GameState): GameState {
   report.byRelease.sort((a, b) => b.revenue - a.revenue);
   // 财务简报备注
   if (report.net < 0) report.notes.push(`本周净亏损 $${Math.abs(Math.round(report.net)).toLocaleString()}${report.promotion > report.revenueTotal * 0.5 ? '——宣传投放是最大支出项' : ''}。`);
-  if (s.label.cash < 0) report.notes.push(`现金为负，已产生透支利息 $${report.interest.toLocaleString()}。尽快回款或控制支出！`);
+  if (s.label.cash < 0) report.notes.push(`现金为负，本周利息支出 $${report.interest.toLocaleString()}（透支利息 / 贷款利息）。尽快回款或控制支出！`);
   s.finance.lastWeek = report;
   recordFinanceWeekly(s, report); // 详细财报：周历史细项 + 年度财务台账
   // 破产检查（沙盒模式不会破产）

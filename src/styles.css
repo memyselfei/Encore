@@ -329,6 +329,11 @@ table.plain tr:last-child td { border-bottom: none; }
 .opt-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .opt-btn { padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: 12px; }
 .opt-btn.sel { background: var(--dark); color: var(--cream); border-color: var(--dark); }
+/* r57：创立新公司弹窗的开局年份按钮改为等宽 11 列网格——桌面/横屏不再出现「2020」单独掉到第二行，窄屏按 6 列整齐换行 */
+.year-presets { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+.year-presets .opt-btn { padding: 4px 0; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+@media (max-width: 700px) { .year-presets { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (pointer: coarse) { .year-presets .opt-btn { padding: 6px 0; font-size: 12.5px; } }
 .check-list { display: flex; flex-direction: column; gap: 5px; }
 .check-item { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); cursor: pointer; font-size: 12.5px; }
 .check-item:hover { background: #fffaf0; }
@@ -935,7 +940,9 @@ html[data-theme="dark"] .content.content-art {
   background: var(--card); color: var(--ink); border-radius: 18px; outline: none;
   border: 1px solid rgba(246,236,216,.14);
   box-shadow: 0 0 0 1px rgba(10,6,5,.36), 0 28px 74px rgba(8,5,4,.52), 0 10px 24px rgba(8,5,4,.30);
-  animation: swWindowIn .22s cubic-bezier(.2,.8,.25,1) both;
+  /* r57：动画填充改用 backwards（结束后不保留 transform）——否则持续的 transform 会让窗口成为 position:fixed 后代的包含块，
+     导致窗口内的弹窗 / 浮层以窗口为基准定位并被 overflow:hidden 裁切（与 Modal Portal 双保险） */
+  animation: swWindowIn .22s cubic-bezier(.2,.8,.25,1) backwards;
 }
 
 /* —— 窗口标题栏（深色烫金 + 当前页面插画隐约作底） —— */
@@ -1020,7 +1027,7 @@ html[data-theme="dark"] .content.content-art {
 html[data-theme="dark"] .sw-body {
   background-image: linear-gradient(180deg, rgba(33,28,24,.91) 0px, rgba(33,28,24,.962) 240px, var(--card) 500px), var(--sw-art);
 }
-.sw-page { animation: swPageIn .18s ease both; max-width: 100%; }
+.sw-page { animation: swPageIn .18s ease backwards; max-width: 100%; }
 .sw-body .page-head { align-items: center; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
 .sw-body .page-head h2 { display: none; }
 .sw-body .page-head .sub { margin-bottom: 0; font-size: 12.5px; line-height: 1.55; }

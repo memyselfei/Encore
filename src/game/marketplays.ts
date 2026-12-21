@@ -7,7 +7,7 @@
 import type { Artist, GameState, GenreId, Release, RivalRelease } from './types';
 import { clamp, stateRng, type Rng } from './rng';
 import { dollarScale } from './eras';
-import { applySalesBoost, applyStreamBoost, createSingleRelease, news } from './releases';
+import { applySalesBoost, applyStreamBoost, createSingleRelease, news, findArtistById } from './releases';
 import { addFans } from './artists';
 import { hasPhysicalFormat, japanBaiqiOf } from './regioncharts';
 import { bumpRegionPop, regionTaste, REGIONS } from './global';
@@ -829,8 +829,10 @@ export function marketPlayStatus(s: GameState, rel: Release, def: MarketPlayDef)
   if (s.date.year < def.fromYear) return fail(`${def.fromYear} 年才出现该打法`);
   if (def.toYear && s.date.year > def.toYear) return fail(`${def.toYear} 年后该打法已式微`);
   if (rel.soldCatalog) return fail('曲库已出售，无法再投入宣传');
-  const artist = s.artists.find((a) => a.id === rel.artistId);
+  // r57：母带仍归公司的离队艺人（全约 / 唱片约）作品照常可投入市场打法；母带归艺人的离队艺人不行
+  const artist = findArtistById(s, rel.artistId);
   if (!artist) return fail('找不到旗下艺人（艺人已离开公司）');
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return fail('该艺人已离队且母带归艺人所有，无法再投入市场打法');
   if (priorUses >= maxUses) return fail(def.repeatable ? `本作品已追加 ${maxUses} 首单曲（达到上限）` : '本作品已经使用过该打法');
   if (cd > 0) return fail(`公司冷却中（还需 ${cd} 周）`);
   const extra = extraRequirement(s, rel, artist, def);
@@ -867,7 +869,7 @@ function matchupPlayerPos(rows: { releaseId?: string; rivalId?: string; pos: num
 function resolveMatchup(s: GameState, m: MarketMatchup, rel: Release): void {
   if (m.status === 'resolved') return;
   const rows = m.kind === 'single' ? s.charts.lastSingles : s.charts.lastAlbums;
-  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const artist = findArtistById(s, rel.artistId);
   const got = matchupPlayerPos(rows, rel.id, m.opponentRivalId);
   const playerPos = got.playerPos ?? 999;
   // 对手如果已经离榜（例如备货跨周），用其强度估算一个“对撞标尺”名次，避免直接白送
@@ -1457,7 +1459,7 @@ export function applyMarketPlay(d: GameState, releaseId: string, playId: string)
   const st = ensureMarketPlays(d);
   const status = marketPlayStatus(d, rel, def);
   if (!status.ok) return { ok: false, error: status.reason ?? '当前无法使用该打法' };
-  const artist = d.artists.find((a) => a.id === rel.artistId)!;
+  const artist = findArtistById(d, rel.artistId)!;
   // 成本（可重复打法按次数递增）
   const cost = status.cost;
   const prevCooldown = def.cooldownWeeks ? st.cooldowns[def.id] : undefined;

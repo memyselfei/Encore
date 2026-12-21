@@ -13,7 +13,7 @@ import {
 import {
   addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, albumPromoProject, producerMatch, artistVaultTracks, vaultReclaimCost, trackSingleRelease, isTrackSingled,
   projectWeeklyBill, TRACK_WEEKLY_COST_STEP, featCandidates, trackDisplayTitle, recordedSongsOf, COLLECTION_ALBUM_MAX_TRACKS, ALBUM_MIN_TRACKS,
-  collectReleasedSingleCost, collectedSingleAlbum, releasedSingleCollectBlocker, projectCancelInfo,
+  collectReleasedSingleCost, collectedSingleAlbum, releasedSingleCollectBlocker, projectCancelInfo, projectQueueInfo, recordingQueueOf, RECORDING_QUEUE_MAX,
 } from '../../game/projects';
 import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
 import { contractRecordingBlocker } from '../../game/contracts';
@@ -160,8 +160,11 @@ export function StudioPage() {
     const unsingled = p.type !== 'single' ? unsingledTracks(s, p) : [];
     const albumPromoReady = !!primaryRel && albumPromoProject(s, primaryRel)?.id === p.id;
     const cancelInfo = projectCancelInfo(s, p);
+    // r57：同一艺人可同时排多个企划——队首「录制中」，其余「⏳ 排队中 · 第 n/total 位」
+    const qInfo = p.status === 'recording' ? projectQueueInfo(s, p.id) : null;
+    const queued = !!qInfo && qInfo.total > 1 && !qInfo.active;
     const statusLabel = p.status === 'recording'
-      ? (p.openEnded ? `录制中 · ${p.progress >= 100 ? '可完成' : `基础周期剩 ${p.weeksLeft} 周`} · 已录 ${p.tracks.length} 首` : `录制中 · 剩 ${p.weeksLeft} 周`)
+      ? (queued ? `⏳ 排队中 · 第 ${qInfo!.position}/${qInfo!.total} 位` : (p.openEnded ? `录制中 · ${p.progress >= 100 ? '可完成' : `基础周期剩 ${p.weeksLeft} 周`} · 已录 ${p.tracks.length} 首` : `录制中 · 剩 ${p.weeksLeft} 周`))
       : done ? '已发行' : p.status === 'finished' ? (collectionEmpty ? '待收歌 · 未发行' : '已完成 · 待发行') : '已取消';
     return (
       <div className={p.status === 'recording' ? 'card' : 'card'} style={{ marginBottom: 12 }}>
@@ -175,7 +178,7 @@ export function StudioPage() {
               {(!p.collection || p.tracks.length > 0) && projectGenres(p).length > 1 && <span className="chip purple">多曲风 ×{projectGenres(p).length}</span>}
               {p.variant !== 'remix' && !p.collection && p.theme && <span className="chip">{p.theme}主题{THEME_MAP[p.theme]?.holiday ? ' 🎄' : ''}</span>}
               {p.variant === 'remix' && <span className="chip">🎛️ 合作 DJ {p.djIds?.length ?? 0} 位 · 不设主题</span>}
-              <span className={`chip ${p.status === 'recording' ? 'blue' : done ? 'gold' : p.status === 'finished' ? 'green' : ''}`}>{statusLabel}</span>
+              <span className={`chip ${p.status === 'recording' ? (queued ? 'gold' : 'blue') : done ? 'gold' : p.status === 'finished' ? 'green' : ''}`}>{statusLabel}</span>
               {p.mastered && <span className="chip gold">✨ 已精修母带</span>}
               {p.makeRemix && <span className="chip purple">🎛️ 含预录 Remix 版</span>}
               {p.producerIds && p.producerIds.length > 1 && <span className="chip blue">制作人 ×{p.producerIds.length}</span>}
@@ -189,7 +192,11 @@ export function StudioPage() {
                 <span className="small muted">制作人 {projectProducersLabel(s, p)}（{producer?.title ?? '—'}）· {STUDIO_TIERS[p.studioTier]?.name} · {APPROACH_MAP[p.approach]?.name}{p.ghostWriter ? ' · 🕶️ 枪手代写' : ''}</span>
               )}
             </div>
-            {p.status === 'recording' ? (
+            {p.status === 'recording' && queued && qInfo ? (
+              <div style={{ marginTop: 8 }}>
+                <div className="tiny" style={{ color: 'var(--warn-text)' }}>⏳ <b>排队中（第 {qInfo.position}/{qInfo.total} 位）</b>：等《{qInfo.prevTitle ?? qInfo.activeTitle}》录完后自动开始录制（同一艺人的企划按创建顺序逐个录制）。排队期间不产生周成本、不消耗体力；启动时已支付的前期制作费 {fmtMoney(p.totalCost)} 不退。</div>
+              </div>
+            ) : p.status === 'recording' ? (
               <div style={{ marginTop: 8 }}>
                 <div className="row between small"><span>录制进度 {Math.round(p.progress)}%{p.openEnded ? ` · 已录 ${p.tracks.length} 首（不预设曲目数）` : ''}</span><span className="muted">已投入 {fmtMoney(p.totalCost)} · 每周 {fmtMoney(projectWeeklyBill(p))}{p.openEnded && p.tracks.length > 1 ? `（含曲目递增 +${Math.round((projectWeeklyBill(p) / Math.max(1, p.weeklyCost) - 1) * 100)}%）` : ''}</span></div>
                 <div className="bar" style={{ marginTop: 4 }}><i style={{ width: `${Math.min(100, p.progress)}%` }} /></div>
@@ -226,7 +233,7 @@ export function StudioPage() {
             )}
             <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
               {p.tracks.length > 0 && <button className="btn tiny" onClick={() => setLogId(p.id)}>📖 制作日志与曲目</button>}
-              {p.type !== 'single' && !p.variant && !p.collection && (p.status === 'recording' || p.status === 'finished') && !p.releaseId && (
+              {p.type !== 'single' && !p.variant && !p.collection && (p.status === 'finished' || (p.status === 'recording' && !queued)) && !p.releaseId && (
                 <button className="btn tiny teal" onClick={() => setCollectId(p.id)} title="旧式专辑企划：新录一首或把已发行的独立单曲收进专辑（新流程请用「🎙️ 录一首新歌」+「📀 收进专辑」）">🎼 收歌/加录（{p.tracks.length} 首）</button>
               )}
               {p.collection && p.status === 'finished' && !p.releaseId && (
@@ -237,9 +244,9 @@ export function StudioPage() {
               )}
               {p.status === 'recording' && (
                 <>
-                  {p.openEnded && <button className="btn tiny primary" disabled={p.tracks.length === 0} title="当前已录曲目即为专辑曲目，不再自动生成更多歌；完成后可精修母带并筹备发行" onClick={() => { if (confirm(`完成《${p.title}》的录制？\n当前已录 ${p.tracks.length} 首曲目将作为最终曲目。完成后仍可在发行前继续收歌/加录。`)) reportResult(perform((d) => finishProjectAction(d, p.id))); }}>✅ 完成录制（当前 {p.tracks.length} 首）</button>}
+                  {p.openEnded && !queued && <button className="btn tiny primary" disabled={p.tracks.length === 0} title="当前已录曲目即为专辑曲目，不再自动生成更多歌；完成后可精修母带并筹备发行" onClick={() => { if (confirm(`完成《${p.title}》的录制？\n当前已录 ${p.tracks.length} 首曲目将作为最终曲目。完成后仍可在发行前继续收歌/加录。`)) reportResult(perform((d) => finishProjectAction(d, p.id))); }}>✅ 完成录制（当前 {p.tracks.length} 首）</button>}
                   {p.tracks.length === 0 && <button className="btn tiny" onClick={() => setLogId(p.id)}>查看日志</button>}
-                  <button className="btn tiny ghost" title="取消录制中的企划（已投入费用不退回；企划会标为已取消并保留日志）" onClick={() => doCancelProject(p)}>🗑️ 取消企划</button>
+                  <button className="btn tiny ghost" title={queued ? '取消排队中的企划（已投入费用不退回；后面的企划会自动补位）' : '取消录制中的企划（已投入费用不退回；企划会标为已取消并保留日志，排队中的下一个企划会自动接上）'} onClick={() => doCancelProject(p)}>🗑️ 取消企划</button>
                 </>
               )}
               {p.status === 'finished' && !done && (
@@ -309,9 +316,18 @@ export function StudioPage() {
       <div className="grid" style={{ gridTemplateColumns: '1fr 320px', gap: 14 }}>
         <div className="col">
           <Tabs value={filter} onChange={(v) => setFilter(v as any)} tabs={[
-            { id: 'active', label: `🎚️ 录制中 (${recording.length})` }, { id: 'finished', label: `✅ 待发行 (${finished.length + scheduledReleases.length})` },
+            { id: 'active', label: `🎚️ 录制 / 排队 (${recording.length})` }, { id: 'finished', label: `✅ 待发行 (${finished.length + scheduledReleases.length})` },
             { id: 'released', label: `📀 已发行 (${released.length})` }, { id: 'all', label: `全部 (${s.projects.length})` },
           ]} />
+          {filter === 'active' && recording.length > 0 && (() => {
+            const queues = Array.from(new Set(recording.map((p) => p.artistId))).map((aid) => ({ aid, q: recordingQueueOf(s, aid) })).filter((x) => x.q.length > 0);
+            const waiting = queues.reduce((t, x) => t + Math.max(0, x.q.length - 1), 0);
+            return (
+              <div className="tiny muted" style={{ marginBottom: 8 }}>
+                🎙️ 正在录制 <b>{queues.length}</b> 位艺人（队首共 {queues.length} 个企划）· ⏳ 排队中 <b>{waiting}</b> 个企划 —— 同一艺人可同时排多个企划（最多 {RECORDING_QUEUE_MAX} 个），按创建顺序逐个录制：前一个完成或取消后，下一个自动开录。
+              </div>
+            );
+          })()}
           {filter === 'finished' ? (
             <>
               <div className="section-label" style={{ marginTop: 0 }}>📅 已定档待上线企划（{scheduledReleases.length} 个）<span className="tiny muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 所有作品（单曲 / 专辑 / 精选集 / 特别版本 / 影像作品 / 现场 DVD…）都在发行前定好定价与版本方案，上线后锁定</span></div>
@@ -427,6 +443,8 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
   const canEditMeta = project.status !== 'abandoned';
   const canFeatEdit = !project.releaseId && project.status !== 'released';
   const cancelInfo = projectCancelInfo(s, project);
+  const qInfo = project.status === 'recording' ? projectQueueInfo(s, project.id) : null;
+  const queued = !!qInfo && qInfo.total > 1 && !qInfo.active;
   const featTrack = featTrackId ? project.tracks.find((t) => t.id === featTrackId) ?? null : null;
   const subParts = project.collection
     ? [artist?.name ?? '', `${projTypeLabel(project)}合集（每首歌单独录制后收入）`, `已收 ${project.tracks.length}/${COLLECTION_ALBUM_MAX_TRACKS} 首`]
@@ -435,7 +453,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
     <>
     <Modal title={`📖 《${project.title}》制作日志与曲目`} sub={subParts.filter(Boolean).join(' · ')} icon="📖" size="xwide" onClose={onClose}
       footer={<>
-        {project.status === 'recording' && project.openEnded && <button className="btn primary" disabled={project.tracks.length === 0} onClick={() => { if (confirm(`完成《${project.title}》的录制？当前已录 ${project.tracks.length} 首曲目将作为最终曲目；完成后仍可在发行前继续收歌/加录。`)) { reportResult(perform((d) => finishProjectAction(d, project.id))); onClose(); } }}>✅ 完成录制（当前 {project.tracks.length} 首）</button>}
+        {project.status === 'recording' && project.openEnded && !queued && <button className="btn primary" disabled={project.tracks.length === 0} onClick={() => { if (confirm(`完成《${project.title}》的录制？当前已录 ${project.tracks.length} 首曲目将作为最终曲目；完成后仍可在发行前继续收歌/加录。`)) { reportResult(perform((d) => finishProjectAction(d, project.id))); onClose(); } }}>✅ 完成录制（当前 {project.tracks.length} 首）</button>}
         <div className="grow" />
         {albumLaunched && (unsingled.length > 0
           ? <button className="btn" title={`从已发行的专辑《${project.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: unsingled[0].id }); }}>🎵 选曲打后续单曲（剩 {unsingled.length} 首）</button>
@@ -456,14 +474,15 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
           </div>
           <div className="notice" style={{ marginTop: 10 }}>
             <div className="kv">
-              <span className="k">企划状态</span><span className="v">{project.status === 'recording' ? (project.openEnded ? `录制中 · 已录 ${project.tracks.length} 首（不预设曲目数）` : '录制中') : project.status === 'finished' ? '已完成' : project.status === 'released' ? '已发行' : '已取消'}</span>
+              <span className="k">企划状态</span><span className="v">{project.status === 'recording' ? (queued ? `⏳ 排队中 · 第 ${qInfo!.position}/${qInfo!.total} 位（等《${qInfo!.prevTitle ?? qInfo!.activeTitle}》录完后自动开始）` : (project.openEnded ? `录制中 · 已录 ${project.tracks.length} 首（不预设曲目数）` : '录制中')) : project.status === 'finished' ? '已完成' : project.status === 'released' ? '已发行' : '已取消'}</span>
               <span className="k">开工 / 完成</span><span className="v">{project.createdYear} 年 · 基础工期 {project.weeksTotal} 周{project.openEnded ? '（开放录制）' : ''}</span>
               <span className="k">录音棚 / 方式</span><span className="v">{STUDIO_TIERS[project.studioTier]?.name} · {APPROACH_MAP[project.approach]?.name}</span>
               <span className="k">脏标尺度</span><span className="v">{project.explicitPlan === 'explicit' ? '脏标 Explicit' : project.explicitPlan === 'both' ? '双版本' : '洁净版'}</span>
               <span className="k">枪手 / 母带精修</span><span className="v">{project.ghostWriter ? '是' : '否'} / {project.mastered ? '已精修' : '未精修'}</span>
               <span className="k">整体性</span><span className="v">{project.cohesion ?? '—'}</span>
               <span className="k">总投入</span><span className="v">{fmtMoney(project.totalCost)}</span>
-              {project.status === 'recording' && <><span className="k">当前每周成本</span><span className="v">{fmtMoney(projectWeeklyBill(project))}</span></>}
+              {project.status === 'recording' && !queued && <><span className="k">当前每周成本</span><span className="v">{fmtMoney(projectWeeklyBill(project))}</span></>}
+              {project.status === 'recording' && queued && <><span className="k">排队期间成本</span><span className="v">$0 / 周（轮到后 {fmtMoney(projectWeeklyBill(project))} / 周）</span></>}
             </div>
           </div>
         </div>

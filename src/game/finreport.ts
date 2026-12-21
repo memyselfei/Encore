@@ -16,7 +16,7 @@ export function weekLineFromReport(rep: FinanceReport): FinanceWeekLine {
   return {
     sales, streaming, bookingFee, merch, tour, sponsor, radioAd, catalog, otherRev,
     manufacturing: Math.round(rep.manufacturing), royalties: Math.round(rep.royalties), promotion: Math.round(rep.promotion), production: Math.round(rep.production),
-    salaries: Math.round(rep.salaries), rent: Math.round(rep.rent), interest: Math.round(rep.interest), otherCosts: Math.round(rep.otherCosts),
+    salaries: Math.round(rep.salaries), rent: Math.round(rep.rent), interest: Math.round(rep.interest), otherCosts: Math.round(rep.otherCosts + (rep.loanPrincipal ?? 0)),
     mgmtRev: Math.round(rep.divisions.management.revenue), mgmtCost: Math.round(rep.divisions.management.costs),
     labelRev: Math.round(rep.divisions.label.revenue), labelCost: Math.round(rep.divisions.label.costs),
     corpRev: Math.round(rep.divisions.corporate.revenue), corpCost: Math.round(rep.divisions.corporate.costs),
@@ -91,8 +91,8 @@ export function lineTotals(line: FinanceWeekLine): { revItems: { key: string; na
     { key: 'promotion', name: '宣传投放 / 营销', value: line.promotion, icon: '📣' },
     { key: 'salaries', name: '员工薪资', value: line.salaries, icon: '🧑‍💼' },
     { key: 'rent', name: '办公室租金', value: line.rent, icon: '🏢' },
-    { key: 'interest', name: '透支利息', value: line.interest, icon: '🏦' },
-    { key: 'otherCosts', name: '其他费用（巡演/海外/并购等）', value: line.otherCosts, icon: '📦' },
+    { key: 'interest', name: '透支 / 贷款利息', value: line.interest, icon: '🏦' },
+    { key: 'otherCosts', name: '其他费用（巡演/海外/并购/贷款本金等）', value: line.otherCosts, icon: '📦' },
   ];
   return { revItems, costItems, revSum: revItems.reduce((t, x) => t + x.value, 0), costSum: costItems.reduce((t, x) => t + x.value, 0) };
 }

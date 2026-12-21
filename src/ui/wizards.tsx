@@ -5,7 +5,7 @@ import type { Project, ProjectApproach, ProjectType, GenreId, SalesPlan, Special
 import { THEMES, STUDIO_TIERS, APPROACHES, APPROACH_MAP } from '../game/content';
 import { GENRES, GENRE_MAP, genreFit, trendingGenres, availableGenres, genreAvailable } from '../game/genres';
 import { createProjectAction, updateEraPlanAction } from '../game/actions';
-import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, isTrackSingled, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost } from '../game/projects';
+import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, isTrackSingled, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost, recordingQueueOf, RECORDING_QUEUE_MAX } from '../game/projects';
 import { contractRecordingBlocker } from '../game/contracts';
 import { DJ_COLLABS, djFee } from '../game/djs';
 import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName } from '../game/eras';
@@ -137,7 +137,10 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   }
   const recBlock = artist ? contractRecordingBlocker(artist, s.date.absWeek) : null;
   const remixBlocked = type === 'remix' && (remixPool.length < 1 || remixKeys.length < 1 || djIds.length < 1);
-  const canSubmit = !!artist && !recBlock && s.label.cash >= upfront + buyoutFee && !creditErr && !s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && !!producer && !remixBlocked;
+  // r57：同一艺人可同时排多个企划（按顺序逐个录制）：已有企划在录时，新企划自动排到队尾
+  const queueAhead = artist ? recordingQueueOf(s, artist.id) : [];
+  const queueFull = queueAhead.length >= RECORDING_QUEUE_MAX;
+  const canSubmit = !!artist && !recBlock && !queueFull && s.label.cash >= upfront + buyoutFee && !creditErr && !!producer && !remixBlocked;
   if (initialVariant === 'live') {
     return (
       <Modal title="🎤 现场专辑要在巡演/演唱会里录制" sub="不能凭空在录音棚里录现场专辑" icon="🎤" size="wide" onClose={onClose}
@@ -160,7 +163,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
           </div>
           {step === 1 && <button className="btn primary" onClick={() => setStep(2)}>下一步：制作配置 →</button>}
           {step === 2 && <button className="btn primary" onClick={() => setStep(3)}>下一步：词曲与署名分账 →</button>}
-          {step === 3 && <button className="btn primary big" disabled={!canSubmit} onClick={submit}>{type === 'single' ? '🎙️ 开始录制这首歌' : '🎵 启动企划'}（前期约 {fmtMoney(netUpfront)}）</button>}
+          {step === 3 && <button className="btn primary big" disabled={!canSubmit} onClick={submit}>{queueAhead.length > 0 ? `⏳ 排入队列（第 ${queueAhead.length + 1} 位）` : (type === 'single' ? '🎙️ 开始录制这首歌' : '🎵 启动企划')}（前期约 {fmtMoney(netUpfront)}）</button>}
         </>
       }>
       <div className="wizard-steps">
@@ -172,6 +175,9 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
       {step === 1 && (
         <div className="col">
           {recBlock && <div className="notice warn small">⛔ {recBlock}</div>}
+          {!queueFull && queueAhead.length > 0 && (
+            <div className="notice blue small">⏳ <b>{artist?.name}</b> 已有 {queueAhead.length} 个企划在录制 / 排队（{queueAhead.map((p) => `《${p.title}》`).join('、')}）。同一艺人的企划按创建顺序逐个录制：新企划会排在第 {queueAhead.length + 1} 位，等前一个录完后自动开始——排队期间不产生周成本、不消耗体力（前期制作费照常在启动时支付）。</div>
+          )}
           <div>
             <div className="section-label" style={{ marginTop: 0 }}>选择艺人</div>
             {pickArtistMode || !artist ? (
@@ -376,7 +382,12 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
                 {imprintMatch(s, artist) ? <div className="tiny good">✓ 厂牌定位契合：作品质量 +4</div> : <div className="tiny muted">厂牌定位与流派不匹配（无加成）</div>}
                 {type !== 'remix' && ((artist.prefs?.themes ?? []).includes(themeName) ? <div className="tiny good">✓ 这是 TA 喜欢的主题：质量 +3、快乐上升</div> : <div className="tiny muted">非 TA 偏好的主题</div>)}
                 {recBlock && <div className="tiny bad">✗ {recBlock}</div>}
-                {s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused) && <div className="tiny bad">✗ 该艺人已有正在录制的企划</div>}
+                {queueFull && <div className="tiny bad">✗ 该艺人的录制队列已满（最多 {RECORDING_QUEUE_MAX} 个企划），请等前面的企划完成或取消后再排。</div>}
+                {!queueFull && queueAhead.length > 0 && (
+                  <div className="tiny" style={{ color: 'var(--warn-text)' }}>
+                    ⏳ 该艺人已有 {queueAhead.length} 个企划在录制 / 排队：新企划将排在第 {queueAhead.length + 1} 位，等《{queueAhead[queueAhead.length - 1].title}》录完后自动开始录制（排队期间不产生周成本、不消耗体力）。
+                  </div>
+                )}
                 {s.label.cash < upfront && <div className="tiny bad">✗ 现金不足支付前期费用</div>}
                 {artist.energy < 40 && <div className="tiny" style={{ color: 'var(--warn-text)' }}>⚠️ 艺人当前体力偏低（{Math.round(artist.energy)}），录制期间会消耗体力，注意安排休整。</div>}
                 {ghost && <div className="tiny" style={{ color: 'var(--danger-text)' }}>⚠️ 枪手代写会降低艺人快乐与忠诚，并累积包装依赖度（当前 {Math.round(artist.manufactured ?? 0)}）。</div>}

@@ -25,6 +25,14 @@ export interface StuntDef {
 
 export const STUNT_TIER_LABEL: Record<StuntTier, string> = { large: '大事件 · 顶级舞台', medium: '中型活动 · 全国曝光', small: '小型活动 · 地面推广' };
 
+/* r57：现场类营销活动的「目标」选择（参考 CD Market 社区反馈：新人的活动该涨知名度，已有名气的该冲销量）
+ *  balanced = 原版效果（默认，保持旧行为与旧测试不变）；sales = 冲销量；awareness = 涨知名度。 */
+export type StuntGoal = 'balanced' | 'sales' | 'awareness';
+export const STUNT_GOAL_LABEL: Record<StuntGoal, string> = { balanced: '均衡', sales: '冲销量', awareness: '涨知名度' };
+const GOAL_STUNTS = new Set(['morning_show', 'late_night', 'variety_hit', 'festival_headline', 'mall_signing', 'radio_roadshow', 'college_tour']);
+/** 该营销活动是否支持选择「冲销量 / 涨知名度」目标（仅现场类中/小档活动；格莱美公关、VMA、超级碗为固定效果） */
+export function stuntSupportsGoal(id: string): boolean { return GOAL_STUNTS.has(id); }
+
 export const STUNTS: StuntDef[] = [
   // ---------------- 大档 ----------------
   {
@@ -111,7 +119,7 @@ export interface StuntResult {
 }
 
 /** 执行营销活动：扣费、结算效果、判定直播翻车风险、写新闻 */
-export function applyStunt(s: GameState, releaseId: string, id: string, opts: { silent?: boolean } = {}): StuntResult {
+export function applyStunt(s: GameState, releaseId: string, id: string, opts: { silent?: boolean; goal?: StuntGoal } = {}): StuntResult {
   const rel = findReleaseById(s, releaseId);
   if (!rel) return { ok: false, error: '找不到该作品' };
   const st = stuntStatus(s, rel, id);
@@ -119,6 +127,19 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
   const def = STUNT_MAP[id];
   const artist = findArtistById(s, rel.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
+  // r57：活动目标修正（不改变随机数调用顺序；balanced 时全部乘数为 1，与旧版逐项一致）
+  const goal: StuntGoal = opts.goal && GOAL_STUNTS.has(id) ? opts.goal : 'balanced';
+  const gHeat = (v: number) => goal === 'awareness' ? v * 1.3 : goal === 'sales' ? v * 0.85 : v;
+  const gRep = (v: number) => goal === 'awareness' ? v * 1.5 : goal === 'sales' ? v * 0.5 : v;
+  const gBuzz = (v: number) => goal === 'awareness' ? v * 1.6 : goal === 'sales' ? v * 0.5 : v;
+  const gSales = (mult: number) => 1 + (mult - 1) * (goal === 'sales' ? 1.6 : goal === 'awareness' ? 0.35 : 1);
+  const gRadio = (v: number) => goal === 'sales' ? v * 1.15 : goal === 'awareness' ? v * 0.8 : v;
+  const gFans = (totalMult: number, diehardExtra: number, convert: number): [number, number, number] => (
+    goal === 'sales' ? [1 + (totalMult - 1) * 0.45, diehardExtra * 0.45, convert * 0.6]
+      : goal === 'awareness' ? [1 + (totalMult - 1) * 1.8, diehardExtra * 1.5, convert * 1.3]
+        : [totalMult, diehardExtra, convert]
+  );
+  const goalNote = goal === 'sales' ? '（冲销量向：本周销量与电台加成更高，涨粉与口碑收益减半）' : goal === 'awareness' ? '（涨知名度向：涨粉、口碑与话题更高，销量加成减弱）' : '';
   // 本地轻量随机（由存档种子与周数、seq 派生）
   let seed = ((s.rngState ^ Math.imul(s.date.absWeek + 17, 2654435761) ^ Math.imul(s.seq + 7, 40503)) >>> 0) || 1;
   s.seq += 1;
@@ -193,10 +214,10 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
       break;
     }
     case 'morning_show': {
-      rel.heat = clamp(rel.heat + 10, 0, 100);
-      rel.radioMomentum = clamp(rel.radioMomentum + 0.12, 0, 1.25);
-      applySalesBoost(rel, { weeks: 1, mult: 1.15, label: '晨间新闻表演' });
-      rep(2, 0.5, 8);
+      rel.heat = clamp(rel.heat + gHeat(10), 0, 100);
+      rel.radioMomentum = clamp(rel.radioMomentum + gRadio(0.12), 0, 1.25);
+      applySalesBoost(rel, { weeks: 1, mult: gSales(1.15), label: '晨间新闻表演' });
+      rep(gRep(2), gRep(0.5), gBuzz(8));
       if (gaffe(0.16)) {
         rep(-3, -2, 5);
         tone = 'bad';
@@ -209,10 +230,10 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
       break;
     }
     case 'late_night': {
-      rel.heat = clamp(rel.heat + 12, 0, 100);
-      rel.radioMomentum = clamp(rel.radioMomentum + 0.14, 0, 1.25);
-      applySalesBoost(rel, { weeks: 1, mult: 1.15, label: '深夜秀打歌' });
-      rep(0.5, 0.5, 7);
+      rel.heat = clamp(rel.heat + gHeat(12), 0, 100);
+      rel.radioMomentum = clamp(rel.radioMomentum + gRadio(0.14), 0, 1.25);
+      applySalesBoost(rel, { weeks: 1, mult: gSales(1.15), label: '深夜秀打歌' });
+      rep(gRep(0.5), gRep(0.5), gBuzz(7));
       if (gaffe(0.1)) {
         rep(-2, -1, 5);
         tone = 'info';
@@ -225,9 +246,9 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
       break;
     }
     case 'variety_hit': {
-      rel.heat = clamp(rel.heat + 8, 0, 100);
-      rep(1, 0.5, 15);
-      addFans(artist, 1.02, 0, 0.0008);
+      rel.heat = clamp(rel.heat + gHeat(8), 0, 100);
+      rep(gRep(1), gRep(0.5), gBuzz(15));
+      { const [fm, fd, fc] = gFans(1.02, 0, 0.0008); addFans(artist, fm, fd, fc); }
       if (gaffe(0.34)) {
         rep(-4, -3, 6);
         tone = 'bad';
@@ -240,36 +261,36 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
       break;
     }
     case 'festival_headline': {
-      rel.heat = clamp(rel.heat + 10, 0, 100);
-      applySalesBoost(rel, { weeks: 1, mult: 1.1, label: '音乐节压轴' });
-      rep(1, 2, 10);
-      addFans(artist, 1.03, 0.015, 0.006);
+      rel.heat = clamp(rel.heat + gHeat(10), 0, 100);
+      applySalesBoost(rel, { weeks: 1, mult: gSales(1.1), label: '音乐节压轴' });
+      rep(gRep(1), gRep(2), gBuzz(10));
+      { const [fm, fd, fc] = gFans(1.03, 0.015, 0.006); addFans(artist, fm, fd, fc); }
       outcome = `${artist.name} 压轴登上大型音乐节主舞台，数万乐迷在落日下合唱《${rel.title}》（热度 +10、粉丝 +3%、粉圈口碑 +2、本周销量 ×1.1）。现场体验让许多路人当场转粉。`;
       toast = `音乐节压轴成功！热度 +10、粉丝 +3%、粉圈口碑 +2`;
       break;
     }
     case 'mall_signing': {
-      applySalesBoost(rel, { weeks: 1, mult: 1.06, label: '商场签售会' });
-      rel.heat = clamp(rel.heat + 4, 0, 100);
-      rep(0.5, 1.5, 2);
-      addFans(artist, 1.008, 0.004, 0.0012);
+      applySalesBoost(rel, { weeks: 1, mult: gSales(1.06), label: '商场签售会' });
+      rel.heat = clamp(rel.heat + gHeat(4), 0, 100);
+      rep(gRep(0.5), gRep(1.5), gBuzz(2));
+      { const [fm, fd, fc] = gFans(1.008, 0.004, 0.0012); addFans(artist, fm, fd, fc); }
       outcome = `周末的商场签售会排起了长队，${artist.name} 给每位歌迷签名合影（粉圈口碑 +1.5、本周销量 ×1.06、粉丝小幅增长）。`;
       toast = `商场签售会顺利！粉圈口碑 +1.5、本周销量 ×1.06`;
       break;
     }
     case 'radio_roadshow': {
-      rel.radioMomentum = clamp(rel.radioMomentum + 0.09, 0, 1.25);
-      rel.heat = clamp(rel.heat + 4, 0, 100);
-      rep(0.5, 0, 3);
+      rel.radioMomentum = clamp(rel.radioMomentum + gRadio(0.09), 0, 1.25);
+      rel.heat = clamp(rel.heat + gHeat(4), 0, 100);
+      rep(gRep(0.5), 0, gBuzz(3));
       outcome = `${artist.name} 一天连跑五家地方电台，做直播、接听众热线、现场清唱（电台 momentum +0.09、热度 +4、公众口碑 +0.5）。`;
       toast = `电台扫楼完成！电台 momentum +0.09、热度 +4`;
       break;
     }
     case 'college_tour': {
-      rel.heat = clamp(rel.heat + 6, 0, 100);
-      applySalesBoost(rel, { weeks: 1, mult: 1.05, label: '大学城校园行' });
-      rep(0.5, 0.8, 4);
-      addFans(artist, 1.02, 0.006, 0.002);
+      rel.heat = clamp(rel.heat + gHeat(6), 0, 100);
+      applySalesBoost(rel, { weeks: 1, mult: gSales(1.05), label: '大学城校园行' });
+      rep(gRep(0.5), gRep(0.8), gBuzz(4));
+      { const [fm, fd, fc] = gFans(1.02, 0.006, 0.002); addFans(artist, fm, fd, fc); }
       outcome = `${artist.name} 在几所大学城开唱并参加校园电台采访，年轻听众的反响热烈（粉丝 +2%、热度 +6、粉圈口碑 +0.8）。`;
       toast = `校园行顺利！粉丝 +2%、热度 +6、粉圈口碑 +0.8`;
       break;
@@ -277,6 +298,7 @@ export function applyStunt(s: GameState, releaseId: string, id: string, opts: { 
   }
   // 通用：高曝光会累积公众疲劳
   artist.fatigue = clamp((artist.fatigue ?? 10) + (def.tier === 'large' ? 7 : def.tier === 'medium' ? 3 : 1), 0, 100);
+  if (goalNote) { outcome += goalNote; toast += goalNote; }
   const badge = statusOf(artist);
   if (!opts.silent) news(s, title, tone, outcome, 'player', def.icon);
   void badge; void hasTrait;

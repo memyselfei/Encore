@@ -9,10 +9,10 @@ import {
 } from '../game/eras';
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
-  suggestCampaign, campaignWeeklyCost, isPhysicalFormat, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp,
+  suggestCampaign, campaignWeeklyCost, isPhysicalFormat, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
-import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, stuntStatus } from '../game/stunts';
+import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, STUNT_GOAL_LABEL, stuntStatus, stuntSupportsGoal, type StuntGoal } from '../game/stunts';
 import { forecastProjectRelease, compareSalesPlans, priceAdvisor, type ReleaseForecast } from '../game/forecast';
 import { isTrackSingled, trackSingleRelease, unsingledTracks } from '../game/projects';
 import { availableRetailChannels, suggestRetailChannels, CHANNEL_DEF_MAP } from '../game/channels';
@@ -26,6 +26,7 @@ import { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionCollabCost
 import { projectGenreForMarket, projectGenres, recommendAlbumSingleByMarket, releaseGenreForMarket, sparkIcon, trackGenreOf } from '../game/trackmeta';
 import { regionTasteInfo } from '../game/regionspalate';
 import { MV_TIERS, MV_STYLES, mvTierDef } from '../game/mvdata';
+import { officialMvBlockerForTrack } from '../game/releaseextras';
 import { mfgDef, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgRegionCapacity } from '../game/companyplus';
 import { roleStaff } from '../game/roles';
 import { WIND_MARKETS, marketWindScore } from '../game/marketwind';
@@ -195,6 +196,19 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   };
 
   const isFollowUp = mode === 'single' && albumReleased;
+  // r57：沿用该艺人最近一张同类型作品（单曲 / 专辑）的发行方案——格式、定价、渠道、版本配置、发行地区与自动投放一次带入（不含首批备货量与预拍 MV）
+  const planPreset = lastReleasePlanPreset(s, artist.id, mode, year, mode === 'album' ? certMult : 1);
+  const applyPlanPreset = () => {
+    if (!planPreset) { toast('这位艺人还没有同类型的已发行 / 已定档作品可沿用', 'info'); return; }
+    setFormats(planPreset.formats); setPrices(planPreset.prices); setDistChannels(planPreset.distChannels);
+    setSalesPlan(planPreset.salesPlan); setLimited(planPreset.limited); setStreaming(planPreset.streaming);
+    setWebStore(planPreset.webStore); setSignedEdition(planPreset.signedEdition); setLimitedEdition(planPreset.limitedEdition);
+    setExplicitLevel(planPreset.explicitLevel); setCampaignAuto(planPreset.campaignAuto);
+    setRegionsTouched(true); setOverseasRegions(planPreset.overseasRegions);
+    setReorderMult(planPreset.reorderMult && planPreset.reorderMult > 0 ? String(planPreset.reorderMult) : '');
+    setPreMvs({});
+    toast(`已沿用《${planPreset.sourceTitle}》的发行方案：${planPreset.formats.length} 个格式 / ${planPreset.distChannels.length} 个渠道 / 海外 ${planPreset.overseasRegions.length} 个地区（首批备货量与预拍 MV 不沿用）`, 'good');
+  };
   return (
     <Modal title={`${isFollowUp ? '🎵 后续打单' : '📀 筹备发行'} · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : epTypeLabel}《${project.title}》`}`} sub={isFollowUp ? `${artist.name} · 专辑《${project.title}》已正式发行 · 从专辑曲目里选曲打后续单曲，上线当周带动专辑回温` : `${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
       footer={
@@ -207,6 +221,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
       <div className="grid" style={{ gridTemplateColumns: '1.25fr .75fr', gap: 16 }}>
         <div className="col">
           <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn tiny teal" disabled={!planPreset} title={planPreset ? `把《${planPreset.sourceTitle}》的发行方案（格式 / 定价 / 渠道 / 版本配置 / 发行地区 / 自动投放）直接带入本次方案；首批备货量与预拍 MV 不沿用` : '这位艺人还没有同类型的已发行 / 已定档作品可沿用'} onClick={applyPlanPreset}>♻️ 沿用上次发行方案{planPreset ? `（${planPreset.sourceTitle}）` : ''}</button>
             {isFollowUp ? (
               <>
                 <span className="chip purple">💿 专辑《{project.title}》已发行</span>
@@ -426,12 +441,19 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
           {/* 单曲 / 专辑：MV 预拍（MV 也是发行前企划的一部分：统一在发行方案里定档官方 MV） */}
           {project.tracks.length > 0 && (() => {
             const modeEntries = mode === 'album' ? Object.entries(preMvs) : Object.entries(preMvs).filter(([tid]) => tid === activeTrackId);
-            const selected = modeEntries.filter(([, v]) => v && v.tier >= 1);
+            const baseRows = mode === 'album' ? project.tracks : project.tracks.filter((t) => t.id === activeTrackId);
+            // r57：已经拍过 / 预拍过官方 MV 的曲目（同一企划的先行单曲、已定档单曲或旧作新收原单曲）不再重复收费预拍
+            const mvAlready = baseRows.map((t) => ({ t, b: officialMvBlockerForTrack(s, project.id, t) })).filter((x) => !!x.b);
+            const mvRows = baseRows.filter((t) => !officialMvBlockerForTrack(s, project.id, t));
+            const selected = modeEntries.filter(([tid, v]) => v && v.tier >= 1 && mvRows.some((t) => t.id === tid));
             const mvCost = selected.reduce((t, [, v]) => t + Math.round(mvTierDef(v.tier).costBase * scale), 0);
-            const mvRows = mode === 'album' ? project.tracks : project.tracks.filter((t) => t.id === activeTrackId);
             return (
               <div className="card flat" style={{ padding: 12 }}>
                 <div className="card-title" style={{ fontSize: 15 }}>🎬 MV 预拍企划（可选） <span className="tiny muted" style={{ fontWeight: 400 }}>· 在发行方案里先把官方 MV 定下来：选曲目、拍什么风格、用哪档预算；费用随发行方案一起结算，发行当周同步上线并在作品页展示——MV 也是发行前企划的一部分</span></div>
+                {mvAlready.length > 0 && (
+                  <div className="tiny good" style={{ marginBottom: 6 }}>✅ 以下曲目已经有官方 MV（同一首歌一支，无需重复拍摄与付费）：{mvAlready.map(({ t, b }) => `${t.trackNo}. ${t.title}（《${b!.releaseTitle}》${b!.planned ? '已预拍' : '已上线'}）`).join('、')}</div>
+                )}
+                {mvRows.length === 0 && <div className="tiny muted">本作可选曲目都已经有官方 MV 了，无需再预拍。</div>}
                 <div className="col" style={{ gap: 5 }}>
                   {mvRows.map((t) => {
                     const cur = preMvs[t.id];
@@ -557,6 +579,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   const rel = s?.releases.find((r) => r.id === releaseId);
   const [priceDraft, setPriceDraft] = useState<Record<string, number>>({});
   const [spTab, setSpTab] = useState<'single' | 'album'>('single');
+  const [stuntGoal, setStuntGoal] = useState<StuntGoal>('balanced');
   if (!s || !rel) return <Modal title="发行档案" onClose={onClose}><div className="empty">找不到该发行品。</div></Modal>;
   const year = s.date.year;
   const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
@@ -852,18 +875,31 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
 
       {tab === 'stunts' && (
         <div className="col">
+          <div className="card flat" style={{ padding: '9px 11px' }}>
+            <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+              <span className="small b">🎯 现场类活动目标</span>
+              <div className="seg">
+                {(['balanced', 'sales', 'awareness'] as StuntGoal[]).map((g) => (
+                  <button key={g} className={stuntGoal === g ? 'on' : ''} onClick={() => setStuntGoal(g)}>{STUNT_GOAL_LABEL[g]}</button>
+                ))}
+              </div>
+              <span className="tiny muted">对晨间新闻 / 深夜秀 / 综艺 / 音乐节 / 签售 / 电台扫楼 / 校园行生效：<b>均衡</b>=原版效果；<b>冲销量</b>=本周销量与电台加成更高、涨粉与口碑减半（适合已有名气的艺人）；<b>涨知名度</b>=涨粉、口碑与话题更高、销量加成减弱（适合新人）。格莱美公关、VMA、超级碗为固定效果。</span>
+            </div>
+          </div>
           {(['large', 'medium', 'small'] as const).map((tier) => (
             <div key={tier}>
               <div className="section-label" style={{ marginTop: 0 }}>{STUNT_TIER_LABEL[tier]}</div>
               <div className="grid g3" style={{ gap: 9 }}>
                 {STUNTS.filter((st) => st.tier === tier).map((st) => {
                   const status = stuntStatus(s, rel, st.id);
+                  const canGoal = stuntSupportsGoal(st.id);
+                  const gNow = canGoal ? stuntGoal : 'balanced';
                   return (
                     <div key={st.id} className={`special-card ${status.ok ? '' : 'disabled'}`}>
-                      <div className="sp-head"><span>{st.icon}</span><span>{st.name}</span>{status.cd > 0 && <span className="chip red" style={{ marginLeft: 'auto' }}>冷却 {status.cd} 周</span>}</div>
+                      <div className="sp-head"><span>{st.icon}</span><span>{st.name}</span>{status.cd > 0 ? <span className="chip red" style={{ marginLeft: 'auto' }}>冷却 {status.cd} 周</span> : canGoal && gNow !== 'balanced' ? <span className="chip gold" style={{ marginLeft: 'auto' }}>🎯 {STUNT_GOAL_LABEL[gNow]}</span> : null}</div>
                       <div className="sp-desc">{st.desc}</div>
-                      <div className="row wrap" style={{ gap: 5 }}><span className="chip gold">{fmtMoney(status.cost)}</span>{!status.ok && status.reason && <span className="tiny" style={{ color: 'var(--danger-text)' }}>{status.reason}</span>}</div>
-                      <button className="btn small primary block" disabled={!status.ok} onClick={() => runPerform((d) => applyStuntAction(d, rel.id, st.id))}>安排活动（{fmtMoney(status.cost)}）</button>
+                      <div className="row wrap" style={{ gap: 5 }}><span className="chip gold">{fmtMoney(status.cost)}</span>{canGoal && gNow !== 'balanced' && <span className="chip blue">目标：{STUNT_GOAL_LABEL[gNow]}</span>}{!status.ok && status.reason && <span className="tiny" style={{ color: 'var(--danger-text)' }}>{status.reason}</span>}</div>
+                      <button className="btn small primary block" disabled={!status.ok} onClick={() => runPerform((d) => applyStuntAction(d, rel.id, st.id, gNow))}>安排活动（{fmtMoney(status.cost)}）{canGoal && gNow !== 'balanced' ? ` · ${STUNT_GOAL_LABEL[gNow]}` : ''}</button>
                     </div>
                   );
                 })}

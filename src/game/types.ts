@@ -1436,6 +1436,7 @@ export interface FinanceReport {
   salaries: number;
   rent: number;
   interest: number;
+  loanPrincipal?: number; // r57：银行贷款本金偿还（计入其他费用；利息部分计入 interest）
   otherCosts: number;
   net: number;
   cashStart: number;
@@ -1573,8 +1574,21 @@ export interface JapanRenpatsuPlan {
   items: JapanPlanItem[];
 }
 
+/** r57：银行贷款（单笔、等额本息周供；旧存档无此字段 = 无贷款） */
+export interface BankLoan {
+  principal: number;           // 借款本金
+  outstanding: number;         // 剩余本金
+  annualRate: number;          // 年利率（如 0.045 = 4.5%）
+  weeklyPayment: number;       // 每周还款额（等额本息，最后一期结清余款）
+  weeksLeft: number;           // 剩余还款周数
+  totalWeeks: number;          // 合同期限（26 / 52 / 104 周）
+  takenAbsWeek: number;        // 放款周
+  totalInterestPaid: number;   // 累计已付利息
+}
+
 export interface GameState {
   version: number;
+  bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
   saveId: string;
   createdAt: number;
   seed: number;

@@ -224,6 +224,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   for (const rel of s.releases) {
     if (rel.kind !== 'album' || !rel.launched || rel.lastMetricsAbsWeek !== absWeek) continue;
     if (rel.category === 'dvd') { rel.lastAlbumPos = null; continue; } // 独立影像作品不进专辑榜，只进影像榜
+    if (rel.editionType) { rel.lastAlbumPos = null; continue; } // r57：豪华版 / 现场版 / 周年纪念版不再单独上榜——销量、流媒体与点数已并入原版，由原版作为唯一榜单项
     if (rel.metrics.points <= 0) { rel.lastAlbumPos = null; continue; }
     const artist = findArtistById(s, rel.artistId);
     const aName = rel.compilation?.kind === 'label' ? `群星（${rel.compilation.artistNames.slice(0, 2).join('、')}${rel.compilation.artistNames.length > 2 ? ' 等' : ''}）` : (artist?.name ?? 'Unknown');
@@ -267,7 +268,10 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
     if (!rel.launched) continue;
     if (rel.kind === 'single') {
       if (!chartedSingles.has(rel.id)) { rel.lastSinglePos = null; continue; }
-    } else if (!chartedAlbums.has(rel.id)) { rel.lastAlbumPos = null; continue; }
+    } else if (!chartedAlbums.has(rel.id)) {
+      if (!rel.editionType) rel.lastAlbumPos = null; // 特别版本不单独上榜，保留下载为 null（由原版承接榜单成绩）
+      continue;
+    }
   }
   for (const row of singles) {
     if (row.isPlayer && row.releaseId) {

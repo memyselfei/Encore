@@ -18,7 +18,7 @@ import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek } from './radiopromo';
 import { ALBUM_MIN_TRACKS, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
 import { ensureProjectCredit } from './credits';
-import { applyPlannedMvsOnLaunch } from './releaseextras';
+import { applyPlannedMvsOnLaunch, officialMvBlockerForTrack } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
 import { genLocalReviews } from './revieweco';
 import { DJ_COLLABS, djFee } from './djs';
@@ -28,7 +28,7 @@ import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
 import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChannels, type PlatformLine } from './channels';
 import { imprintHeadBonus } from './staff';
 import { roleStaff } from './roles';
-import { computeOverseas, growRegionPopFromSales } from './global';
+import { computeOverseas, growRegionPopFromSales, REGIONS } from './global';
 import { recordAlbumDelivery } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { japanBaiqiOf } from './regioncharts';
@@ -52,29 +52,47 @@ export function findArtistById(s: GameState, id: string): Artist | undefined {
 
 /* r54 性能：后期工程 250+、发行 300+，旧实现每次线性 Array.find；改为 WeakMap 按数组对象缓存 id → 项 索引。
  * 数组被整体替换（filter/读档）时自动失效；push/splice 造成长度变化时重建；项对象原地修改时引用仍有效。 */
-const projIdxCache = new WeakMap<object, { len: number; map: Map<string, Project> }>();
+// r57 加固：除长度外同时校验首尾元素 id —— 「splice 移出旧项 + push 新项」让长度回到旧值时旧缓存会指向已移除的项（如收歌进专辑后找不到新专辑）
+const projIdxCache = new WeakMap<object, { len: number; firstId?: string; lastId?: string; map: Map<string, Project> }>();
 export function findProjectById(s: GameState, id: string): Project | undefined {
   const arr = s.projects;
   if (!arr) return undefined;
   let c = projIdxCache.get(arr);
-  if (!c || c.len !== arr.length) {
+  const firstId = arr.length ? arr[0]?.id : undefined;
+  const lastId = arr.length ? arr[arr.length - 1]?.id : undefined;
+  if (!c || c.len !== arr.length || c.firstId !== firstId || c.lastId !== lastId) {
     const map = new Map<string, Project>();
     for (let i = 0; i < arr.length; i++) { const p = arr[i]; if (p && p.id != null) map.set(p.id, p); }
-    c = { len: arr.length, map };
+    c = { len: arr.length, firstId, lastId, map };
     projIdxCache.set(arr, c);
   }
   return c.map.get(id);
 }
 
-const relIdxCache2 = new WeakMap<object, { len: number; map: Map<string, Release> }>();
+const relIdxCache2 = new WeakMap<object, { len: number; firstId?: string; lastId?: string; map: Map<string, Release> }>();
+/** r57：公司是否拥有该艺人的录音母带 / 录音版权——在队时看合约类型（全约 360 / 唱片约归公司；经纪约 / 发行授权约归艺人）；
+ *  离队后以离队时记录的 mastersWithCompany 为准：全约/唱片约艺人的已发行作品母带与版权永远留在公司，继续产生收入并可继续再版 / 精选 / 出售曲库。 */
+export function labelOwnsMasters(s: GameState, artist: Artist): boolean {
+  if (s.artists.some((a) => a.id === artist.id)) return artist.contract.type === 'full360' || artist.contract.type === 'recording';
+  return !!artist.mastersWithCompany;
+}
+
+/** 离队艺人（母带已不归公司）是否还能被公司用于新的唱片开发（精选集 / 混音专辑 / 影像作品 / 返工等） */
+export function canExploitCatalogFor(s: GameState, artist: Artist): boolean {
+  if (artist.leftAbsWeek == null) return true;
+  return !!artist.mastersWithCompany;
+}
+
 export function findReleaseById(s: GameState, id: string): Release | undefined {
   const arr = s.releases;
   if (!arr) return undefined;
   let c = relIdxCache2.get(arr);
-  if (!c || c.len !== arr.length) {
+  const firstId = arr.length ? arr[0]?.id : undefined;
+  const lastId = arr.length ? arr[arr.length - 1]?.id : undefined;
+  if (!c || c.len !== arr.length || c.firstId !== firstId || c.lastId !== lastId) {
     const map = new Map<string, Release>();
     for (let i = 0; i < arr.length; i++) { const r = arr[i]; if (r && r.id != null) map.set(r.id, r); }
-    c = { len: arr.length, map };
+    c = { len: arr.length, firstId, lastId, map };
     relIdxCache2.set(arr, c);
   }
   return c.map.get(id);
@@ -468,12 +486,15 @@ export interface ReleaseConfig {
   plannedMvs?: PlannedMv[];    // 专辑预拍 MV 计划（随发行上线）
 }
 
-function normalizePlannedMvs(project: Project, cfg: ReleaseConfig): PlannedMv[] {
+function normalizePlannedMvs(s: GameState, project: Project, cfg: ReleaseConfig): PlannedMv[] {
   const out = new Map<string, PlannedMv>();
   for (const pm of cfg.plannedMvs ?? []) {
     if (!pm || !(pm.tier >= 1 && pm.tier <= 4)) continue;
-    if (!project.tracks.some((t) => t.id === pm.trackId)) continue;
+    const track = project.tracks.find((t) => t.id === pm.trackId);
+    if (!track) continue;
     if (out.has(pm.trackId)) continue;
+    // r57：同一首歌只需一支官方 MV——已有官方 MV（同一企划的先行单曲 / 专辑 / 已定档预拍 / 旧作新收原单曲）时不再重复预拍与收费
+    if (officialMvBlockerForTrack(s, project.id, track)) continue;
     out.set(pm.trackId, { trackId: pm.trackId, tier: Math.max(1, Math.min(4, Math.round(pm.tier))), style: MV_STYLES.includes(pm.style) ? pm.style : MV_STYLES[0] });
   }
   return [...out.values()].slice(0, 8);
@@ -618,7 +639,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const cover = cfg.cover ?? { ...project.cover, palette: (project.cover.palette + (singleRole === 'pre' ? 3 : 7)) % 16 };
   const isHoliday = !!THEME_MAP[project.theme]?.holiday;
-  const singlePlanned = normalizePlannedMvs({ ...project, tracks: [track] } as Project, cfg);
+  const singlePlanned = normalizePlannedMvs(s, { ...project, tracks: [track] } as Project, cfg);
   const singleMvCost = plannedMvsCost(s, singlePlanned);
   if (singleMvCost > 0 && s.label.cash < singleMvCost) return { ok: false, error: `现金不足：预拍 MV 需要 $${singleMvCost.toLocaleString()}` };
   const br = project.type === 'single' && project.bundledRemix ? project.bundledRemix : undefined;
@@ -677,7 +698,7 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   const formats = cfg.formats ?? defaultFormats(s, 'album', year);
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const streaming = cfg.streaming ?? true;
-  const plannedMvs = normalizePlannedMvs(project, cfg);
+  const plannedMvs = normalizePlannedMvs(s, project, cfg);
   const mvCost = plannedMvsCost(s, plannedMvs);
   if (mvCost > 0 && s.label.cash < mvCost) return { ok: false, error: `现金不足：预拍 ${plannedMvs.length} 支 MV 需要 $${mvCost.toLocaleString()}` };
   const rel = baseRelease(s, 'album', {
@@ -698,6 +719,60 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   project.status = 'released';
   s.releases.push(rel);
   return { ok: true, release: rel };
+}
+
+/* ------------------------------- r57：发行方案预设（沿用上张作品） -------------------------------
+ * 论坛反馈：每发一首单曲都要把格式 / 定价 / 渠道 / 版本配置 / 地区重新点一遍太繁琐。
+ * 取该艺人最近一张同类型（单曲 / 专辑）已上线或已定档作品的发行方案，过滤到当前年代仍可用的格式与渠道。 */
+export interface ReleasePlanPreset {
+  sourceReleaseId: string;
+  sourceTitle: string;
+  formats: FormatId[];
+  prices: Partial<Record<FormatId, number>>;
+  distChannels: string[];
+  salesPlan: SalesPlan;
+  limited: boolean;
+  streaming: boolean;
+  webStore: boolean;
+  signedEdition: boolean;
+  limitedEdition: boolean;
+  explicitLevel: 'clean' | 'explicit' | 'both';
+  campaignAuto: boolean;
+  overseasRegions: string[];
+  reorderMult?: number;
+}
+
+export function lastReleasePlanPreset(s: GameState, artistId: string, kind: 'single' | 'album', year: number, certMult = 1): ReleasePlanPreset | null {
+  const all = s.releases.filter((r) => r.artistId === artistId && r.kind === kind && !r.editionType && r.category !== 'dvd' && !r.compilation);
+  if (!all.length) return null;
+  // 优先「普通专辑/EP/单曲」、已上线且最近的；没有再退而求其次
+  const rank = (r: Release) => (r.category && r.category !== 'standard' ? 1 : 0) * 100 + (r.launched ? 0 : 50);
+  all.sort((a, b) => rank(a) - rank(b) || b.releaseAbsWeek - a.releaseAbsWeek || b.releaseYear - a.releaseYear);
+  const availRetail = suggestRetailChannels(year);
+  const availSet = new Set(availRetail);
+  const validRegionIds = new Set(REGIONS.map((x) => x.id));
+  for (const r of all) {
+    const formats = (r.formats ?? []).filter((f) => formatAvailable(f, year));
+    if (!formats.length) continue;
+    const prices: Partial<Record<FormatId, number>> = {};
+    for (const f of formats) {
+      const pr = r.prices?.[f];
+      prices[f] = typeof pr === 'number' && Number.isFinite(pr) && pr > 0 ? pr : suggestedUnitPrice(f, year, kind === 'album' ? certMult : 1);
+    }
+    const distChannels = r.distChannels ? r.distChannels.filter((id) => availSet.has(id)) : [...availRetail];
+    const reorderMult = r.reorderMult ?? r.pressing?.reorderMult;
+    return {
+      sourceReleaseId: r.id, sourceTitle: r.title, formats, prices, distChannels,
+      salesPlan: kind === 'single' ? (r.salesPlan ?? 'wide') : 'wide',
+      limited: kind === 'single' ? !!r.limited : false,
+      streaming: r.streaming ?? year >= 2013,
+      webStore: !!r.webStore, signedEdition: !!r.signedEdition, limitedEdition: !!r.limitedEdition,
+      explicitLevel: r.explicitLevel ?? 'clean', campaignAuto: r.campaign?.auto ?? true,
+      overseasRegions: Array.isArray(r.overseasRegions) ? r.overseasRegions.filter((id) => validRegionIds.has(id)) : REGIONS.map((x) => x.id),
+      reorderMult,
+    };
+  }
+  return null;
 }
 
 /* ------------------------------- 特别版本（豪华版 / 现场版 / 纪念版） ------------------------------- */
@@ -915,9 +990,12 @@ export function vaultTracksForArtist(s: GameState, artistId: string): Compilatio
 }
 
 export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boolean; reason?: string; cost?: number; tracks?: CompilationTrackChoice[] } {
-  const artist = s.artists.find((a) => a.id === artistId);
+  // r57：离队艺人的已发行作品母带若仍归公司（全约 / 唱片约），公司照常可以制作精选集；母带归艺人的离队艺人则不行
+  const artist = findArtistById(s, artistId);
   if (!artist) return { ok: false, reason: '找不到艺人' };
-  if (artist.contract.type === 'management') return { ok: false, reason: '经纪约艺人没有唱片发行权' };
+  if (artist.leftAbsWeek != null) {
+    if (!artist.mastersWithCompany) return { ok: false, reason: '该艺人已离队且母带归艺人所有，公司无权再用其作品制作精选集' };
+  } else if (artist.contract.type === 'management') return { ok: false, reason: '经纪约艺人没有唱片发行权' };
   // 精选集曲目池按歌名去重：旧存档里不同企划可能随机出同名曲目（或曲库曲与已发曲同名），精选集不应出现两首同名歌
   const rawPool = [...releasedTracksForArtist(s, artistId), ...vaultTracksForArtist(s, artistId)];
   const byTitle = new Map<string, CompilationTrackChoice>();
@@ -978,7 +1056,7 @@ export function createCompilationRelease(
     cost = chk.cost ?? 0;
     const pool = chk.tracks ?? [];
     const sel = picks.map((p) => pool.find((t) => t.projectId === p.projectId && t.trackId === p.trackId)).filter(Boolean) as CompilationTrackChoice[];
-    const artist = s.artists.find((a) => a.id === artistId)!;
+    const artist = findArtistById(s, artistId)!;
     const origGenre = sel[0]?.genre ?? s.projects.find((p) => p.id === picks[0].projectId)?.genre ?? artist.genre;
     genre = origGenre;
     info = {
@@ -1244,6 +1322,34 @@ export function companyLifetimeUnits(s: GameState): number {
   return total;
 }
 
+/* r57：特别版本（豪华版 / 现场版 / 周年纪念版）数据并入原版——
+ * 把该版本本周的销量 / 流媒体 / 电台 / 榜单消费量与点数 / 海外地区销量并入原版本周，由原版作为唯一榜单条目参与 Billboard 200、地区榜与认证。
+ * 版本自身保留 metrics / history（本版本每周明细）、定价配置与财务收支（收入成本不重复计入原版）。 */
+function mergeEditionWeekIntoOriginal(orig: Release, ed: Release, edMetrics: WeekMetrics, year: number, absWeek: number): void {
+  const om = orig.metrics as any;
+  const em = edMetrics as any;
+  const addKeys = ['units', 'physicalUnits', 'digitalUnits', 'clubUnits', 'streamsPaid', 'streamsAd', 'streamsProgrammed', 'streamsVideo', 'streamsTotal', 'streamsWeighted', 'airplay', 'chartUnits', 'tea', 'sea', 'points', 'overseasUnits'];
+  for (const k of addKeys) om[k] = (Number(om[k]) || 0) + (Number(em[k]) || 0);
+  om.equivalentUnits = om.points;
+  om.breakdown = buildAlbumBreakdown(year, orig.metrics, orig.certMult ?? 1);
+  const edRW = ed.regionWeekly;
+  if (edRW && edRW.absWeek === absWeek) {
+    const orw = orig.regionWeekly && orig.regionWeekly.absWeek === absWeek ? orig.regionWeekly : (orig.regionWeekly = { absWeek, units: {} });
+    for (const [rid, u] of Object.entries(edRW.units ?? {})) orw.units[rid] = (orw.units[rid] ?? 0) + (u ?? 0);
+  }
+  if (ed.regionCumUnits) {
+    orig.regionCumUnits ??= {};
+    for (const [rid, u] of Object.entries(ed.regionCumUnits)) orig.regionCumUnits[rid] = (orig.regionCumUnits[rid] ?? 0) + (u ?? 0);
+  }
+  // 原版本周历史明细补上特别版本销量 / 流媒体（页面单周走势与原版一致）
+  const hr = orig.history[orig.history.length - 1];
+  if (hr && hr.absWeek === absWeek) {
+    hr.units = (hr.units ?? 0) + (edMetrics.units ?? 0);
+    hr.streamsTotal = (hr.streamsTotal ?? 0) + (edMetrics.streamsTotal ?? 0);
+    hr.airplay = (hr.airplay ?? 0) + (edMetrics.airplay ?? 0);
+  }
+}
+
 export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx): void {
   const __p0 = profStart();
   const { year, week, absWeek, scale, world, report, rng } = ctx;
@@ -1254,6 +1360,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if (release.scheduledLaunchAbsWeek && absWeek < release.scheduledLaunchAbsWeek) return; // 提前攒货：备货中，尚未正式发行
     launchRelease(s, release, ctx);
   } else release.weeksSinceRelease += 1;
+  // r57：特别版本 → 原版（原版必须在本周先完成结算，才把本周数据并入它；原版由 sim.ts 保持活跃）
+  const editionParent = release.editionType && release.originalReleaseId ? findReleaseById(s, release.originalReleaseId) : undefined;
+  const mergeTarget = editionParent && editionParent.id !== release.id && editionParent.launched && editionParent.lastMetricsAbsWeek === absWeek ? editionParent : undefined;
 
   const project = findProjectById(s, release.projectId);
   const comp = release.compilation;
@@ -1821,28 +1930,33 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   if (platformLines.length) metrics.platforms = platformLines.map((l) => ({ id: l.id, name: l.name, streams: l.streams, revenue: l.revenue }));
   release.metrics = metrics;
   release.lastMetricsAbsWeek = absWeek;
+  // r57：特别版本的累计销量 / 流媒体 / 认证并入原版（bookRel = 原版）；收入 / 成本 / 版税仍记在版本自身，避免重复计入
+  const bookRel = mergeTarget ?? release;
   release.totalRevenue += metrics.revenue;
   release.totalCost += metrics.manufacturingCost + metrics.promoCost;
   release.totalRoyalties += royaltyCost;
-  release.totalUnits = (Number.isFinite(release.totalUnits) ? release.totalUnits : 0) + metrics.units;
+  bookRel.totalUnits = (Number.isFinite(bookRel.totalUnits) ? bookRel.totalUnits : 0) + metrics.units;
   // 公司历史累计销量（全球口径，用于制造网络升级 / 渠道合约门槛）：累加美国 + 海外本周销量；旧存档/NaN 安全
   s.label.totalUnits = (Number.isFinite(s.label.totalUnits) ? s.label.totalUnits : 0) + metrics.units + (Number.isFinite(metrics.overseasUnits) ? metrics.overseasUnits : 0);
-  release.totalStreams += metrics.streamsTotal;
-  release.totalVideoStreams = (release.totalVideoStreams ?? 0) + metrics.streamsVideo;
-  release.totalAirplay = (release.totalAirplay ?? 0) + metrics.airplay;
-  if (cEff.mvOn) release.mvWeeks = (release.mvWeeks ?? 0) + 1;
-  if (release.clubCampaign) { release.totalClubUnits = (release.totalClubUnits ?? 0) + (metrics.clubUnits ?? 0); }
-  // 认证累计 & 升级
-  release.totalCertUnits = (release.totalCertUnits ?? 0) + (metrics.certifiedUnits ?? 0);
-  const lv = certLevelFromUnits(release.totalCertUnits);
-  if (lv > (release.lastCertLevel ?? 0)) {
-    release.lastCertLevel = lv;
+  bookRel.totalStreams = (bookRel.totalStreams ?? 0) + metrics.streamsTotal;
+  bookRel.totalVideoStreams = (bookRel.totalVideoStreams ?? 0) + metrics.streamsVideo;
+  bookRel.totalAirplay = (bookRel.totalAirplay ?? 0) + metrics.airplay;
+  if (cEff.mvOn) bookRel.mvWeeks = (bookRel.mvWeeks ?? 0) + 1;
+  if (metrics.clubUnits) bookRel.totalClubUnits = (bookRel.totalClubUnits ?? 0) + (metrics.clubUnits ?? 0);
+  // 认证累计 & 升级（特别版本计入原版认证，由原版统一发认证新闻）
+  bookRel.totalCertUnits = (bookRel.totalCertUnits ?? 0) + (metrics.certifiedUnits ?? 0);
+  const lv = certLevelFromUnits(bookRel.totalCertUnits);
+  if (lv > (bookRel.lastCertLevel ?? 0)) {
+    bookRel.lastCertLevel = lv;
     const label = certLabelFromLevel(lv);
-    const extra = (release.certMult ?? 1) > 1 ? `（双碟认证 ×${release.certMult}）` : '';
-    news(s, `🏆 《${release.title}》获得「${label}」认证${extra}！`, 'good', `${artist.name} 的《${release.title}》累计认证销量达到 ${fmtNum(release.totalCertUnits)} 单位，获得「${label}」唱片认证。`, 'player', '💿');
+    const extra = (bookRel.certMult ?? 1) > 1 ? `（多碟认证 ×${bookRel.certMult}）` : '';
+    const edNote = mergeTarget ? '（含豪华版 / 现场版 / 纪念版等特别版本销量）' : '';
+    news(s, `🏆 《${bookRel.title}》获得「${label}」认证${extra}！`, 'good', `${artist.name} 的《${bookRel.title}》累计认证销量达到 ${fmtNum(bookRel.totalCertUnits)} 单位${edNote}，获得「${label}」唱片认证。`, 'player', '💿');
     artist.fame = clamp(artist.fame + 0.6, 0, 100);
     artist.happiness = clamp(artist.happiness + 3, 0, 100);
   }
+  // r57：把特别版本本周的销量 / 流媒体 / 榜单点数 / 海外地区销量并入原版（Billboard 200 与地区榜只保留原版一个条目）
+  if (mergeTarget) mergeEditionWeekIntoOriginal(mergeTarget, release, metrics, year, absWeek);
 
   // 艺人粉丝/知名度/身心变化
   profMark('relw_accum', __pw); __pw = profStart();

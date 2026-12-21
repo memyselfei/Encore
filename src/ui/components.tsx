@@ -1,5 +1,6 @@
 /* 通用 UI 组件：头像、封面、模态框、进度条、走势图、封面设计器、形象编辑器等 */
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Artist, AvatarLook, CoverArt, GenreId, NewsItem } from '../game/types';
 import {
   ACCESSORIES, BGS, COVER_PALETTES, FACES, FACIAL_HAIRS, GLASSES, HAIR_COLORS, HAIR_STYLES, HATS, MOUTHS, OUTFITS, OUTFIT_COLORS, SKINS,
@@ -192,7 +193,10 @@ export function TrendArrow({ lastPos, pos }: { lastPos: number | null | undefine
 }
 
 export function Modal({ title, sub, onClose, children, footer, size = '', icon }: { title: React.ReactNode; sub?: React.ReactNode; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; size?: '' | 'wide' | 'xwide' | 'narrow'; icon?: string }) {
-  return (
+  /* r57：所有弹窗统一用 Portal 挂到 document.body —— 独立页面窗口（.sw-window / .sw-page）与卡片里的 transform /
+     动画会改变 position:fixed 的包含块，弹窗若内联渲染就会被困在窗口/卡片里：窄屏全屏弹窗会被裁掉半截（底部按钮看不见），
+     桌面端也会被限在窗口内。Portal 后所有弹窗都以整个视口为定位基准（移动端 100dvh 全屏、桌面居中）。 */
+  const node = (
     <div className="modal-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`modal ${size}`}>
         <div className="modal-head">
@@ -208,6 +212,8 @@ export function Modal({ title, sub, onClose, children, footer, size = '', icon }
       </div>
     </div>
   );
+  if (typeof document === 'undefined' || !document.body) return node;
+  return createPortal(node, document.body);
 }
 
 export function Tabs({ tabs, value, onChange }: { tabs: { id: string; label: React.ReactNode }[]; value: string; onChange: (id: string) => void }) {

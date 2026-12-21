@@ -9,8 +9,9 @@ import { roleTeamInfo } from '../../game/roles';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
   setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
-  sellCatalogAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction,
+  sellCatalogAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction, takeLoanAction, repayLoanAction,
 } from '../../game/actions';
+import { LOAN_TERMS, loanApr, loanCreditLimit, loanMinAmount, quoteLoan, type LoanTerm } from '../../game/loans';
 import { acquisitionTargets } from '../../game/acquisition';
 import { DiscountPanel } from '../DiscountPanel';
 import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyPlusPanels';
@@ -79,6 +80,66 @@ export function CompanyPage() {
       {tab === 'idol' && <IdolShowPanel />}
       {tab === 'channels' && <ChannelDealPanel />}
       {tab === 'auto' && <AutoTab />}
+    </div>
+  );
+}
+
+/* ------------------------------- r57：银行授信与贷款 ------------------------------- */
+
+function BankLoanCard() {
+  const { state, perform, toast } = useStore();
+  const s = state!;
+  const loan = s.bankLoan && s.bankLoan.outstanding > 0 ? s.bankLoan : null;
+  const limit = loanCreditLimit(s);
+  const apr = loanApr(s);
+  const minLoan = loanMinAmount(s);
+  const [term, setTerm] = useState<LoanTerm>(52);
+  const [amount, setAmount] = useState('');
+  const suggested = Math.max(minLoan, Math.min(limit, Math.floor((limit * 0.5) / 500) * 500));
+  const amt = Number(amount) > 0 ? Math.floor(Number(amount)) : suggested;
+  const quote = quoteLoan(s, amt, term);
+  const doBorrow = () => {
+    if (!quote.ok) { toast(quote.error ?? '无法借款', 'bad'); return; }
+    reportResult(perform((d) => takeLoanAction(d, amt, term)));
+  };
+  const doRepay = () => {
+    if (!loan) return;
+    if (window.confirm(`提前还清银行贷款？\n将一次性支付剩余本金 $${Math.round(loan.outstanding).toLocaleString()}（免违约金），可省下后续利息。`)) reportResult(perform((d) => repayLoanAction(d)));
+  };
+  return (
+    <div className="card">
+      <div className="card-title">🏦 银行授信与贷款 <span className="more">同一时间最多一笔未还清 · 每周自动等额本息扣款 · 可随时提前还清（免违约金）</span></div>
+      <div className="grid g4" style={{ gap: 8 }}>
+        <div className="kpi"><div className="k">当前授信额度</div><div className="v">{fmtMoney(limit)}</div><div className="s">随厂牌声望与办公室等级提升（按年代通胀折算）</div></div>
+        <div className="kpi"><div className="k">年利率（APR）</div><div className="v">{(apr * 100).toFixed(1)}%</div><div className="s">年代基准利率 × 厂牌信用息差</div></div>
+        <div className="kpi"><div className="k">贷款状态</div><div className="v">{loan ? `剩 ${fmtMoney(loan.outstanding)}` : '无贷款'}</div><div className="s">{loan ? `周供 ${fmtMoney(loan.weeklyPayment)} · 还剩 ${loan.weeksLeft}/${loan.totalWeeks} 周` : '资金周转不过来时可借入应急或投资'}</div></div>
+        <div className="kpi"><div className="k">累计已付利息</div><div className="v">{fmtMoney(loan ? loan.totalInterestPaid : 0)}</div><div className="s">{loan ? `本金 ${fmtMoney(loan.principal)} · 年利率 ${(loan.annualRate * 100).toFixed(1)}%` : '利息计入财务简报「透支 / 贷款利息」'}</div></div>
+      </div>
+      {loan ? (
+        <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 10 }}>
+          <span className="small muted">当前贷款剩余本金 <b>{fmtMoney(loan.outstanding, false)}</b>，每周还款 <b>{fmtMoney(loan.weeklyPayment, false)}</b>（其中利息约 {fmtMoney(Math.round(loan.outstanding * loan.annualRate / 52), false)}），还剩 <b>{loan.weeksLeft}</b> 周。提前还清可省下后续利息。</span>
+          <button className="btn small primary" onClick={doRepay}>提前还清（{fmtMoney(Math.round(loan.outstanding), false)}）</button>
+        </div>
+      ) : (
+        <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end', marginTop: 10 }}>
+          <div className="field" style={{ minWidth: 170 }}>
+            <label>借款金额（最低 {fmtMoney(minLoan, false)} · 最高 {fmtMoney(limit, false)}）</label>
+            <input className="input" type="number" min={minLoan} max={limit} step={500} value={amount} placeholder={String(suggested)} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>还款期限</label>
+            <div className="seg">
+              {LOAN_TERMS.map((t) => <button key={t} className={term === t ? 'on' : ''} onClick={() => setTerm(t)}>{t === 26 ? '26 周（半年）' : t === 52 ? '52 周（1 年）' : '104 周（2 年）'}</button>)}
+            </div>
+          </div>
+          <div className="field" style={{ minWidth: 220 }}>
+            <label>试算</label>
+            <div className="small">{quote.ok ? <>每周还 <b>{fmtMoney(quote.weeklyPayment, false)}</b> · 预计总利息 <b>{fmtMoney(quote.totalInterest, false)}</b>（最后一期 {fmtMoney(quote.lastPayment, false)}）</> : <span style={{ color: 'var(--danger-text)' }}>✗ {quote.error}</span>}</div>
+          </div>
+          <button className="btn small primary" disabled={!quote.ok} title={quote.ok ? '' : quote.error} onClick={doBorrow}>借入 {fmtMoney(amt, false)}（{term} 周）</button>
+        </div>
+      )}
+      <div className="tiny muted" style={{ marginTop: 6 }}>💡 贷款到账计入现金（不算收入）；每周还款自动从现金扣除——利息计入「透支 / 贷款利息」，本金计入其他费用（不受难度收入/成本系数缩放）。非沙盒模式下若因还款导致现金跌破破产线仍会破产，请量力而行。</div>
     </div>
   );
 }
@@ -163,6 +224,8 @@ function OfficeTab() {
         </div>
       </div>
 
+      <BankLoanCard />
+
       <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr' }}>
         <div className="card">
           <div className="card-title">🔮 未来 8 周现金预测（预测师）<span className="more">已承诺支出 {fmtMoney(fc.committedOut)} · 预期入账 {fmtMoney(fc.expectedIn)}</span></div>
@@ -196,24 +259,29 @@ function OfficeTab() {
       <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr' }}>
         <div className="card">
           <div className="card-title">💼 曲库交易（Catalog Sale）<span className="more">按作品收入 / 认证 / 历史总榜 / 名气 / 死忠估值</span></div>
-          {s.artists.length === 0 && <div className="empty">还没有签约艺人。</div>}
-          {s.artists.map((a) => {
-            const chk = canSellCatalog(s, a.id);
-            const val = catalogValue(s, a.id);
-            return (
-              <div key={a.id} className="list-row">
-                <Avatar look={a.look} size={36} />
-                <div className="grow"><b className="small">{a.name}</b> <StatusBadge artist={a} small /><div className="tiny muted">曲库估值 <b className="mono">{fmtMoney(val, false)}</b>{chk.ok ? '' : ` · ${chk.reason}`}</div></div>
-                {confirmSell === a.id ? (
-                  <div className="row" style={{ gap: 4 }}>
-                    <button className="btn tiny ghost" onClick={() => setConfirmSell(null)}>再想想</button>
-                    <button className="btn tiny primary" onClick={() => { const r = perform((d) => sellCatalogAction(d, a.id)); setConfirmSell(null); reportResult(r); }}>确认出售（税前 {fmtMoney(val)}）</button>
-                  </div>
-                ) : <button className="btn small" disabled={!chk.ok} onClick={() => setConfirmSell(a.id)}>出售曲库</button>}
-              </div>
-            );
-          })}
-          <div className="notice" style={{ marginTop: 8 }}>出售后一次性拿到巨额现金，但这些作品之后的销售收入全部归买方（公司收入归 0），且不再计入地区榜。适合现金吃紧或想套现转型时使用。</div>
+          {(() => {
+            // r57：离队艺人的已发行作品母带若仍归公司（全约 / 唱片约），曲库照常属于公司资产——继续列在这里，可出售套现
+            const catalogArtists = [...s.artists, ...s.alumni.filter((a) => a.mastersWithCompany && a.leftAbsWeek != null && s.releases.some((r) => r.artistId === a.id && r.launched && !r.soldCatalog))];
+            if (catalogArtists.length === 0) return <div className="empty">还没有签约艺人。</div>;
+            return catalogArtists.map((a) => {
+              const isAlumni = a.leftAbsWeek != null;
+              const chk = canSellCatalog(s, a.id);
+              const val = catalogValue(s, a.id);
+              return (
+                <div key={a.id} className="list-row">
+                  <Avatar look={a.look} size={36} />
+                  <div className="grow"><b className="small">{a.name}</b> {isAlumni ? <span className="chip gold" title="已离队，但全约 / 唱片约期间发行的作品母带与录音版权仍归公司所有：旧作继续产生销售收入，也可出售曲库">离队 · 母带仍归公司</span> : <StatusBadge artist={a} small />}<div className="tiny muted">曲库估值 <b className="mono">{fmtMoney(val, false)}</b>{chk.ok ? '' : ` · ${chk.reason}`}</div></div>
+                  {confirmSell === a.id ? (
+                    <div className="row" style={{ gap: 4 }}>
+                      <button className="btn tiny ghost" onClick={() => setConfirmSell(null)}>再想想</button>
+                      <button className="btn tiny primary" onClick={() => { const r = perform((d) => sellCatalogAction(d, a.id)); setConfirmSell(null); reportResult(r); }}>确认出售（税前 {fmtMoney(val)}）</button>
+                    </div>
+                  ) : <button className="btn small" disabled={!chk.ok} onClick={() => setConfirmSell(a.id)}>出售曲库</button>}
+                </div>
+              );
+            });
+          })()}
+          <div className="notice" style={{ marginTop: 8 }}>出售后一次性拿到巨额现金，但这些作品之后的销售收入全部归买方（公司收入归 0），且不再计入地区榜。适合现金吃紧或想套现转型时使用。<br />💡 全约 / 唱片约艺人的已发行作品母带与录音版权永远归公司：即使艺人离队，旧作仍继续产生收入，曲库也仍可在这里出售。</div>
         </div>
 
         <div className="card">

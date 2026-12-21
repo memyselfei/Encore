@@ -34,6 +34,9 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
   const [trainCourse, setTrainCourse] = useState('vocal');
   const [trainWeeks, setTrainWeeks] = useState(4);
   const artist = state?.artists.find((a) => a.id === artistId);
+  const alumnus = state && !artist ? state.alumni.find((a) => a.id === artistId) : undefined;
+  // r57：离队艺人也能打开只读档案——查看母带 / 录音版权归属、历年作品与累计收入（全约 / 唱片约期间发行的作品母带仍归公司）
+  if (state && !artist && alumnus) return <AlumniArchiveModal s={state} a={alumnus} onClose={onClose} />;
   if (!state || !artist) return <Modal title="艺人档案" onClose={onClose}><div className="empty">该艺人已不在公司。</div></Modal>;
   const s = state;
   const a = artist;
@@ -567,6 +570,57 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
           </div>
         </div>
       )}
+    </Modal>
+  );
+}
+
+/* r57：离队艺人只读档案 */
+function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeof useStore.getState>['state']>; a: Artist; onClose: () => void }) {
+  const openModal = useStore((st) => st.openModal);
+  const owns = !!a.mastersWithCompany;
+  const rels = s.releases.filter((r) => r.artistId === a.id).sort((x, y) => y.releaseAbsWeek - x.releaseAbsWeek);
+  const launched = rels.filter((r) => r.launched);
+  const totalRev = rels.reduce((t, r) => t + (r.totalRevenue ?? 0), 0);
+  const totalUnits = rels.reduce((t, r) => t + (r.totalUnits ?? 0), 0);
+  const leftYear = a.leftAbsWeek != null ? s.startYear + Math.floor(a.leftAbsWeek / 52) : null;
+  return (
+    <Modal title={<span className="row" style={{ gap: 8 }}><Avatar look={a.look} size={40} /><span>{a.name}</span><span className="chip gold">已离队</span></span>}
+      sub={`${a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · ${GENRE_MAP[a.genre]?.name} · 原合约 ${CONTRACT_LABEL[a.contract.type]}${leftYear ? ` · ${leftYear} 年离队` : ''} · 只读档案`}
+      icon="" size="wide" onClose={onClose}
+      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约期间发行的作品母带与录音版权仍归公司所有。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div><button className="btn ghost" onClick={onClose}>关闭</button></>}>
+      <div className="col">
+        <div className={`notice ${owns ? 'good' : ''}`}>
+          {owns
+            ? <>🎼 <b>版权归属：母带与录音版权仍归公司所有。</b>已发行作品继续为公司产生销售收入，公司也可以继续制作精选集 / Remaster / 纪念版 / 混音专辑 / 影像作品，或在「公司与财务 → 曲库交易」中出售这部分曲库。如果 TA 是创作型歌手，未来可能重录旧作（不影响公司持有的原版母带）。</>
+            : <>⚠️ <b>版权归属：母带与录音版权归艺人所有。</b>本次合约（{CONTRACT_LABEL[a.contract.type]}）期间由艺人保留母带，公司只享有当时的发行 / 经纪权益；离队后不能再基于这些录音制作新的精选集 / 混音专辑 / 影像作品。</>}
+        </div>
+        <div className="grid g4" style={{ gap: 8 }}>
+          <div className="kpi"><div className="k">已发行 / 全部作品</div><div className="v">{launched.length} / {rels.length}</div><div className="s">单曲与专辑</div></div>
+          <div className="kpi"><div className="k">历年累计收入</div><div className="v">{fmtMoney(totalRev)}</div><div className="s">这些作品为公司带来的唱片收入</div></div>
+          <div className="kpi"><div className="k">累计销量</div><div className="v">{fmtNum(totalUnits)}</div><div className="s">含海外与流媒体折算</div></div>
+          <div className="kpi"><div className="k">知名度 / 粉丝</div><div className="v">{Math.round(a.fame)} · {fmtFans(a.fans)}</div><div className="s">离队时状态</div></div>
+        </div>
+        <div>
+          <div className="section-label" style={{ marginTop: 0 }}>历年作品（{rels.length}）</div>
+          {rels.length === 0 && <div className="empty">TA 在公司期间没有发行过作品。</div>}
+          <div className="col" style={{ gap: 6 }}>
+            {rels.slice(0, 24).map((r) => {
+              const peak = r.kind === 'single' ? r.peakSingle : r.peakAlbum;
+              return (
+                <div key={r.id} className="list-row" style={{ padding: '6px 0' }}>
+                  <CoverArt cover={r.cover} title={r.title} artist={a.name} size={38} />
+                  <div className="grow">
+                    <div className="small"><b>{r.title}</b> <span className="chip">{r.kind === 'single' ? '单曲' : r.editionType ? (r.editionLabel ?? '特别版本') : r.compilation ? '精选/合集' : r.category === 'remix' ? '混音专辑' : r.category === 'live' ? '现场专辑' : r.category === 'dvd' ? '影像作品' : '专辑'}</span> {r.soldCatalog && <span className="chip dark">曲库已售</span>}</div>
+                    <div className="tiny muted">{r.releaseYear} 年 · {r.launched ? (peak ? `最高 #${peak}` : '未上榜') : '未上线'} · 累计销量 {fmtNum(r.totalUnits)} · 收入 {fmtMoney(r.totalRevenue)}</div>
+                  </div>
+                  <button className="btn tiny" onClick={() => { onClose(); openModal({ type: 'releaseDetail', releaseId: r.id }); }}>📂 发行档案</button>
+                </div>
+              );
+            })}
+            {rels.length > 24 && <div className="tiny muted">仅显示最近 24 张作品，完整列表见「发行与打单」筛选该艺人。</div>}
+          </div>
+        </div>
+      </div>
     </Modal>
   );
 }

@@ -18,7 +18,7 @@ export function RosterPage() {
       <div className="page-head">
         <div>
           <h2>🎤 旗下艺人</h2>
-          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案</div>
+          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案{showAlumni ? '；离队艺人可查看档案、母带版权归属与历年作品（全约 / 唱片约期间发行的作品母带仍归公司）' : ''}</div>
         </div>
         <div className="grow" />
         <div className="seg">
@@ -34,7 +34,7 @@ export function RosterPage() {
           const rel = s.releases.find((r) => r.id === cycle?.anchorReleaseId) ?? s.releases.filter((r) => r.artistId === a.id && r.launched).sort((x, y) => y.releaseAbsWeek - x.releaseAbsWeek)[0];
           const dieShare = a.fans > 0 ? (a.diehardFans / a.fans) * 100 : 0;
           return (
-            <div key={a.id} className="card artist-card" onClick={() => openArtistEra(a.id)}>
+            <div key={a.id} className="card artist-card" onClick={() => (showAlumni ? openModal({ type: 'artist', artistId: a.id }) : openArtistEra(a.id))}>
               <div className="artist-head">
                 <Avatar look={a.look} size={62} />
                 <div className="grow">

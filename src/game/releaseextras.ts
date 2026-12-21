@@ -197,6 +197,8 @@ export function applyPlannedMvsOnLaunch(d: GameState, rng: Rng, rel: Release): v
     const track = proj.tracks.find((t) => t.id === pm.trackId);
     if (!track) continue;
     if ((rel.mvList ?? []).some((m) => m.trackId === pm.trackId && !m.isLyric)) continue;
+    // r57：同一企划下其他作品（如先行单曲）已经拍过 / 预拍过这首歌的官方 MV 时不再重复上线
+    if (officialMvBlockerForTrack(d, rel.projectId, track, rel.id)) continue;
     const mv = addTrackMv(d, rng, rel, artist, track, pm.tier, pm.style, Math.round(mvTierDef(pm.tier).costBase * dollarScale(d.date.year)), '预拍 MV');
     lines.push(`《${track.title}》「${mv.style}」（${mvTierDef(mv.tier).name}）`);
   }
@@ -217,6 +219,25 @@ export function applyPlannedMvsOnLaunch(d: GameState, rng: Rng, rel: Release): v
   }
 }
 
+/** r57：某曲目是否已有官方（非歌词版）MV —— 同一企划下的已上线 MV、其他作品（单曲 / 专辑）的预拍计划都算，避免同一首歌重复拍 MV。
+ *  excludeReleaseId：调用方自身（例如该作品自己的 mvList / plannedMvs 由调用方单独检查时）。 */
+export function officialMvBlockerForTrack(s: GameState, projectId: string, track: Pick<Track, 'id' | 'fromReleaseId'>, excludeReleaseId?: string): { releaseId: string; releaseTitle: string; planned?: boolean } | null {
+  if (!projectId || !track?.id) return null;
+  // 旧作新收：沿用原独立单曲的 MV
+  if (track.fromReleaseId) {
+    const orig = s.releases.find((r) => r.id === track.fromReleaseId);
+    if (orig && (orig.mvList ?? []).some((m) => !m.isLyric)) return { releaseId: orig.id, releaseTitle: orig.title };
+  }
+  const siblings = s.releases.filter((r) => r.projectId === projectId && r.id !== excludeReleaseId && r.category !== 'dvd' && !r.editionType);
+  for (const r of siblings) {
+    if ((r.mvList ?? []).some((m) => m.trackId === track.id && !m.isLyric)) return { releaseId: r.id, releaseTitle: r.title };
+  }
+  for (const r of siblings) {
+    if ((r.plannedMvs ?? []).some((pm) => pm.trackId === track.id && pm.tier >= 1)) return { releaseId: r.id, releaseTitle: r.title, planned: true };
+  }
+  return null;
+}
+
 /** 专辑曲目 MV 拍摄 / 补拍（发行后随时可拍，可选曲目、风格与预算档位） */
 export function shootTrackMv(d: GameState, rng: Rng, releaseId: string, trackId: string, mvTier: number, style?: string): { ok: boolean; error?: string; message?: string; mv?: TrackMv } {
   const rel = d.releases.find((r) => r.id === releaseId);
@@ -228,6 +249,8 @@ export function shootTrackMv(d: GameState, rng: Rng, releaseId: string, trackId:
   const track = proj?.tracks.find((t) => t.id === trackId);
   if (!proj || !track) return { ok: false, error: '找不到要拍 MV 的曲目（精选集/合集没有单曲 MV）' };
   if ((rel.mvList ?? []).some((m) => m.trackId === trackId && !m.isLyric)) return { ok: false, error: `《${track.title}》已经拍过 MV 了（想换可换别的曲目补拍）` };
+  const blocker = officialMvBlockerForTrack(d, rel.projectId, track, rel.id);
+  if (blocker) return { ok: false, error: `《${track.title}》已经在《${blocker.releaseTitle}》${blocker.planned ? '预拍' : '拍过'} MV 了——同一首歌只需一支官方 MV，换别的曲目补拍吧` };
   const artist = findArtistById(d, rel.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   const tier = clamp(Math.round(mvTier), 1, 4) as 1 | 2 | 3 | 4;
@@ -325,8 +348,10 @@ export function releaseRemixAlbum(d: GameState, rng: Rng, originalId: string, ti
   const orig = d.releases.find((r) => r.id === originalId);
   if (!orig || orig.kind !== 'album' || orig.category === 'dvd') return { ok: false, error: '只能基于一张已发行的专辑/EP 制作混音专辑' };
   if (!orig.launched) return { ok: false, error: '原版尚未发行' };
-  const artist = d.artists.find((a) => a.id === orig.artistId);
-  if (!artist) return { ok: false, error: '找不到艺人（艺人已离队则无法制作）' };
+  // r57：全约 / 唱片约艺人的母带留在公司——离队后公司仍可基于原版制作混音专辑（母带归艺人的离队艺人除外）
+  const artist = findArtistById(d, orig.artistId);
+  if (!artist) return { ok: false, error: '找不到艺人' };
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return { ok: false, error: '该艺人已离队且母带归艺人所有，公司无权再用其作品制作混音专辑' };
   const scale = dollarScale(d.date.year);
   const cost = Math.round(30000 * scale);
   if (d.label.cash < cost) return { ok: false, error: `现金不足：混音专辑制作需要 $${cost.toLocaleString()}` };
@@ -401,8 +426,10 @@ export const VIDEO_WORK_TYPES: { id: 'mv_collection' | 'documentary' | 'live_fil
 ];
 
 export function releaseVideoWork(d: GameState, rng: Rng, artistId: string, vtype: 'mv_collection' | 'documentary' | 'live_film', opts: { title?: string; tier?: number; extras?: string[]; cfg?: ReleaseConfig } = {}): { ok: boolean; error?: string; message?: string; releaseId?: string } {
-  const artist = d.artists.find((a) => a.id === artistId);
+  // r57：离队艺人的母带仍归公司（全约 / 唱片约）时，公司可继续用其历年 MV / 现场素材制作影像作品
+  const artist = findArtistById(d, artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return { ok: false, error: '该艺人已离队且母带归艺人所有，公司无权再用其素材制作影像作品' };
   const def = VIDEO_WORK_TYPES.find((x) => x.id === vtype);
   if (!def) return { ok: false, error: '未知的影像作品类型' };
   const year = d.date.year;
