@@ -432,8 +432,10 @@ export interface MerchLine {
   icon: string;
   price: number;
   unitCost: number;
-  stock: number;
+  stock: number; // r63：语义为「累计总备货量」（含后续补货）；在库/剩余 = max(0, stock - sold)，兼容旧存档
   sold: number;
+  soldOut?: boolean; // r63：本周已售罄并结算（暂停消耗 weeksLeft，补货后清除）
+  soldOutRewardGiven?: boolean; // r63：售罄粉圈口碑奖励每条产品线只发一次
   weeksTotal: number;
   weeksLeft: number;
   limited: boolean;

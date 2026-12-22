@@ -25,7 +25,7 @@ import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { createJapanPlan, cancelJapanPlan, type JapanPlanInput } from './japanplan';
 import { acceptBooking, declineBooking } from './sim';
-import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
+import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, restockMerch, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
 import { refreshArtistStatuses } from './status';
 import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
@@ -771,6 +771,13 @@ export function startMerchAction(d: GameState, params: { artistId: string; produ
   const res = createMerchLine(d, params);
   if (!res.ok) return fail(res.error ?? '周边创建失败');
   return ok(`周边《${res.line?.name}》已上架！`);
+}
+
+/** r63：为已上架的周边产品线补货（沿用剩余销售窗口；售罄暂停的产品线补货后恢复销售） */
+export function restockMerchAction(d: GameState, lineId: string, qty: number): ActionResult {
+  const res = restockMerch(d, lineId, qty);
+  if (!res.ok) return fail(res.error ?? '补货失败');
+  return ok(`已为《${res.line?.name ?? '周边'}》补货 ${(res.added ?? 0).toLocaleString()} 件，预付生产成本 $${(res.cost ?? 0).toLocaleString()}（剩余销售窗口 ${res.line?.weeksLeft ?? 0} 周）。`);
 }
 
 export function acceptBookingAction(d: GameState, offerId: string): ActionResult {

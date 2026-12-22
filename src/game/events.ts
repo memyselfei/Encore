@@ -5,7 +5,7 @@ import {
 import { Rng, clamp, round } from './rng';
 import { dollarScale, genreFitLabel } from './eras';
 import { CONDITION_DEFS, CONDITION_MAP, TREATMENTS, TREATMENT_MAP, addCondition, hasCondition, removeCondition, conditionMods } from './conditions';
-import { addFans, hasTrait, TRAITS, TRAIT_MAP } from './artists';
+import { addFans, FAN_CAP, hasTrait, TRAITS, TRAIT_MAP } from './artists';
 import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost } from './releases';
 import { roleEnabled } from './roles';
 import { GENRE_MAP } from './genres';
@@ -32,7 +32,7 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
       case 'artistStat': {
         const a = findArtistById(s, eff.artistId);
         if (!a) break;
-        if (eff.stat === 'fans') { a.fans = Math.max(100, Math.round(eff.pct ? a.fans * (1 + eff.delta / 100) : a.fans + eff.delta)); a.diehardFans = Math.min(a.fans, Math.round(a.diehardFans ?? a.fans * 0.2)); }
+        if (eff.stat === 'fans') { a.fans = Math.min(FAN_CAP, Math.max(100, Math.round(eff.pct ? a.fans * (1 + eff.delta / 100) : a.fans + eff.delta))); a.diehardFans = Math.min(a.fans, Math.round(a.diehardFans ?? a.fans * 0.2)); }
         else if (eff.stat === 'fame') a.fame = clamp(a.fame + eff.delta, 0, 100);
         else if (eff.stat === 'stress') a.stress = clamp(a.stress + eff.delta, 0, 100);
         else if (eff.stat === 'happiness') a.happiness = clamp(a.happiness + eff.delta, 0, 100);

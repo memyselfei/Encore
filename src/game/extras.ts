@@ -60,6 +60,52 @@ export function merchUnitCost(s: GameState, product: MerchProductDef): number {
   return Math.max(0.5, product.cost2020 * clamp(dollarScale(s.date.year) / (s.date.year >= 2000 ? 1.05 : 1), 0.35, 1.6));
 }
 
+/** r63：为周边上新估算合理备货量。
+ *  按当前死忠/路人盘、产品购买意愿、是否巡演、话题/粉圈口碑、季节与销售窗口（常规 10 周 / 限量 6 周）
+ *  模拟每周衰减后首周新鲜度 1.35 的总需求，再打约 0.9 折留安全垫，避免默认备货固定 800 导致大粉盘艺人首周售罄或小艺人压货。 */
+export function suggestedMerchStock(s: GameState, artist: Artist, product: MerchProductDef, opts?: { limited?: boolean; touring?: boolean }): number {
+  const diehard = Math.max(0, artist.diehardFans ?? 0);
+  const casual = Math.max(0, artist.fans - diehard);
+  const limited = opts?.limited ?? false;
+  const touring = opts?.touring ?? isArtistTouring(s, artist);
+  const weeks = limited ? 6 : 10;
+  const decay = limited ? 0.72 : 0.84;
+  let factor = 0;
+  for (let i = 0; i < weeks; i++) factor += (i === 0 ? 1.35 : 1) * Math.pow(decay, i);
+  const buzzF = 1 + clamp((artist.buzz ?? 25) - 25, -20, 75) / 160;
+  const fanRepF = 0.6 + clamp((artist.fandomRep ?? 55) / 100, 0.2, 1.1) * 0.65;
+  const week = s.date.week;
+  const holiday = week >= 46 || week <= 1 ? 1.25 : week <= 3 ? 0.85 : 1;
+  const weekly = (diehard * 0.011 * product.appeal + casual * 0.00045) * (touring ? 1.85 : 1) * (limited ? product.limitedAppeal : 1) * buzzF * fanRepF * holiday;
+  const expected = weekly * factor;
+  return clamp(Math.round(Math.max(100, expected * 0.9) / 50) * 50, 100, 500000);
+}
+
+/** r63：旧产品线补货——不重置销售窗口（沿用剩余 weeksLeft），补货成本按上架时 unitCost 预付；售罄暂停的产品线补货后恢复每周结算。 */
+export function restockMerch(s: GameState, lineId: string, qty: number, report?: FinanceReport): { ok: boolean; error?: string; line?: MerchLine; cost?: number; added?: number } {
+  const line = s.merch.find((m) => m.id === lineId);
+  if (!line) return { ok: false, error: '找不到该周边产品线' };
+  if (line.weeksLeft <= 0) return { ok: false, error: '销售窗口已结束，无法补货' };
+  const qtyN = Number.isFinite(qty) ? Math.round(qty) : 0;
+  if (qtyN < 1) return { ok: false, error: '补货数量必须大于 0' };
+  const artist = findArtistById(s, line.artistId);
+  if (!artist) return { ok: false, error: '找不到艺人' };
+  const product = MERCH_MAP[line.productId] ?? MERCH_PRODUCTS[0];
+  const newStock = Math.min(500000, line.stock + qtyN);
+  const actualAdd = newStock - line.stock;
+  if (actualAdd <= 0) return { ok: false, error: '库存已达单条产品线上限（500,000 件）' };
+  const unitCost = Number.isFinite(line.unitCost) ? line.unitCost : merchUnitCost(s, product);
+  const cost = Math.round(actualAdd * unitCost);
+  const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
+  if (availCash < cost) return { ok: false, error: `现金不足：补货 ${actualAdd.toLocaleString()} 件需生产成本 $${cost.toLocaleString()}` };
+  if (report) { report.manufacturing += cost; report.costTotal += cost; report.divisions.label.costs += cost; }
+  else { s.label.cash -= cost; s.label.totalCosts += cost; }
+  line.stock = newStock;
+  if (line.sold < line.stock) line.soldOut = false;
+  news(s, `📦 ${artist.name}《${line.name}》补货 ${actualAdd.toLocaleString()} 件`, 'info', `追加备货 ${actualAdd.toLocaleString()} 件、生产成本 $${cost.toLocaleString()}（按原成本 $${unitCost.toFixed(2)}/件）；产品线恢复销售，剩余窗口 ${line.weeksLeft} 周。`, 'player', line.icon || product.icon);
+  return { ok: true, line, cost, added: actualAdd };
+}
+
 export function createMerchLine(s: GameState, params: { artistId: string; productId: string; price: number; stock: number; limited: boolean; name?: string }, report?: FinanceReport): { ok: boolean; error?: string; line?: MerchLine } {
   const artist = s.artists.find((a) => a.id === params.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
@@ -129,6 +175,24 @@ export function autoMerchPass(s: GameState, rng: Rng, report?: FinanceReport): v
   }
 }
 
+/** r63：售罄结算——置 soldOut 标记并暂停消耗剩余周数；售罄新闻逐次播报，粉圈口碑 +1.2 每条产品线仅首次发放（避免补货刷口碑）。 */
+function markMerchSoldOut(s: GameState, line: MerchLine, artist: Artist, product: MerchProductDef, exact: boolean): void {
+  if (line.soldOut) return;
+  line.soldOut = true;
+  const firstReward = !line.soldOutRewardGiven;
+  if (firstReward) {
+    line.soldOutRewardGiven = true;
+    artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1.2, 0, 100);
+  }
+  const rev = Math.round(line.totalRevenue).toLocaleString();
+  if (exact) {
+    news(s, `🛍️ ${artist.name}《${line.name}》售罄！`, 'good', `备货 ${line.stock.toLocaleString()} 件在 ${Math.max(0, line.weeksTotal - line.weeksLeft)} 周内全部售罄，累计为公司带来 $${rev} 分成收入，粉丝直呼“补货”。${line.weeksLeft > 0 ? `销售窗口还剩 ${line.weeksLeft} 周，可在「巡演与周边」页补货继续售卖；售罄期间剩余周数暂停消耗。` : ''}${firstReward ? '粉圈口碑 +1.2。' : ''}`, 'player', product.icon);
+  } else {
+    const pct = Math.round((line.sold / Math.max(1, line.stock)) * 100);
+    news(s, `🛍️ ${artist.name}《${line.name}》售罄！`, 'good', `销售窗口结束：备货 ${line.stock.toLocaleString()} 件售出 ${line.sold.toLocaleString()} 件（${pct}%），累计分成收入 $${rev}${firstReward ? '，接近售罄粉圈口碑 +1.2。' : '。'}`, 'player', product.icon);
+  }
+}
+
 /** 每周周边结算：销量由死忠粉、路人盘、话题度、巡演、节日季、限量稀缺性与定价弹性决定 */
 export function processMerch(s: GameState, rng: Rng, report: FinanceReport): void {
   const year = s.date.year;
@@ -136,10 +200,12 @@ export function processMerch(s: GameState, rng: Rng, report: FinanceReport): voi
   const absWeek = s.date.absWeek;
   const liveMult = 1 + (roleStaff(s, 'live')?.skill ?? 0) * 0.04; // 巡演与周边总监：每星周边销量 +4%
   for (const line of s.merch) {
-    if (line.weeksLeft <= 0 || line.sold >= line.stock) continue;
     const artist = findArtistById(s, line.artistId);
     if (!artist) { line.weeksLeft = 0; continue; }
     const product = MERCH_MAP[line.productId] ?? MERCH_PRODUCTS[0];
+    if (line.weeksLeft <= 0) continue;
+    // r63：售罄产品线立即结算并暂停（旧存档已 sold>=stock 但没有 soldOut 标记的也在此补一次售罄结算）
+    if (line.stock > 0 && line.sold >= line.stock) { markMerchSoldOut(s, line, artist, product, true); continue; }
     const share = merchShareFor({ ...artist } as Artist) || 0.15;
     const diehard = Math.max(0, artist.diehardFans ?? 0);
     const casual = Math.max(0, artist.fans - diehard);
@@ -157,7 +223,7 @@ export function processMerch(s: GameState, rng: Rng, report: FinanceReport): voi
     const cap = line.limited ? Math.max(120, Math.round(diehard * 0.035)) : Infinity;
     const mdPct = (s.storeDiscounts ?? []).find((x) => (x.scope === 'merch' || x.scope === 'bundle') && x.weeksLeft > 0)?.pct ?? 0;
     let units = Math.round(baseDemand * decay * fresh * touring * holiday * buzzF * fanRepF * limitedF * priceF * (1 + (mdPct / 100) * 1.6) * liveMult * rng.range(0.86, 1.14));
-    if (Number.isFinite(cap)) units = Math.min(units, cap);
+    if (Number.isFinite(cap)) units = Math.min(units, Math.round(cap));
     units = clamp(units, 0, line.stock - line.sold);
     const revenue = units * line.price * share * (1 - mdPct / 100);
     line.sold += units;
@@ -177,11 +243,13 @@ export function processMerch(s: GameState, rng: Rng, report: FinanceReport): voi
       artist.happiness = clamp(artist.happiness + 0.3, 0, 100);
       if (line.limited) artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.15, 0, 100);
     }
-    if (line.weeksLeft <= 0 && line.sold > 0) {
+    if (line.stock > 0 && line.sold >= line.stock) {
+      // r63：当周售罄立即触发一次售罄新闻与口碑奖励；后续周不再消耗 weeksLeft，等待补货
+      markMerchSoldOut(s, line, artist, product, true);
+    } else if (line.weeksLeft <= 0 && line.sold > 0) {
       const rate = line.sold / line.stock;
       if (rate > 0.92) {
-        artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1.2, 0, 100);
-        news(s, `🛍️ ${artist.name}《${line.name}》售罄！`, 'good', `备货 ${line.stock.toLocaleString()} 件全部售罄，累计为公司带来 $${Math.round(line.totalRevenue).toLocaleString()} 分成收入，粉丝直呼“补货”。`, 'player', product.icon);
+        markMerchSoldOut(s, line, artist, product, false);
       } else if (rate < 0.45) {
         news(s, `📦 ${artist.name}《${line.name}》库存积压`, 'info', `到期仅售出 ${Math.round(rate * 100)}%，剩余库存成了仓库里的纪念品。下次备货或定价可以更保守一些。`, 'player', '📦');
       }

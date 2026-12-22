@@ -13,7 +13,7 @@ import {
 import { GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
-import { addFans, hasTrait, isTeenIdol, statAvg } from './artists';
+import { FAN_CAP, queueFans, hasTrait, isTeenIdol, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek } from './radiopromo';
 import { ALBUM_MIN_TRACKS, FILLER_MAX_PROMOTED_PER_ALBUM, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
@@ -2127,7 +2127,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   // 现在粉丝增长来自「曝光带来的新增受众 × 作品实际表现（榜单 / 热度）」，每周有明确上限（≤ +3.5%），存量粉丝不再被重复乘倍。
   profMark('relw_accum', __pw); __pw = profStart();
   const fanGrowthRate = releaseWeeklyFanRate({ fansPct: cEff.fansPct, fanGrowthMod: cmod.fanGrowth, inCycle, heat: release.heat, chartPos: lastPos, isHoliday });
-  addFans(artist, 1 + fanGrowthRate, inCycle ? 0.0025 : 0, 0.0006 + (inCycle ? 0.0005 : 0) + (touringNow ? 0.0015 : 0));
+  queueFans(artist, 1 + fanGrowthRate, inCycle ? 0.0025 : 0, 0.0006 + (inCycle ? 0.0005 : 0) + (touringNow ? 0.0015 : 0));
   // 宣传曝光带来的知名度增长同样递减：名气越高越难再涨，且幅度下调（此前每周固定加总，几年没有热单也能刷到 100 知名度）
   const fameRoom = clamp(1 - artist.fame / 100, 0.08, 1);
   artist.fame = clamp(artist.fame + cEff.fameGain * 0.22 * (0.35 + 0.65 * fameRoom), 0, 100);
@@ -2459,7 +2459,7 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   if (comp?.kind === 'label') {
     for (const id of comp.artistIds) {
       const a = findArtistById(s, id);
-      if (a) { a.fans = Math.round(a.fans * 1.03); a.fame = clamp(a.fame + 0.8, 0, 100); }
+      if (a) { a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.03)); a.fame = clamp(a.fame + 0.8, 0, 100); }
     }
     s.label.fame = clamp(s.label.fame + 1.5, 0, 100);
   }

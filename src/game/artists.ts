@@ -650,6 +650,48 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
   return { type, advance, royalty, publishingShare, bookingShare, years, albums };
 }
 
+export const FAN_CAP = 60_000_000;
+
+interface WeeklyFanBucket { raw: number; die: number; conv: number; calls: number; }
+let weeklyFanBuckets: Map<Artist, WeeklyFanBucket> | null = null;
+
+/** r63：每次周推进开始时开启「本周涨粉聚合桶」 */
+export function beginWeeklyFanAccum(): void {
+  weeklyFanBuckets = new Map();
+}
+
+/** r63：周期结算类涨粉先并入本周聚合桶，周末统一合并为一次 addFans。
+ *  同一周内多首在榜单曲 / 多张专辑 / 巡演 / 通告 / 自然漂移此前各自调用 addFans：
+ *  每次都以「当前总盘」为基数复利、并且把 addFans 内的口碑漂移也重复执行一遍，
+ *  结果每周实际涨粉率是各来源之和再复利叠加，长线几年就会滚到 6000 万上限。
+ *  一次性玩家动作（市场打法、到场活动、事件等）仍然直接调用 addFans。 */
+export function queueFans(artist: Artist, fansTotalMult: number, diehardExtraPct = 0, convertRate = 0): void {
+  const rawMult = clamp(Number.isFinite(fansTotalMult) ? fansTotalMult : 1, 0.4, 1.4);
+  if (!weeklyFanBuckets || rawMult < 1) { addFans(artist, rawMult, diehardExtraPct, convertRate); return; }
+  let bucket = weeklyFanBuckets.get(artist);
+  if (!bucket) { bucket = { raw: 0, die: 0, conv: 0, calls: 0 }; weeklyFanBuckets.set(artist, bucket); }
+  bucket.raw += rawMult - 1;
+  bucket.die += clamp(Number.isFinite(diehardExtraPct) ? diehardExtraPct : 0, -0.3, 0.3);
+  bucket.conv += Number.isFinite(convertRate) ? clamp(convertRate, 0, 0.05) : 0;
+  bucket.calls += 1;
+}
+
+/** r63：周末把本周所有周期涨粉合并为一次 addFans；返回各艺人本周聚合明细（供测试/调试） */
+export function flushWeeklyFanAccum(): { artistId: string; calls: number; rawPct: number; fans: number }[] {
+  const buckets = weeklyFanBuckets;
+  weeklyFanBuckets = null;
+  if (!buckets) return [];
+  const out: { artistId: string; calls: number; rawPct: number; fans: number }[] = [];
+  for (const [artist, b] of buckets) {
+    if (b.calls <= 0) continue;
+    // 多来源叠加后的整周曝光增幅做软压缩：> 4% 的部分只按 35% 计入，防止多作品/巡演/通告同周堆叠造成单周跳涨
+    const raw = b.raw > 0.04 ? 0.04 + (b.raw - 0.04) * 0.35 : b.raw;
+    addFans(artist, 1 + raw, b.die, b.conv);
+    out.push({ artistId: artist.id, calls: b.calls, rawPct: raw * 100, fans: artist.fans });
+  }
+  return out;
+}
+
 /**
  * 粉丝变动（口碑驱动）：
  * - 路人粉（总盘 - 死忠）：受“公众口碑”影响 —— 口碑高则新增粉丝更多、低则路人加速流失；新粉先进入路人盘。
@@ -659,26 +701,33 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
 export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct = 0, convertRate = 0): void {
   const pub = artist.publicRep ?? 55;
   const fanRep = artist.fandomRep ?? 55;
-  const FAN_CAP = 60000000;
   const oldTotal = clamp(Number.isFinite(artist.fans) ? artist.fans : 100, 100, FAN_CAP);
   const oldDie = clamp(artist.diehardFans ?? oldTotal * 0.2, 0, oldTotal);
-  // 体量饱和：粉丝越接近上限（6000 万），正向增长越趋近于 0；负向波动不受限制
-  const damp = clamp(1 - oldTotal / FAN_CAP, 0.0005, 1);
+  // r63：体量饱和与「艺人名气天花板」挂钩——新人 / 普通艺人能积累的粉丝盘有限，
+  // 只有知名度真正达到一线 / 巨星档才接近 6000 万硬上限；超过软天花板后正向增长近乎停止（负向波动不受限）。
+  const fame = clamp(Number.isFinite(artist.fame) ? artist.fame : 50, 0, 100);
+  const softCeiling = FAN_CAP * (0.12 + 0.88 * Math.pow(fame / 100, 1.6));
+  const room = clamp(1 - oldTotal / softCeiling, 0, 1);
+  const damp = clamp(Math.pow(room, 1.35), 0.0005, 1);
   const rawMult = clamp(Number.isFinite(fansTotalMult) ? fansTotalMult : 1, 0.4, 1.4);
   // r58 修复：此前把同一倍率同时乘在路人盘上、又按 (oldTotal × (倍率-1)) 再加一遍新粉，1.2 倍实际变成 +30%+，每周复利滚雪球。
   // 现在倍率只代表「本周曝光带来的新增粉丝比例」：新增粉丝按公众口碑留存后一次性加入，存量路人盘不再被重复乘倍。
+  // r63：周期来源先经 queueFans 合并，避免多来源同周重复复利与重复口碑漂移。
   const effNewPct = rawMult >= 1 ? (rawMult - 1) * damp : (rawMult - 1);
   const rawNew = Math.max(0, oldTotal * Math.max(0, effNewPct));
   diehardExtraPct = clamp(diehardExtraPct, -0.3, 0.3) * (diehardExtraPct >= 0 ? damp : 1);
   let casual = Math.max(0, oldTotal - oldDie);
   // 1) 公众口碑对存量路人盘的缓慢漂移（好口碑留人、差口碑掉路人；每周约 ±1.1% 以内）
-  const pubDrift = 1 + ((pub - 50) / 100) * 0.011 * (rawMult >= 1 ? 1 : 0);
+  // r63：正向漂移同样受体量/名气饱和约束——否则高口碑艺人哪怕没有新曝光，仅靠每周 +0.55%/次 × 多来源重复执行也会一路滚到 6000 万。
+  const pubDriftPct = ((pub - 50) / 100) * 0.011 * (rawMult >= 1 ? 1 : 0);
+  const pubDrift = 1 + (pubDriftPct > 0 ? pubDriftPct * damp : pubDriftPct);
   casual *= pubDrift;
   // 新增路人（由作品 / 曝光吸引）按公众口碑决定有多少愿意留下来成为路人粉
   const retention = clamp(0.55 + pub / 200, 0.35, 1.05);
   casual += rawNew * retention;
-  // 2) 死忠自然增减：受粉圈口碑影响
-  let die = oldDie * (1 + diehardExtraPct) * (1 + ((fanRep - 50) / 100) * 0.01 * (diehardExtraPct >= 0 ? 1 : 0.5));
+  // 2) 死忠自然增减：受粉圈口碑影响（r63：正向粉丝盘口碑增益同样受体量/名气饱和约束，避免绕过软天花板长期滚向 6000 万）
+  const dieRepPct = ((fanRep - 50) / 100) * 0.01;
+  let die = oldDie * (1 + diehardExtraPct) * (1 + dieRepPct * (dieRepPct > 0 ? damp : 1));
   // 3) 路人 → 死忠转化：转化率由粉圈口碑驱动
   const convBase = (0.0008 + (fanRep / 100) * 0.0062 + convertRate) * clamp(fanRep / 55, 0.2, 1.6);
   if (casual > 0 && convBase > 0) {

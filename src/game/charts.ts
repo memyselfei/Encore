@@ -8,7 +8,7 @@ import {
   allTimeCoefficient, albumUnitsSplit, deriveMetricsFromPoints, refPointScale, refsFor, streamMixFor, weightedStreams, eraForYear,
 } from './eras';
 import { GENRE_MAP, GENRE_MAP as GM, genreName, genreFit } from './genres';
-import { addFans, hasTrait } from './artists';
+import { addFans, queueFans, hasTrait } from './artists';
 import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost, emptyMetrics, nextCertAt } from './releases';
 import { fillChartRows } from './chartfill';
 import { imprintNameOf } from './projects';
@@ -450,7 +450,7 @@ function applyChartReward(artist: import('./types').Artist, pos: number, kind: '
       dieExtra = (top40 ? 0.004 : 0) + (top10 ? 0.012 : 0) + (no1 ? 0.025 : 0);
       convert = 0.002 + (top10 ? 0.003 : 0) + (no1 ? 0.003 : 0);
     }
-    addFans(art, totalMult, dieExtra, convert);
+    queueFans(art, totalMult, dieExtra, convert);
     art.fame = clamp(art.fame + (top40 ? 0.04 : 0.008) + (top10 ? 0.08 : 0) + (no1 ? 0.2 : 0), 0, 100);
     art.happiness = clamp(art.happiness + (top10 ? 0.8 : 0.15) + (no1 ? 2.2 : 0), 0, 100);
     // 成绩也会慢慢养口碑与话题

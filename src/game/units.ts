@@ -3,6 +3,7 @@ import type { GameState, Project, SpecialUnit, Track } from './types';
 import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
 import { news } from './releases';
+import { FAN_CAP } from './artists';
 import { genSongTitle } from './names';
 import { randomCover } from './avatar';
 import { contractRecordingBlocker } from './contracts';
@@ -87,7 +88,7 @@ export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleIn
   u.singles.push(project.id);
   for (const a of members) {
     a.buzz = clamp((a.buzz ?? 20) + 6, 0, 100);
-    a.fans = Math.round(a.fans * 1.01 + 300);
+    a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.01 + 300));
   }
   news(d, `🎵 限定组合「${u.name}」合作单曲《${title}》录制完成`, 'good', `由 ${members.map((a) => a.name).join(' × ')} 合唱，质量 ${quality} / 抓耳 ${hook}（制作费 $${cost.toLocaleString()}）。已进入「日本企划 → 已录制作品池」与制作企划待发行列表：可排入日本连发企划，或直接筹备发行——作品全球同步发行，计入 Hot 100 / 各国榜单 / 日本 O 榜。`, 'player', '🎵');
   return { ok: true, projectId: project.id, message: `限定单曲《${title}》已录制完成！可在日本企划作品池中排入连发，或去制作企划筹备发行。` };

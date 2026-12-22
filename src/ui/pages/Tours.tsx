@@ -6,9 +6,9 @@ import { TOUR_TIERS, PRODUCTION_LEVELS, tourTierAvailable, canCompanyTour, sugge
 import { getVenuePool } from '../../game/venues';
 import { REGIONS, regionPopOf } from '../../game/global';
 import { GENRE_MAP } from '../../game/genres';
-import { startTourAction, cancelTourAction, startMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction, createLiveAlbumFromTourAction } from '../../game/actions';
+import { startTourAction, cancelTourAction, startMerchAction, restockMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction, createLiveAlbumFromTourAction } from '../../game/actions';
 import { liveAlbumEligible, liveAlbumCost } from '../../game/livealbum';
-import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, merchUnitCost, merchShareFor } from '../../game/extras';
+import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, suggestedMerchStock, merchUnitCost, merchShareFor } from '../../game/extras';
 import { dollarScale } from '../../game/eras';
 import { contractExitBlocker } from '../../game/contracts';
 import { roleStaff } from '../../game/roles';
@@ -700,20 +700,38 @@ function MerchView({ onOpenCreate }: { onOpenCreate: (artistId?: string) => void
       <div className="grid g3">
         {lines.map((m) => {
           const a = s.artists.find((x) => x.id === m.artistId);
-          const done = m.weeksLeft <= 0 || m.stock <= 0;
-          const soldPct = m.sold + m.stock > 0 ? (m.sold / (m.sold + m.stock)) * 100 : 0;
+          const remaining = Math.max(0, m.stock - m.sold);
+          const soldOut = remaining <= 0;
+          const ended = m.weeksLeft <= 0;
+          const soldPct = m.stock > 0 ? Math.min(100, (m.sold / m.stock) * 100) : 100;
+          const statusText = soldOut ? (ended ? '已售罄 · 已结束' : '已售罄 · 可补货') : ended ? '已结束' : `销售中 · 剩 ${m.weeksLeft} 周`;
           return (
             <div key={m.id} className="card">
               <div className="row between">
                 <div className="row" style={{ gap: 8 }}><span style={{ fontSize: 26 }}>{m.icon}</span><div><div className="artist-name" style={{ fontSize: 15 }}>{m.name}</div><div className="tiny muted">{a?.name ?? ''} · {m.limited ? '限量版' : '常规款'} · 单价 {fmtMoney(m.price, false)}（成本 {fmtMoney(m.unitCost, false)}）</div></div></div>
-                <span className={`chip ${done ? '' : 'green'}`}>{done ? (m.stock <= 0 ? '已售罄' : '已结束') : `销售中 · 剩 ${m.weeksLeft} 周`}</span>
+                <span className={`chip ${soldOut ? 'gold' : ended ? '' : 'green'}`}>{statusText}</span>
               </div>
-              <div style={{ marginTop: 8 }}><div className="row between tiny muted"><span>已售 {fmtNum(m.sold)} / {fmtNum(m.sold + m.stock)} 件</span><span>{soldPct.toFixed(0)}%</span></div><Bar value={soldPct} color="#c08a2e" /></div>
+              <div style={{ marginTop: 8 }}><div className="row between tiny muted"><span>已售 {fmtNum(m.sold)} / {fmtNum(m.stock)} 件（总备货）</span><span>{soldPct.toFixed(0)}%</span></div><Bar value={soldPct} color="#c08a2e" /></div>
               <div className="row wrap" style={{ gap: 5, marginTop: 8 }}>
                 <span className="chip gold">流水 {fmtMoney(m.totalRevenue)}</span>
-                <span className="chip">在库 {fmtNum(m.stock)} 件</span>
+                <span className="chip">在库 {fmtNum(remaining)} 件</span>
                 {m.limited && <span className="chip purple">限量版加粉圈口碑</span>}
               </div>
+              {!ended && (
+                <div className="row wrap" style={{ gap: 5, marginTop: 8, alignItems: 'center' }}>
+                  <span className="tiny muted">补货：</span>
+                  {[200, 1000, 5000].map((qty) => {
+                    const cost = Math.round(qty * m.unitCost);
+                    const noCash = s.label.cash < cost;
+                    return (
+                      <button key={qty} className="btn tiny" disabled={noCash}
+                        title={noCash ? `现金不足：需 ${fmtMoney(cost)}` : `补货 ${qty.toLocaleString()} 件，生产成本 ${fmtMoney(cost)}（沿用剩余 ${m.weeksLeft} 周窗口）`}
+                        onClick={() => reportResult(perform((d) => restockMerchAction(d, m.id, qty) as any))}>+{qty}</button>
+                    );
+                  })}
+                  {soldOut && <span className="tiny" style={{ color: '#b07a22' }}>补货后恢复销售（剩余 {m.weeksLeft} 周不重置）</span>}
+                </div>
+              )}
               {m.history.length > 0 && (
                 <table className="plain" style={{ marginTop: 8 }}>
                   <thead><tr><th>周</th><th className="right">销量</th><th className="right">流水</th></tr></thead>
@@ -725,7 +743,7 @@ function MerchView({ onOpenCreate }: { onOpenCreate: (artistId?: string) => void
         })}
       </div>
       <div className="notice" style={{ marginTop: 14 }}>
-        💡 <b>周边玩法</b>：7 种产品（签名海报 / 巡演 T 恤 / 随机小卡套装 / 棒球帽 / 卫衣 / 签名彩胶礼盒 / 同名香水联名正向 1950–1985+ 年代陆续解锁）。销量取决于死忠粉数量、巡演是否进行中（T 恤/海报大涨）、节日送礼季、口碑、定价弹性与限量稀缺性；公司预付备货成本，卖不完会积压。全约(360)按商务分成、经纪约按 15% 分成，其余合约艺人自理公司无周边经营权。
+        💡 <b>周边玩法</b>：7 种产品（签名海报 / 巡演 T 恤 / 随机小卡套装 / 棒球帽 / 卫衣 / 签名彩胶礼盒 / 同名香水联名正向 1950–1985+ 年代陆续解锁）。销量取决于死忠粉数量、巡演是否进行中（T 恤/海报大涨）、节日送礼季、口碑、定价弹性与限量稀缺性；公司预付备货成本，卖不完会积压。<b>售罄后会在原产品线暂停剩余周数</b>：可点击卡片上的 +200 / +1000 / +5000 补货（按原成本预付、沿用剩余销售窗口），补货后继续每周结算；每条产品线首次售罄加粉圈口碑 +1.2。全约(360)按商务分成、经纪约按 15% 分成，其余合约艺人自理公司无周边经营权。
       </div>
     </div>
   );
@@ -743,15 +761,23 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
   const sugPrice = artist ? suggestedMerchPrice(s, artist, product) : product.price2020 * dollarScale(year);
   const unitCost = merchUnitCost(s, product);
   const [price, setPrice] = useState<number>(Math.round(sugPrice));
-  const [stock, setStock] = useState<number>(800);
+  const [stock, setStock] = useState<number>(() => (artist ? suggestedMerchStock(s, artist, product, { limited: false }) : 800));
   const [limited, setLimited] = useState(false);
   const [name, setName] = useState('');
   if (!artist) return <Modal title="上架周边产品" onClose={onClose}><div className="empty">还没有签约艺人。</div></Modal>;
+  const suggestedStock = suggestedMerchStock(s, artist, product, { limited });
   const share = merchShareFor(artist);
   const can = canRunMerch(artist, year, product);
   const upfront = unitCost * stock;
   const revenueAtSellout = price * stock;
-  const pickProduct = (id: string) => { setProductId(id); const p = MERCH_MAP[id]; if (p) { setPrice(Math.round(suggestedMerchPrice(s, artist, p))); } };
+  const pickProduct = (id: string) => {
+    setProductId(id);
+    const p = MERCH_MAP[id];
+    if (p) {
+      setPrice(Math.round(suggestedMerchPrice(s, artist, p)));
+      setStock(suggestedMerchStock(s, artist, p, { limited }));
+    }
+  };
   const submit = () => {
     if (!can.ok) { toast(can.reason ?? '当前不可上架', 'bad'); return; }
     if (price < 1 || stock < 1) { toast('请填写有效的价格与库存', 'bad'); return; }
@@ -759,7 +785,7 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
     if (reportResult(res)) onClose();
   };
   return (
-    <Modal title="🧢 上架周边产品" sub="自定价格与备货库存：预付备货成本，卖不完有库存风险" icon="🧢" size="wide" onClose={onClose}
+    <Modal title="🧢 上架周边产品" sub="自定价格与备货库存：默认按粉丝盘建议备货；预付成本，卖不完有库存风险，售罄后可补货" icon="🧢" size="wide" onClose={onClose}
       footer={<><div className="grow small muted">预付备货成本 <b>{fmtMoney(upfront)}</b> · 售罄流水 {fmtMoney(revenueAtSellout)} · 公司分成 {(share * 100).toFixed(0)}%（约 {fmtMoney(revenueAtSellout * share)}，未扣平台/生产成本）</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={!can.ok || s.label.cash < upfront || !(artist.contract.type === 'full360' || artist.contract.type === 'management')} onClick={submit}>上架销售（预付 {fmtMoney(upfront)}）</button></>}>
       <div className="col">
         <div>
@@ -767,7 +793,7 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
           <div className="row wrap" style={{ gap: 6 }}>
             {s.artists.map((a) => {
               const ok = a.contract.type === 'full360' || a.contract.type === 'management';
-              return <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''} ${ok ? '' : 'disabled'}`} style={{ padding: '5px 9px' }} disabled={!ok} onClick={() => { setArtistId(a.id); setName(''); }}>
+              return <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''} ${ok ? '' : 'disabled'}`} style={{ padding: '5px 9px' }} disabled={!ok} onClick={() => { setArtistId(a.id); setName(''); setPrice(Math.round(suggestedMerchPrice(s, a, product))); setStock(suggestedMerchStock(s, a, product, { limited })); }}>
                 <div className="row" style={{ gap: 6 }}><Avatar look={a.look} size={24} /><div><div className="pick-title" style={{ fontSize: 12 }}>{a.name}</div><div className="tiny muted">死忠 {fmtFans(a.diehardFans)} · 分成 {(merchShareFor(a) * 100).toFixed(0)}%{a.tourId ? ' · 巡演中' : ''}</div></div></div>
               </button>;
             })}
@@ -793,14 +819,15 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
           <div className="field"><label>售价（建议 {fmtMoney(sugPrice, false)}，成本 {fmtMoney(unitCost, false)}）</label>
             <div className="stepper"><button onClick={() => setPrice(Math.max(1, Math.round(price * 0.9)))}>−</button><span>{fmtMoney(price, false)}</span><button onClick={() => setPrice(Math.round(price * 1.1))}>＋</button></div>
           </div>
-          <div className="field"><label>备货库存（预付 {fmtMoney(upfront)}）</label>
-            <div className="stepper"><button onClick={() => setStock(Math.max(100, stock - 100))}>−</button><span>{fmtNum(stock)} 件</span><button onClick={() => setStock(Math.min(50000, stock + 100))}>＋</button></div>
+          <div className="field"><label>备货库存（建议 {fmtNum(suggestedStock)} 件 · 预付 {fmtMoney(upfront)}）</label>
+            <div className="stepper"><button onClick={() => setStock(Math.max(100, stock - (stock >= 20000 ? 1000 : 100)))}>−</button><span>{fmtNum(stock)} 件</span><button onClick={() => setStock(Math.min(500000, stock + (stock >= 20000 ? 1000 : 100)))}>＋</button></div>
+            <div className="tiny muted row wrap" style={{ gap: 5, marginTop: 4, alignItems: 'center' }}>按死忠/路人盘、巡演、口碑、季节与销售窗口估算 6–10 周合理销量 <button className="btn tiny" style={{ padding: '1px 6px' }} onClick={() => setStock(suggestedStock)}>采用建议备货</button></div>
           </div>
         </div>
-        <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} /> 限量发售（稀缺性提高购买欲与价格容忍，并按产品加粉圈口碑：+{product.limitedBonusRep}）</label>
+        <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => { const v = e.target.checked; setLimited(v); setStock(suggestedMerchStock(s, artist, product, { limited: v })); }} /> 限量发售（稀缺性提高购买欲与价格容忍，并按产品加粉圈口碑：+{product.limitedBonusRep}；销售窗口 6 周，比常规 10 周更短）</label>
         <div className="notice">
           ⚠️ {artist.contract.type === 'management' ? `经纪约：公司按 15% 抽成。` : artist.contract.type === 'full360' ? `全约(360)：公司按商务分成 ${(share * 100).toFixed(0)}% 拿销售款。` : `该艺人合约（唱片约/发行授权约）没有周边经营权，无法上架。`}
-          {!can.ok ? ` ${can.reason}` : ''} 定价过高会拉低需求弹性；备货过多会积压库存，过少则可能错过巡演与节日旺季。
+          {!can.ok ? ` ${can.reason}` : ''} 定价过高会拉低需求弹性；备货过多会积压库存，过少则可能提前售罄——售罄产品线会暂停剩余销售周数并播报售罄，可在「巡演与周边」卡片上直接补货（沿用原剩余窗口，按上架成本预付）。
         </div>
       </div>
     </Modal>

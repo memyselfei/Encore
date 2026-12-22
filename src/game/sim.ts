@@ -10,7 +10,7 @@ import {
 import { GENRES, GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
 import {
-  addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, generateScoutCandidate, recomputeBandStats, statAvg,
+  addFans, beginWeeklyFanAccum, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, flushWeeklyFanAccum, generateScoutCandidate, queueFans, recomputeBandStats, statAvg,
 } from './artists';
 import {
   addCondition, conditionMods, driftMembers, effectiveStats, hasCondition, removeCondition, TREATMENT_MAP, weeklyConditions,
@@ -1046,6 +1046,7 @@ export function processUnits(s: GameState): void {
 export function advanceWeek(state: GameState): GameState {
   const s = state;
   if (s.gameOver) return s;
+  beginWeeklyFanAccum();
   healStuckProjects(s);
   // 记录周初粉丝/话题度，供 Era 工作台计算本周粉丝增减
   for (const a of s.artists) { a.prevFans = a.fans; a.prevDiehard = a.diehardFans; a.prevBuzz = a.buzz; }
@@ -1149,7 +1150,7 @@ export function advanceWeek(state: GameState): GameState {
       if (agent && agent.enabled) {
         artist.stress = clamp(artist.stress - 0.5 * agent.skill * 0.4, 0, 100);
         if (artist.happiness < 45) artist.happiness = clamp(artist.happiness + 0.3 * agent.skill * 0.5, 0, 100);
-        if (agent.specialtyGenre === artist.genre) artist.fans = Math.round(artist.fans * 1.0008);
+        if (agent.specialtyGenre === artist.genre) queueFans(artist, 1.0008, 0, 0);
       }
       if (s.automation.managerEnabled && artist.policy !== 'manual') {
         // 自动方针下的微调
@@ -1168,7 +1169,7 @@ export function advanceWeek(state: GameState): GameState {
       // r58：名气越高，常规通告带来的知名度增量越小（新人上综艺刷脸有效，巨星再上综艺不会变成「更红」）
       const bookingFameRoom = 0.2 + 0.8 * clamp(1 - artist.fame / 100, 0.08, 1);
       artist.fame = clamp(artist.fame + bk.famePerWeek * bookingFameRoom, 0, 100);
-      addFans(artist, 1 + bk.fansPctPerWeek, 0.0012, 0.0004);
+      queueFans(artist, 1 + bk.fansPctPerWeek, 0.0012, 0.0004);
       if (bk.type === '代言') artist.publicRep = clamp((artist.publicRep ?? 55) + 0.12, 0, 100);
       if (bk.type === '综艺' || bk.type === '直播') artist.buzz = clamp((artist.buzz ?? 25) + 0.25, 0, 100);
       const shy = artist.prefs?.mediaShy ?? 40;
@@ -1481,6 +1482,8 @@ export function advanceWeek(state: GameState): GameState {
   s.bookings.offers = s.bookings.offers.filter((o) => o.expiresAbsWeek > absWeek);
 
   profMark('7_poolsCompact', __t); __t = profStart();
+  // r63：本周所有周期涨粉来源合并结算（每个艺人最多一次 addFans），避免多作品/多来源同周复利滚雪球
+  flushWeeklyFanAccum();
   // 12) 日期推进与年终结算
   const oldEra = eraForYear(year);
   s.date.absWeek = absWeek + 1;
@@ -1556,7 +1559,7 @@ export function applyAssignment(s: GameState, artist: Artist, assignment: Artist
       artist.energy = clamp(artist.energy - 3, 0, 100);
       artist.stress = clamp(artist.stress + 1.8, 0, 100);
       artist.happiness = clamp(artist.happiness + ((artist.prefs?.mediaShy ?? 40) > 62 ? -0.8 : 0.5), 0, 100);
-      addFans(artist, 1.0016, 0, 0.0002);
+      queueFans(artist, 1.0016, 0, 0.0002);
       artist.fame = clamp(artist.fame + 0.035, 0, 100);
       artist.publicRep = clamp((artist.publicRep ?? 55) + 0.06, 0, 100);
       const active = s.releases.find((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 16 && r.heat > 8);
@@ -1597,11 +1600,11 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   // 公众口碑驱动路人盘自然增减；粉圈口碑驱动死忠转化/脱粉（addFans 内部已按口碑处理）
   const pub = artist.publicRep ?? 55;
   if (pub > 64 && artist.fame > 16) {
-    addFans(artist, 1 + ((pub - 62) / 100) * 0.0019, 0, 0.0004);
+    queueFans(artist, 1 + ((pub - 62) / 100) * 0.0019, 0, 0.0004);
   } else if (pub < 34 && artist.fame > 8) {
-    addFans(artist, 1 - ((35 - pub) / 100) * 0.0042, 0, 0);
+    queueFans(artist, 1 - ((35 - pub) / 100) * 0.0042, 0, 0);
   } else {
-    addFans(artist, 1, 0, 0.0004);
+    queueFans(artist, 1, 0, 0.0004);
   }
   // 公众疲劳度：高话题、密集曝光、频繁发片会累积；低曝光时自然消退
   const buzzNow = artist.buzz ?? 25;

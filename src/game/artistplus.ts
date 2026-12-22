@@ -7,6 +7,7 @@ import { dollarScale } from './eras';
 import { effectiveStats, conditionMods } from './conditions';
 import { GENRE_MAP } from './genres';
 import { news } from './releases';
+import { FAN_CAP } from './artists';
 
 /* ------------------------------- 外形人设 ------------------------------- */
 
@@ -74,8 +75,8 @@ export function changePersona(d: GameState, rng: Rng, artistId: string, personaI
   // 粉丝结构变化：老粉流失（死忠部分）与新粉流入（路人盘、话题）
   const loseCasual = drastic ? 0.06 : 0.025;
   const loseDiehard = genreChanged ? 0.09 : drastic ? 0.04 : 0.015;
-  a.fans = Math.max(500, Math.round(a.fans * (1 - loseCasual) + a.fans * (0.09 + (a.buzz ?? 25) / 1200) * (drastic ? 1.3 : 0.8)));
-  a.diehardFans = Math.max(100, Math.round(a.diehardFans * (1 - loseDiehard) + a.fans * 0.012));
+  a.fans = Math.min(FAN_CAP, Math.max(500, Math.round(a.fans * (1 - loseCasual) + a.fans * (0.09 + (a.buzz ?? 25) / 1200) * (drastic ? 1.3 : 0.8))));
+  a.diehardFans = Math.min(a.fans, Math.max(100, Math.round(a.diehardFans * (1 - loseDiehard) + a.fans * 0.012)));
   a.buzz = clamp((a.buzz ?? 25) + (drastic ? 12 : 6), 0, 100);
   a.fandomRep = clamp((a.fandomRep ?? 55) - (genreChanged ? 2.5 : drastic ? 1.2 : 0.4), 0, 100);
   a.publicRep = clamp((a.publicRep ?? 55) + 0.6, 0, 100);
@@ -144,7 +145,7 @@ export function doAppearance(d: GameState, rng: Rng, artistId: string, typeId: s
     a.buzz = clamp((a.buzz ?? 25) + 9, 0, 100);
     a.publicRep = clamp((a.publicRep ?? 55) + 2.2, 0, 100);
     a.fandomRep = clamp((a.fandomRep ?? 55) + 2.0, 0, 100);
-    a.fans = Math.round(a.fans * 1.018); a.diehardFans = Math.round(a.diehardFans * 1.012);
+    a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.018)); a.diehardFans = Math.min(a.fans, Math.round(a.diehardFans * 1.012));
     a.fame = clamp(a.fame + 0.8, 0, 100);
     for (const r of activeRels) { r.heat = clamp(r.heat + 6, 0, 100); r.salesBoost = { weeksLeft: 2, mult: 1.1, label: `名场面加持（${def.name}）` }; }
     detail = `被封为「名场面」：片段全网疯传！话题 +9、公众口碑 +2.2、粉圈口碑 +2.0、路人盘 +1.8%、死忠 +1.2%${activeRels.length ? '，在宣作品热度 +6、销量 2 周 ×1.1' : ''}。`;
@@ -153,7 +154,7 @@ export function doAppearance(d: GameState, rng: Rng, artistId: string, typeId: s
     a.buzz = clamp((a.buzz ?? 25) + 3.2, 0, 100);
     a.publicRep = clamp((a.publicRep ?? 55) + 0.5, 0, 100);
     a.fandomRep = clamp((a.fandomRep ?? 55) + 0.4, 0, 100);
-    a.fans = Math.round(a.fans * 1.005);
+    a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.005));
     for (const r of activeRels) r.heat = clamp(r.heat + 1.5, 0, 100);
     detail = `表现稳健：话题 +3.2、口碑小幅上升、路人盘 +0.5%${activeRels.length ? '，在宣作品热度 +1.5' : ''}。`;
     news(d, `${def.icon} ${a.name} 完成「${def.name}」通告`, 'info', `${a.name} 的「${def.name}」顺利播出/举办：${detail} 花费 $${cost.toLocaleString()}。`, 'player', def.icon);
