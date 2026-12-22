@@ -226,7 +226,7 @@ export function StudioPage() {
                   const trRel = p.type !== 'single' ? trackSingleRelease(s, p, t) : undefined;
                   return (
                     <span key={t.id} className={`chip ${t.fromReleaseId || trRel ? 'gold' : ''}`} title={t.note} style={{ fontSize: 11 }}>
-                      {t.trackNo}. {t.title}{p.collection ? ` · ${GENRE_MAP[t.genre ?? p.genre]?.name ?? ''} · 质 ${t.quality} / 钩 ${t.hook}` : ''}{t.filler ? ' · 🎼 filler' : t.fromReleaseId ? ' · 📼旧作新收' : (trRel ? (trRel.launched ? ' · 已打单' : ' · 单曲已定档') : '')}
+                      {t.trackNo}. {t.title}{p.collection ? ` · ${GENRE_MAP[t.genre ?? p.genre]?.name ?? ''} · 质 ${t.quality} / 钩 ${t.hook}` : ''}{t.filler ? (t.fillerUnlocked ? (t.fillerReworked ? ' · 🎛️ filler 已回炉' : ' · 🔥 filler 翻红') : ' · 🎼 filler') : t.fromReleaseId ? ' · 📼旧作新收' : (trRel ? (trRel.launched ? ' · 已打单' : ' · 单曲已定档') : '')}
                     </span>
                   );
                 })}
@@ -419,7 +419,7 @@ export function StudioPage() {
               <div>• <b>枪手代写</b>：质量与抓耳大涨，但艺人掉快乐并累积包装依赖度，太高会被媒体爆料露馅。</div>
               <div>• <b>母带精修</b>：完成后花小钱让全部曲目 +4 质量、整体性 +3，性价比极高（专辑收完歌后再精修更划算）。</div>
               <div>• <b>专辑合集</b>：歌收进专辑后仍可在「筹备专辑发行」里先挑一首作为先行单曲，或直接整体发行；收满 {ALBUM_MIN_TRACKS} 首自动升为专辑、不足 {ALBUM_MIN_TRACKS} 首自动按 EP 判定；旧式专辑企划的回归企划（先行曲/后续单曲/宣传节点）仍可在旧存档里继续用。</div>
-              <div>• <b>量产 filler（r61）</b>：未发行的专辑 / EP 卡片上有「🎼 量产 filler」——外包写歌营立刻批量补录非主打曲目（单次最多 8 首、上限 24 首，单价约 $2,400 起随曲目数递增）；便宜快速，但质量 / 抓耳封顶 72 / 68、没有火花、拉低均质与整体性、按 filler 占比扣乐评分，并且<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>。适合补到 {ALBUM_MIN_TRACKS} 首升格专辑或加厚后半张，主打务必留给正式录制的歌曲。</div>
+              <div>• <b>量产 filler（r61）</b>：未发行的专辑 / EP 卡片上有「🎼 量产 filler」——外包写歌营立刻批量补录非主打曲目（单次最多 8 首、上限 24 首，单价约 $2,400 起随曲目数递增）；便宜快速，但质量 / 抓耳封顶 72 / 68、没有火花、拉低均质与整体性、按 filler 占比扣乐评分，并且未扶正前<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>。适合补到 {ALBUM_MIN_TRACKS} 首升格专辑或加厚后半张，主打务必留给正式录制的歌曲。<b>filler 的后续机会（r62）</b>：专辑发行后它们可能随专辑热度自然「翻红」（每周按热度 / 销量 / 流媒体 / 口碑判定，质量 / 抓耳 +7–12 并解锁打单），也可以在专辑作品页付费「🎛️ 回炉重制」（约 $8.5K–$14K、艺人能量 -5、质量 / 抓耳 +7–13）扶正；每张专辑最多扶正 3 首。</div>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12 }}>
@@ -514,7 +514,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
                       <td>
                         <b>{t.title}</b>
                         {t.feat && <span className="chip purple" style={{ marginLeft: 4, fontSize: 10 }}>🤝 Feat. {t.feat.name}</span>}
-                        {t.filler ? <span className="chip" style={{ marginLeft: 4 }} title="r61 量产 filler：外包批量补录的非主打曲目，不可作为单曲发行，计入专辑 fillerRatio">🎼 filler · 不可打单</span> : t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : isSingleOut ? <span className={`chip ${outRel?.launched ? 'red' : 'gold'}`} style={{ marginLeft: 4 }}>{outRel && !outRel.launched ? '单曲已定档 · 待上线' : '已打单'}</span> : null}
+                        {t.filler ? (t.fillerUnlocked ? <span className="chip gold" style={{ marginLeft: 4 }} title="r62：已通过翻红 / 回炉重制解锁单曲发行资格；不再计入 fillerRatio">🔥 {t.fillerReworked ? '已回炉' : '翻红'} · 可打单</span> : <span className="chip" style={{ marginLeft: 4 }} title="r61 量产 filler：外包批量补录的非主打曲目；发行后可能自然翻红，或付费回炉重制解锁单曲资格">🎼 filler · 不可打单</span>) : t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : isSingleOut ? <span className={`chip ${outRel?.launched ? 'red' : 'gold'}`} style={{ marginLeft: 4 }}>{outRel && !outRel.launched ? '单曲已定档 · 待上线' : '已打单'}</span> : null}
                       </td>
                       <td className="tiny"><span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span><div className="muted" style={{ marginTop: 2 }}>{t.producerName ?? s.producers.find((x) => x.id === (t.producerId ?? project.producerId))?.name ?? '—'}</div></td>
                       <td className="right mono">{t.quality} / {t.hook}<div className="tiny muted" style={{ fontWeight: 400 }}>{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</div></td>
@@ -523,7 +523,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
                       {(canVaultEdit || canEditMeta) && (
                         <td style={{ minWidth: 120 }}>
                           <div className="col" style={{ gap: 4 }}>
-                            {albumLaunched && !isSingleOut && !t.filler && <button className="btn tiny primary" title={`从已发行的《${project.title}》里选《${t.title}》发后续单曲（筹备发行方案）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: t.id }); }}>🎵 以此曲打单</button>}
+                            {albumLaunched && !isSingleOut && (!t.filler || t.fillerUnlocked) && <button className="btn tiny primary" title={`从已发行的《${project.title}》里选《${t.title}》发后续单曲（筹备发行方案）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: t.id }); }}>🎵 以此曲打单</button>}
                             {canEditMeta && <button className="btn tiny ghost" title="自己修改曲目名（已作为单曲发行的曲目会同步改名）" onClick={() => { const nt = window.prompt(`输入《${t.title}》的新曲名`, t.title); if (nt != null && nt.trim() && nt.trim() !== t.title) reportResult(perform((d) => renameTrackAction(d, project.id, t.id, nt.trim()) as any)); }}>✏️ 改名</button>}
                             {canFeatEdit && !isSingleOut && <button className="btn tiny" title="选择哪些歌与旗下/外援歌手 Feat. 合唱（未发行前可安排）" onClick={() => setFeatTrackId(t.id)}>🤝 {t.feat ? '换 Feat.' : '加 Feat.'}</button>}
                             {canVaultEdit && (() => {

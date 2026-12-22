@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.0MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r61**（专辑 filler 量产 + ATRL 深度论坛版：未发行的专辑 / EP 可「🎼 量产 filler」批量外包补录非主打曲目（单次最多 8 首、上限 24 首，质量封顶 72 / 抓耳 68、无火花、拉低整体性、引擎层禁止打单、明确计入 fillerRatio 乐评惩罚），弹窗实时预览花费与质量变化。乐迷论坛深度化：Billboard 周榜讨论楼、ATRL Official Chart Top 10、HDD 销量预测区间与命中判定、Rate 2.0 逐曲评分 / 选票数 / 11 与 0 分票、Fan Bases 艺人粉丝楼、Best Of / Grammys 年度盘点；并完整保留 r60 打单联动、r59→r60 论坛重构、r58 写实成长 + CD 物价与全部既有系统）
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.61.0 (61)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r62**（对手再加强 + filler 后续扶正版：对手作品新增「常卖盘」长尾 legs（专辑更常有、在榜更久），并会启动打折 / 豪华再版 / 多版本黑胶 / 混音 Feat. / 短视频挑战 / 电台公关 / 捆绑等商业手段，还会对玩家使盘外招（黑通稿抹黑 / 电台抢档 / 捆绑流媒狙击，公关维护可减半抹黑伤害）；对手竞争力上限 +95%。量产 filler 在专辑发行后按热度 / 销量 / 流媒 / 口碑自然「翻红」（质量 / 抓耳 +7–12、解锁单曲资格），也可在专辑作品页付费「回炉重制」（+7–13、解锁打单），每专最多扶正 3 首；并完整保留 r61 filler 量产、r61 ATRL 深度论坛、r60 打单联动、r58 写实成长与 CD 物价等全部系统）
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.62.0 (62)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9，实测可正常编译；若镜像标签变化可换回自带 Xcode 27 的 macOS 运行器）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -13,7 +13,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r61）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r62）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 

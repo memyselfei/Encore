@@ -23,7 +23,8 @@ export function albumScorecard(s: GameState, rel: Release): AlbumScorecard {
   const deepAvg = deepTracks.length ? deepTracks.reduce((t, x) => t + x.quality, 0) / deepTracks.length : avgTrackQuality;
   const cohesion = project?.cohesion ?? (rel.compilation ? 70 : 72);
   // r61：量产 filler 即使质量未跌到阈值以下也明确计入 fillerRatio（乐评会点名“凑数曲”）
-  const fillerRatio = tracks.length ? tracks.filter((t) => t.filler || t.quality < Math.max(56, avgTrackQuality - 12)).length / tracks.length : 0;
+  // r62：已翻红 / 回炉扶正的 filler 不再算作凑数曲；未扶正的 raw filler 仍计入
+  const fillerRatio = tracks.length ? tracks.filter((t) => (t.filler && !t.fillerUnlocked) || t.quality < Math.max(56, avgTrackQuality - 12)).length / tracks.length : 0;
   const isComp = !!rel.compilation || !!rel.editionType;
   let quality = isComp
     ? (rel.compilation?.avgQuality ?? rel.review?.mediaScore ?? 62) - (rel.compilation?.kind === 'greatest' ? 4 : 2)

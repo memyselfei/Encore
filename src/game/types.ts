@@ -522,7 +522,10 @@ export interface Track {
   sparkNote?: string;      // 火花说明
   fromReleaseId?: string;  // 收录自已发行的独立单曲
   addedAbsWeek?: number;   // 加入企划的周（慢慢攒歌）
-  filler?: boolean;        // r61：量产 filler（批量外包补录的非主打曲目：不能作为单曲发行，会计入 fillerRatio）
+  filler?: boolean;        // r61：量产 filler（批量外包补录的非主打曲目：默认不能作为单曲发行，会计入 fillerRatio）
+  fillerUnlocked?: boolean;       // r62：已通过「翻红」或「回炉重制」扶正，解锁单曲发行资格
+  fillerBreakoutAbsWeek?: number; // r62：自然翻红发生的绝对周（Base 社区开帖用）
+  fillerReworked?: boolean;       // r62：经由回炉重制（而非自然翻红）解锁
   feat?: { name: string; artistId?: string; bonusQ: number; bonusH: number; fee: number; external?: boolean }; // 合唱/Feat 嘉宾
   isRemixVersion?: boolean; // 预录 Remix 版（随单曲发行或作为混音专辑素材）
   remixStyle?: string;
@@ -1219,6 +1222,14 @@ export interface RivalRelease {
   weeksAtNo1: number;
   isHoliday?: boolean; // 节日经典：每年 11–12 月回归
   phenom?: boolean; // r46 天降紫微星首作：小公司新人横空出世，强度/在榜寿命大涨并拉升厂牌声望
+  // r62：常卖长尾与商业手段
+  legs?: number; // 长尾占比 0–0.85（越大越常卖，指数衰减后保留的长尾比例）
+  legsTau?: number; // 长尾衰减时间常数（周）
+  tactic?: string; // 当前生效的对手手段名称（限时打折 / 豪华再版 / 混音联动 / 短视频挑战 / 电台公关 / 捆绑等）
+  tacticKind?: string;
+  tacticMult?: number; // 当前手段对点数的倍率
+  tacticWeeksLeft?: number;
+  lastTacticAbs?: number; // 上次使用手段的绝对周（冷却）
 }
 
 /* --------------------------------- 员工 --------------------------------- */
@@ -1736,6 +1747,10 @@ export interface GameState {
     lastCounterSingleAbs?: number; // r53：上次针对玩家单曲榜的巨头狙击周
     lastCounterAlbumAbs?: number; // r53：上次针对玩家专辑榜的巨头狙击周
     lastCounterNewsAbs?: number; // r53：上次巨头狙击新闻周（避免连续每周刷屏）
+    // r62：对手商业手段与盘外招
+    lastTacticNewsAbs?: number; // 上次对手手段新闻周（冷却，避免刷屏）
+    lastDirtyTrickAbs?: number; // 上次针对玩家的盘外招周（冷却）
+    lastDirtyTrickInfo?: { absWeek: number; year: number; week: number; labelId: string; labelName: string; kind: string; label: string; targetTitle: string; targetReleaseId?: string; summary: string };
   };
   reviews: ReviewRecord[];
   news: NewsItem[];

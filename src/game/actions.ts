@@ -11,7 +11,7 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, batchProduceFiller, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, batchProduceFiller, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, reworkFiller, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
@@ -626,9 +626,22 @@ export function batchProduceFillerAction(d: GameState, projectId: string, count:
   const p = d.projects.find((x) => x.id === projectId);
   if (p) {
     news(d, `🎼 《${p.title}》量产 ${res.added?.length ?? count} 首 filler`, 'info',
-      `${res.message ?? ''} 提示：filler 只用于充实专辑曲目，不能作为单曲（先行曲 / 后续打单曲）发行，且会计入乐评 fillerRatio 惩罚并拉低专辑均质与整体性。`, 'player', '🎼');
+      `${res.message ?? ''} 提示：未扶正的 filler 不能作为单曲（先行曲 / 后续打单曲）发行，且会计入乐评 fillerRatio 惩罚并拉低专辑均质与整体性；专辑发行后它们仍可能自然翻红，或在专辑页付费「回炉重制」解锁单曲资格（每张专辑最多扶正 3 首）。`, 'player', '🎼');
   }
   return { ok: true, message: res.message, added: res.added?.length, cost: res.cost };
+}
+
+/** r62：回炉重制 filler——已发行专辑里的 raw filler 付费重新编曲补录（质量 / 抓耳 +7–13，上限 86），解锁单曲发行资格 */
+export function reworkFillerAction(d: GameState, projectId: string, trackId: string): ActionResult & { cost?: number } {
+  const rng = stateRng(d);
+  const res = reworkFiller(d, rng, projectId, trackId);
+  if (!res.ok) return fail(res.error ?? '回炉重制失败');
+  const p = d.projects.find((x) => x.id === projectId);
+  if (p && res.track) {
+    news(d, `🎛️ filler 回炉重制：《${res.track.title}》解锁单曲资格`, 'good',
+      `${res.message ?? ''} 原本只是专辑填充曲，现在可以在专辑页 / 曲目里把它作为后续单曲推出（每张专辑最多扶正 3 首 filler）。`, 'player', '🎛️');
+  }
+  return { ok: true, message: res.message, cost: res.cost };
 }
 
 export function releaseEditionAction(d: GameState, originalId: string, type: 'deluxe' | 'live' | 'anniversary', cfg: ReleaseConfig): ActionResult & { releaseId?: string } {

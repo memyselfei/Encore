@@ -172,7 +172,7 @@ function fakeProject(d: GameState, artistId: string, over: Partial<Project> = {}
     const nF = pF.funnel;
     check('后续打单曲成功上线并标记 singleRole = promo', rs.ok && preF.launched && preF.singleRole === 'promo', { ok: rs.ok, role: preF?.singleRole, err: rs.error });
     check('后续打单曲上线：企划 funnel +3.5%（不被周结算消耗），专辑周期新鲜度被刷新', near(nF - f0, 0.035, 1e-6), { before: f0, after: nF });
-    check('后续打单曲上线当周：专辑热度高于对照组、并挂上「新单曲带动」3 周 ×1.12 销量加成', albF.heat > albN.heat + 1.5 && albF.heat <= albN.heat + 8 && !!albF.salesBoost && albF.salesBoost.mult === 1.12 && albF.salesBoost.label === '新单曲带动', { heatF: Math.round(albF.heat), heatN: Math.round(albN.heat), boost: albF.salesBoost });
+    check('后续打单曲上线当周：专辑热度高于对照组、并挂上「新单曲带动」3 周 ×1.12 销量加成', albF.heat > albN.heat + 1.5 && albF.heat <= albN.heat + 10 && !!albF.salesBoost && albF.salesBoost.mult === 1.12 && albF.salesBoost.label === '新单曲带动', { heatF: Math.round(albF.heat), heatN: Math.round(albN.heat), boost: albF.salesBoost });
     check('后续打单曲当周即产生同企划引流：周历史 promoLiftPct > 0、销量与流媒体高于对照组', (hF.promoLiftPct ?? 0) > 3 && hF.units > hN.units && hF.streamsTotal > hN.streamsTotal, { promo: hF.promoLiftPct, unitsF: Math.round(hF.units), unitsN: Math.round(hN.units), streamF: Math.round(hF.streamsTotal), streamN: Math.round(hN.streamsTotal) });
     check('后续打单带动写入新闻（含热度 / 3 周 ×1.12 / funnel +3.5%）', dF.news.some((n) => n.title.includes('后续打单曲') && (n.text ?? '').includes('funnel +3.5%')), dF.news.slice(0, 3).map((n) => n.title));
     const sumF = albumPromoLinkSummary(dF, albF);

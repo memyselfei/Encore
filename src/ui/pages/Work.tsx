@@ -1,12 +1,12 @@
 /* 作品独立页：单曲模板（流派/发行日期/收听/MV点击/周销量总销量/电台/走势/成本收入盈利/奖项/年榜十年榜总榜/认证）与专辑模板（销量与榜单/乐评/成本收入盈利/认证） */
 import React, { useState } from 'react';
-import { useStore } from '../../store';
+import { useStore, reportResult } from '../../store';
 import { workHonors, releaseKindLabel } from '../../game/era';
 import { GENRE_MAP } from '../../game/genres';
 import { REGIONS, isReleasedOverseas, overseasRegionsOf } from '../../game/global';
 import { sparkIcon, trackGenreOf } from '../../game/trackmeta';
 import { albumScorecard, singleScorecard } from '../../game/workscore';
-import { updateReleaseMetaAction } from '../../game/actions';
+import { updateReleaseMetaAction, reworkFillerAction } from '../../game/actions';
 import { randomCover } from '../../game/avatar';
 import { makeRng } from '../../game/rng';
 import { eraForYear } from '../../game/eras';
@@ -17,7 +17,7 @@ import { RadioPromoPanel } from '../RadioPromoPanel';
 import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
-import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks } from '../../game/projects';
+import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks, fillerReworkBlocker, fillerReworkCost } from '../../game/projects';
 import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail } from '../../game/releases';
 import type { GameState, Release } from '../../game/types';
 
@@ -102,7 +102,7 @@ function AlbumPromoLinkCard({ s, rel }: { s: GameState; rel: Release }) {
         {!rel.launched && unsingled.length > 0 && (
           <button className="btn small" onClick={() => openModal({ type: 'releaseWizard', projectId: proj.id, kind: 'single', trackId: unsingled[0].id })}>🎵 先打一首先行曲（剩 {unsingled.length} 首）</button>
         )}
-        <span className="tiny muted">打单有上限与节奏：funnel 最高 100%、预热最高 32；每首歌只能打一次，后续单曲越强（名次高 / 热度高 / 电台强），给专辑的每周引流越大（合计上限 +48% 销量、+24% 流媒体）。</span>
+        <span className="tiny muted">打单有上限与节奏：funnel 最高 100%、预热最高 32；每首歌只能打一次，后续单曲越强（名次高 / 热度高 / 电台强），给专辑的每周引流越大（合计上限 +48% 销量、+24% 流媒体）。未扶正 filler 不计入可打单曲目：发行后可能自然翻红（+7–12 / 解锁），也可在下方曲目列表付费回炉重制（每专最多扶正 3 首）。</span>
       </div>
     </div>
   );
@@ -807,7 +807,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
 /* r49：曲目列表卡片——作品概览与「发行与操作」都直接显示（含预录 Remix 版单独一行、旧作新收标记、附赠曲目），
  * 单曲页不再只显示「1 首」却没有曲目列表；混音专辑的多首 Mix 也一目了然。 */
 function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
-  const { openModal } = useStore();
+  const { openModal, perform } = useStore();
   const proj = s.projects.find((p) => p.id === rel.projectId);
   const tracks = proj?.tracks ?? [];
   const bonus = rel.bonusTracks ?? [];
@@ -836,16 +836,29 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
                   {t.feat && <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🤝 Feat. {t.feat.name}</span>}
                   {t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}
                   {t.fromReleaseId && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="原为已发行的独立单曲，后来收进这张专辑；原单曲发行与榜单保留">📼 旧作新收（已发单曲）</span>}
-                  {t.filler && <span className="chip" style={{ fontSize: 10, padding: '0 5px' }} title="r61 量产 filler：外包写歌营批量补录的非主打曲目，不可作为单曲发行，计入专辑 fillerRatio">🎼 filler · 不可打单</span>}
+                  {t.filler && (t.fillerUnlocked
+                    ? <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="r62：已通过翻红 / 回炉重制扶正，解锁单曲发行资格；不再计入 fillerRatio">🔥 {t.fillerReworked ? '已回炉' : '翻红'} · 可打单</span>
+                    : <span className="chip" style={{ fontSize: 10, padding: '0 5px' }} title="r61 量产 filler：未扶正前不可作为单曲发行；专辑发行后可能自然翻红，或付费回炉重制解锁打单">🎼 filler · 未扶正</span>)}
                   {singleTag && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>{singleTag}</span>}
                   {tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}
                   {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
                 </div>
                 <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
               </div>
-              {promoEligible && !singled && !t.filler && (
+              {promoEligible && !singled && (!t.filler || t.fillerUnlocked) && (
                 <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id })}>🎵 以此曲打单</button>
               )}
+              {promoEligible && !singled && t.filler && !t.fillerUnlocked && (() => {
+                const block = fillerReworkBlocker(s, proj!.id, t.id);
+                const cost = fillerReworkCost(s, proj!, t);
+                return (
+                  <button className="btn tiny" style={{ flex: 'none' }} disabled={!!block}
+                    title={block ?? `回炉重制：重新编曲并补录人声，质量 / 抓耳 +7–13（上限 86），解锁单曲发行资格；每张专辑最多扶正 3 首 filler（含自然翻红）。花费 ${fmtMoney(cost, false)}、艺人能量 -5`}
+                    onClick={() => { if (confirm(`把《${t.title}》回炉重制？\n\n· 花费 ${fmtMoney(cost, false)} · 艺人能量 -5\n· 质量 / 抓耳 +7–13（上限 86）\n· 解锁单曲发行资格（本专最多扶正 3 首 filler，含自然翻红）`)) reportResult(perform((d) => reworkFillerAction(d, proj!.id, t.id)), '已回炉重制'); }}>
+                    🎛️ 回炉重制（{fmtMoney(cost)}）
+                  </button>
+                );
+              })()}
               <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
               <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
             </div>

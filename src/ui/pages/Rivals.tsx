@@ -37,7 +37,7 @@ function ReleaseTable({ list, emptyText, onArtist }: { list: RivalRelease[]; emp
                     <CoverArt cover={r.cover} title={r.title} artist={artist?.name} size={26} />
                     <div style={{ minWidth: 0 }}>
                       <b className="small">{r.title}</b>
-                      <div className="tiny muted">{r.kind === 'single' ? '单曲' : '专辑'}{r.isHoliday ? ' · 🎄 节日经典' : ''}{r.phenom ? ' · 🌟 紫微星首作' : ''}{r.everNo1 ? ' · 👑 曾夺冠' : ''}</div>
+                      <div className="tiny muted">{r.kind === 'single' ? '单曲' : '专辑'}{r.isHoliday ? ' · 🎄 节日经典' : ''}{r.phenom ? ' · 🌟 紫微星首作' : ''}{r.everNo1 ? ' · 👑 曾夺冠' : ''}{!r.isHoliday && (r.legs ?? 0) >= 0.3 ? ` · 📈 常卖盘（长尾 ${Math.round((r.legs ?? 0) * 100)}%）` : ''}{!r.ended && (r.tacticWeeksLeft ?? 0) > 0 ? ` · 🎯 ${r.tactic}（${r.tacticWeeksLeft} 周 · ×${(r.tacticMult ?? 1).toFixed(2)}）` : ''}</div>
                     </div>
                   </div>
                 </td>
@@ -204,7 +204,7 @@ export function RivalsPage() {
       <div className={`notice small`} style={{ marginBottom: 12, borderLeft: `4px solid ${comp.dominance > 0.05 ? 'var(--accent)' : 'var(--line-2)'}` }}>
         {totalOpp === 0
           ? <>👑 <b>行业格局：</b>你已并购全部对手公司——行业里只剩你的厂牌（军备压力已回落至 <b>{Math.round(comp.dominance * 100)}%</b>），没有对手再发片或反击。新一局游戏会重新随机生成 56–74 家梯队对手。</>
-          : <>⚔️ <b>对手 AI 军备竞赛：</b>{totalOpp} 家公司按档位拥有不同阵容深度、发片份额（巨无霸 36% / 大型 28% / 中等地区 24% / 初创 12%）与打榜实力；你的厂牌行业统治力越高，对手越会加大投入（当前压力 <b>{Math.round(comp.dominance * 100)}%</b> → 对手整体竞争力 <b>+{comp.boostPct}%</b>，上限 +85%），并会按你本周最高榜分定标，由巨无霸（或对口大型公司）派出「王牌狙击作」抢榜（⚔️ 巨头狙击新闻）——你逼近或占据榜首时，几乎每周都会遇到同量级甚至更强的顶流新作正面硬碰硬，单曲/专辑 No.1 都必须靠真正的大热作品去拼，也无法靠一首歌长期垄断冠军。小公司也可能天降紫微星：初创/中等地区公司有低概率签下世代级天才新人，首作直接冲冠并带飞厂牌声望。想一人打遍天下？先问问这 {totalOpp} 家答不答应。</>}
+          : <>⚔️ <b>对手 AI 军备竞赛：</b>{totalOpp} 家公司按档位拥有不同阵容深度、发片份额（巨无霸 36% / 大型 28% / 中等地区 24% / 初创 12%）与打榜实力；你的厂牌行业统治力越高，对手越会加大投入（当前压力 <b>{Math.round(comp.dominance * 100)}%</b> → 对手整体竞争力 <b>+{comp.boostPct}%</b>，上限 +95%），并会按你本周最高榜分定标，由巨无霸（或对口大型公司）派出「王牌狙击作」抢榜（⚔️ 巨头狙击新闻）——你逼近或占据榜首时，几乎每周都会遇到同量级甚至更强的顶流新作正面硬碰硬，单曲/专辑 No.1 都必须靠真正的大热作品去拼，也无法靠一首歌长期垄断冠军。<b>对手也会耍手段、也会常卖（r62）</b>：对手作品有概率成为「📈 常卖盘」（legs 长尾衰减，在榜更久、尾部点数更高），并会在在榜期间启动「限时打折 / 豪华再版 / 多版本黑胶 / 混音联动 / 短视频挑战 / 电台公关 / 捆绑」等手段让点数短期放大并续命；当你逼近或占据榜首时，对手还会使盘外招——黑通稿抹黑、抢电台时段、对旗下竞品启动捆绑 / 流媒狙击（5 周冷却；公关维护可减轻抹黑伤害）。小公司也可能天降紫微星：初创/中等地区公司有低概率签下世代级天才新人，首作直接冲冠并带飞厂牌声望。想一人打遍天下？先问问这 {totalOpp} 家答不答应。</>}
       </div>
 
       {/* 行业份额榜 */}

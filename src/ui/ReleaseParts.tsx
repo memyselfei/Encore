@@ -103,9 +103,9 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   const unsingled = project ? unsingledTracks(s, project) : [];
   const epTypeLabel = project?.type === 'ep' ? 'EP' : '专辑';
   const noSingleCandidate = !!project && project.type !== 'single' && unsingled.length === 0;
-  // r61：量产 filler 不可作为单曲（先行曲 / 后续打单曲）发行，不进入单选列表
-  const singleTracks = (project?.tracks ?? []).filter((t) => !t.filler);
-  const fillerTracks = (project?.tracks ?? []).filter((t) => t.filler);
+  // r61：未扶正的量产 filler 不可作为单曲发行；r62：翻红 / 回炉解锁后的 filler 可正常打单
+  const singleTracks = (project?.tracks ?? []).filter((t) => !t.filler || !!t.fillerUnlocked);
+  const fillerTracks = (project?.tracks ?? []).filter((t) => t.filler && !t.fillerUnlocked);
   const albumReleased = !!project && project.type !== 'single' && !!project.releaseId && s.releases.some((r) => r.id === project.releaseId && r.launched);
   const activeTrackId = (trackSel && (project?.type === 'single' || unsingled.some((t) => t.id === trackSel))) ? trackSel : (unsingled[0]?.id || project?.tracks[0]?.id || '');
 
@@ -659,12 +659,14 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {project!.tracks.map((t) => {
                     const srel = trackSingleRelease(s, project!, t);
                     const singled = isTrackSingled(s, project!, t);
-                    const statusTxt = t.filler ? '🎼 filler · 不可打单' : t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
+                    const lockedFiller = !!t.filler && !t.fillerUnlocked;
+                    const fillerTag = t.filler && t.fillerUnlocked ? (t.fillerReworked ? '🎛️ 已回炉 · 可打单' : '🔥 翻红 filler · 可打单') : '';
+                    const statusTxt = lockedFiller ? '🎼 filler · 未扶正不可打单' : t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
                     return (
-                      <button key={t.id} className={`btn tiny ${singled || t.filler ? 'ghost' : 'primary'}`} disabled={singled || !!t.filler}
-                        title={t.filler ? `《${t.title}》是量产 filler：外包批量补录的非主打曲目，不能作为单曲发行` : singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
+                      <button key={t.id} className={`btn tiny ${singled || lockedFiller ? 'ghost' : 'primary'}`} disabled={singled || lockedFiller}
+                        title={lockedFiller ? `《${t.title}》是量产 filler，尚未扶正：在专辑作品页可回炉重制，或等它随专辑热度自然翻红后解锁打单` : singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
                         onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id })}>
-                        {t.trackNo}. {t.title}{t.filler ? ` · ${statusTxt}` : singled ? ` · ${statusTxt}` : ' · 🎵 发后续单曲'}
+                        {t.trackNo}. {t.title}{lockedFiller ? ` · ${statusTxt}` : singled ? ` · ${statusTxt}${fillerTag ? '（' + fillerTag + '）' : ''}` : ` · 🎵 发后续单曲${fillerTag ? '（' + fillerTag + '）' : ''}`}
                       </button>
                     );
                   })}

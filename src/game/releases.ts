@@ -16,7 +16,7 @@ import { effectiveStats, hasCondition, conditionMods, addCondition } from './con
 import { addFans, hasTrait, isTeenIdol, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek } from './radiopromo';
-import { ALBUM_MIN_TRACKS, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
+import { ALBUM_MIN_TRACKS, FILLER_MAX_PROMOTED_PER_ALBUM, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
 import { ensureProjectCredit } from './credits';
 import { applyPlannedMvsOnLaunch, officialMvBlockerForTrack } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
@@ -621,7 +621,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const track = project.tracks.find((t) => t.id === trackId);
   if (!track) return { ok: false, error: '找不到该曲目' };
   if (track.singleReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了' };
-  if (track.filler) return { ok: false, error: '量产 filler 是外包批量补录的非主打曲目，不能作为单曲（先行曲 / 后续打单曲）发行；请把打单机会留给正式录制的歌曲' };
+  if (track.filler && !track.fillerUnlocked) return { ok: false, error: '量产 filler 是外包批量补录的非主打曲目，尚未扶正（翻红或回炉重制）前不能作为单曲发行；专辑发行后若它自然翻红，或你付费回炉重制，即可解锁打单资格' };
   if (track.fromReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了（旧作新收曲目沿用原独立单曲发行）' };
   if (s.releases.some((r) => r.kind === 'single' && r.projectId === projectId && r.trackIds[0] === trackId)) return { ok: false, error: '这首歌已经作为单曲发行过了' };
   // 非单曲企划：专辑已定档但尚未上线时不能再插队发单曲（必须等专辑正式上线后才能从专辑曲目里选曲打后续单曲）
@@ -1409,6 +1409,48 @@ export function albumPromoLinkSummary(s: GameState, album: Release): {
   };
 }
 
+/* ============================== r62：filler 后续翻红（解锁单曲发行资格） ============================== */
+
+/** 专辑发行后的「filler 翻红（deep cut breakout）」判定：
+ *  当专辑有热度 / 销量 / 流媒体 / 口碑 / 粉丝盘支撑时，尚未扶正的 raw filler 有概率被粉丝二创或短视频捧成 deep cut，
+ *  质量 / 抓耳 +7–12（上限 86）并解锁单曲发行资格（每张专辑最多扶正 3 首，仅发行后 26 周内，每周最多 1 首）。
+ *  返回本周翻红的曲目（没有则 null）；调用方负责发新闻 / 社区帖。 */
+export function rollFillerBreakout(s: GameState, release: Release, project: Project | undefined | null, rng: Rng, metrics: WeekMetrics, artist?: Artist): Track | null {
+  if (release.kind !== 'album' || release.editionType || release.compilation || release.category === 'dvd') return null;
+  if (!project || project.variant === 'live' || project.variant === 'remix') return null;
+  const wk = release.weeksSinceRelease;
+  if (wk < 1 || wk > 26) return null;
+  const raw = project.tracks.filter((t) => t.filler && !t.fillerUnlocked);
+  if (raw.length === 0) return null;
+  if (fillerPromotedCount(project) >= FILLER_MAX_PROMOTED_PER_ALBUM) return null;
+  const art = artist ?? findArtistById(s, release.artistId);
+  const reviewScore = release.review?.mediaScore ?? 60;
+  const heatF = clamp(release.heat / 100, 0, 1);
+  const salesF = clamp((metrics.units ?? 0) / 30000, 0, 1.4);
+  const streamF = clamp((metrics.streamsTotal ?? 0) / 1_500_000, 0, 1.4);
+  const fanF = clamp(Math.log10(1 + Math.max(0, art?.fans ?? 0)) / 7.2, 0, 1.2);
+  const acclaimF = clamp((reviewScore - 62) / 40, 0, 0.7);
+  const momentum = 0.26 * heatF + 0.22 * salesF + 0.22 * streamF + 0.16 * fanF + 0.14 * acclaimF;
+  // 每周每首 raw filler 的翻红概率：冷门专辑约 1.5%–3%，热门专辑 8%–15%
+  const chance = clamp(0.015 + 0.14 * momentum, 0.015, 0.15);
+  for (const t of raw) {
+    if (!rng.chance(chance)) continue;
+    const dq = rng.int(7, 12), dh = rng.int(7, 12);
+    t.quality = clamp(t.quality + dq, 10, 86);
+    t.hook = clamp(t.hook + dh, 10, 86);
+    t.fillerUnlocked = true;
+    t.fillerBreakoutAbsWeek = s.date.absWeek;
+    t.note = `${t.note ? t.note + ' ' : ''}🔥 专辑发行第 ${wk} 周翻红：被粉丝二创与流媒体捧成 deep cut（质 +${dq} / 钩 +${dh}），已解锁单曲发行资格。`;
+    project.cohesion = clamp(Math.round((project.cohesion ?? 75) + 1), 35, 97);
+    release.heat = clamp(release.heat + 3, 0, 100);
+    if (art) art.buzz = clamp((art.buzz ?? 20) + 2, 0, 100);
+    news(s, `🔥 filler 翻红：《${t.title}》从专辑 deep cut 变粉丝心头好`, 'good',
+      `《${release.title}》发行第 ${wk} 周，原本只是量产 filler 的《${t.title}》因专辑热度、粉丝二创与流媒体传播意外翻红：质量 +${dq} / 抓耳 +${dh}（上限 86），已解锁单曲发行资格——现在可以在专辑页把 TA 作为后续单曲推出（本专已扶正 ${fillerPromotedCount(project)}/${FILLER_MAX_PROMOTED_PER_ALBUM} 首）。`, 'player', '🔥');
+    return t;
+  }
+  return null;
+}
+
 /** 公司历史累计销量（全球口径，含海外各地区销量）：取 label.totalUnits 与全部作品「美国累计 + 海外各地区累计」之和的较大值。
  *  兼容旧存档（此前 label.totalUnits 未累加 / 海外 regionCumUnits 缺失）；全程 Number.isFinite 守卫防 NaN 永久锁死制造升级。 */
 export function companyLifetimeUnits(s: GameState): number {
@@ -2189,6 +2231,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         `本周走访 ${log.visits} 家电台（${trip.label}）：拍台新增加播 ${trip.adds} 家、有机加播 ${log.organicAdds} 家；当前 ${log.activeStations} 家电台在播，本周电台听众 ${log.audienceM.toFixed(1)} M。${log.momentumBoost ? `电台 momentum 额外 +${(log.momentumBoost * 100).toFixed(1)}%。` : ''}逐台表现与本周拍台行程见作品页「📻 电台拍台」。`,
         'player', '🎙️');
     }
+  }
+
+  // r62：专辑发行后的 filler 翻红判定（在 metrics / heat / 历史写完之后；仅原始专辑 / EP）
+  if (isAlbum && !release.editionType && !release.compilation && release.category !== 'dvd' && project) {
+    rollFillerBreakout(s, release, project, rng, metrics, artist);
   }
 
   // 供排版/其他模块使用（避免未使用告警）

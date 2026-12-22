@@ -1026,14 +1026,16 @@ export function isTrackSingled(s: GameState, project: Project, track: Track): bo
   return !!track.singleReleaseId || !!track.fromReleaseId || (s.releases ?? []).some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === track.id);
 }
 
-/** 尚未作为单曲发行的曲目（旧作新收曲目、已定档单曲的曲目、历史存档中仅有 release 记录的曲目都不算可打单；r61：量产 filler 不可打单，也不算可打单曲目） */
+/** 尚未作为单曲发行的曲目（旧作新收曲目、已定档单曲的曲目、历史存档中仅有 release 记录的曲目都不算可打单；
+ *  r61：未扶正的量产 filler 不可打单；r62：经「翻红 / 回炉重制」解锁后的 filler 可正常打单） */
 export function unsingledTracks(s: GameState, project: Project): Track[] {
-  return project.tracks.filter((t) => !t.filler && !isTrackSingled(s, project, t));
+  return project.tracks.filter((t) => (!t.filler || !!t.fillerUnlocked) && !isTrackSingled(s, project, t));
 }
 
 /* ============================== r61：专辑 filler 量产（外包写歌营批量补录非主打曲目） ============================== */
 
 export const FILLER_MAX_BATCH = 8;      // 单次最多量产 8 首
+export const FILLER_MAX_PROMOTED_PER_ALBUM = 3; // r62：每张专辑最多扶正（翻红 / 回炉）3 首 filler
 export const FILLER_COHESION = 60;      // filler 对整体性的折算值（与已有曲目加权平均，拉低整体性）
 export const FILLER_QUALITY_CAP = 72;   // filler 质量硬上限（再强的团队也做不出主打级 filler）
 export const FILLER_HOOK_CAP = 68;      // filler 抓耳度硬上限
@@ -1116,6 +1118,67 @@ export function fillerBatchPreview(s: GameState, project: Project | undefined | 
     cohesionNow: Math.round(cohNow * 10) / 10, cohesionAfter: clamp(Math.round(cohAfter), 35, 97),
     fillersAfter, fillerRatioAfter: Math.round(fillerRatioAfter * 100) / 100,
   };
+}
+
+/* ============================== r62：filler 后续扶正（自然翻红 / 回炉重制 → 可发单曲） ============================== */
+
+/** 已扶正（解锁单曲发行资格）的 filler 数：每张专辑上限 3 首 */
+export function fillerPromotedCount(project: Project | undefined | null): number {
+  return (project?.tracks ?? []).filter((t) => t.filler && t.fillerUnlocked).length;
+}
+
+/** 回炉重制费用：把一首已随专辑发行的 raw filler 重新编曲 / 补录人声（2020 美元基准 × CPI，随艺人知名度上涨） */
+export function fillerReworkCost(s: GameState, project: Project, _track?: Track): number {
+  const artist = s.artists.find((a) => a.id === project.artistId);
+  return Math.round((8500 + (artist?.fame ?? 50) * 55) * dollarScale(s.date.year) / 100) * 100;
+}
+
+/** 回炉重制守卫：仅已发行正式专辑 / EP 的未解锁 filler 可用；每张专辑最多扶正 3 首 */
+export function fillerReworkBlocker(s: GameState, projectId: string, trackId: string): string | null {
+  const project = s.projects.find((p) => p.id === projectId);
+  if (!project) return '找不到企划';
+  if (project.type === 'single' || project.variant) return '只有正式专辑 / EP 的 filler 支持回炉重制';
+  if (!project.releaseId) return '专辑尚未定档 / 发行：未发行前请直接在专辑里管理 filler，发行后才能回炉重制';
+  const rel = s.releases.find((r) => r.id === project.releaseId);
+  if (!rel || !rel.launched) return '专辑尚未正式上线，发行后才能回炉重制';
+  if (rel.editionType || rel.compilation || rel.category === 'dvd') return '特别版本 / 精选集 / 影像作品不支持回炉重制';
+  const artist = s.artists.find((a) => a.id === project.artistId);
+  if (!artist) return '需要艺人在队才能回炉重制';
+  const track = project.tracks.find((t) => t.id === trackId);
+  if (!track) return '找不到曲目';
+  if (!track.filler) return '这首歌不是量产 filler，无需回炉重制';
+  if (track.fillerUnlocked) return '这首 filler 已经翻红 / 回炉，可直接筹备单曲';
+  if (fillerPromotedCount(project) >= FILLER_MAX_PROMOTED_PER_ALBUM) return `每张专辑最多扶正 ${FILLER_MAX_PROMOTED_PER_ALBUM} 首 filler（含自然翻红）`;
+  const cost = fillerReworkCost(s, project, track);
+  if (s.label.cash < cost) return `现金不足：回炉重制需要 $${cost.toLocaleString()}`;
+  return null;
+}
+
+export interface FillerReworkResult { ok: boolean; error?: string; cost?: number; track?: Track; message?: string; dq?: number; dh?: number; }
+
+/** 回炉重制：付费把已发行专辑里的 raw filler 重新编曲补录，质量 / 抓耳 +7–13（上限 86），解锁单曲发行资格 */
+export function reworkFiller(s: GameState, rng: Rng, projectId: string, trackId: string): FillerReworkResult {
+  const err = fillerReworkBlocker(s, projectId, trackId);
+  if (err) return { ok: false, error: err };
+  const project = s.projects.find((p) => p.id === projectId)!;
+  const artist = s.artists.find((a) => a.id === project.artistId)!;
+  const track = project.tracks.find((t) => t.id === trackId)!;
+  const cost = fillerReworkCost(s, project, track);
+  s.label.cash -= cost; s.label.totalCosts += cost; project.totalCost += cost;
+  const dq = rng.int(7, 13), dh = rng.int(7, 13);
+  track.quality = clamp(track.quality + dq, 10, 86);
+  track.hook = clamp(track.hook + dh, 10, 86);
+  track.fillerUnlocked = true;
+  track.fillerReworked = true;
+  track.note = `${track.note ? track.note + ' ' : ''}🎛️ 回炉重制：重新编曲并补录人声（质 +${dq} / 钩 +${dh}），已解锁单曲发行资格。`;
+  project.cohesion = clamp(Math.round((project.cohesion ?? 75) + 1), 35, 97);
+  artist.energy = clamp(artist.energy - 5, 0, 100);
+  project.notes.push({
+    absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+    text: `🎛️ filler 回炉重制：《${track.title}》重新编曲 / 补录人声（质 +${dq} / 钩 +${dh}，花费 $${Math.round(cost).toLocaleString()}）——已解锁单曲发行资格（本专已扶正 ${fillerPromotedCount(project)}/${FILLER_MAX_PROMOTED_PER_ALBUM} 首）。`,
+  });
+  if (project.notes.length > 60) project.notes.shift();
+  return { ok: true, cost, track, dq, dh, message: `《${track.title}》回炉重制完成：质量 +${dq} / 抓耳 +${dh}，已解锁单曲发行资格（花费 $${Math.round(cost).toLocaleString()}，艺人能量 -5）。` };
 }
 
 export interface FillerBatchResult { ok: boolean; error?: string; added?: Track[]; cost?: number; message?: string; }

@@ -45,6 +45,8 @@ export const CHART_GLOSSARY: { term: string; desc: string }[] = [
   { term: 'Rate 规则（11 / 0 / 1–10）', desc: 'Base 的 Rate 通常按 1–10 分打分（允许 0.1 小数）、每张专辑可投 1 首 11 分、最多 5 首 0 分，禁止刷分或蓄意破坏选票；主办方按周分轮揭晓。本页 Rate 2.0 会给出逐曲评分、有效选票数与最高 / 最低曲。' },
   { term: 'Fan Base 规则', desc: 'Base 每位艺人只允许一个 Fan Base，标题只能写艺人名；禁止在粉丝楼拉踩其他艺人或组织对线。本页 Base 页签的 Fan Bases 按艺人话题度显示粉丝楼热度。' },
   { term: '版规速记', desc: 'Charts & Sales：周榜集中一楼、预测帖移步 Base、请附来源；流媒里程碑只发 1 亿 / 5 亿 / 每 10 亿，销量每 5 万可发，小市场成绩会被合并。Your Top Ten：最多 2 个活跃个人榜，4 周不更新可被接手。' },
+  { term: '常卖盘 / Legs', desc: 'ATRL 数据党用 “legs（后劲）” 形容首周之后还能持续卖的作品：专辑靠口碑 / 流媒体长尾，单曲靠电台与短视频二次传播。本作对手作品也会成为常卖盘：在榜更久、尾部点数更高，且会不断用打折 / 再版等手段续命。' },
+  { term: 'Payola / 盘外招', desc: 'Payola 原指电台暗箱付费，ATRL 讨论里也泛指打折、捆绑、多版本、豪华再版、混音联动、歌单截胡与黑通稿等盘外招。本作对手会主动使用这些手段保榜或狙击你；公关维护能减轻抹黑类伤害，电台拍台 / 强作品才是正面回应。' },
 ];
 
 export function createCommunityState(): CommunityState {
@@ -424,6 +426,34 @@ export function processCommunityWeek(s: GameState, rng: Rng): void {
           `均分 ${score.toFixed(1)}（${ballots} 份选票），这波 Rate 算公允吗？`,
           top ? `最高《${top.title}》${top.score.toFixed(1)}${low ? `、最低《${low.title}》${low.score.toFixed(1)}` : ''}${fillerN ? '——filler 真的拉分了' : ''}。` : (score >= 8.2 ? '年度专辑预定。' : '高分曲和低分曲差距有点大。'),
         ],
+      });
+  }
+
+  // 3.6) r62：filler 翻红 → Base 开帖（只对自然翻红，回炉重制走新闻）
+  for (const rel of s.releases) {
+    if (!rel.launched || rel.editionType || rel.compilation || rel.kind !== 'album' || rel.category === 'dvd') continue;
+    const proj = rel.projectId ? findProjectById(s, rel.projectId) : undefined;
+    if (!proj) continue;
+    for (const t of proj.tracks) {
+      if (!t.filler || t.fillerBreakoutAbsWeek == null || t.fillerBreakoutAbsWeek !== absWeek) continue;
+      if (!markSeen(c, `fillerbreak:${proj.id}:${t.id}`)) continue;
+      const art = findArtistById(s, rel.artistId);
+      addThread(s, 'arena', `【Base】《${t.title}》本来只是专辑 filler？发行后翻红，已解锁打单资格！`,
+        `${art?.name ?? '歌手'}《${rel.title}》发行后，原本只是量产 filler 的《${t.title}》靠专辑热度、粉丝二创与流媒体意外翻红：评分与抓耳度上调，现在可以正式作为单曲发行。Base 会员：果然好歌藏不住，deep cut 也有春天——快去 receipts 楼更新战绩。`,
+        rng, {
+          badge: 'boom', releaseId: rel.id, artistId: rel.artistId, replies: rng.int(90, 260),
+          replyPreview: ['当初谁说它是凑数曲的？出来道歉。', 'filler 翻红成单曲，这才是专辑 deep cut 的浪漫。'],
+        });
+    }
+  }
+  // 3.7) r62：对手盘外招 → Base 讨论帖（由对手系统写入 lastDirtyTrickInfo）
+  const dirtyInfo = s.rivals?.lastDirtyTrickInfo;
+  if (dirtyInfo && dirtyInfo.absWeek === absWeek && markSeen(c, `dirty:${absWeek}`)) {
+    addThread(s, 'arena', `【Base】${dirtyInfo.labelName} 又耍盘外招？《${dirtyInfo.targetTitle}》遭遇「${dirtyInfo.label}」`,
+      `${dirtyInfo.labelName} 被曝对《${dirtyInfo.targetTitle}》使用「${dirtyInfo.label}」：${dirtyInfo.summary} Base 会员：榜单竞争靠作品，别靠盘外招；也有人提醒先护住自家公关与口碑。`,
+      rng, {
+        badge: 'hot', releaseId: dirtyInfo.targetReleaseId, replies: rng.int(70, 220),
+        replyPreview: ['又来这套？有本事拿作品说话。', '商业竞争罢了，先把自家 PR 做好再回击。'],
       });
   }
 

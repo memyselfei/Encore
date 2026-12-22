@@ -1,6 +1,7 @@
-/* 对手世界（r46 重构 / r47 自查加固）：每局从 76 家种子库随机抽取梯队化竞争公司 —— 巨无霸 4–6 家 / 大型公司 8–12 家 / 中等地区公司 17–23 家 / 初创公司 27–33 家，
- * AI 按公司档位决定阵容、发片频率与打榜强度；玩家庭牌行业统治力过高时，对手会进入军备竞赛并由巨无霸发动王牌反击，避免一家独大；
- * 初创/中等地区公司低概率触发「天降紫微星」；异难度 rivalMult 缩放对手竞争力；玩家把对手全部并购后不再生成新作（r47 修复空名单崩溃）。 */
+/* 对手世界（r46 重构 / r47 自查加固 / r53 全面加强 / r62 常卖盘与商业手段、盘外招）：
+ * 每局从 76 家种子库随机抽取梯队化竞争公司；AI 按档位决定阵容、发片频率与打榜强度；玩家统治力越高，对手越会进入军备竞赛并由巨无霸发动王牌狙击；
+ * r62：对手作品可成为「常卖盘」（legs 长尾 + 长尾衰减），并会使用打折 / 豪华再版 / 混音联动 / 短视频挑战 / 电台公关 / 捆绑等手段续命，
+ * 还会对玩家使盘外招（黑通稿抹黑、电台抢档、捆绑 / 流媒狙击）；初创/中等地区公司低概率触发「天降紫微星」；玩家把对手全部并购后不再生成新作。 */
 import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan } from './types';
 import { DIFFICULTY_DEFS } from './content';
 import { Rng, clamp, evalCurve, makeRng, round } from './rng';
@@ -28,7 +29,7 @@ export const RIVAL_COMPANY_TIER_TARGET: Record<RivalCompanyTier, number> = { 3: 
 export const RIVAL_COMPANY_TIER_RANGE: Record<RivalCompanyTier, [number, number]> = { 3: [4, 6], 2: [8, 12], 1: [17, 23], 0: [27, 33] };
 export const RIVAL_COMPANY_TIER_BASE_PRESTIGE: Record<RivalCompanyTier, number> = { 3: 91, 2: 77, 1: 53, 0: 26 };
 export const RIVAL_COMPANY_WORLD_VERSION = 2;
-export const RIVAL_DOMINANCE_MAX_BOOST = 0.85; // r53：玩家统治力拉满时对手整体竞争力最多 +85%（配合按玩家榜首分数定标的巨头狙击）
+export const RIVAL_DOMINANCE_MAX_BOOST = 0.95; // r62：玩家统治力拉满时对手整体竞争力最多 +95%（r53 为 +85%，配合按玩家榜首分数定标的巨头狙击与商业手段）
 
 interface RivalLabelSeed {
   id: string; name: string; short: string; color: string; bio: string;
@@ -307,7 +308,7 @@ export function makeRivalRelease(
   const companyTier = rivalLabelTier(label);
   // r46 天降紫微星：初创/中等地区小公司发片时，有低概率签下一位世代级天才新人（z 世代新星）并横空出世
   // 仅在正常每周发片时触发（初始铺池/节日经典/反击新作不触发），让 40 年长线里小厂也有翻身机会
-  const phenomChance = companyTier === 0 ? 0.024 : companyTier === 1 ? 0.010 : 0;
+  const phenomChance = companyTier === 0 ? 0.032 : companyTier === 1 ? 0.014 : 0;
   const phenom = opts.age == null && !opts.holiday && !opts.counter && phenomChance > 0 && rng.chance(phenomChance);
   // 用现有同厂牌艺人；r46 起大厂阵容深厚，新面孔比例约 9%，让各家都有自己的台柱与新人梯队
   const fitArtists = s.rivals.artists.filter((a) => a.labelId === label.id);
@@ -366,6 +367,23 @@ export function makeRivalRelease(
   const accent = clamp((acclaimBase(artist.genre) + rng.range(-13, 15) + (artist.tier === 0 ? 5 : 0) + (companyTier >= 2 ? 2 : 0) + (phenom ? 8 : 0) - (hot ? 2 : 0)), 38, 96);
 
   const year = s.date.year;
+  // r62：常卖盘 legs —— 专辑比单曲更常有长尾；流媒体时代单曲也更耐卖；旗舰 / 紫微星 / 狙击作更可能成为常卖
+  let legs = 0, legsTau = 0;
+  if (!opts.holiday) {
+    const streamingEra = year >= 2013;
+    if (kind === 'album') {
+      const longSeller = rng.chance((companyTier >= 2 ? 0.34 : companyTier === 1 ? 0.22 : 0.12) + (artist.hits > 0 ? 0.08 : 0) + (accent >= 74 ? 0.08 : 0));
+      if (longSeller) { legs = rng.range(0.42, 0.78); legsTau = rng.range(28, 56); }
+      else { legs = clamp((accent - 52) / 180 + companyTier * 0.035 + rng.range(0, 0.16), 0, 0.45); legsTau = rng.range(16, 34); }
+    } else {
+      const longSeller = rng.chance((streamingEra ? 0.26 : 0.14) + (companyTier >= 2 ? 0.06 : 0) + (phenom ? 0.2 : 0));
+      if (longSeller) { legs = rng.range(0.32, 0.62); legsTau = rng.range(20, 42); }
+      else { legs = rng.range(0.02, streamingEra ? 0.2 : 0.1); legsTau = rng.range(12, 26); }
+    }
+    if (opts.counter) { legs = Math.max(legs, 0.45); legsTau = Math.max(legsTau, 26); }
+    if (phenom) { legs = Math.max(legs, 0.5); legsTau = Math.max(legsTau, 32); }
+    legs = clamp(legs, 0, 0.85);
+  }
   const rel: RivalRelease = {
     id: `rr${s.seq++}`, kind, title, artistId: artist.id, genre: artist.genre, labelId: label.id,
     releaseAbsWeek: s.date.absWeek - (opts.age ?? 0), releaseYear: year, age: opts.age ?? 0, peakWeek, decayTau, strength,
@@ -376,6 +394,7 @@ export function makeRivalRelease(
     stamina: rng.range(0.8, 1.2), lastPos: null, peak: null, weeksOnChart: 0, points: 0, totalPoints: 0, everNo1: false, ended: false,
     cover: randomCover(rng), acclaim: Math.round(accent), run: [], weeksAtNo1: 0,
     isHoliday: !!opts.holiday, phenom: phenom || undefined,
+    legs, legsTau,
   };
   return rel;
 }
@@ -387,8 +406,13 @@ function acclaimBase(genre: GenreId): number {
 
 function shapeOf(r: RivalRelease): number {
   const g = 0.42 + 0.58 * Math.min(1, (r.age + 1) / (r.peakWeek + 1));
-  const d = Math.exp(-Math.max(0, r.age - r.peakWeek) / r.decayTau);
-  return g * d;
+  const after = Math.max(0, r.age - r.peakWeek);
+  const legs = clamp(r.legs ?? 0, 0, 0.85);
+  const fast = Math.exp(-after / r.decayTau);
+  if (legs <= 0.01) return g * fast;
+  // r62：常卖盘 = 常规衰减 + 一条慢衰减长尾（legs 占比越大、legsTau 越长，后劲越足）
+  const slow = Math.exp(-after / Math.max(6, r.legsTau ?? 24));
+  return g * ((1 - legs) * fast + legs * slow);
 }
 
 function holidayShapeOf(week: number): number {
@@ -406,7 +430,9 @@ export function computeRivalPoints(r: RivalRelease, year: number, week: number, 
     if (hs <= 0) return 0;
     return refScale * 0.44 * r.strength * hs * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
   }
-  return refScale * r.strength * shapeOf(r) * r.noise * (0.86 + 0.14 * genreFit(r.genre, year));
+  const base = refScale * r.strength * shapeOf(r) * r.noise * (0.86 + 0.14 * genreFit(r.genre, year));
+  // r62：对手商业手段（打折 / 再版 / 混音 / 短视频 / 电台公关 / 捆绑）在生效期内放大点数
+  return (r.tacticWeeksLeft ?? 0) > 0 && (r.tacticMult ?? 1) > 1 ? base * (r.tacticMult ?? 1) : base;
 }
 
 /* ------------------------------- 玩家统治力信号 & 对手军备竞赛 ------------------------------- */
@@ -609,6 +635,113 @@ export function initRivals(s: GameState, rng: Rng): void {
   }
 }
 
+/* ------------------------------- r62：对手商业手段 & 盘外招 ------------------------------- */
+
+export interface RivalTacticDef { kind: string; label: string; lo: number; hi: number; weeks: number; weight: number; addLegs?: number; }
+
+/** 对手可用的商业手段池（按作品类型与年代开放）：打折 / 捆绑 / 电台公关 / 豪华再版 / 多版本黑胶 / 混音联动 / 短视频挑战 */
+export function rivalTacticOptions(kind: 'single' | 'album', year: number): RivalTacticDef[] {
+  const out: RivalTacticDef[] = [];
+  if (kind === 'album') {
+    out.push({ kind: 'discount', label: '限时打折促销', lo: 1.08, hi: 1.14, weeks: 2, weight: 2 });
+    out.push({ kind: 'bundle', label: '巡演 / 周边捆绑', lo: 1.10, hi: 1.16, weeks: 2, weight: 2 });
+    out.push({ kind: 'radio', label: '电台重金公关', lo: 1.08, hi: 1.14, weeks: 2, weight: 1.5 });
+    if (year >= 1990) out.push({ kind: 'deluxe', label: '豪华再版（加曲 + 新封面）', lo: 1.12, hi: 1.18, weeks: 3, weight: 2.5, addLegs: 0.06 });
+    if (year >= 2010) out.push({ kind: 'vinyl', label: '限量多版本黑胶', lo: 1.12, hi: 1.18, weeks: 3, weight: 2, addLegs: 0.04 });
+    if (year >= 2013) out.push({ kind: 'viral', label: '短视频挑战赛', lo: 1.12, hi: 1.20, weeks: 2, weight: 2.5 });
+  } else {
+    out.push({ kind: 'discount', label: '数字单曲限时打折', lo: 1.08, hi: 1.15, weeks: 2, weight: 2 });
+    out.push({ kind: 'radio', label: '电台付费公关', lo: 1.08, hi: 1.15, weeks: 2, weight: 2 });
+    out.push({ kind: 'bundle', label: '官网签名单曲捆绑', lo: 1.08, hi: 1.14, weeks: 2, weight: 1.5 });
+    if (year >= 1980) out.push({ kind: 'remix', label: '合作混音版 / Feat. 助阵', lo: 1.10, hi: 1.17, weeks: 2, weight: 2.5 });
+    if (year >= 2013) out.push({ kind: 'viral', label: '短视频舞蹈挑战', lo: 1.12, hi: 1.22, weeks: 2, weight: 2.5 });
+  }
+  return out;
+}
+
+export function pickRivalTactic(kind: 'single' | 'album', year: number, rng: Rng): RivalTacticDef {
+  const opts = rivalTacticOptions(kind, year);
+  return rng.weighted(opts.map((o) => ({ value: o, weight: o.weight })));
+}
+
+function launchRivalTactic(r: RivalRelease, def: RivalTacticDef, absWeek: number, rng: Rng, multOverride?: number): void {
+  r.tactic = def.label; r.tacticKind = def.kind;
+  r.tacticMult = Math.round((multOverride ?? rng.range(def.lo, def.hi)) * 1000) / 1000;
+  r.tacticWeeksLeft = def.weeks;
+  r.lastTacticAbs = absWeek;
+  if (def.addLegs) {
+    r.legs = clamp((r.legs ?? 0) + rng.range(0.02, def.addLegs), 0, 0.85);
+    r.legsTau = Math.max(r.legsTau ?? 0, 22);
+  }
+}
+
+/** 对手针对玩家的盘外招：黑通稿抹黑、电台抢档、对旗下竞品启动捆绑 / 流媒狙击（每 5 周最多一次；公关维护可减轻抹黑伤害） */
+function tryRivalDirtyTrick(s: GameState, rng: Rng, dominance: number, absWeek: number): void {
+  const rv = s.rivals;
+  if (absWeek - (rv.lastDirtyTrickAbs ?? -9999) < 5) return;
+  const cands = s.releases.filter((rel) => rel.launched && !rel.editionType && !rel.compilation && rel.category !== 'dvd' && !rel.soldCatalog && rel.releaseAbsWeek <= absWeek && absWeek - rel.releaseAbsWeek <= 12);
+  let target: Release | undefined; let bestScore = -1;
+  for (const rel of cands) {
+    const pos = rel.kind === 'single' ? rel.lastSinglePos : rel.lastAlbumPos;
+    if (pos == null || pos > (rel.kind === 'single' ? 40 : 80)) continue;
+    const score = (rel.kind === 'single' ? 60 : 110) - pos + (rel.lastMetricsAbsWeek === absWeek ? 15 : 0);
+    if (score > bestScore) { bestScore = score; target = rel; }
+  }
+  if (!target) return;
+  const wasNo1 = target.kind === 'single' ? target.lastSinglePos === 1 : target.lastAlbumPos === 1;
+  const chance = clamp(0.18 + dominance * 0.42 + (wasNo1 ? 0.12 : 0), 0, 0.72);
+  if (!rng.chance(chance)) return;
+  const labelPool = rv.labels.filter((l) => rivalLabelTier(l) >= 2);
+  const pool = labelPool.length ? labelPool : rv.labels;
+  if (!pool.length) return;
+  const label = weightedLabelPick(rng, pool);
+  const artist = s.artists.find((a) => a.id === target.artistId);
+  const trickPool: string[] = ['smear'];
+  if (target.kind === 'single') trickPool.push('radio_block');
+  trickPool.push('bundle_war', 'bundle_war');
+  const trick = rng.pick(trickPool);
+  let kindLabel = ''; let newsTitle = ''; let newsText = ''; let summary = ''; let tone: 'bad' | 'drama' | 'info' = 'bad'; let icon = '📰';
+  if (trick === 'smear') {
+    const anti = !!(s.community?.antiBlackUntil && (s.community.antiBlackUntil[target.artistId] ?? 0) > absWeek);
+    const sev = anti ? 0.5 : 1;
+    const repDrop = Math.round(1.2 * sev * 10) / 10, heatDrop = Math.round(4 * sev * 10) / 10;
+    if (artist) { artist.publicRep = clamp((artist.publicRep ?? 55) - repDrop, 0, 100); artist.buzz = clamp((artist.buzz ?? 20) + 4, 0, 100); }
+    target.heat = clamp(target.heat - heatDrop, 6, 100);
+    kindLabel = '黑通稿抹黑'; icon = '📰'; tone = 'bad';
+    newsTitle = `📰 对手耍盘外招：${label.short} 放通稿抹黑《${target.title}》`;
+    summary = `雇营销号与八卦号放出“数据造假 / 抄袭”通稿：${artist?.name ?? '歌手'} 公众口碑 -${repDrop}、话题 +4、《${target.title}》热度 -${heatDrop}${anti ? '（公关维护挡住一半伤害）' : '。'}`;
+    newsText = `${label.name} 被指在背后推波助澜：${summary}${anti ? '' : ' 可启动公关维护（粉丝运营）或提升公众口碑来降低后续伤害。'}`;
+  } else if (trick === 'radio_block') {
+    target.radioMomentum = clamp(target.radioMomentum * 0.9, 0.01, 1.25);
+    target.heat = clamp(target.heat - 2, 6, 100);
+    kindLabel = '电台抢档'; icon = '📻'; tone = 'bad';
+    newsTitle = `📻 对手耍盘外招：${label.short} 抢占电台时段，《${target.title}》电台 momentum -10%`;
+    summary = `高价截胡电台黄金时段与播客资源并加码竞品点播：你的《${target.title}》电台 momentum -10%、热度 -2（可用电台拍台 / 高热度作品正面回应）。`;
+    newsText = `${label.name} 本周加码电台公关与时段采买，直接挤压《${target.title}》的电台空间：momentum -10%、热度 -2。`;
+  } else {
+    const comp = (target.kind === 'single' ? rv.activeSingles : rv.activeAlbums).filter((r) => !r.ended && !r.isHoliday && r.points > 0).sort((a, b) => b.points - a.points)[0];
+    if (comp) {
+      const mult = Math.round(rng.range(1.08, 1.14) * 1000) / 1000;
+      const lb = target.kind === 'single' ? '针对性流媒 / 捆绑狙击' : '针对性捆绑 + 折扣狙击';
+      launchRivalTactic(comp, { kind: 'bundle_war', label: lb, lo: mult, hi: mult, weeks: 2, weight: 1 }, absWeek, rng, mult);
+      kindLabel = lb; icon = '🎯'; tone = 'drama';
+      const compArtist = rv.artists.find((a) => a.id === comp.artistId);
+      newsTitle = `🎯 对手耍盘外招：${label.short} 用「${lb}」狙击《${target.title}》`;
+      summary = `对旗下 ${compArtist?.name ?? '对手歌手'} 的《${comp.title}》启动「${lb}」（未来 2 周榜单点数 ×${mult}），正面狙击你的《${target.title}》。`;
+      newsText = `${label.name} 把《${comp.title}》推上前线：${summary} 用更强的作品或宣发压回去，就是最好的回应。`;
+    } else {
+      target.heat = clamp(target.heat - 3, 6, 100);
+      kindLabel = '营销号带节奏'; icon = '📰'; tone = 'bad';
+      newsTitle = `📰 对手耍盘外招：${label.short} 买营销号带《${target.title}》节奏`;
+      summary = `暂无可调动的同类型竞品，改为买营销号带节奏：《${target.title}》热度 -3。`;
+      newsText = summary;
+    }
+  }
+  rv.lastDirtyTrickAbs = absWeek;
+  rv.lastDirtyTrickInfo = { absWeek, year: s.date.year, week: s.date.week, labelId: label.id, labelName: label.name, kind: trick, label: kindLabel, targetTitle: target.title, targetReleaseId: target.id, summary };
+  news(s, newsTitle, tone, newsText, 'rival', icon);
+}
+
 /** 每周刷新对手世界：计算分数、淘汰过气作品、生成新作与新面孔；玩家统治力过高时触发军备竞赛与巨无霸王牌反击 */
 export function refreshRivals(s: GameState, rng: Rng): void {
   ensureRivalsUpgraded(s);
@@ -661,8 +794,10 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     for (const r of arr) {
       if (r.ended) continue;
       if (r.isHoliday) continue; // 节日经典永存（仅当季上榜，不参与淘汰与年龄推进）
-      // 尾部寿命：在榜末位仍保有约 1–3 千张/份量级的点数（不会出现「第 200 名只卖 1 张」）
-      if (r.age >= r.peakWeek + r.decayTau * 3.8 + 2) { r.ended = true; r.points = 0; }
+      // 尾部寿命：在榜末位仍保有约 1–3 千张/份量级的点数（不会出现「第 200 名只卖 1 张」）；r62：常卖盘按长尾衰减延长在榜寿命（最多 +72 周）
+      const legs = clamp(r.legs ?? 0, 0, 0.85);
+      const tailLife = legs > 0.12 ? Math.min(72, (r.legsTau ?? 24) * 2.0) : 0;
+      if (r.age >= r.peakWeek + Math.max(r.decayTau * 3.8, tailLife) + 2) { r.ended = true; r.points = 0; }
     }
     // 清理太多已结束作品（保留最近有 run 的）
     const ended = arr.filter((r) => r.ended && !r.isHoliday);
@@ -782,6 +917,44 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   };
   trySnipe('single');
   trySnipe('album');
+
+  // 3.6) r62：对手商业手段——递减已有的手段周数，并让部分在榜作品启动新的手段（打折 / 再版 / 混音 / 短视频 / 电台公关 / 捆绑）
+  for (const r of [...s.rivals.activeSingles, ...s.rivals.activeAlbums]) {
+    if ((r.tacticWeeksLeft ?? 0) > 0) {
+      r.tacticWeeksLeft = (r.tacticWeeksLeft ?? 0) - 1;
+      if (r.tacticWeeksLeft <= 0) { r.tacticWeeksLeft = 0; r.tactic = undefined; r.tacticMult = undefined; r.tacticKind = undefined; }
+    }
+  }
+  {
+    const maxNewTactics = 2 + (year >= 2013 ? 1 : 0) + (dominance >= 0.5 ? 1 : 0);
+    const tactPool = [...s.rivals.activeSingles, ...s.rivals.activeAlbums].filter((r) =>
+      !r.ended && !r.isHoliday && !counterRelIds.has(r.id) && r.age >= 1 &&
+      r.age <= (r.kind === 'album' ? 36 : 22) && (r.tacticWeeksLeft ?? 0) <= 0 &&
+      absWeek - (r.lastTacticAbs ?? -9999) >= 7 && (r.points ?? 0) > 0);
+    for (let n = 0; n < maxNewTactics && tactPool.length > 0; n++) {
+      if (!rng.chance(0.74)) break;
+      const picked = rng.weighted(tactPool.map((r) => {
+        const tier = rivalLabelTier(rivalLabelOf(s, r.labelId) ?? { id: r.labelId, prestige: 50 } as RivalLabel);
+        return { value: r, weight: Math.max(1, r.points) * (1 + tier * 0.35) * (r.legs && r.legs >= 0.4 ? 0.7 : 1) };
+      }));
+      const idx = tactPool.indexOf(picked);
+      if (idx >= 0) tactPool.splice(idx, 1);
+      if (!rng.chance(0.82)) continue;
+      const def = pickRivalTactic(picked.kind, year, rng);
+      launchRivalTactic(picked, def, absWeek, rng);
+      const lbl = rivalLabelOf(s, picked.labelId);
+      const art = s.rivals.artists.find((a) => a.id === picked.artistId);
+      const labelTier = lbl ? rivalLabelTier(lbl) : 0;
+      if (absWeek - (s.rivals.lastTacticNewsAbs ?? -9999) >= 4 && (labelTier >= 2 || picked.points > refScaleAi * 0.42)) {
+        s.rivals.lastTacticNewsAbs = absWeek;
+        news(s, `🎯 对手出手：${lbl?.short ?? '对手厂牌'} 为《${picked.title}》推出「${def.label}」`, 'drama',
+          `${lbl?.name ?? '对手厂牌'} 为 ${art?.name ?? '旗下歌手'} 的${picked.kind === 'single' ? '单曲' : '专辑'}《${picked.title}》启动「${def.label}」：未来 ${def.weeks} 周榜单点数 ×${(picked.tacticMult ?? 1).toFixed(2)}${def.addLegs ? '，并进一步拉长专辑长尾（更常卖）' : ''}。对手不仅会发片，也会用商业手段保榜、续命。`, 'rival', '🎯');
+      }
+    }
+  }
+
+  // 3.7) r62：对手盘外招——当你的厂牌统治力上升 / 作品在榜前列时，对手会抹黑、抢电台或捆绑狙击
+  tryRivalDirtyTrick(s, rng, dominance, absWeek);
 
   // 4) 节日经典：每年秋末确保对手拥有足够的节日名曲
   const holidaySingles = s.rivals.activeSingles.filter((r) => r.isHoliday).length;
