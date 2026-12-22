@@ -43,8 +43,8 @@ import { processChartTools } from './charttools';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
-import { createCommunityState, postAwardsNominationThread, prepareCommunityPredictions, processCommunityWeek } from './community';
-import { ensureAwardsSeason, publishAwardsSeasonNews } from './awards';
+import { createCommunityState, postAwardsCeremonyThread, postAwardsLonglistThread, postAwardsNominationThread, prepareCommunityPredictions, processCommunityWeek } from './community';
+import { ensureAwardsLonglists, ensureAwardsSeason, publishAwardsLonglistNews, publishAwardsSeasonNews } from './awards';
 import { compactStateWeekly } from './perf';
 import { recordFinanceWeekly } from './finreport';
 import { applyPersonaToArtist, personaName } from './artistplus';
@@ -1351,7 +1351,14 @@ export function advanceWeek(state: GameState): GameState {
   profMark('3_rivals', __t); __t = profStart();
   // 8) 周榜结算 + 打单期新鲜度 + 奖项外记录
   const __t3 = profStart();
-  // r64：第 49 周公布颁奖季提名（第一轮投票），年末颁奖礼终审揭晓
+  // r65：第 44 周公布长名单（ATRL Grammys 式两阶段：长名单投票 → 第 49 周公布 5 位最终提名 → 年末终审）
+  if (week >= 44 && year >= 1959) {
+    const lw = ensureAwardsLonglists(s, year);
+    if (lw.created) {
+      publishAwardsLonglistNews(s, lw.season);
+      if ((lw.season.longlists ?? []).length) postAwardsLonglistThread(s, lw.season);
+    }
+  }
   if (week >= 49 && year >= 1959) {
     const aw = ensureAwardsSeason(s, year);
     if (aw.created) {
@@ -1790,7 +1797,8 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
   archiveUSYear(s, finishedYear); // 把该年 Hot 100 / Billboard 200 全部周榜压缩归档（永久留存）
   archiveCriticsYear(s, finishedYear);
   applyAwardEffects(s, archive.awards.shows);
-  s.awardsSeason = undefined; // 颁奖礼已落幕，下一年重新开启提名季
+  postAwardsCeremonyThread(s, finishedYear, archive.awards.shows); // r65：颁奖礼直播/结果楼
+  s.awardsSeason = undefined; // 颁奖礼已落幕，下一年重新开启长名单与提名季
   s.summaries.push(summary);
   if (s.summaries.length > 80) s.summaries.shift();
   // 十年榜

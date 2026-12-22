@@ -631,7 +631,7 @@ export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
   }
   for (const aw of shows) {
     if (aw.isPlayer) {
-      const isMajor = ['年度专辑', '年度歌曲', '年度音乐录影带', '年度艺人'].includes(aw.category);
+      const isMajor = ['年度专辑', '年度歌曲', '年度制作', '年度音乐录影带', '年度艺人'].includes(aw.category);
       const artist = aw.artistId ? findArtistById(s, aw.artistId) : (s.artists.find((a) => a.name === aw.artistName) ?? s.artists.find((a) => a.name === aw.winnerName));
       if (artist) {
         artist.history.awards += 1;
@@ -662,7 +662,7 @@ export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
       // 对手获奖
       const lbl = rivalLabelOf(s, aw.labelId);
       if (lbl) { lbl.prestige = clamp(lbl.prestige + (aw.category === '年度专辑' ? 2.2 : 1.2), 20, 100); if (aw.category === '年度专辑') lbl.albumsWon += 1; }
-      const isMajor = ['年度专辑', '年度歌曲', '年度音乐录影带', '年度艺人'].includes(aw.category);
+      const isMajor = ['年度专辑', '年度歌曲', '年度制作', '年度音乐录影带', '年度艺人'].includes(aw.category);
       if (isMajor) {
         news(s, `🎖️ ${aw.bodyName}：${aw.artistName ?? aw.winnerName} 凭《${aw.winnerName}》获「${aw.category}」`, 'info', `${aw.labelName} 旗下 ${aw.artistName ?? aw.winnerName} 拿下${aw.bodyName}「${aw.category}」${aw.isUpset ? '，终审爆冷' : ''}。`, 'rival', '🎖️');
       }
@@ -672,7 +672,7 @@ export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
   for (const body of ['grammy', 'vma', 'ama'] as const) {
     const list = shows.filter((x) => x.body === body);
     if (!list.length) continue;
-    const major = list.filter((x) => ['年度专辑', '年度歌曲', '年度音乐录影带', '年度艺人'].includes(x.category));
+    const major = list.filter((x) => ['年度专辑', '年度歌曲', '年度制作', '年度音乐录影带', '年度艺人'].includes(x.category));
     const lines = list.map((x) => `${x.category}：${x.winnerName}${x.artistName && x.artistName !== x.winnerName ? `（${x.artistName}）` : ''}${x.isUpset ? ' [爆冷]' : ''}`);
     news(s, `🎬 ${awardsEditionLabel(body, year)}落幕`, 'chart', `颁奖礼由 ${list[0].host ?? '司仪'} 主持，${list[0].venue ?? '洛杉矶'} 现场揭晓：${lines.join('；')}。${major.some((x) => x.isPlayer) ? '你的厂牌拿下重要大奖，庆功宴走起！' : major.some((x) => x.isUpset) ? '终审投票爆出冷门，论坛已经吵翻。' : ''}`, 'world', body === 'grammy' ? '🏆' : body === 'vma' ? '📺' : '🎤');
   }

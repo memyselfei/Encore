@@ -348,6 +348,50 @@ function processSurvivorWeek(s: GameState, c: CommunityState, rng: Rng, absWeek:
   }
 }
 
+/** r65：ATRL Grammys 长名单公布楼（第 44 周；每类最多 10 位，下一阶段投票选出 5 位最终提名） */
+export function postAwardsLonglistThread(s: GameState, season: AwardsSeason): void {
+  const longlists = season.longlists ?? [];
+  if (!longlists.length) return;
+  const c = ensureCommunity(s);
+  const key = `awards-long:${season.year}`;
+  if (c.seenKeys.includes(key)) return;
+  c.seenKeys.push(key);
+  const rng = makeRng((((s.seed ^ 0x2f6e2b1) ^ Math.imul(season.year, 2654435761) ^ 0x85ebca6b) >>> 0) || 1);
+  const playerLong: string[] = [];
+  for (const l of longlists) for (const n of l.nominees) if (n.isPlayer) playerLong.push(`${l.category}：${n.name}`);
+  const grammy = longlists.filter((l) => l.body === 'grammy');
+  const lines = grammy.slice(0, 5).map((l) => `${l.category}（${l.nominees.length} 位）：${l.nominees.map((n) => n.isPlayer ? `【${n.name}】` : n.name).join(' / ')}`);
+  addThread(s, 'arena',
+    `【ATRL Grammys ${season.year}】长名单公布楼：每类最多 10 位，${playerLong.length ? `旗下 ${playerLong.length} 项入围长名单` : '旗下无人进长名单'}`,
+    `ATRL Grammys 式两阶段投票开始：第 44 周先公布每类长名单（最多 10 位），会员在长名单里投票选出最终 5 位提名。\n${lines.join('\n') || '本届无足够参评作品'}\n${playerLong.length ? `【旗下长名单】${playerLong.join('；')}。` : '【旗下】长名单查无此人，粉丝已经在 Base 开帖质问评审。'}\n第 49 周公布最终提名，年末颁奖礼揭晓；先别半场开香槟。`,
+    rng, {
+      badge: playerLong.length ? 'boom' : 'hot',
+      replies: rng.int(80, 240),
+      replyPreview: playerLong.length ? ['长名单进了，提名稳了吗？', '这届长名单含金量比去年高。'] : ['长名单都没进，笑死。', '评审又聋了。'],
+    });
+}
+
+/** r65：颁奖礼直播/结果楼（年末终审颁奖后开楼，记录赢家、爆冷与旗下战绩） */
+export function postAwardsCeremonyThread(s: GameState, year: number, shows: { bodyName: string; category: string; winnerName: string; artistName?: string; isPlayer: boolean; isUpset?: boolean }[]): void {
+  if (!shows.length) return;
+  const c = ensureCommunity(s);
+  const key = `awards-ceremony:${year}`;
+  if (c.seenKeys.includes(key)) return;
+  c.seenKeys.push(key);
+  const rng = makeRng((((s.seed ^ 0x7f4a7c15) ^ Math.imul(year, 2654435761) ^ 0xc2b2ae35) >>> 0) || 1);
+  const playerWins = shows.filter((x) => x.isPlayer);
+  const upsets = shows.filter((x) => x.isUpset);
+  const lines = shows.map((x) => `${x.bodyName}「${x.category}」：${x.winnerName}${x.artistName && x.artistName !== x.winnerName ? `（${x.artistName}）` : ''}${x.isUpset ? ' [爆冷]' : ''}`);
+  addThread(s, 'arena',
+    `【颁奖礼 ${year}】ATRL Grammys 直播楼：${playerWins.length ? `旗下拿下 ${playerWins.length} 奖！` : '赢家出炉'}${upsets.length ? ` · ${upsets.length} 场爆冷` : ''}`,
+    `ATRL Grammys 颁奖礼落幕，完整获奖名单：\n${lines.join('\n')}\n${playerWins.length ? `【旗下获奖】${playerWins.map((x) => `${x.category}：${x.winnerName}`).join('；')}。粉丝已经在楼里发 Receipts 庆祝。` : '【旗下】本届陪跑，Base 开始盘点“最该得奖却没得”的遗珠。'}${upsets.length ? `\n爆冷场次：${upsets.map((x) => `${x.bodyName}「${x.category}」${x.winnerName} 击败第一轮领跑者`).join('；')}。` : ''}`,
+    rng, {
+      badge: playerWins.length ? 'boom' : 'hot',
+      replies: rng.int(160, 420),
+      replyPreview: playerWins.length ? ['恭喜！今晚实至名归。', ' receipts 已更新。'] : ['又陪跑，明年再来。', '评审品味真的难懂。'],
+    });
+}
+
 /** r64：颁奖季提名公布楼（每年一条，列出入围名单与旗下提名） */
 export function postAwardsNominationThread(s: GameState, season: AwardsSeason): void {
   if (!season.nominations.length) return;
@@ -361,9 +405,10 @@ export function postAwardsNominationThread(s: GameState, season: AwardsSeason): 
   const grammy = season.nominations.filter((n) => n.body === 'grammy');
   const lead = (n: AwardNomination) => `${n.category}：${n.nominees.map((x) => x.isPlayer ? `【${x.name}】` : x.name).join(' / ')}`;
   const skipped = season.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、');
+  const snubTxt = (season.snubs ?? []).slice(0, 3).join('；');
   addThread(s, 'arena',
-    `【Awards ${season.year}】颁奖季提名公布楼：第一轮投票结束，${playerNoms.length ? `旗下入围 ${playerNoms.length} 项` : '旗下颗粒无收'}`,
-    `${season.year} 颁奖季提名公布（第一轮投票结果）：\n${grammy.slice(0, 4).map(lead).join('\n') || '格莱美本届无足够参评作品'}\n${playerNoms.length ? `【旗下提名】${playerNoms.join('；')}。` : '【旗下】本届没有作品进入提名，Base 已经在开嘲“陪跑厂牌”。'}${skipped ? `\n因合格参评不足而空缺：${skipped}。` : ''}\n终审投票现在开始，年末颁奖礼揭晓；论坛传统：先锁提名楼，等典礼后挖坟。`,
+    `【Awards ${season.year}】颁奖季提名公布楼：长名单投票结束，${playerNoms.length ? `旗下入围 ${playerNoms.length} 项` : '旗下颗粒无收'}`,
+    `${season.year} 颁奖季提名公布（从长名单投票产生 5 位最终提名；年度制作 / 年度歌曲分家）：\n${grammy.slice(0, 5).map(lead).join('\n') || '格莱美本届无足够参评作品'}\n${playerNoms.length ? `【旗下提名】${playerNoms.join('；')}。` : '【旗下】本届没有作品进入提名，Base 已经在开嘲“陪跑厂牌”。'}${snubTxt ? `\n【遗珠】${snubTxt}。` : ''}${skipped ? `\n因合格参评不足而空缺：${skipped}。` : ''}\n终审投票现在开始，年末颁奖礼揭晓；论坛传统：先锁提名楼，等典礼后挖坟。`,
     rng, {
       badge: playerNoms.length ? 'boom' : 'hot',
       replies: rng.int(90, 280),

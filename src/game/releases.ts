@@ -1209,9 +1209,11 @@ export interface WeekCtx {
   promoStaffDiscount: number;
 }
 
-export function singleChartEligible(release: Release, year: number): boolean {
+export function singleChartEligible(release: Release, year: number, week?: number): boolean {
   if (release.kind !== 'single') return true;
-  if (year <= 1998) return !!release.onSale; // 1999 年前，未发行商业单曲无 Hot 100 资格
+  // r65：Billboard 自 1998-12-05（1998 年第 49 周）起允许无商业单曲的电台/专辑曲目进榜（airplay-only / album cuts）
+  if (year <= 1997) return !!release.onSale;
+  if (year === 1998) return (week ?? 52) >= 49 ? true : !!release.onSale;
   return true;
 }
 
@@ -1517,6 +1519,25 @@ function mergeEditionWeekIntoOriginal(orig: Release, ed: Release, edMetrics: Wee
     hr.streamsTotal = (hr.streamsTotal ?? 0) + (edMetrics.streamsTotal ?? 0);
     hr.airplay = (hr.airplay ?? 0) + (edMetrics.airplay ?? 0);
   }
+}
+
+/** r65：电台口碑每周变化的纯函数（callout 正/负分 + momentum/热度 + 封杀） */
+export function releaseRadioRepDelta(opts: { kind: 'single' | 'album'; weeksSinceRelease: number; radioMomentum: number; heat: number; banned: boolean; quality: number; hook: number }): number {
+  if (opts.banned) return -0.35;
+  let dr = 0;
+  const callout = clamp(0.55 * opts.hook + 0.45 * opts.quality, 0, 100);
+  const exposed = opts.kind === 'single' && opts.weeksSinceRelease <= 16 && (opts.radioMomentum >= 0.22 || opts.heat >= 35);
+  if (exposed) {
+    if (callout >= 66 && opts.heat >= 40) dr += 0.07; // 正 callout：节目总监愿意继续加播
+    else if (callout < 52) dr -= 0.11; // 负 callout：听众测试不及格，被移出 power rotation
+    else if (callout < 58 && opts.radioMomentum < 0.30) dr -= 0.05;
+  }
+  if (opts.kind === 'single' && opts.weeksSinceRelease <= 20) {
+    if (opts.radioMomentum >= 0.55 && opts.heat >= 42) dr += 0.16;
+    else if (opts.weeksSinceRelease >= 2 && opts.radioMomentum < 0.16) dr -= 0.12;
+    else if (opts.radioMomentum >= 0.30) dr += 0.05;
+  }
+  return dr;
 }
 
 export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx): void {
@@ -1913,7 +1934,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     metrics.streamsTotal = singleInputs!.streamsTotal;
     metrics.streamsWeighted = singleInputs!.streamsWeighted;
     metrics.airplay = singleInputs!.airplay;
-    metrics.jukebox = year <= 1970 ? clamp((singleInputs!.airplay * 0.06 + metrics.units * 0.0006) / 1e6 * 30, 0, 60) : 0; // 简化点唱机指数（百万）
+    metrics.jukebox = year <= 1958 ? clamp((singleInputs!.airplay * 0.06 + metrics.units * 0.0006) / 1e6 * 30, 0, 60) : 0; // r65：点唱机仅 1958 年及以前计入（1959 起已逐出 Hot 100）
   } else {
     // 专辑：纯销量按格式拆分（含渠道、定价弹性、签名/限量/官网版本）
     const fmts = release.formats.filter((f) => formatAvailable(f, year));
@@ -2087,7 +2108,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   // 榜单点数 & 消费量
   if (!isAlbum) {
     const { points, breakdown } = buildPointsBreakdown(metrics, year);
-    const eligible = singleChartEligible(release, year);
+    const eligible = singleChartEligible(release, year, week);
     // r64：1991 前没有 Recurrent 强制转出后，需要靠自然老化让超长老歌真正退出竞争（只衰减榜单点数，不影响流媒体/销量收入）
     const chartAgeMult = wk > 52 ? Math.pow(0.94, Math.min(320, wk - 52)) : 1;
     metrics.points = eligible ? points * chartAgeMult : 0;
@@ -2239,15 +2260,21 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
   artist.history.totalUnits += metrics.units;
 
-  // r64：电台口碑每周演化——节目总监与听众测试（callout）喜欢一首歌时，艺人电台口碑上升；长期冷场/封杀则被电台冷落
+  // r65：电台口碑每周演化——节目总监与听众测试（callout）基于歌曲质量/抓耳度给分：
+  // 正 callout（优质+热度）提升口碑；负 callout（低质却靠买量/强推占据电台时段）会被移出 power rotation、口碑下降；
+  // 长期冷场/封杀/短命热单同样影响口碑。纯函数导出，便于回归测试。
   if (!release.soldCatalog) {
-    let drRadio = 0;
-    if ((artist.radioBanWeeks ?? 0) > 0) drRadio -= 0.35;
-    else if (release.kind === 'single' && release.weeksSinceRelease <= 20) {
-      if (release.radioMomentum >= 0.55 && release.heat >= 42) drRadio += 0.16;
-      else if (release.weeksSinceRelease >= 2 && release.radioMomentum < 0.16) drRadio -= 0.12;
-      else if (release.radioMomentum >= 0.3) drRadio += 0.05;
-    }
+    const rTrack = isAlbum ? null : project?.tracks.find((t) => t.id === release.trackIds[0]);
+    const radioQ = isAlbum
+      ? (comp ? comp.avgQuality : (project?.tracks.length ? project.tracks.reduce((t, x) => t + x.quality, 0) / project.tracks.length : 65))
+      : (rTrack?.quality ?? 65);
+    const radioH = isAlbum
+      ? (comp ? comp.avgHook : (project?.tracks.length ? project.tracks.reduce((t, x) => t + x.hook, 0) / project.tracks.length : 65))
+      : (rTrack?.hook ?? 65);
+    const drRadio = releaseRadioRepDelta({
+      kind: release.kind, weeksSinceRelease: release.weeksSinceRelease, radioMomentum: release.radioMomentum, heat: release.heat,
+      banned: (artist.radioBanWeeks ?? 0) > 0, quality: radioQ, hook: radioH,
+    });
     if (drRadio !== 0) bumpRadioRep(artist, drRadio);
   }
 

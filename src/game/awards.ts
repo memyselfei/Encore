@@ -295,40 +295,67 @@ function nomOf(c: Cand, seedScore: number): AwardNominee {
   };
 }
 
-function rankAndNominate(
-  cands: Cand[], scoreFn: (c: Cand) => number, n = 5,
-): { nominees: AwardNominee[]; seedLeader: string } | null {
-  if (cands.length < MIN_CANDIDATES) return null;
-  const ranked = cands.map((c) => ({ c, score: scoreFn(c) })).sort((a, b) => b.score - a.score).slice(0, n);
-  return { nominees: ranked.map(({ c, score }) => nomOf(c, score)), seedLeader: ranked[0].c.name };
+function rankCandidates(cands: Cand[], scoreFn: (c: Cand) => number, n: number): { c: Cand; score: number }[] {
+  return cands.map((c) => ({ c, score: scoreFn(c) })).sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name)).slice(0, n);
 }
 
-/** 生成或读取当年颁奖季提名（第一轮投票结果）；纯函数，不修改 state */
-export function buildAwardsNominations(s: GameState, year: number): { nominations: AwardNomination[]; skipped: { bodyName: string; category: string; reason: string }[] } {
+interface NomSet {
+  nominees: AwardNominee[];
+  longlist: AwardNominee[];
+  seedLeader: string;
+  snubs: string[];
+}
+
+function rankAndNominate(cands: Cand[], scoreFn: (c: Cand) => number, n = 5): NomSet | null {
+  if (cands.length < MIN_CANDIDATES) return null;
+  const longRanked = rankCandidates(cands, scoreFn, 10);
+  const longlist = longRanked.map(({ c, score }) => nomOf(c, score));
+  const nominees = longlist.slice(0, n);
+  const snubs = longlist.slice(n).map((x) => `${x.name}${x.artistName && x.artistName !== x.name ? ` — ${x.artistName}` : ''}`);
+  return { nominees, longlist, seedLeader: nominees[0]?.name ?? '', snubs };
+}
+
+/** 生成当年颁奖季候选（提名 + 长名单 + 遗珠）；纯函数，不修改 state */
+export function buildAwardsNominations(s: GameState, year: number): {
+  nominations: AwardNomination[];
+  longlists: AwardNomination[];
+  snubs: string[];
+  skipped: { bodyName: string; category: string; reason: string }[];
+} {
   const cs = collectCandidates(s, year);
   const nominations: AwardNomination[] = [];
+  const longlists: AwardNomination[] = [];
+  const snubs: string[] = [];
   const skipped: { bodyName: string; category: string; reason: string }[] = [];
-  const addNom = (body: AwardNomination['body'], bodyName: string, category: string, kind: 'single' | 'album' | 'artist', res: { nominees: AwardNominee[] } | null, eligibleCount: number, eligibilityNote: string) => {
+  const addNom = (body: AwardNomination['body'], bodyName: string, category: string, kind: 'single' | 'album' | 'artist', res: NomSet | null, eligibleCount: number, eligibilityNote: string) => {
     if (!res) {
       skipped.push({ bodyName, category, reason: `合格参评仅 ${eligibleCount} 件/位，未达最低 ${MIN_CANDIDATES} 件/位门槛，本届空缺` });
       return;
     }
+    longlists.push({ id: `long_${body}_${kind}_${category}_${year}`, body, bodyName, category, winnerKind: kind, nomineeKind: kind, eligibilityNote, eligibleCount, nominees: res.longlist });
     nominations.push({ id: `nom_${body}_${kind}_${category}_${year}`, body, bodyName, category, winnerKind: kind, nomineeKind: kind, eligibilityNote, eligibleCount, nominees: res.nominees });
+    for (const sName of res.snubs.slice(0, 3)) snubs.push(`${bodyName}「${category}」：${sName}（长名单第 ${res.nominees.length + snubs.filter((x) => x.startsWith(`${bodyName}「${category}」`)).length + 1} 名，未获提名）`);
   };
 
   // ---------- 格莱美大奖（学院派，1959 起） ----------
   if (year >= GRAMMY_FROM) {
     const gAlbums = cs.albums.filter((c) => c.acclaim >= 55 && (c.weeks >= 1 || c.acclaim >= 75) && (c.trackCount == null || c.trackCount >= 5));
     addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.62 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.38 + c.campaign), gAlbums.length,
-      '年度专辑：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 5 首曲目，学院口碑 ≥ 55 且有榜单成绩或口碑 ≥ 75');
+      '年度专辑 Album of the Year：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 5 首曲目，学院口碑 ≥ 55 且有榜单成绩或口碑 ≥ 75；2027 起联邦规则将「新录制内容」门槛从 75% 降至 66%');
 
     const gSingles = cs.singles.filter((c) => c.acclaim >= 50 && (c.weeks >= 2 || (c.peak != null && c.peak <= 40) || c.acclaim >= 70));
-    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.60 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.40 + c.campaign), gSingles.length,
-      '年度歌曲（词曲创作）：当年发行单曲，在榜 ≥ 2 周或最高 ≤ #40 或学院口碑 ≥ 70，口碑 ≥ 50');
+    // 年度制作 Record of the Year：表彰录音制作整体（歌手/制作人/工程师/混音师），商业表现与制作口碑并重
+    const gRecords = cs.singles.filter((c) => c.acclaim >= 50 && (c.weeks >= 1 || c.pointsNorm >= 8 || c.acclaim >= 72));
+    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.40 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.52 + c.campaign, 5), gRecords.length,
+      '年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 1 周或年度榜成绩显著或学院口碑 ≥ 72；重商业热度与制作质感，区别于侧重词曲创作的年度歌曲');
+
+    // 年度歌曲 Song of the Year：表彰词曲创作，学院口碑与创作完成度权重更高
+    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.66 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.34 + c.campaign), gSingles.length,
+      '年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 2 周或最高 ≤ #40 或学院口碑 ≥ 70，口碑 ≥ 50；更看重词曲创作而非单纯商业热度');
 
     const gNew = cs.newArtists.filter((c) => c.acclaim >= 45 && (c.weeks >= 1 || c.acclaim >= 62));
     addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.40 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.45 + c.fanScore * 0.15 + c.campaign, 5), gNew.length,
-      '最佳新人：当年首次发行正式作品、此前未获格莱美提名的新艺人');
+      '最佳新人 Best New Artist：当年首次发行正式作品、此前未获格莱美提名的新艺人（2026/2027 规则放宽：同一艺人最多可报名 4 次，但不代表已获提名者可再次入围）');
 
     const genrePoints = new Map<GenreId, number>();
     for (const c of [...cs.albums, ...cs.singles]) {
@@ -370,27 +397,64 @@ export function buildAwardsNominations(s: GameState, year: number): { nomination
       '最受欢迎专辑：年度 Billboard 200 综合成绩与粉丝人气第一');
   }
 
-  return { nominations, skipped };
+  return { nominations, longlists, snubs, skipped };
 }
 
-/** 生成颁奖季（提名公布）对象；不写入 state */
-export function createAwardsSeason(s: GameState, year: number): AwardsSeason {
+/** 生成颁奖季对象；longlistsOnly=true 时仅公布长名单、提名投票进行中（ATRL Grammys 式两阶段） */
+export function createAwardsSeason(s: GameState, year: number, opts: { longlistsOnly?: boolean } = {}): AwardsSeason {
   const rng = yearRng(s, year, 'awards-season');
   void rng;
-  const { nominations, skipped } = buildAwardsNominations(s, year);
-  return { year, announcedAbsWeek: s.date.absWeek, announcedWeek: 49, nominations, skipped };
+  const { nominations, longlists, snubs, skipped } = buildAwardsNominations(s, year);
+  const announcedWeek = opts.longlistsOnly ? 44 : 49;
+  return { year, announcedAbsWeek: s.date.absWeek, announcedWeek, nominations, longlists, snubs, skipped, nominationsAnnounced: !opts.longlistsOnly };
 }
 
-/** 确保当年提名已公布（写入 state.awardsSeason）；已存在返回 created=false */
-export function ensureAwardsSeason(s: GameState, year: number): { season: AwardsSeason; created: boolean } {
+/** r65：第 44 周公布长名单（每类最多 10 位），ATRL Grammys 式进入“长名单投票选提名”阶段；写入 state.awardsSeason */
+export function ensureAwardsLonglists(s: GameState, year: number): { season: AwardsSeason; created: boolean } {
   if (s.awardsSeason && s.awardsSeason.year === year) return { season: s.awardsSeason, created: false };
-  if (year < AMA_FROM) return { season: { year, announcedAbsWeek: s.date.absWeek, announcedWeek: 49, nominations: [], skipped: [] }, created: false };
-  const season = createAwardsSeason(s, year);
+  if (year < AMA_FROM) {
+    const empty: AwardsSeason = { year, announcedAbsWeek: s.date.absWeek, announcedWeek: 44, nominations: [], longlists: [], snubs: [], skipped: [], nominationsAnnounced: false };
+    return { season: empty, created: false };
+  }
+  const season = createAwardsSeason(s, year, { longlistsOnly: true });
   s.awardsSeason = season;
   return { season, created: true };
 }
 
-/** 提名公布时的新闻（只发一条，不刷屏） */
+/** 确保当年提名已公布（写入 state.awardsSeason）；已存在长名单则从长名单阶段转入提名公布 */
+export function ensureAwardsSeason(s: GameState, year: number): { season: AwardsSeason; created: boolean; justAnnounced?: boolean } {
+  if (year < AMA_FROM) {
+    return { season: { year, announcedAbsWeek: s.date.absWeek, announcedWeek: 49, nominations: [], longlists: [], snubs: [], skipped: [], nominationsAnnounced: true }, created: false };
+  }
+  if (s.awardsSeason && s.awardsSeason.year === year) {
+    const season = s.awardsSeason;
+    if (season.nominationsAnnounced === false) {
+      season.nominationsAnnounced = true;
+      season.announcedWeek = 49;
+      season.announcedAbsWeek = s.date.absWeek;
+      return { season, created: true, justAnnounced: true };
+    }
+    return { season, created: false };
+  }
+  const season = createAwardsSeason(s, year);
+  s.awardsSeason = season;
+  return { season, created: true, justAnnounced: true };
+}
+
+/** r65：长名单公布时的新闻（第 44 周；只发一条） */
+export function publishAwardsLonglistNews(s: GameState, season: AwardsSeason): void {
+  const longlists = season.longlists ?? [];
+  if (!longlists.length) return;
+  const playerLong = longlists.reduce((t, l) => t + l.nominees.filter((n) => n.isPlayer).length, 0);
+  const grammy = longlists.filter((l) => l.body === 'grammy');
+  const leadLines = grammy.slice(0, 4).map((l) => `${l.category}长名单 #1：${l.nominees[0]?.name ?? '—'}`).join('；');
+  news(s, `📜 ${season.year} 颁奖季长名单公布：ATRL Grammys 式两阶段投票开启${playerLong ? `，旗下 ${playerLong} 项进入长名单` : '，旗下无人进入长名单'}`,
+    playerLong ? 'good' : 'info',
+    `${leadLines}。格莱美等颁奖礼先公布每类最多 10 位的长名单（合格参评不足 5 件/位仍空缺），会员将在长名单中投票选出 5 位最终提名；提名将于第 49 周公布，年末终审颁奖。`,
+    'player', '📜');
+}
+
+/** 提名公布时的新闻（只发一条，不刷屏；含遗珠） */
 export function publishAwardsSeasonNews(s: GameState, season: AwardsSeason): void {
   const nomCount = season.nominations.length;
   const skippedCount = season.skipped.length;
@@ -402,8 +466,9 @@ export function publishAwardsSeasonNews(s: GameState, season: AwardsSeason): voi
     }
   }
   const first = season.nominations[0];
+  const snubTxt = (season.snubs ?? []).slice(0, 3).join('；');
   const headline = `📜 ${season.year} 颁奖季提名公布：${nomCount} 个奖项入围名单出炉${playerNoms.length ? `，旗下获 ${playerNoms.length} 项提名` : '，旗下本届无缘提名'}`;
-  const body = `${first ? `格莱美等颁奖礼第一轮投票结束，${first.bodyName}「${first.category}」领跑者：${first.nominees[0]?.name}。` : ''}${skippedCount ? `另有 ${skippedCount} 个类别因合格参评不足 ${MIN_CANDIDATES} 件/位而空缺。` : ''}${playerNoms.length ? `你的厂牌提名：${playerNoms.slice(0, 8).join('；')}${playerNoms.length > 8 ? ' 等' : ''}。` : '明年想进提名，先把作品口碑、榜单成绩或粉丝热度做起来。'} 终审投票即日开启，年末颁奖礼揭晓。`;
+  const body = `${first ? `长名单投票结束，${first.bodyName}「${first.category}」第一轮领跑者：${first.nominees[0]?.name}。` : ''}${skippedCount ? `另有 ${skippedCount} 个类别因合格参评不足 ${MIN_CANDIDATES} 件/位而空缺。` : ''}${snubTxt ? `本届最大遗珠（长名单高排位却未获提名）：${snubTxt}。` : ''}${playerNoms.length ? `你的厂牌提名：${playerNoms.slice(0, 8).join('；')}${playerNoms.length > 8 ? ' 等' : ''}。` : '明年想进提名，先把作品口碑、榜单成绩或粉丝热度做起来。'} 终审投票即日开启，年末颁奖礼揭晓。`;
   news(s, headline, playerNoms.length ? 'good' : 'info', body, 'player', '📜');
 }
 
@@ -420,7 +485,7 @@ const SHOW_HOSTS: Record<'grammy' | 'vma' | 'ama', string[]> = {
 const SHOW_PRESENTERS = ['上届年度专辑得主', '奥斯卡影后', '传奇制作人', '当红流行偶像', '摇滚名人堂成员', '百老汇明星', '格莱美常客', '新晋超模'];
 const BODY_NAME: Record<'grammy' | 'vma' | 'ama', string> = { grammy: '格莱美大奖', vma: 'MTV 音乐录影带大奖 (VMA)', ama: '全美音乐奖 (AMA)' };
 const CATEGORY_ORDER: Record<string, number> = {
-  '最佳流派艺人': 1, '最佳新人': 2, '年度歌曲': 3, '年度专辑': 4,
+  '最佳流派艺人': 1, '最佳新人': 2, '年度歌曲': 3, '年度制作': 4, '年度专辑': 5,
   '最受欢迎单曲': 2, '最受欢迎专辑': 3, '年度艺人': 4, '年度音乐录影带': 5,
 };
 

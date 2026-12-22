@@ -25,6 +25,8 @@ export function DashboardPage() {
   const yearRev = s.finance.history.filter((h) => h.year === year).reduce((t, h) => t + h.revenue, 0);
   const trend = trendingGenres(year, 5);
   const totalFans = s.artists.reduce((t, a) => t + a.fans, 0);
+  const season = s.awardsSeason && s.awardsSeason.year === year ? s.awardsSeason : null;
+  const seasonLongOnly = !!season && season.nominationsAnnounced === false;
 
   // 入门清单（按存档进度推导）
   const steps = [
@@ -88,11 +90,33 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {s.awardsSeason && s.awardsSeason.year === year && (s.awardsSeason.nominations.length > 0 || s.awardsSeason.skipped.length > 0) && (
+      {season && seasonLongOnly && (season.longlists?.length ?? 0) > 0 && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-title">📜 {year} 颁奖季 · 提名公布 <span className="more">第一轮投票结束 · 终审投票进行中 · 年末颁奖礼拆信封（约剩 {Math.max(0, 52 - s.date.week)} 周）</span></div>
+          <div className="card-title">📜 {year} 颁奖季 · 长名单公布 <span className="more">ATRL Grammys 式两阶段：第 44 周长名单 → 第 49 周 5 位最终提名 → 年末终审颁奖（还剩 {Math.max(0, 49 - s.date.week)} 周公布提名）</span></div>
           <div className="grid g2" style={{ gap: 10 }}>
-            {s.awardsSeason.nominations.slice(0, 8).map((nom) => (
+            {(season.longlists ?? []).filter((l) => l.body === 'grammy').slice(0, 6).map((l) => (
+              <div key={l.id} className="card flat" style={{ padding: '8px 10px' }}>
+                <div className="small"><b>{l.bodyName}「{l.category}」</b> <span className="tiny muted">长名单 {l.nominees.length} 位</span></div>
+                <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.65 }}>
+                  {l.nominees.slice(0, 10).map((n, i) => (
+                    <span key={`${n.name}_${i}`} className={n.isPlayer ? 'accent b' : ''}>
+                      {i > 0 ? ' · ' : ''}{i + 1}. {n.isPlayer ? '🌟 ' : ''}{n.name}{n.artistName && n.artistName !== n.name ? `（${n.artistName}）` : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          {(season.skipped?.length ?? 0) > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>📭 已确定空缺：{season.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、')}（合格参评不足 5 件/位）。</div>}
+          <div className="tiny muted" style={{ marginTop: 6 }}>长名单只是入围候选：第 49 周会员从长名单投票选出每类 5 位最终提名（落选者为遗珠），年末颁奖礼终审拆信封；年度制作与年度歌曲分家——前者表彰录音制作整体，后者表彰词曲创作。</div>
+        </div>
+      )}
+
+      {season && !seasonLongOnly && ((season.nominations?.length ?? 0) > 0 || (season.skipped?.length ?? 0) > 0) && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-title">📜 {year} 颁奖季 · 提名公布 <span className="more">长名单投票结束 · 终审投票进行中 · 年末颁奖礼拆信封（约剩 {Math.max(0, 52 - s.date.week)} 周）</span></div>
+          <div className="grid g2" style={{ gap: 10 }}>
+            {season.nominations.slice(0, 8).map((nom) => (
               <div key={nom.id} className="card flat" style={{ padding: '8px 10px' }}>
                 <div className="small"><b>{nom.bodyName}「{nom.category}」</b></div>
                 <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.65 }}>
@@ -105,7 +129,8 @@ export function DashboardPage() {
               </div>
             ))}
           </div>
-          {s.awardsSeason.skipped.length > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>📭 本届空缺：{s.awardsSeason.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、')}（合格参评不足 5 件/位）。</div>}
+          {(season.snubs?.length ?? 0) > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>💔 本届遗珠（长名单高排位却未获提名）：{(season.snubs ?? []).slice(0, 4).join('；')}。</div>}
+          {season.skipped.length > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>📭 本届空缺：{season.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、')}（合格参评不足 5 件/位）。</div>}
           <div className="tiny muted" style={{ marginTop: 6 }}>提名只是入场券：格莱美由学院终审投票，VMA / AMA 由粉丝与商业人气决定，第一轮领跑者也可能在典礼上被爆冷。年末结算后会弹出年度盛典，逐个拆信封揭晓。</div>
         </div>
       )}

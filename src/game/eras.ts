@@ -38,7 +38,7 @@ export const ERAS: EraDef[] = [
   {
     id: 'e1958', from: 1958, to: 1969,
     name: 'Hot 100 创刊', tagline: '摇滚革命 · 电台与实体平分秋色',
-    desc: '1958 年，Billboard 把销量、电台点播与点唱机数据合并为全新的 Hot 100。摇滚乐引爆青春风暴，英伦入侵席卷全美；电视打歌成为歌手走红的必经之路，一张专辑也开始能卖出惊人的数字。',
+    desc: '1958 年，Billboard 把唱片销量与电台点播合并为全新的 Hot 100（点唱机只在创刊初期短暂计入，1959 年前后被逐出）。摇滚乐引爆青春风暴，英伦入侵席卷全美；电视打歌成为歌手走红的必经之路，一张专辑也开始能卖出惊人的数字。',
     singleChartName: 'Hot 100', albumChartName: 'Billboard 200', albumMode: 'pure',
     theme: { accent: '#c14a2a', accent2: '#7a6a2f', gold: '#c8962e', heroFrom: '#8a3a1c', heroTo: '#d6833d', chip: '#f6dcc0', decor: 'stripes' },
   },
@@ -147,7 +147,7 @@ const REF_AIRPLAY: [number, number][] = [
   [1950, 20], [1958, 50], [1965, 60], [1975, 70], [1982, 78], [1992, 80], [1998, 85], [1999, 95], [2001, 100],
   [2004, 98], [2008, 95], [2012, 92], [2015, 88], [2018, 78], [2022, 72], [2026, 68], [2030, 66], [2050, 60],
 ];
-const REF_JUKEBOX: [number, number][] = [[1950, 30], [1960, 32], [1972, 30]];
+const REF_JUKEBOX: [number, number][] = [[1950, 30], [1958, 32], [1960, 32]];
 const REF_STREAMS_W: [number, number][] = [
   [2012, 0], [2013, 12], [2015, 16], [2017, 20], [2018, 32], [2020, 40], [2024, 42], [2026, 43], [2030, 43], [2050, 44],
 ];
@@ -170,7 +170,7 @@ export function refsFor(year: number): RefsForYear {
   const v: RefsForYear = {
     sales: evalCurve(REF_SALES, year),
     airplay: evalCurve(REF_AIRPLAY, year),
-    jukebox: evalCurve(REF_JUKEBOX, year),
+    jukebox: year <= 1958 ? evalCurve(REF_JUKEBOX, year) : 0, // r65：Billboard 于 1957 年停刊点唱机榜、1958–59 年将点唱机逐出 Hot 100（1959 起不再计入）
     streamsWeighted: Math.max(0, evalCurve(REF_STREAMS_W, year)),
     streamsRaw: Math.max(0, evalCurve(REF_STREAMS_RAW, year)),
     album: evalCurve(REF_ALBUM, year),
@@ -258,11 +258,11 @@ function buildConversionRows(year: number): ConversionRow[] {
     note: year >= 2026 ? '2026 新规：700 人次听众 = 1 单位' : year >= 1999 && year <= 2004 ? '电台黄金时代：一首热单的听众可达 1 亿人次' : '全美电台听众印象人次（各年代折算比例不同）',
     refPoints: refs.airplay * 1e6 / airDiv,
   });
-  if (year <= 1970) {
+  if (year <= 1958) {
     const jd = evalCurve(JUKEBOX_DIVISOR, year);
     rows.push({
       key: 'jukebox', label: '点唱机播放指数', short: '点唱机', metricLabel: '百万指数', divisor: jd, coefficient: 1e6 / jd,
-      note: '餐厅、酒吧点唱机播放折算（60 年代末逐渐退场）',
+      note: '餐厅、酒吧点唱机播放折算（r65 校准：1957 年停刊点唱机榜，1958–59 年逐出 Hot 100；1959 起不计入）',
       refPoints: refs.jukebox * 1e6 / jd,
     });
   }
@@ -320,7 +320,7 @@ export function refPointScale(year: number): number {
   const airDiv = evalCurve(AIRPLAY_DIVISOR, year);
   total += refs.sales;
   total += refs.airplay * 1e6 / airDiv;
-  if (year <= 1970) total += refs.jukebox * 1e6 / evalCurve(JUKEBOX_DIVISOR, year);
+  if (year <= 1958) total += refs.jukebox * 1e6 / evalCurve(JUKEBOX_DIVISOR, year);
   if (sd) {
     const mix = streamMixFor(year);
     total += refs.streamsRaw * 1e6 * mix.paid / sd.paid;
