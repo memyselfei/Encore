@@ -148,12 +148,15 @@ export function discTierForDuration(totalSec: number): number {
   return 1;
 }
 
+/** r58 写实多碟定价：每多一张碟只按 +28% 单碟价计（2CD ×1.28、3CD ×1.56、4CD ×1.84）。
+ *  此前 ×1.55/碟 让 90 年代 2CD 卖到 $25–26（1995 年 $25.16 / 1998 年 $26.32），远超现实 2CD 套装约 $19–22 的价位。 */
 export function physicalPriceMult(certMult: number): number {
-  return 1 + 0.55 * Math.max(0, certMult - 1);
+  return 1 + 0.28 * Math.max(0, certMult - 1);
 }
 
+/** 多碟成本：每多一张碟增加 55% 单碟制造成本（多一张盘 + 更厚盒体/印刷） */
 export function physicalCostMult(certMult: number): number {
-  return 1 + 0.75 * Math.max(0, certMult - 1);
+  return 1 + 0.55 * Math.max(0, certMult - 1);
 }
 
 export function isPhysicalFormat(id: FormatId): boolean {
@@ -1322,6 +1325,20 @@ export function companyLifetimeUnits(s: GameState): number {
   return total;
 }
 
+/** r58：单张发行品本周给艺人带来的新增粉丝比例（0–3.5%）。
+ *  - 宣传曝光（fansPct）只作为「触达」的一部分，按 26% 折算为新增粉丝率，不再把整盘粉丝乘以倍率；
+ *  - 作品实际表现（榜单名次、热度）决定转化效率：上榜/高位/高热才真正涨粉，未上榜的普通发行只带来很小增量；
+ *  - 受状态（fanGrowthMod）与是否处于打单周期影响；单周硬上限 3.5%，避免任何配置造成指数级「一夜爆红」。 */
+export function releaseWeeklyFanRate(opts: { fansPct: number; fanGrowthMod?: number; inCycle?: boolean; heat?: number; chartPos?: number | null; isHoliday?: boolean }): number {
+  const reach = clamp(opts.fansPct ?? 0, 0, 0.08) * 0.26;
+  const base = Math.max(0.0004, 0.0014 + reach + (clamp(opts.fanGrowthMod ?? 1, 0.5, 1.3) - 1) * 0.25);
+  const pos = opts.chartPos ?? null;
+  const chartFactor = pos == null ? 0.55 : pos === 1 ? 1.8 : pos <= 5 ? 1.55 : pos <= 10 ? 1.35 : pos <= 20 ? 1.12 : pos <= 40 ? 0.85 : 0.62;
+  const heatFactor = (0.72 + clamp(opts.heat ?? 0, 0, 100) * 0.005) * (opts.isHoliday ? 0.6 : 1);
+  const cycleFactor = opts.inCycle ? 1.1 : 1;
+  return clamp(base * chartFactor * heatFactor * cycleFactor, 0, 0.035);
+}
+
 /* r57：特别版本（豪华版 / 现场版 / 周年纪念版）数据并入原版——
  * 把该版本本周的销量 / 流媒体 / 电台 / 榜单消费量与点数 / 海外地区销量并入原版本周，由原版作为唯一榜单条目参与 Billboard 200、地区榜与认证。
  * 版本自身保留 metrics / history（本版本每周明细）、定价配置与财务收支（收入成本不重复计入原版）。 */
@@ -1959,11 +1976,14 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   if (mergeTarget) mergeEditionWeekIntoOriginal(mergeTarget, release, metrics, year, absWeek);
 
   // 艺人粉丝/知名度/身心变化
+  // r58 写实化：此前把宣传曝光倍率（最高 1.2）直接乘在全部存量粉丝上，且每周复利——新人投一轮宣传几周就能从 1 万粉滚到几百万、几年封顶 6000 万。
+  // 现在粉丝增长来自「曝光带来的新增受众 × 作品实际表现（榜单 / 热度）」，每周有明确上限（≤ +3.5%），存量粉丝不再被重复乘倍。
   profMark('relw_accum', __pw); __pw = profStart();
-  const fanMult = clamp(cmod.fanGrowth * (inCycle ? 1.03 : 1) * (1 + Math.min(0.08, cEff.fansPct)), 0.7, 1.2);
-  const fanHeatMult = 1 + clamp(release.heat - 40, -20, 60) * 0.0011 * (isHoliday ? 0.25 : 1);
-  addFans(artist, clamp(fanMult * fanHeatMult, 0.7, 1.35), inCycle ? 0.004 : 0, 0.0006 + (inCycle ? 0.0005 : 0) + (touringNow ? 0.0015 : 0));
-  artist.fame = clamp(artist.fame + cEff.fameGain * 0.55, 0, 100);
+  const fanGrowthRate = releaseWeeklyFanRate({ fansPct: cEff.fansPct, fanGrowthMod: cmod.fanGrowth, inCycle, heat: release.heat, chartPos: lastPos, isHoliday });
+  addFans(artist, 1 + fanGrowthRate, inCycle ? 0.0025 : 0, 0.0006 + (inCycle ? 0.0005 : 0) + (touringNow ? 0.0015 : 0));
+  // 宣传曝光带来的知名度增长同样递减：名气越高越难再涨，且幅度下调（此前每周固定加总，几年没有热单也能刷到 100 知名度）
+  const fameRoom = clamp(1 - artist.fame / 100, 0.08, 1);
+  artist.fame = clamp(artist.fame + cEff.fameGain * 0.22 * (0.35 + 0.65 * fameRoom), 0, 100);
   artist.stress = clamp(artist.stress + cEff.stress, 0, 100);
   artist.energy = clamp(artist.energy - cEff.energy, 0, 100);
 

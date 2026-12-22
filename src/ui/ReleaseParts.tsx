@@ -9,7 +9,7 @@ import {
 } from '../game/eras';
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
-  suggestCampaign, campaignWeeklyCost, isPhysicalFormat, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
+  suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
 import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, STUNT_GOAL_LABEL, stuntStatus, stuntSupportsGoal, type StuntGoal } from '../game/stunts';
@@ -324,7 +324,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
           </div>
 
           <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 15 }}>💿 发行格式与定价 {mode === 'album' && certMult > 1 && <span className="chip gold">{certMult}CD 多碟规格（认证×{certMult}，实体加价）</span>}</div>
+            <div className="card-title" style={{ fontSize: 15 }}>💿 发行格式与定价 {mode === 'album' && certMult > 1 && <span className="chip gold">{certMult}CD 多碟套装（单碟价 ×{physicalPriceMult(certMult).toFixed(2)}，认证×{certMult}）</span>}</div>
             <div className="grid g3" style={{ gap: 7 }}>
               {(() => { const dMax = Math.max(...availFormats.map((x) => formatDemand(x.id, year)), 0.0001); return availFormats.map((f) => {
                 const on = formats.includes(f.id);
@@ -333,6 +333,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
                 return (
                   <div key={f.id} className={`pick-card ${on ? 'sel' : ''}`} style={{ padding: '7px 9px' }} onClick={() => toggleFormat(f.id)}>
                     <div className="row between"><span className="pick-title" style={{ fontSize: 12.5 }}>{on ? '☑' : '☐'} {f.name} <span className={`chip ${dShare < 0.22 ? 'red' : dShare > 0.6 ? 'green' : ''}`} style={{ fontSize: 10 }}>需求 {Math.round(dShare * 100)}%{dShare < 0.22 ? ' · 小众/收藏向' : ''}</span></span><span className="tiny mono">建议 ${suc.toFixed(2)}</span></div>
+                    {mode === 'album' && certMult > 1 && isPhysicalFormat(f.id) && <div className="tiny muted">多碟套装价：单碟 {fmtPrice(suggestedUnitPrice(f.id, year, 1))} × {physicalPriceMult(certMult).toFixed(2)}（{certMult} 碟）</div>}
                     <div className="pick-desc" style={{ fontSize: 11 }}>{f.desc}</div>
                     <div className="row between" style={{ marginTop: 4 }}>
                       <span className="tiny muted">单份成本 ${unitCostFor(f.id, year, certMult).toFixed(2)}</span>
@@ -718,7 +719,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
                   {rel.editionType && <span className="chip purple">{rel.editionLabel}（原版：{s.releases.find((r) => r.id === rel.originalReleaseId)?.title ?? '—'}）</span>}
                   {rel.compilation && <span className="chip purple">{rel.compilation.kind === 'greatest' ? `精选集 · 收录 ${rel.compilation.trackTitles.length} 首 · 冠军单曲 ${rel.compilation.hitCount} 首` : `厂牌合集 · ${rel.compilation.artistIds.length} 组艺人`}</span>}
-                  {certMult > 1 && <span className="chip gold">{certMult}CD 多碟（认证×{certMult}，实体加价加成本）</span>}
+                  {certMult > 1 && <span className="chip gold">{certMult}CD 多碟套装（单碟价 ×{physicalPriceMult(certMult).toFixed(2)}，认证×{certMult}）</span>}
                   {rel.isHoliday && <span className="chip red">🎄 节日专辑：每年 11–12 月自动暴涨回榜</span>}
                 </div>
                 <div className="row wrap" style={{ gap: 6 }}>
@@ -1037,7 +1038,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <div className="kpi"><div className="k">累计销量（美国）</div><div className="v">{fmtNum(rel.totalUnits)}</div></div>
                 <div className="kpi"><div className="k">累计流媒体</div><div className="v" style={{ fontSize: 13 }}>{fmtStreams(rel.totalStreams)}</div></div>
               </div>
-              <div className="notice" style={{ marginTop: 8 }}>单份实体/数字售价与制作成本、多碟规格、渠道批发折扣与官网 D2C 溢价都会影响每张利润。{artist && (artist.contract.type === 'full360' || artist.contract.type === 'recording') && <span>当前艺人合约：{artist.contract.type === 'full360' ? '全约(360)' : '唱片约'}，预付金回收进度 {fmtMoney(artist.contract.recouped)} / {fmtMoney(artist.contract.advance)}；{artist.contract.publishingShare > 0 ? `公司词曲版权分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%。` : '词曲版权归艺人。'}</span>}{artist?.contract.type === 'distribution' && <span>发行授权约：艺人分成 {(artist.contract.royalty * 100).toFixed(0)}%。</span>}</div>
+              <div className="notice" style={{ marginTop: 8 }}>单份实体/数字售价与制作成本、多碟规格、渠道批发折扣与官网 D2C 溢价都会影响每张利润。标准单碟 CD 按各年代真实零售价建议（约 $12–16）；总时长超过 80 分钟等超长专辑自动按多碟套装计价：每多一张碟只加收单碟价的 28%（2CD ×1.28、3CD ×1.56），不会出现 $25 的单张 CD。{artist && (artist.contract.type === 'full360' || artist.contract.type === 'recording') && <span>当前艺人合约：{artist.contract.type === 'full360' ? '全约(360)' : '唱片约'}，预付金回收进度 {fmtMoney(artist.contract.recouped)} / {fmtMoney(artist.contract.advance)}；{artist.contract.publishingShare > 0 ? `公司词曲版权分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%。` : '词曲版权归艺人。'}</span>}{artist?.contract.type === 'distribution' && <span>发行授权约：艺人分成 {(artist.contract.royalty * 100).toFixed(0)}%。</span>}</div>
             </div>
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 15 }}>💡 提升利润的建议</div>

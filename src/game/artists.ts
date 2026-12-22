@@ -664,21 +664,26 @@ export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct =
   const oldDie = clamp(artist.diehardFans ?? oldTotal * 0.2, 0, oldTotal);
   // 体量饱和：粉丝越接近上限（6000 万），正向增长越趋近于 0；负向波动不受限制
   const damp = clamp(1 - oldTotal / FAN_CAP, 0.0005, 1);
-  fansTotalMult = 1 + (clamp(fansTotalMult, 0.4, 1.4) - 1) * (fansTotalMult >= 1 ? damp : 1);
+  const rawMult = clamp(Number.isFinite(fansTotalMult) ? fansTotalMult : 1, 0.4, 1.4);
+  // r58 修复：此前把同一倍率同时乘在路人盘上、又按 (oldTotal × (倍率-1)) 再加一遍新粉，1.2 倍实际变成 +30%+，每周复利滚雪球。
+  // 现在倍率只代表「本周曝光带来的新增粉丝比例」：新增粉丝按公众口碑留存后一次性加入，存量路人盘不再被重复乘倍。
+  const effNewPct = rawMult >= 1 ? (rawMult - 1) * damp : (rawMult - 1);
+  const rawNew = Math.max(0, oldTotal * Math.max(0, effNewPct));
   diehardExtraPct = clamp(diehardExtraPct, -0.3, 0.3) * (diehardExtraPct >= 0 ? damp : 1);
   let casual = Math.max(0, oldTotal - oldDie);
-  // 1) 公众口碑对路人盘的基础增减（每周最多约 ±1.1% 的额外漂移）
-  const pubDrift = 1 + ((pub - 50) / 100) * 0.011 * (fansTotalMult >= 1 ? 1 : 0);
-  const casualBefore = casual * fansTotalMult * pubDrift;
-  // 新增路人（由作品/曝光吸引）按公众口碑决定有多少愿意留下来成为路人粉
-  const added = Math.max(0, (oldTotal + 500) * (fansTotalMult - 1) + Math.max(0, fansTotalMult - 1) * 200);
-  casual = casualBefore + added * clamp(0.55 + pub / 200, 0.35, 1.05);
+  // 1) 公众口碑对存量路人盘的缓慢漂移（好口碑留人、差口碑掉路人；每周约 ±1.1% 以内）
+  const pubDrift = 1 + ((pub - 50) / 100) * 0.011 * (rawMult >= 1 ? 1 : 0);
+  casual *= pubDrift;
+  // 新增路人（由作品 / 曝光吸引）按公众口碑决定有多少愿意留下来成为路人粉
+  const retention = clamp(0.55 + pub / 200, 0.35, 1.05);
+  casual += rawNew * retention;
   // 2) 死忠自然增减：受粉圈口碑影响
   let die = oldDie * (1 + diehardExtraPct) * (1 + ((fanRep - 50) / 100) * 0.01 * (diehardExtraPct >= 0 ? 1 : 0.5));
   // 3) 路人 → 死忠转化：转化率由粉圈口碑驱动
   const convBase = (0.0008 + (fanRep / 100) * 0.0062 + convertRate) * clamp(fanRep / 55, 0.2, 1.6);
   if (casual > 0 && convBase > 0) {
-    const conv = casual * clamp(convBase * 0.55, 0, 0.08);
+    // r58：路人→死忠的每周自然转化下调（此前约 0.5%/周，长线下来死忠占比会滚到 50–70%，失真）
+    const conv = casual * clamp(convBase * 0.32, 0, 0.06);
     casual -= conv; die += conv;
   }
   // 死忠也会随时间流失热情（缓慢回到路人盘）
@@ -690,11 +695,11 @@ export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct =
     casual += leave;
   }
   // 5) 丑闻/总盘大幅下降：死忠按粉圈口碑决定损失多少（口碑越高越护主）
-  if (fansTotalMult < 0.985) {
+  if (rawMult < 0.985) {
     const loyaltyShield = clamp(fanRep / 100, 0.1, 0.9);
-    const loss = (1 - fansTotalMult) * (1.45 - loyaltyShield * 0.95);
+    const loss = (1 - rawMult) * (1.45 - loyaltyShield * 0.95);
     die *= clamp(1 - loss, 0, 1);
-    casual *= clamp(1 + (fansTotalMult - 1) * 1.25, 0.4, 1);
+    casual *= clamp(1 + (rawMult - 1) * 1.25, 0.4, 1);
   }
   const totalNew = clamp(Number.isFinite(casual + die) ? casual + die : oldTotal, 100, FAN_CAP);
   artist.fans = Math.max(100, Math.round(totalNew));

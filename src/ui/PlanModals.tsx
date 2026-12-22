@@ -10,7 +10,7 @@ import { clamp } from '../game/rng';
 import { availableFormats, formatDemand, FORMAT_MAP, dollarScale } from '../game/eras';
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, canCreateEdition,
-  canCreateGreatestHits, canCreateLabelComp, type ReleaseConfig,
+  canCreateGreatestHits, canCreateLabelComp, isPhysicalFormat, physicalPriceMult, type ReleaseConfig,
 } from '../game/releases';
 import { priceAdvisor } from '../game/forecast';
 import { availableRetailChannels, suggestRetailChannels } from '../game/channels';
@@ -140,7 +140,7 @@ export function ReleasePlanPanel({ s, kind, year, certMult = 1, state, onChange,
     <div className="col" style={{ gap: 10 }}>
       {notice && <div className="notice small">{notice}</div>}
       <div className="card flat" style={{ padding: 12 }}>
-        <div className="card-title" style={{ fontSize: 15 }}>💿 发行格式与定价 <span className="tiny muted" style={{ fontWeight: 400 }}>· 发行前确定；正式上线后定价与格式锁定，不可再改价</span></div>
+        <div className="card-title" style={{ fontSize: 15 }}>💿 发行格式与定价 {kind === 'album' && certMult > 1 && <span className="chip gold">{certMult}CD 多碟套装（单碟价 ×{physicalPriceMult(certMult).toFixed(2)}，认证×{certMult}）</span>} <span className="tiny muted" style={{ fontWeight: 400 }}>· 发行前确定；正式上线后定价与格式锁定，不可再改价</span></div>
         <div className="grid g3" style={{ gap: 7 }}>
           {visibleFormats.map((f) => {
             const on = formatsLocked ? true : state.formats.includes(f.id);
@@ -152,6 +152,7 @@ export function ReleasePlanPanel({ s, kind, year, certMult = 1, state, onChange,
                   <span className="pick-title" style={{ fontSize: 12.5 }}>{on ? '☑' : '☐'} {f.name} {!formatsLocked && <span className={`chip ${dShare < 0.22 ? 'red' : dShare > 0.6 ? 'green' : ''}`} style={{ fontSize: 10 }}>需求 {Math.round(dShare * 100)}%{dShare < 0.22 ? ' · 小众/收藏向' : ''}</span>}</span>
                   <span className="tiny mono">建议 {fmtPrice(suc)}</span>
                 </div>
+                {kind === 'album' && certMult > 1 && isPhysicalFormat(f.id) && <div className="tiny muted">多碟套装价：单碟 {fmtPrice(suggestedUnitPrice(f.id, year, 1))} × {physicalPriceMult(certMult).toFixed(2)}（{certMult} 碟）</div>}
                 <div className="pick-desc" style={{ fontSize: 11 }}>{f.desc}</div>
                 <div className="row between" style={{ marginTop: 4 }}>
                   <span className="tiny muted">单份成本 {fmtPrice(unitCostFor(f.id, year, certMult))}</span>
@@ -300,7 +301,7 @@ export function CompilationModal({ kind, artistId, onClose }: { kind: 'greatest'
           {chosen.length > 0 && (
             <div className="notice good" style={{ marginBottom: 10 }}>
               {mode === 'greatest' && recArtist && <>日本市场预测：以当前卖气 {Math.round(recArtist.japanBaiqi ?? 20)} 计算，精选在日本会获得约 ×{(1 + ((recArtist.japanBaiqi ?? 20) / 100) * 1.35).toFixed(2)} 的销量加成；发行后卖气将下滑至约 {Math.max(3, Math.round((recArtist.japanBaiqi ?? 20) - clamp(7 + (recArtist.japanBaiqi ?? 20) * 0.24, 7, 30)))}。 </>}
-              {chosen.length >= 24 ? '已选 24 首以上：将按 3CD 多碟规格发行（实体加价、认证按规格折算）。' : chosen.length > 12 ? '已选 12 首以上：2CD 多碟规格（实体加价、认证折算）。' : '标准单碟规格。'}
+              {chosen.length >= 24 ? '已选 24 首以上：将按 3CD 多碟套装发行（单碟价 ×1.56、认证按规格折算）。' : chosen.length > 12 ? '已选 12 首以上：2CD 多碟套装（单碟价 ×1.28、认证折算）。' : '标准单碟规格（按单碟 CD 零售价）。'}
             </div>
           )}
           <div className="grid g2" style={{ gap: 6, maxHeight: 380, overflowY: 'auto' }}>

@@ -440,17 +440,18 @@ function applyChartReward(artist: import('./types').Artist, pos: number, kind: '
     let dieExtra = 0;
     let convert = 0;
     if (kind === 'promo') { totalMult = 1.008; return; }
+    // r58：配合 addFans 修复与写实涨粉，榜单每周粉丝/死忠转化适度下调（登顶仍是强转化，但不会几周内把粉丝盘翻倍）
     if (kind === 'single') {
-      totalMult = 1 + (top40 ? 0.008 : 0.002) + (top10 ? 0.016 : 0) + (top3 ? 0.016 : 0) + (no1 ? 0.025 : 0);
-      dieExtra = (top40 ? 0.004 : 0) + (top10 ? 0.016 : 0) + (no1 ? 0.04 : 0);
-      convert = 0.0015 + (top10 ? 0.003 : 0) + (no1 ? 0.004 : 0);
+      totalMult = 1 + (top40 ? 0.005 : 0.0015) + (top10 ? 0.012 : 0) + (top3 ? 0.010 : 0) + (no1 ? 0.018 : 0);
+      dieExtra = (top40 ? 0.003 : 0) + (top10 ? 0.012 : 0) + (no1 ? 0.025 : 0);
+      convert = 0.0015 + (top10 ? 0.003 : 0) + (no1 ? 0.003 : 0);
     } else {
-      totalMult = 1 + (top40 ? 0.008 : 0.002) + (top10 ? 0.012 : 0) + (top3 ? 0.012 : 0) + (no1 ? 0.02 : 0);
-      dieExtra = (top40 ? 0.006 : 0) + (top10 ? 0.016 : 0) + (no1 ? 0.035 : 0);
-      convert = 0.002 + (top10 ? 0.004 : 0) + (no1 ? 0.004 : 0);
+      totalMult = 1 + (top40 ? 0.005 : 0.0015) + (top10 ? 0.010 : 0) + (top3 ? 0.010 : 0) + (no1 ? 0.015 : 0);
+      dieExtra = (top40 ? 0.004 : 0) + (top10 ? 0.012 : 0) + (no1 ? 0.025 : 0);
+      convert = 0.002 + (top10 ? 0.003 : 0) + (no1 ? 0.003 : 0);
     }
     addFans(art, totalMult, dieExtra, convert);
-    art.fame = clamp(art.fame + (top40 ? 0.06 : 0.01) + (top10 ? 0.12 : 0) + (no1 ? 0.28 : 0), 0, 100);
+    art.fame = clamp(art.fame + (top40 ? 0.04 : 0.008) + (top10 ? 0.08 : 0) + (no1 ? 0.2 : 0), 0, 100);
     art.happiness = clamp(art.happiness + (top10 ? 0.8 : 0.15) + (no1 ? 2.2 : 0), 0, 100);
     // 成绩也会慢慢养口碑与话题
     if (art.publicRep != null) art.publicRep = clamp(art.publicRep + (no1 ? 0.25 : top10 ? 0.08 : 0.01), 0, 100);

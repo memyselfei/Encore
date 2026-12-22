@@ -588,7 +588,8 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const diehardShare = clamp((artist.diehardFans ?? 0) / Math.max(1, artist.fans), 0.05, 0.9);
     const diehardMult = tour.tier === 'club' || tour.tier === 'theater' ? 1.35 : tour.tier === 'residency' ? 1.1 : 1.0;
     const casualMult = tour.tier === 'stadium' ? 1.3 : tour.tier === 'arena' ? 1.15 : 0.95;
-    addFans(artist, 1 + 0.0075 * showDates * qf * (0.7 + 0.3 * casualMult), 0.010 * showDates * qf * def.fanConvert * diehardMult * (0.7 + 0.3 * (1 - diehardShare)), 0.0028 * showDates * qf * def.fanConvert);
+    // r58：巡演粉丝转化改为「每场少量新增受众 + 适度死忠转化」，并受 addFans 体量饱和约束（此前叠加海外直接乘粉丝盘，多轮巡演会把粉丝滚到 6000 万上限）
+    addFans(artist, 1 + 0.0075 * showDates * qf * (0.7 + 0.3 * casualMult), 0.006 * showDates * qf * def.fanConvert * diehardMult * (0.7 + 0.3 * (1 - diehardShare)), 0.0018 * showDates * qf * def.fanConvert);
     artist.fame = clamp(artist.fame + showDates * 0.022 * qf * (tour.tier === 'stadium' ? 1.8 : tour.tier === 'arena' ? 1.35 : tour.tier === 'theater' ? 1.0 : 0.6) * (purpose === 'independent' ? 0.6 : purpose === 'farewell' ? 1.5 : 1), 0, 100);
     artist.publicRep = clamp((artist.publicRep ?? 55) + ((tour.avgRating - 68) / 100) * 0.22 * Math.max(1, showDates) + (cancelled > 0 ? -0.9 : 0) + (tour.tier === 'stadium' && rating > 76 ? 0.1 : 0), 0, 100);
     artist.fandomRep = clamp((artist.fandomRep ?? 55) + ((tour.avgRating - 66) / 100) * 0.45 * Math.max(1, showDates) * (tour.tier === 'club' || tour.tier === 'residency' ? 1.25 : 1) + (cancelled > 0 ? -1.4 : 0), 0, 100);
@@ -636,7 +637,8 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
       }
       artist.publicRep = clamp((artist.publicRep ?? 55) + 0.06 * showDates * regionsTour.length, 0, 100);
       artist.buzz = clamp((artist.buzz ?? 25) + 0.35 * showDates * regionsTour.length * qf, 0, 100);
-      artist.fans = Math.round(clamp(artist.fans * (1 + 0.004 * showDates * regionsTour.length), 100, 80000000));
+      // r58：海外站涨粉同样按新增受众计入（不再直接乘粉丝盘、也不会突破 6000 万体量上限）
+      addFans(artist, 1 + 0.003 * showDates * regionsTour.length * qf, 0.0012 * showDates * regionsTour.length * qf, 0.0008 * regionsTour.length);
       if (regionsTour.includes('japan')) artist.japanBaiqi = clamp((artist.japanBaiqi ?? 20) + 0.55 * showDates * qf, 0, 100);
       for (const rid of regionsTour) {
         const op = s.regionOps?.[rid];
@@ -647,8 +649,8 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     if (tour.supportAct === 'label' && tour.supportArtistId) {
       const opener = findArtistById(s, tour.supportArtistId);
       if (opener) {
-        addFans(opener, 1 + 0.011 * showDates, 0.004 * showDates, 0.002 * showDates);
-        opener.fame = clamp(opener.fame + 0.035 * showDates, 9, 100);
+        addFans(opener, 1 + 0.0075 * showDates, 0.003 * showDates, 0.0015 * showDates);
+        opener.fame = clamp(opener.fame + 0.03 * showDates, 9, 100);
         opener.publicRep = clamp((opener.publicRep ?? 50) + 0.08 * showDates, 0, 100);
         opener.happiness = clamp(opener.happiness + 1, 0, 100);
       }

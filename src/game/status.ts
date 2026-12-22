@@ -85,20 +85,37 @@ export function computeArtistStatus(s: GameState, artist: Artist): ArtistStatusI
     if (r.kind === 'album' && r.peakAlbum != null && r.peakAlbum <= 3) hit52 = true;
   }
   const touring = !!artist.tourId;
+  // r58：最近一次正式作品（单曲/专辑，不含特别版本）距今周数——用于区分「在发片期的当红」与「吃老本的沉淀地位」
+  let lastReleaseAge = 99999;
+  for (const r of s.releases) {
+    if (r.artistId !== artist.id || !r.launched || r.editionType) continue;
+    const age = absWeek - r.releaseAbsWeek;
+    if (age < lastReleaseAge) lastReleaseAge = age;
+  }
 
   // 1) 传奇
   if (careerYears >= 16 && artist.fame >= 78 && (h.no1Singles >= 5 || h.awards >= 6) && diehard >= 900000) return 'legend';
   // 2) Icon
   if (careerYears >= 8 && artist.fame >= 74 && (h.no1Singles >= 2 || h.awards >= 3) && diehard >= 420000) return 'icon';
-  // 3) 一线巨星
-  if (artist.fame >= 64 && diehard >= 150000 && (hit52 || hasRecentHit || (bestSingleRecent != null && bestSingleRecent <= 20) || bestAlbumRecent != null && bestAlbumRecent <= 5 || buzz >= 45 || touring)) return 'superstar';
-  // 4) 爆红
+  // 3) 一线巨星：在发片/巡演期有热作或高热度的顶尖艺人；或成绩与粉丝盘已稳固、两年半内仍有新作的天王天后（不会因为两张专辑之间的空档就掉回小有名气）
+  const inCycleStar = artist.fame >= 64 && diehard >= 200000 && (
+    hit52 || hasRecentHit || touring || buzz >= 40 ||
+    (bestSingleRecent != null && bestSingleRecent <= 20) || (bestAlbumRecent != null && bestAlbumRecent <= 5) ||
+    (fans >= 2000000 && lastReleaseAge <= 104)
+  );
+  const establishedStar = (artist.fame >= 70 && diehard >= 300000 && fans >= 3000000 && lastReleaseAge <= 156) ||
+    (artist.fame >= 78 && diehard >= 800000 && fans >= 8000000 && lastReleaseAge <= 260) ||
+    (fans >= 15000000 && diehard >= 2000000 && lastReleaseAge <= 260);
+  if (inCycleStar || establishedStar) return 'superstar';
+  // 3.5) 过气：曾达到爆红及以上，长时间没有热作且话题低迷、明显淡出一线（名气/死忠盘越厚，被媒体唱衰所需的空窗期越长：普通红人约 2.5 年、大牌约 4–5 年）
+  const majorStar = (artist.fame >= 70 && diehard >= 400000) || (fans >= 8000000 && diehard >= 1000000);
+  const idleLimit = majorStar ? 260 : ((artist.fame >= 60 && diehard >= 200000) ? 208 : 130);
+  if (peakTier >= 2 && !hasRecentHit && buzz < 24 && recentHeat < 32 && lastReleaseAge > idleLimit) return 'past';
+  // 4) 爆红：近一年内有真正打进主流视野的热单/热专，或话题与买气快速上升——必须有作品或话题支撑，不再仅凭虚高名气长期挂名
   if (hit52 || (hasRecentHit && artist.fame >= 26) || (buzz >= 55 && artist.fame >= 34) || (bestSingleRecent != null && bestSingleRecent <= 3 && artist.fame >= 30) || (fans >= 400000 && artist.fame >= 42 && buzz >= 32)) return 'breakout';
-  // 5) 过气：曾达到爆红及以上，但近 78 周无热作且话题低迷、名气不再顶尖
-  if (peakTier >= 2 && !hasRecentHit && buzz < 26 && artist.fame < 66 && recentHeat < 35) return 'past';
-  // 6) 小有名气
+  // 5) 小有名气
   if (artist.fame >= 18 || diehard >= 12000 || fans >= 50000 || buzz >= 36) return 'small';
-  // 7) 潜力新星
+  // 6) 潜力新星
   if (careerYears <= 4 && (artist.growth ?? 0) >= 45 && artist.age <= 29) return 'promising';
   return 'unknown';
 }

@@ -504,8 +504,9 @@ export function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): Booki
   const duration = rng.int(dlo, dhi);
   const energyPerWeek: Record<BookingOffer['type'], number> = { 商演: 5, 代言: 2.5, 综艺: 4, 跨界: 3.5, 直播: 4, 巡演: 6, 电台节目: 2.5, 合唱: 3.5 };
   const stressPerWeek: Record<BookingOffer['type'], number> = { 商演: 2.2, 代言: 1.0, 综艺: 2.0, 跨界: 1.8, 直播: 2.4, 巡演: 2.6, 电台节目: 1.4, 合唱: 1.2 };
-  const famePerWeek: Record<BookingOffer['type'], number> = { 商演: 0.16, 代言: 0.12, 综艺: 0.28, 跨界: 0.22, 直播: 0.2, 巡演: 0.22, 电台节目: 0.2, 合唱: 0.26 };
-  const fansPct: Record<BookingOffer['type'], number> = { 商演: 0.006, 代言: 0.003, 综艺: 0.011, 跨界: 0.006, 直播: 0.012, 巡演: 0.008, 电台节目: 0.005, 合唱: 0.009 };
+  // r58：下调商务通告的每周涨粉/知名度（此前综艺 +1.1%/周、知名度 +0.28/周，自动接单连轴转时几年就能把艺人刷到 6000 万粉 / 100 知名度）
+  const famePerWeek: Record<BookingOffer['type'], number> = { 商演: 0.08, 代言: 0.06, 综艺: 0.12, 跨界: 0.10, 直播: 0.10, 巡演: 0.10, 电台节目: 0.09, 合唱: 0.12 };
+  const fansPct: Record<BookingOffer['type'], number> = { 商演: 0.003, 代言: 0.0015, 综艺: 0.005, 跨界: 0.003, 直播: 0.006, 巡演: 0.004, 电台节目: 0.0025, 合唱: 0.0045 };
   let title = '', desc = '', icon = '💼', riskNote: string | undefined;
   const brand = rng.pick(eraPool(year, BRANDS_BASE, BRANDS_GATED));
   const show = rng.pick(eraPool(year, SHOWS_BASE, SHOWS_GATED));
@@ -1162,8 +1163,10 @@ export function advanceWeek(state: GameState): GameState {
       artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRev;
       artist.energy = clamp(artist.energy - bk.energyPerWeek * (artist.traits.includes('nightowl') ? 1.2 : 1), 0, 100);
       artist.stress = clamp(artist.stress + bk.stressPerWeek, 0, 100);
-      artist.fame = clamp(artist.fame + bk.famePerWeek, 0, 100);
-      addFans(artist, 1 + bk.fansPctPerWeek, 0.0015, 0.0005);
+      // r58：名气越高，常规通告带来的知名度增量越小（新人上综艺刷脸有效，巨星再上综艺不会变成「更红」）
+      const bookingFameRoom = 0.2 + 0.8 * clamp(1 - artist.fame / 100, 0.08, 1);
+      artist.fame = clamp(artist.fame + bk.famePerWeek * bookingFameRoom, 0, 100);
+      addFans(artist, 1 + bk.fansPctPerWeek, 0.0012, 0.0004);
       if (bk.type === '代言') artist.publicRep = clamp((artist.publicRep ?? 55) + 0.12, 0, 100);
       if (bk.type === '综艺' || bk.type === '直播') artist.buzz = clamp((artist.buzz ?? 25) + 0.25, 0, 100);
       const shy = artist.prefs?.mediaShy ?? 40;
@@ -1579,6 +1582,10 @@ export function applyAssignment(s: GameState, artist: Artist, assignment: Artist
 function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   // 话题度自然衰减；口碑缓慢回归中性
   artist.buzz = clamp((artist.buzz ?? 25) * 0.86 + (rng.chance(0.04) ? 1.5 : 0), 0, 100);
+  // r58：一整年没有新作时，知名度缓慢回落——名气来自持续的作品与曝光，而不是只涨不跌的累积值
+  const absNow = s.date.absWeek;
+  const hasRecentRelease = s.releases.some((r) => r.artistId === artist.id && r.launched && !r.editionType && absNow - r.releaseAbsWeek <= 52);
+  if (!hasRecentRelease && artist.fame > 8) artist.fame = clamp(artist.fame - (artist.fame > 60 ? 0.05 : 0.03), 0, 100);
   artist.publicRep = clamp((artist.publicRep ?? 55) + (52 - (artist.publicRep ?? 55)) * 0.004, 0, 100);
   artist.fandomRep = clamp((artist.fandomRep ?? 55) + (55 - (artist.fandomRep ?? 55)) * 0.003, 0, 100);
   // 公众口碑驱动路人盘自然增减；粉圈口碑驱动死忠转化/脱粉（addFans 内部已按口碑处理）

@@ -2,7 +2,7 @@
 import { Artist, FinanceReport, FormatId, GameState, GenreId, Release } from './types';
 import { clamp, makeRng } from './rng';
 import { dollarScale } from './eras';
-import { findArtistById, collectWorld, campaignWeeklyCost, suggestCampaign, createSingleRelease, createAlbumRelease, processReleaseWeek, isTouringNow, type ReleaseConfig, type WeekCtx } from './releases';
+import { findArtistById, collectWorld, campaignWeeklyCost, suggestCampaign, createSingleRelease, createAlbumRelease, processReleaseWeek, isTouringNow, physicalPriceMult, type ReleaseConfig, type WeekCtx } from './releases';
 import { computeWeeklyCharts } from './charts';
 import { effectiveStats } from './conditions';
 import { activeTourOf, suggestedTicketPrice } from './tours';
@@ -150,7 +150,7 @@ export function priceAdvisor(kind: 'single' | 'album', formats: FormatId[], pric
   if (avgRatio > 1.25) advice.push(`当前定价高于建议价约 ${Math.round((avgRatio - 1) * 100)}%：需求预计下降约 ${Math.round((1 - demandIdx) * 100)}%，单张收入更高但可能影响首周冲榜与认证进度。`);
   else if (avgRatio < 0.8) advice.push(`当前定价低于建议价约 ${Math.round((1 - avgRatio) * 100)}%：需求预计上升约 ${Math.round((demandIdx - 1) * 100)}%，适合冲首周销量与榜单，但利润被压缩。`);
   else advice.push('当前定价接近建议零售价：需求与单张利润平衡，适合稳健发行。');
-  if (kind === 'album' && certMult > 1) advice.push(`本作达到 ${certMult}CD 多碟规格：实体定价与成本按多碟上浮，认证按 ×${certMult} 折算。`);
+  if (kind === 'album' && certMult > 1) advice.push(`本作达到 ${certMult}CD 多碟规格：实体按单碟价 ×${physicalPriceMult(certMult).toFixed(2)} 计价（每多一碟 +28%）、成本相应上浮，认证按 ×${certMult} 折算。`);
   return { demandIdx, avgPriceVsSuggested: avgRatio, advice };
 }
 
