@@ -962,18 +962,18 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <TrendChart
                 labels={fullHist.map((h) => `${h.year}·W${h.week}`)} height={140} invertY yMinZero={false} showDetail={false}
                 series={[{ name: `${chartLabel} 名次`, color: '#b5442c', values: fullRanks, rank: true, fmt: (v) => `#${Math.round(v)}` }]}
-                valueFmt={(v) => `#${Math.round(v)}`} emptyText="尚未上榜：出榜周在走势数字中记为 OUT。"
+                valueFmt={(v) => `#${Math.round(v)}`} emptyText="尚未上榜（未上榜周在走势数字中合并显示为 OUT×N）。"
               />
             ) : <div className="empty">在榜周数还太少，暂无走势曲线。</div>}
             <SequenceLine tokens={fullRanks} label="走势" collapseOver={isSingle ? 999999 : 100} head={20} tail={20} />
             <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
               <span className="chip">共 {fullHist.length} 周</span>
               <span className="chip">在榜 {rel.weeksOnChart} 周</span>
-              <span className="chip">出榜(OUT) {outWeeks} 周</span>
+              <span className="chip">未上榜 {outWeeks} 周</span>
               <span className="chip gold">最高 #{isSingle ? (rel.peakSingle ?? '—') : (rel.peakAlbum ?? '—')}</span>
               <span className="chip">当前 {chartLabel} {chartPos ? `#${chartPos}` : rel.recurrent ? '已转 Recurrent' : '未上榜'}</span>
             </div>
-            <div className="tiny muted" style={{ marginTop: 6 }}>折线越高 = 名次越高；出榜周记为 OUT 并在曲线上留空（横轴覆盖全部周次）。走势数字完整显示全部周次（出榜记 OUT）；专辑在榜超过 100 周时，走势数字与右侧周度记录只显示前 20 周和后 20 周（中间省略）。当前 {chartLabel} {chartPos ? `#${chartPos}` : rel.recurrent ? '已转 Recurrent' : '未上榜'}；后劲取决于：热度维持、电台 momentum、宣传投放、特别企划与节日档期。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>折线越高 = 名次越高；未上榜周在曲线上留空，走势数字合并显示为 OUT×N（不逐周重复，专辑超过 100 周只显示前 20 与后 20 周）；周度记录里未上榜记为「—」。当前 {chartLabel} {chartPos ? `#${chartPos}` : rel.recurrent ? '已转 Recurrent' : '未上榜'}；后劲取决于：热度维持、电台 momentum、宣传投放、特别企划与节日档期。</div>
             {rel.recurrent && <div className="notice" style={{ marginTop: 8 }}>🔁 已转 Recurrent：退出主榜但持续有长尾销售收入。再次大力宣传也难回主榜（节日主题除外，每年 11–12 月自动回归）。</div>}
           </div>
           <div className="card flat" style={{ padding: 12 }}>
@@ -994,7 +994,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {tableItems.map((it, i) => it.kind === 'gap' ? (
                     <tr key={`gap-${i}`}><td colSpan={8} className="center tiny muted">… 中间省略 {it.omitted} 周（完整走势见左侧曲线与走势数字）…</td></tr>
                   ) : (
-                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : 'OUT'}</td><td className="right mono">{fmtNum(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
+                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtNum(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
                   ))}
                   {fullHist.length === 0 && <tr><td colSpan={8}><div className="empty">尚无周度记录。</div></td></tr>}
                 </tbody>

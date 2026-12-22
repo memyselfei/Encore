@@ -112,10 +112,16 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
 
           <div className="col">
             <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 14 }}>粉丝盘与三口碑</div>
+              <div className="card-title" style={{ fontSize: 14 }}>粉丝盘 · 粉丝热度与三口碑</div>
               <div className="row between small"><span>总粉丝 <b>{fmtFans(a.fans)}</b></span><span>死忠 <b className="accent">{fmtFans(a.diehardFans)}</b>（{dieShare.toFixed(0)}%）</span></div>
               <Bar value={dieShare} color="#b5442c" />
-              <div className="tiny muted" style={{ margin: '4px 0 8px' }}>路人 {fmtFans(Math.max(0, a.fans - a.diehardFans))} · 死忠决定首周实销、收藏品与巡演转化；粉圈口碑低于 34 会脱粉</div>
+              <div className="tiny muted" style={{ margin: '4px 0 8px' }}>路人 {fmtFans(Math.max(0, a.fans - a.diehardFans))} · 死忠决定首周实销/预售基本盘、收藏品与巡演转化；每周涨粉现在取决于真实听众触达（流媒体/电台听众/销量）+ 宣传曝光</div>
+              {typeof a.prevFans === 'number' && a.prevFans > 0 && (() => { const df = a.fans - a.prevFans; const dd = (a.diehardFans ?? 0) - (a.prevDiehard ?? a.diehardFans ?? 0); return (
+                <div className="row wrap" style={{ gap: 5, marginBottom: 6 }}>
+                  <span className={`chip ${df >= 0 ? 'green' : 'red'}`}>本周粉丝 {df >= 0 ? '+' : ''}{fmtFans(Math.abs(df))}</span>
+                  <span className={`chip ${dd >= 0 ? 'gold' : 'red'}`}>本周死忠 {dd >= 0 ? '+' : ''}{fmtFans(Math.abs(dd))}</span>
+                </div>
+              ); })()}
               <div className="bar-row"><span className="lbl">公众口碑</span><Bar value={a.publicRep} color="#2f6f68" /><span className="val">{Math.round(a.publicRep)}</span></div>
               <div className="tiny muted">影响路人盘、电台好感、封杀与代言</div>
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">粉圈口碑</span><Bar value={a.fandomRep} color="#c08a2e" /><span className="val">{Math.round(a.fandomRep)}</span></div>
@@ -123,7 +129,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">电台口碑</span><Bar value={radioRepOf(a)} color="#3b6fb0" /><span className="val">{Math.round(radioRepOf(a))}</span></div>
               <div className="tiny muted">DJ / 节目总监 / 听众测试（callout）对艺人的信任度：影响电台 momentum、拍台加播与有机加播、电台播放量</div>
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">话题度</span><Bar value={a.buzz} color="#b5442c" /><span className="val">{Math.round(a.buzz)}</span></div>
-              <div className="tiny muted">提升首发热度，每周自然衰减；曝光过度会累积公众疲劳</div>
+              <div className="tiny muted">r66：由在宣热作热度支撑、新闻曝光与话题事件推动；无热作时自然衰减，曝光过度会累积公众疲劳；影响电台 momentum / 有机加播与销量基本盘</div>
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">公众疲劳</span><Bar value={a.fatigue ?? 0} color={(a.fatigue ?? 0) > 68 ? '#b23a2c' : '#7b6c5c'} /><span className="val">{Math.round(a.fatigue ?? 0)}</span></div>
               <div className="tiny muted">超过 68 会掉公众口碑并打折首周热度/销量/巡演上座；休整度假可消退</div>
               <div className="tiny" style={{ marginTop: 6 }}>知名度 <b>{Math.round(a.fame)}</b> / 100 {a.radioBanWeeks ? <span className="bad">· 📵 电台封杀剩余 {a.radioBanWeeks} 周</span> : null} {(a.mediaPenaltyWeeks ?? 0) > 0 ? <span className="bad">· 📰 媒体冷遇剩余 {a.mediaPenaltyWeeks} 周</span> : null} {(a.manufactured ?? 0) > 30 ? <span className="bad">· 🎭 包装依赖度 {Math.round(a.manufactured ?? 0)}（露馅风险）</span> : null}</div>

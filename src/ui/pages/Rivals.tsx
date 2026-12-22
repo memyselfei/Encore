@@ -15,7 +15,7 @@ function ReleaseStatus({ r }: { r: RivalRelease }) {
   if (r.ended) return <span className="muted">已结束</span>;
   if (r.lastPos === 1) return <b style={{ color: 'var(--warn-text)' }}>#1 👑</b>;
   if (r.lastPos) return <b className="mono">#{r.lastPos}</b>;
-  return <span className="muted">OUT</span>;
+  return <span className="muted" title="未上榜">—</span>;
 }
 
 function ReleaseTable({ list, emptyText, onArtist }: { list: RivalRelease[]; emptyText: string; onArtist?: (id: string) => void }) {
@@ -297,7 +297,7 @@ export function RivalsPage() {
                 {d.roster.length === 0 && <span className="tiny muted">暂无签约艺人</span>}
               </div>
               <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.5 }}>
-                🎵 近期在宣：{topSingles.length ? topSingles.map((r) => `《${r.title}》${r.lastPos ? ` #${r.lastPos}` : ' OUT'}`).join('、') : '暂无单曲'} {topAlbums.length ? `｜💿《${topAlbums[0].title}》${topAlbums[0].lastPos ? ` #${topAlbums[0].lastPos}` : ' OUT'}` : ''}
+                🎵 近期在宣：{topSingles.length ? topSingles.map((r) => `《${r.title}》${r.lastPos ? ` #${r.lastPos}` : ' —'}`).join('、') : '暂无单曲'} {topAlbums.length ? `｜💿《${topAlbums[0].title}》${topAlbums[0].lastPos ? ` #${topAlbums[0].lastPos}` : ' —'}` : ''}
               </div>
               <div className="row between" style={{ marginTop: 8 }}>
                 <span className="tiny muted">点击卡片查看完整阵容、全部在宣作品与历史总榜</span>

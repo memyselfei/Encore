@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import type { Artist } from '../game/types';
 import { fmtNum } from './components';
+import { collapseRankTokens } from '../game/chartformat';
 
 export interface TrendSeries {
   name: string;
@@ -38,7 +39,7 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
   const lf = valueFmt ?? ((v: number) => fmtNum(v));
   const rf = rightFmt ?? lf;
   const fmtCell = (sr: TrendSeries, v: number | null | undefined): string => {
-    if (v == null || !Number.isFinite(v)) return sr.rank ? 'OUT' : '—';
+    if (v == null || !Number.isFinite(v)) return '—';
     return sr.fmt ? sr.fmt(v) : ((sr.axis === 'right' ? rf : lf)(v));
   };
   const seqSeries = series.find((sr) => sr.rank) ?? null;
@@ -186,18 +187,32 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
               <span className="trend-detail-title" style={{ color: primarySeries.color }}>{detailTitle ?? (seqSeries ? '名次序列' : primarySeries.name)}</span>
               {chartWeeksCount != null && <span className="chip gold" style={{ fontSize: 10.5, padding: '1px 7px' }}>在榜 {chartWeeksCount} 周</span>}
             </div>
-            <div className="trend-seq trend-seq-fill" title="逐周数据（OUT = 出榜）">
-              {labels.map((_, i) => {
-                const v = primarySeries.values[i];
-                const out = v == null || !Number.isFinite(v);
-                const raw = out ? (primarySeries.rank ? 'OUT' : '—') : primarySeries.rank ? String(Math.round(v)) : (primarySeries.fmt ? primarySeries.fmt(v) : ((primarySeries.axis === 'right' ? rf : lf)(v))).replace(/^\$/, '');
-                return (
-                  <React.Fragment key={i}>
-                    {i > 0 && <span className="seq-dash">-</span>}
-                    <span className={`seq-tok ${out && primarySeries.rank ? 'out' : ''} ${hover === i ? 'on' : ''}`} onMouseEnter={() => setHover(i)}>{raw}</span>
+            <div className="trend-seq trend-seq-fill" title="逐周数据（连续未上榜合并为 OUT×N，不逐周重复）">
+              {(() => {
+                const toks: { start: number; text: string; out: boolean }[] = [];
+                let i = 0;
+                while (i < labels.length) {
+                  const v = primarySeries.values[i];
+                  const out = v == null || !Number.isFinite(v);
+                  if (out && primarySeries.rank) {
+                    let j = i + 1;
+                    while (j < labels.length) { const nv = primarySeries.values[j]; if (nv == null || !Number.isFinite(nv)) j++; else break; }
+                    const n = j - i;
+                    toks.push({ start: i, text: n > 1 ? `OUT×${n}` : 'OUT', out: true });
+                    i = j;
+                  } else {
+                    const raw = out ? '—' : primarySeries.rank ? String(Math.round(v as number)) : (primarySeries.fmt ? primarySeries.fmt(v as number) : ((primarySeries.axis === 'right' ? rf : lf)(v as number))).replace(/^\$/, '');
+                    toks.push({ start: i, text: raw, out: false });
+                    i += 1;
+                  }
+                }
+                return toks.map((tok, ti) => (
+                  <React.Fragment key={tok.start}>
+                    {ti > 0 && <span className="seq-dash">-</span>}
+                    <span className={`seq-tok ${tok.out ? 'out' : ''} ${hover != null && tok.start === hover ? 'on' : ''}`} onMouseEnter={() => setHover(tok.start)}>{tok.text}</span>
                   </React.Fragment>
-                );
-              })}
+                ));
+              })()}
             </div>
           </div>
         )}
@@ -216,8 +231,10 @@ export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, 
   head?: number;
   tail?: number;
 }) {
-  const norm = tokens.map((t) => (t == null || t === '' ? { text: 'OUT', out: true, ellipsis: false } : { text: String(t), out: false, ellipsis: false }));
-  let parts = norm;
+  type SeqTok = { text: string; out: boolean; ellipsis: boolean; count?: number };
+  // r66：连续「未上榜 / OUT」合并成一个 OUT×N token，不再逐周重复 OUT
+  const norm: SeqTok[] = collapseRankTokens(tokens).map((tk) => ({ text: tk.text, out: tk.out, ellipsis: false, count: tk.count }));
+  let parts: SeqTok[] = norm;
   if (norm.length > collapseOver) {
     const omitted = norm.length - head - tail;
     parts = [...norm.slice(0, head), { text: `… 省略 ${omitted} 周 …`, out: false, ellipsis: true }, ...norm.slice(-tail)];

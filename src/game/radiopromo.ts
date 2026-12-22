@@ -418,7 +418,7 @@ export function scheduleUsRadioVisit(d: GameState, releaseId: string, pkgId: Rad
 
 /* ------------------------------- 每周推演：拍台行程 + 逐台表现 ------------------------------- */
 
-export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; report?: FinanceReport; }
+export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; report?: FinanceReport; calloutScore?: number; }
 export interface UsRadioWeekResult {
   log: UsRadioWeekLog;
   manualTrip?: UsRadioTrip;
@@ -528,10 +528,12 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     } else {
       const base = pkgId === 'regional' ? 0.36 : pkgId === 'major' ? 0.52 : pkgId === 'national' ? 0.66 : 0.4;
       const fitBonus = fit === 1 ? 0.20 : fit === -1 ? -0.24 : 0.02;
+      const callout = ctx.calloutScore;
       const chance = clamp(
         base + fitBonus + (artist.fame / 100) * 0.12 + release.radioMomentum * 0.18 + skill * 0.022
         + (st.owned ? 0.16 : 0) + (release.campaign.levels.radio ?? 0) * 0.02 + (perf.status === 4 ? 0.10 : 0)
-        + (radioRepOf(artist) - 50) * 0.0022,
+        + (radioRepOf(artist) - 50) * 0.0032
+        + (callout != null ? (callout - 60) * 0.0012 : 0),
         0.03, 0.96,
       );
       if (rng.chance(chance)) {
@@ -601,12 +603,15 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
       const p = perfOf(st.id);
       if (p.status === 2 || p.status === 3) continue;
       const fit = stationFit(st, genre);
+      const callout = ctx.calloutScore;
       let chance = (fit === 1 ? 0.085 : fit === 0 ? 0.02 : 0)
         + release.radioMomentum * 0.08 + (release.heat / 100) * 0.035
         + (release.djSupportWeeks ?? 0) * 0.025 + (st.owned ? 0.10 : 0)
         + ((release.viralBoost?.weeksLeft ?? 0) > 0 ? 0.03 : 0)
         + (release.campaign.levels.radio ?? 0) * 0.008
-        + (radioRepOf(artist) - 50) * 0.0006;
+        + (radioRepOf(artist) - 50) * 0.0012
+        + (callout != null ? (callout - 58) * 0.0011 : 0)
+        + clamp((artist.buzz ?? 25) - 30, 0, 70) * 0.0006;
       if (p.status === 1) chance *= 1.15; else if (p.status === 4) chance *= 0.7;
       chance = clamp(chance, 0, 0.5);
       if (rng.chance(chance)) {
@@ -621,15 +626,16 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     }
   }
 
-  // 4) 降温/掉落：封杀立即停播；momentum 崩塌时重点轮播降档、加播台转入已降温
+  // 4) 降温/掉落：封杀立即停播；momentum 崩塌或 callout 差评时重点轮播降档、加播台转入已降温
+  const callout66 = ctx.calloutScore;
   let organicDrops = 0;
   for (const st of universe) {
     const p = perfOf(st.id);
     if (p.addsWeek || visitedThisWeek.has(st.id)) continue;
-    if (p.status === 3 && !banned && release.radioMomentum < 0.18) {
+    if (p.status === 3 && !banned && (release.radioMomentum < 0.18 || (callout66 != null && callout66 < 48))) {
       p.status = 2; // 重点轮播降档为普通加播（不算掉榜）
     }
-    if ((p.status === 2 || p.status === 3) && !banned && release.radioMomentum < 0.09 && release.weeksSinceRelease > 3) {
+    if ((p.status === 2 || p.status === 3) && !banned && (release.radioMomentum < 0.09 || (callout66 != null && callout66 < 45)) && release.weeksSinceRelease > 3) {
       p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; organicDrops++;
     }
   }
@@ -673,9 +679,10 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     const fitMul = fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9;
     const promoBoost = pendingBoostByStation.get(st.id) ?? p.promoBoost ?? 1;
     p.promoBoost = promoBoost;
+    const calloutSpin = callout66 != null ? clamp(0.84 + (callout66 - 55) * 0.005, 0.72, 1.12) : 1;
     let spins = Math.round(
       (14 + clamp(artist.fame, 0, 100) * 0.12 + clamp(release.heat, 0, 100) * 0.16 + clamp(release.radioMomentum, 0, 1.25) * 34)
-      * tierSpinMul(st.tier) * fitMul * (p.status === 3 ? 1.75 : 1) * (st.owned ? 1.3 : 1) * promoBoost * rng.range(0.9, 1.1),
+      * tierSpinMul(st.tier) * fitMul * (p.status === 3 ? 1.75 : 1) * (st.owned ? 1.3 : 1) * promoBoost * calloutSpin * rng.range(0.9, 1.1),
     );
     if (!Number.isFinite(spins) || spins < 1) spins = 1;
     p.spins = spins;

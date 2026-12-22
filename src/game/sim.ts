@@ -1638,11 +1638,20 @@ export function applyAssignment(s: GameState, artist: Artist, assignment: Artist
   }
 }
 
+/** r66：艺人话题度单周演化纯函数——衰减 16%/周 + 当红作品热度托底（高热在宣作品让艺人持续留在话题里） */
+export function nextArtistBuzz(buzz: number, topActiveHeat: number, luckyRoll = 1): number {
+  const hitBuzzFloor = topActiveHeat > 38 ? (topActiveHeat - 36) * 0.085 : 0;
+  return clamp(buzz * 0.84 + hitBuzzFloor + (luckyRoll < 0.04 ? 1.2 : 0), 0, 100);
+}
+
 function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
-  // 话题度自然衰减；口碑缓慢回归中性
-  artist.buzz = clamp((artist.buzz ?? 25) * 0.86 + (rng.chance(0.04) ? 1.5 : 0), 0, 100);
-  // r58：一整年没有新作时，知名度缓慢回落——名气来自持续的作品与曝光，而不是只涨不跌的累积值
   const absNow = s.date.absWeek;
+  // r66：艺人话题度（buzz）由「衰减 + 在宣热作支撑」共同决定——当红单曲/专辑仍在高热度期时，艺人持续留在公众话题里；
+  // 作品退热后话题度回落，而不是仅靠偶发新闻；无新作时仍会衰减到低位。
+  const activeHotReleases = s.releases.filter((r) => r.artistId === artist.id && r.launched && !r.editionType && !r.soldCatalog && absNow - r.releaseAbsWeek <= 30);
+  const topActiveHeat = activeHotReleases.reduce((mx, r) => Math.max(mx, r.heat), 0);
+  artist.buzz = nextArtistBuzz(artist.buzz ?? 25, topActiveHeat, rng.next());
+  // r58：一整年没有新作时，知名度缓慢回落——名气来自持续的作品与曝光，而不是只涨不跌的累积值
   const hasRecentRelease = s.releases.some((r) => r.artistId === artist.id && r.launched && !r.editionType && absNow - r.releaseAbsWeek <= 52);
   if (!hasRecentRelease && artist.fame > 8) artist.fame = clamp(artist.fame - (artist.fame > 60 ? 0.05 : 0.03), 0, 100);
   artist.publicRep = clamp((artist.publicRep ?? 55) + (52 - (artist.publicRep ?? 55)) * 0.004, 0, 100);

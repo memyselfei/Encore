@@ -756,7 +756,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
       <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
         <span className="chip">共 {hist.length} 周记录</span>
         <span className="chip green">在榜 {onChart} 周</span>
-        <span className="chip">出榜(OUT) {hist.length - onChart} 周</span>
+        <span className="chip">未上榜 {hist.length - onChart} 周</span>
         <span className="chip gold">最高 #{isSingle ? (rel.peakSingle ?? '—') : (rel.peakAlbum ?? '—')}</span>
         <span className="chip">当前名次：{isSingle ? (rel.lastSinglePos ? `#${rel.lastSinglePos}` : rel.recurrent ? 'Recurrent' : '未上榜') : (rel.lastAlbumPos ? `#${rel.lastAlbumPos}` : rel.recurrent ? 'Recurrent' : '未上榜')}</span>
         <span className="chip">本周点数 {fmtNum(m.points ?? 0)}</span>
@@ -780,7 +780,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
               ) : (
                 <tr key={`${it.h.absWeek}-${i}`} className={((isSingle ? it.h.singlePos : it.h.albumPos) === 1) ? 'top1' : ''}>
                   <td>{it.h.year}·W{it.h.week}</td>
-                  <td className="right mono b">{isSingle ? (it.h.singlePos ? `#${it.h.singlePos}` : 'OUT') : (it.h.albumPos ? `#${it.h.albumPos}` : 'OUT')}</td>
+                  <td className="right mono b">{isSingle ? (it.h.singlePos ? `#${it.h.singlePos}` : <span className="muted" title="当周未上榜">—</span>) : (it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>)}</td>
                   <td className="right mono">{fmtNum(it.h.points ?? 0)}</td>
                   <td className="right mono">{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtNum(it.h.clubUnits)}）</span> : null}</td>
                   {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtNum(it.h.clubUnits!) : '—'}</td>}
@@ -799,7 +799,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
           </table>
         </div>
       )}
-      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；「OUT」= 当周不在榜单。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
+      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为 OUT×N，不逐周重复）。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
     </Modal>
   );
 }

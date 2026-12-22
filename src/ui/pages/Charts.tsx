@@ -380,7 +380,7 @@ function ChartRowDetail({ row, kind, onClose }: { row: ChartRow; kind: 'single' 
                           ) : (
                             <tr key={`${h.absWeek}-${i}`}>
                               <td>{h.year}·W{h.week}</td>
-                              <td className="right mono b">{kind === 'single' ? (h.singlePos ? `#${h.singlePos}` : 'OUT') : (h.albumPos ? `#${h.albumPos}` : 'OUT')}</td>
+                              <td className="right mono b">{kind === 'single' ? (h.singlePos ? `#${h.singlePos}` : <span className="muted" title="当周未上榜">—</span>) : (h.albumPos ? `#${h.albumPos}` : <span className="muted" title="当周未上榜">—</span>)}</td>
                               <td className="right mono">{fmtNum(h.points ?? 0)}</td>
                               <td className="right mono">{fmtNum(h.units)}</td>
                               <td className="right mono">{fmtStreams(h.streamsTotal)}</td>
