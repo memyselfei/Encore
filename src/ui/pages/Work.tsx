@@ -836,13 +836,14 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
                   {t.feat && <span className="chip purple" style={{ fontSize: 10, padding: '0 5px' }}>🤝 Feat. {t.feat.name}</span>}
                   {t.trackNo === 1 && tracks.length > 1 && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }}>标题曲</span>}
                   {t.fromReleaseId && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="原为已发行的独立单曲，后来收进这张专辑；原单曲发行与榜单保留">📼 旧作新收（已发单曲）</span>}
+                  {t.filler && <span className="chip" style={{ fontSize: 10, padding: '0 5px' }} title="r61 量产 filler：外包写歌营批量补录的非主打曲目，不可作为单曲发行，计入专辑 fillerRatio">🎼 filler · 不可打单</span>}
                   {singleTag && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>{singleTag}</span>}
                   {tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}
                   {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
                 </div>
                 <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
               </div>
-              {promoEligible && !singled && (
+              {promoEligible && !singled && !t.filler && (
                 <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id })}>🎵 以此曲打单</button>
               )}
               <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>

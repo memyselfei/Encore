@@ -621,6 +621,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const track = project.tracks.find((t) => t.id === trackId);
   if (!track) return { ok: false, error: '找不到该曲目' };
   if (track.singleReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了' };
+  if (track.filler) return { ok: false, error: '量产 filler 是外包批量补录的非主打曲目，不能作为单曲（先行曲 / 后续打单曲）发行；请把打单机会留给正式录制的歌曲' };
   if (track.fromReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了（旧作新收曲目沿用原独立单曲发行）' };
   if (s.releases.some((r) => r.kind === 'single' && r.projectId === projectId && r.trackIds[0] === trackId)) return { ok: false, error: '这首歌已经作为单曲发行过了' };
   // 非单曲企划：专辑已定档但尚未上线时不能再插队发单曲（必须等专辑正式上线后才能从专辑曲目里选曲打后续单曲）

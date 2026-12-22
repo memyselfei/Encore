@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.0MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r60**（打单联动 + ATRL 乐迷论坛版：作品页新增「🎵 打单联动」面板与单曲页联动卡片，逐首显示同企划单曲为专辑引流贡献、先行曲蓄水与首周加成、后续打单回温；后续单曲上线追加 funnel +3.5%。原 r59 贴吧风格社区按 ATRL（Charts & Sales × Base）重构为「📣 乐迷论坛」：Receipts 追踪贴、首周早期预测与开奖、Your Top Ten 会员榜、Rate 评分企划、Receipts 数据标签与反噬观察，去掉了贴吧黑话；并完整保留 r58 写实成长 + CD 物价修正、r57 多企划排队 / 贷款 / 发行预设 / 营销目标 / MV 去重 / 离队版权 / 特别版本并入原版等全部系统）
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.60.0 (60)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r61**（专辑 filler 量产 + ATRL 深度论坛版：未发行的专辑 / EP 可「🎼 量产 filler」批量外包补录非主打曲目（单次最多 8 首、上限 24 首，质量封顶 72 / 抓耳 68、无火花、拉低整体性、引擎层禁止打单、明确计入 fillerRatio 乐评惩罚），弹窗实时预览花费与质量变化。乐迷论坛深度化：Billboard 周榜讨论楼、ATRL Official Chart Top 10、HDD 销量预测区间与命中判定、Rate 2.0 逐曲评分 / 选票数 / 11 与 0 分票、Fan Bases 艺人粉丝楼、Best Of / Grammys 年度盘点；并完整保留 r60 打单联动、r59→r60 论坛重构、r58 写实成长 + CD 物价与全部既有系统）
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.61.0 (61)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9，实测可正常编译；若镜像标签变化可换回自带 Xcode 27 的 macOS 运行器）编译「未签名 .ipa」，不需要自己有 Mac。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -13,7 +13,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r60）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r61）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 

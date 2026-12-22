@@ -1,14 +1,14 @@
-/* r60 乐迷论坛：ATRL 风格（Charts & Sales × Base）
- * Charts & Sales：Receipts 追踪贴、首周早期/最终预测与揭晓、Your Top Ten 会员榜、常识速查、夺冠/卡二/认证/对手追踪帖
- * Base：Rate 评分企划、数据标签（Receipts 标签）、反噬观察（回旋镖）与讨论热帖
- * 粉丝运营：公关维护（反黑控评）、粉丝应援冲榜、Base 论战（粉丝对线，高风险）。
- * 全部论坛、帖子、会员 ID、标签与事件均为游戏内虚构内容。 */
+/* r60 乐迷论坛（ATRL 风格）/ r61 深度化：Charts & Sales × Base
+ * Charts & Sales：Receipts 追踪贴、Billboard 周榜讨论楼、ATRL Official Chart Top 10、Your Top Ten 会员榜、HDD 销量预测、Rate 2.0 结果卡、置顶速查、夺冠/卡二/认证/对手追踪帖
+ * Base：Fan Bases 艺人粉丝楼、Rate 评分企划 2.0（逐曲评分 / 选票数 / 11 分与 0 分票）、Receipts 数据标签、反噬观察（回旋镖）与讨论热帖
+ * 年度：Best Of / Grammys 年度盘点（AOTY / ROTY / SOTY / Best New Artist，第 52 周结算）
+ * 粉丝运营：公关维护、粉丝应援冲榜、Base 论战（粉丝对线，高风险）。全部论坛、帖子、会员 ID、标签与事件均为游戏内虚构内容。 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
 import { Avatar, Tabs, StatusBadge, fmtMoney, fmtNum, fmtFans, fmtStreams } from '../components';
 import {
-  CHART_GLOSSARY, NICKNAME_DEFS, activeTrackerReleases, antiBlackStatus, computeArtistNicknames, ensureCommunity,
-  fanPushStatus, fanWarCandidates, predictionGradeLabel, weeklyYTT,
+  CHART_GLOSSARY, NICKNAME_DEFS, activeTrackerReleases, antiBlackStatus, artistFanBases, computeArtistNicknames, ensureCommunity,
+  fanPushStatus, fanWarCandidates, predictionGradeLabel, weeklyBillboardTop, weeklyOfficialChart, weeklyYTT,
 } from '../../game/community';
 import { antiBlackAction, fanPushAction, fanWarAction } from '../../game/actions';
 import type { CommunityThread, Release } from '../../game/types';
@@ -47,6 +47,15 @@ export function CommunityPage() {
   const abs = s.date.absWeek;
   const trackers = useMemo(() => activeTrackerReleases(s), [s]);
   const ytt = useMemo(() => weeklyYTT(s), [s]);
+  const billboard = useMemo(() => weeklyBillboardTop(s), [s]);
+  const official = useMemo(() => weeklyOfficialChart(s), [s]);
+  const fanbases = useMemo(() => artistFanBases(s), [s]);
+  const rateEntries = useMemo(() => Object.entries(c.rates ?? {})
+    .map(([relId, info]) => ({ rel: s.releases.find((r) => r.id === relId), info }))
+    .filter((x): x is { rel: Release; info: NonNullable<typeof c.rates>[string] } => !!x.rel)
+    .sort((a, b) => (b.info.updatedAbsWeek ?? 0) - (a.info.updatedAbsWeek ?? 0) || b.info.score - a.info.score)
+    .slice(0, 5), [s, c]);
+  const latestBestOf = useMemo(() => [...(c.bestOf ?? [])].sort((a, b) => b.year - a.year)[0], [c]);
   const chartThreads = c.threads.filter((t) => t.board === 'charts');
   const arenaThreads = c.threads.filter((t) => t.board === 'arena');
   const predictions = c.predictions.slice(0, 10);
@@ -72,7 +81,7 @@ export function CommunityPage() {
       <div className="page-head">
         <div>
           <h2>📣 乐迷论坛</h2>
-          <div className="sub">Charts &amp; Sales × Base（ATRL 风格）：榜单追踪与首周预测、Receipts 实绩档案、Rate 评分企划、Your Top Ten 会员榜与粉丝应援——论坛、帖子、会员与标签均为游戏内虚构</div>
+          <div className="sub">Charts &amp; Sales × Base（ATRL 深度版）：Billboard 周榜楼、HDD 销量预测、ATRL Official Chart / Your Top Ten、Rate 2.0 逐曲评分、Best Of / Grammys 年度盘点、Fan Bases、Receipts 档案与粉丝应援——论坛、帖子、会员与标签均为游戏内虚构</div>
         </div>
         <div className="grow" />
         <div className="row wrap" style={{ gap: 6 }}>
@@ -122,7 +131,8 @@ export function CommunityPage() {
                       </div>
                       {pred && (
                         <div className="tiny" style={{ marginTop: 7 }}>
-                          🔮 会员预测 <b className="mono">#{pred.predictedLo}–#{pred.predictedHi}</b>（看好度 {pred.hype}%） · {pred.grade ? <b>{predictionGradeLabel(pred.grade)}</b> : <span className="muted">等待首周揭晓</span>}
+                          🔮 会员预测 <b className="mono">#{pred.predictedLo}–#{pred.predictedHi}</b>{pred.predictedUnitsLo != null ? <> · HDD 销量 <b className="mono">{fmtNum(pred.predictedUnitsLo)}–{fmtNum(pred.predictedUnitsHi ?? 0)}</b></> : null}（看好度 {pred.hype}%） · {pred.grade ? <b>{predictionGradeLabel(pred.grade)}</b> : <span className="muted">等待首周揭晓</span>}
+                          {pred.unitsGrade && <span className={`chip ${pred.unitsGrade === 'hit' ? 'green' : pred.unitsGrade === 'over' ? 'gold' : 'red'}`} style={{ fontSize: 10, marginLeft: 5 }}>HDD {pred.unitsGrade === 'hit' ? '销量命中' : pred.unitsGrade === 'over' ? '销量高于预测' : '销量低于预测'}</span>}
                         </div>
                       )}
                     </div>
@@ -132,10 +142,76 @@ export function CommunityPage() {
             )}
           </div>
 
+          {/* r61：本周 Billboard 周榜讨论楼 */}
+          <div className="card">
+            <div className="card-title">📌 Billboard 周榜讨论楼 <span className="more">{billboard.weekLabel} · 周榜、销量与纪录集中一楼（ATRL Charts &amp; Sales 版规：预测与争论移步 Base）</span></div>
+            {!billboard.settled ? <div className="empty">等待本周榜单结算：推进一周后，Charts &amp; Sales 会在这里贴出 Hot 100 与 Billboard 200 的 Top 10。</div> : (
+              <div className="grid g2" style={{ gap: 14 }}>
+                {[{ name: 'Hot 100', rows: billboard.singles, single: true }, { name: 'Billboard 200', rows: billboard.albums, single: false }].map((col) => (
+                  <div key={col.name}>
+                    <div className="section-label" style={{ marginTop: 0 }}>{col.name} Top 10</div>
+                    {col.rows.length === 0 ? <div className="tiny muted">暂无本周数据。</div> : (
+                      <div className="col" style={{ gap: 3 }}>
+                        {col.rows.map((row) => (
+                          <div key={`${col.name}-${row.id}-${row.pos}`} className={`row wrap ${row.isPlayer ? 'b' : ''}`} style={{ gap: 6, padding: '2px 0', alignItems: 'center' }}>
+                            <span className="mono b" style={{ width: 28 }}>#{row.pos}</span>
+                            <span className="small" style={{ flex: '1 1 140px', minWidth: 0 }}>{row.isPlayer && <span className="chip red" style={{ fontSize: 9, padding: '0 4px', marginRight: 4 }}>你的厂牌</span>}<b>{row.title}</b> <span className="tiny muted">{row.artist}</span></span>
+                            <span className="tiny muted">{row.lastPos == null ? 'NEW' : row.lastPos > row.pos ? `↑${row.lastPos - row.pos}` : row.lastPos < row.pos ? `↓${row.pos - row.lastPos}` : '—'}</span>
+                            <span className="tiny muted mono">{fmtNum(row.points)} 点</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="tiny muted" style={{ marginTop: 8 }}>版规速记：周榜集中一楼、请附来源；流媒里程碑只发 1 亿 / 5 亿 / 每 10 亿；销量每 5 万可发；小市场成绩与重复帖会被合并；首周预测与销量争论请移步 Base。</div>
+          </div>
+
+          {/* r61：ATRL Official Chart / Your Top Ten */}
+          <div className="grid g2" style={{ gap: 12, alignItems: 'start' }}>
+            <div className="card">
+              <div className="card-title">🏆 ATRL Official Chart · 本周 Top 10 <span className="more">ChartFM 风格：会员个人榜汇总（本周 Hot 100 + 会员票数），可能与 Billboard 名次不同</span></div>
+              {official.length === 0 ? <div className="empty">本周还没有 Official Chart 数据：榜单结算后会员会提交个人周榜并汇总 Top 10。</div> : (
+                <div className="col" style={{ gap: 5 }}>
+                  {official.map((x) => (
+                    <div key={`${x.rank}-${x.title}`} className="list-row" style={{ padding: '4px 0' }}>
+                      <span className="mono b" style={{ width: 24 }}>{x.rank}</span>
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="small">{x.isPlayer && <span className="chip red" style={{ fontSize: 9, padding: '0 4px', marginRight: 4 }}>你的厂牌</span>}<b>{x.title}</b> <span className="tiny muted">{x.artist}</span></div>
+                        <div className="tiny muted">Billboard #{x.billboardPos} · 会员投票 {x.votes} 人</div>
+                      </div>
+                      <span className="mono small">{x.points.toFixed(1)} 分</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="tiny muted" style={{ marginTop: 6 }}>Your Top Ten 版规：每位会员最多 2 个活跃个人榜，需定期更新（4 周不更新可被他人接手）；仅发布榜单更新与评论，不刷屏。</div>
+            </div>
+            <div className="card">
+              <div className="card-title">🎵 Your Top Ten · 旗下单曲会员榜 <span className="more">按本周名次 / 热度 / 电台 / 流媒汇总的本厂牌 Top 5</span></div>
+              {ytt.length === 0 ? <div className="empty">最近 26 周还没有上线的单曲。发行首周后会员榜就会收录。</div> : (
+                <div className="col" style={{ gap: 6 }}>
+                  {ytt.map((x, i) => (
+                    <div key={x.releaseId} className="list-row" style={{ padding: '5px 0' }}>
+                      <span className="mono b" style={{ width: 22 }}>{i + 1}</span>
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="small"><b>《{x.title}》</b> <span className="tiny muted">{x.artistName}</span></div>
+                        <div className="tiny muted">本周 {x.pos != null ? `#${x.pos}` : '未上榜'} · 会员票数 {x.votes}</div>
+                      </div>
+                      <span className="mono small">{x.points.toFixed(1)} 分</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="grid g2" style={{ gap: 12, alignItems: 'start' }}>
             <div className="col" style={{ gap: 12 }}>
               <div className="card">
-                <div className="card-title">🔮 Hot 100 / Billboard 200 首周预测 <span className="more">发行前开预测楼（Early Predictions），首周榜单结算后揭晓</span></div>
+                <div className="card-title">🔮 Hot 100 / Billboard 200 首周预测（HDD Early） <span className="more">Charts &amp; Sales 数据帖：名次区间 + HDD 首周销量区间；结算后揭晓并标注销量是否命中</span></div>
                 {predictions.length === 0 ? <div className="empty">还没有预测帖。下一张作品定档上线时，Charts &amp; Sales 会先开预测楼。</div> : (
                   <div className="col" style={{ gap: 7 }}>
                     {predictions.map((p) => (
@@ -143,42 +219,85 @@ export function CommunityPage() {
                         <div className="grow" style={{ minWidth: 0 }}>
                           <div className="small"><b>《{p.title}》</b> <span className="chip" style={{ fontSize: 10 }}>{p.kind === 'single' ? '单曲' : '专辑'}</span> <span className="tiny muted">{p.artistName}</span></div>
                           <div className="tiny muted" style={{ marginTop: 2 }}>
-                            预测 <b className="mono">#{p.predictedLo}–#{p.predictedHi}</b> · 看好度 {p.hype}% · 发帖 {p.createdYear} W{p.createdWeek}
+                            预测 <b className="mono">#{p.predictedLo}–#{p.predictedHi}</b>{p.predictedUnitsLo != null ? <> · HDD 销量 <b className="mono">{fmtNum(p.predictedUnitsLo)}–{fmtNum(p.predictedUnitsHi ?? 0)}</b></> : null} · 看好度 {p.hype}% · 发帖 {p.createdYear} W{p.createdWeek}
                             {p.grade && <> · 实际 {p.actualPeak != null ? <b className="mono">#{p.actualPeak}</b> : <b>未上榜</b>}{p.actualUnits != null ? ` · 首周约 ${fmtNum(p.actualUnits)}` : ''}</>}
                           </div>
                         </div>
-                        <span className={`chip ${p.grade === 'god' || p.grade === 'dark' ? 'green' : p.grade === 'face' ? 'red' : p.grade ? 'gold' : ''}`}>{predictionGradeLabel(p.grade)}</span>
+                        <div className="col" style={{ alignItems: 'flex-end', gap: 3 }}>
+                          <span className={`chip ${p.grade === 'god' || p.grade === 'dark' ? 'green' : p.grade === 'face' ? 'red' : p.grade ? 'gold' : ''}`}>{predictionGradeLabel(p.grade)}</span>
+                          {p.unitsGrade && <span className={`chip ${p.unitsGrade === 'hit' ? 'green' : p.unitsGrade === 'over' ? 'gold' : 'red'}`} style={{ fontSize: 10 }}>HDD {p.unitsGrade === 'hit' ? '销量命中' : p.unitsGrade === 'over' ? '高于预测' : '低于预测'}</span>}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+
               <div className="card">
-                <div className="card-title">🎵 Your Top Ten · 本周会员榜 <span className="more">会员个人榜汇总的 ATRL Official Chart 风格 Top 5（按本周名次 / 热度 / 电台 / 流媒）</span></div>
-                {ytt.length === 0 ? <div className="empty">最近 26 周还没有上线的单曲。发行首周后会员榜就会收录。</div> : (
-                  <div className="col" style={{ gap: 6 }}>
-                    {ytt.map((x, i) => (
-                      <div key={x.releaseId} className="list-row" style={{ padding: '5px 0' }}>
-                        <span className="mono b" style={{ width: 22 }}>{i + 1}</span>
-                        <div className="grow" style={{ minWidth: 0 }}>
-                          <div className="small"><b>《{x.title}》</b> <span className="tiny muted">{x.artistName}</span></div>
-                          <div className="tiny muted">本周 {x.pos != null ? `#${x.pos}` : '未上榜'} · 会员票数 {x.votes}</div>
+                <div className="card-title">🏆 ATRL Best Of / Grammys 年度盘点 <span className="more">每年第 52 周结算：会员票选 AOTY / ROTY / SOTY / Best New Artist（仿 ATRL Best Of 年度帖与 Grammys 分类提名）</span></div>
+                {!latestBestOf ? <div className="empty">还没有年度盘点：每年第 52 周榜单结算后，Base 会自动开【Best Of 年份】年度帖，评选年度专辑 / 年度单曲 / 年度歌曲 / 最佳新人，并与对手厂牌的年度代表对比。</div> : (
+                  <>
+                    <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+                      <span className="chip gold">Best Of {latestBestOf.year}</span>
+                      <span className={`chip ${latestBestOf.playerWins > 0 ? 'green' : ''}`}>你的厂牌获奖 {latestBestOf.playerWins} 项</span>
+                    </div>
+                    <div className="col" style={{ gap: 6 }}>
+                      {latestBestOf.picks.map((p) => (
+                        <div key={p.category} className="list-row" style={{ padding: '6px 0', alignItems: 'flex-start' }}>
+                          <span className="chip" style={{ fontSize: 10, minWidth: 118, justifyContent: 'center' }}>{p.category}</span>
+                          <div className="grow" style={{ minWidth: 0 }}>
+                            <div className="small">{p.isPlayer && <span className="chip gold" style={{ fontSize: 9, padding: '0 4px', marginRight: 4 }}>你的厂牌</span>}<b>《{p.title}》</b> <span className="tiny muted">{p.artist} · {p.score.toFixed(1)} 分</span></div>
+                            <div className="tiny muted">{p.note}</div>
+                          </div>
+                          {p.isPlayer && p.releaseId && <button className="btn tiny" onClick={() => openWork(p.releaseId!)}>📂 作品</button>}
                         </div>
-                        <span className="mono small">{x.points.toFixed(1)} 分</span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </div>
             </div>
-            <div className="card">
-              <div className="card-title">📌 置顶速查：Charts &amp; Sales × Base <span className="more">ATRL 风格论坛：数据帖讲来源，预测与争论去 Base</span></div>
-              <div className="col" style={{ gap: 6 }}>
-                {CHART_GLOSSARY.map((g) => (
-                  <div key={g.term} className="small" style={{ lineHeight: 1.6 }}>
-                    <b>{g.term}</b>：<span className="muted">{g.desc}</span>
+            <div className="col" style={{ gap: 12 }}>
+              <div className="card">
+                <div className="card-title">📌 置顶速查：Charts &amp; Sales × Base <span className="more">ATRL 风格论坛：数据帖讲来源，预测与争论去 Base</span></div>
+                <div className="col" style={{ gap: 6, maxHeight: 420, overflowY: 'auto' }}>
+                  {CHART_GLOSSARY.map((g) => (
+                    <div key={g.term} className="small" style={{ lineHeight: 1.6 }}>
+                      <b>{g.term}</b>：<span className="muted">{g.desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-title">🎤 Rate 评分企划 2.0 · 最近结果 <span className="more">1–10 分制（0.1 小数，可投 1 首 11 分 / 5 首 0 分）：专辑均分 + 逐曲评分 + 有效选票数</span></div>
+                {rateEntries.length === 0 ? <div className="empty">还没有完成的 Rate：专辑上线次周会自动结算逐曲评分。</div> : (
+                  <div className="col" style={{ gap: 8 }}>
+                    {rateEntries.map(({ rel, info }) => (
+                      <div key={rel.id} className="card flat" style={{ padding: '8px 10px' }}>
+                        <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+                          <b className="small">《{rel.title}》</b>
+                          <span className="chip gold">{info.score.toFixed(1)} / 10</span>
+                          {info.ballots != null && <span className="chip">有效选票 {info.ballots}</span>}
+                          <span className="grow" />
+                          <button className="btn tiny" onClick={() => openWork(rel.id)}>📂 专辑</button>
+                        </div>
+                        <div className="tiny muted" style={{ marginTop: 3 }}>
+                          {info.topTrack ? <>最高《{info.topTrack}》<b>{info.topScore?.toFixed(1)}</b>（{info.trackScores?.find((x) => x.title === info.topTrack)?.special === '11' ? '收获 11 分票' : '全场最佳'}） · 最低《{info.lowTrack}》<b>{info.lowScore?.toFixed(1)}</b>（{info.trackScores?.find((x) => x.title === info.lowTrack)?.special === '0' ? '收到 0 分票' : '全场垫底'}）</> : <>会员均分 {info.score.toFixed(1)} / 10（旧版 Rate 记录）</>}
+                        </div>
+                        {info.trackScores && info.trackScores.length > 0 && (
+                          <div className="row wrap" style={{ gap: 4, marginTop: 5 }}>
+                            {info.trackScores.slice(0, 6).map((ts) => (
+                              <span key={ts.trackId} className={`chip ${ts.filler ? 'red' : ts.score >= info.score ? 'green' : ''}`} style={{ fontSize: 10 }} title={ts.filler ? '量产 filler：Rate 里被会员重点打低分' : ''}>
+                                {ts.title} {ts.score.toFixed(1)}{ts.special === '11' ? ' · 11' : ts.special === '0' ? ' · 0' : ''}
+                              </span>
+                            ))}
+                            {info.trackScores.length > 6 && <span className="chip" style={{ fontSize: 10 }}>… 共 {info.trackScores.length} 首</span>}
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             </div>
           </div>
@@ -194,7 +313,35 @@ export function CommunityPage() {
 
       {tab === 'arena' && (
         <div className="col" style={{ gap: 12 }}>
-          <div className="notice">💬 <b>Base 是 ATRL 的粉丝讨论版</b>：专辑 / 单曲 Rate 评分企划、Receipts 数据标签与预测争论都在这里发生；下方热帖按时间倒序排列，随每周结算自动同步。</div>
+          <div className="notice">💬 <b>Base 是 ATRL 的粉丝讨论版</b>：Fan Bases 艺人粉丝楼、Rate 评分企划（1–10 分制、可投 11 / 0 分特殊票）、Receipts 数据标签与预测争论都在这里发生；下方热帖按时间倒序排列，随每周结算自动同步。</div>
+          <div className="card">
+            <div className="card-title">👥 Fan Bases · 艺人粉丝楼 <span className="more">ATRL Base 规则：每位艺人仅一个 Fan Base，标题只写艺人名；回复 / 浏览按粉丝盘与话题度估算</span></div>
+            {fanbases.length === 0 ? <div className="empty">还没有签约艺人，Base 暂时没有 Fan Base。</div> : (
+              <div className="grid g2" style={{ gap: 10 }}>
+                {fanbases.map((fb) => {
+                  const art = s.artists.find((a) => a.id === fb.artistId);
+                  return (
+                    <div key={fb.artistId} className="card flat" style={{ padding: 10 }}>
+                      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                        {art && <Avatar look={art.look} size={34} />}
+                        <div className="grow" style={{ minWidth: 0 }}>
+                          <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+                            <b className="small">【{fb.name}】</b>
+                            {fb.active ? <span className="chip green" style={{ fontSize: 10 }}>活跃</span> : <span className="chip" style={{ fontSize: 10 }}>潜水</span>}
+                          </div>
+                          <div className="tiny muted">回复 {fmtNum(fb.replies)} · 浏览 {fmtNum(fb.views)} · 第 {fb.pages} 页</div>
+                        </div>
+                      </div>
+                      <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>
+                        {fb.topics.map((t) => <span key={t} className="chip" style={{ fontSize: 10 }}>{t}</span>)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="tiny muted" style={{ marginTop: 6 }}>Base 版规：Fan Base 标题只能写艺人名（不加装饰或评论）；不喜欢的艺人不要在粉丝楼里反串；禁止用 Fan Base 组织对线或拉踩；Rate 主办需按流程报名并按时公开揭晓。</div>
+          </div>
           <div className="card">
             <div className="card-title">🪃 反噬观察名单（Boomerang Watch） <span className="more">粉丝在 Base 开帖对线后：26 周内自家同类型新作若打不过被对线作品的最高名次，就会触发反噬</span></div>
             {activeBoomerangs.length === 0 && doneBoomerangs.length === 0 && <div className="empty">还没有反噬观察项。在「粉丝运营」里对榜上的对手发起一次 Base 论战，就会开始 26 周观察。</div>}
@@ -357,13 +504,17 @@ export function CommunityPage() {
 
 function ThreadCard({ t, onOpen, exists }: { t: CommunityThread; onOpen: (id: string) => void; exists: (id: string) => boolean }) {
   const btxt = badgeText(t.badge);
+  const tag = t.board === 'charts' ? (t.badge === 'boom' ? '#achievement' : '#charts-discussion') : (t.badge === 'boom' ? '#base-hot' : '#base-discussion');
+  const likes = Math.round(t.replies * 0.42) + (t.badge === 'boom' ? 24 : 6);
+  const thanks = Math.round(t.replies * 0.08) + (t.badge === 'boom' ? 9 : 2);
   return (
     <div className="card flat" style={{ padding: 12 }}>
       <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
         {btxt && <span className={`chip ${t.badge === 'boom' ? 'red' : t.badge === 'hot' ? 'gold' : ''}`} style={{ fontSize: 10 }}>{btxt}</span>}
+        <span className="tiny muted mono">{tag}</span>
         <b className="small" style={{ flex: '1 1 240px' }}>{t.title}</b>
       </div>
-      <div className="tiny muted" style={{ marginTop: 3 }}>{t.author} · {t.year} 年第 {t.week} 周 · 回复 {fmtNum(t.replies)} · 浏览 {fmtNum(t.views)}{t.releaseId && exists(t.releaseId) && <> · <span className="link" onClick={() => onOpen(t.releaseId!)}>📂 作品档案</span></>}</div>
+      <div className="tiny muted" style={{ marginTop: 3 }}>{t.author} · {t.year} 年第 {t.week} 周 · 回复 {fmtNum(t.replies)} · 浏览 {fmtNum(t.views)} · 👍 Like {fmtNum(likes)} · ❤️ Thanks {fmtNum(thanks)}{t.releaseId && exists(t.releaseId) && <> · <span className="link" onClick={() => onOpen(t.releaseId!)}>📂 作品档案</span></>}</div>
       <div className="small" style={{ marginTop: 6, lineHeight: 1.65 }}>{t.body.replace(/\*\*/g, '')}</div>
       {t.replyPreview && t.replyPreview.length > 0 && (
         <div className="col" style={{ gap: 4, marginTop: 7 }}>

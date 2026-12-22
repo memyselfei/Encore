@@ -103,7 +103,9 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   const unsingled = project ? unsingledTracks(s, project) : [];
   const epTypeLabel = project?.type === 'ep' ? 'EP' : '专辑';
   const noSingleCandidate = !!project && project.type !== 'single' && unsingled.length === 0;
-  const singleTracks = project?.tracks ?? [];
+  // r61：量产 filler 不可作为单曲（先行曲 / 后续打单曲）发行，不进入单选列表
+  const singleTracks = (project?.tracks ?? []).filter((t) => !t.filler);
+  const fillerTracks = (project?.tracks ?? []).filter((t) => t.filler);
   const albumReleased = !!project && project.type !== 'single' && !!project.releaseId && s.releases.some((r) => r.id === project.releaseId && r.launched);
   const activeTrackId = (trackSel && (project?.type === 'single' || unsingled.some((t) => t.id === trackSel))) ? trackSel : (unsingled[0]?.id || project?.tracks[0]?.id || '');
 
@@ -264,8 +266,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
 
           {mode === 'single' && (
             <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 15 }}>🎵 选择曲目 <span className="tiny muted" style={{ fontWeight: 400 }}>· 尚未打单 {unsingled.length} 首 / 共 {singleTracks.length} 首</span></div>
-              {noSingleCandidate && <div className="notice small" style={{ marginBottom: 8 }}>这张{epTypeLabel}的曲目都已经作为单曲发行或已定档单曲（含「旧作新收」收录的已发行单曲），没有可再作为单曲发行的曲目：请直接切到「💿 发行专辑/EP」整体发行，或继续收歌后再打单。</div>}
+              <div className="card-title" style={{ fontSize: 15 }}>🎵 选择曲目 <span className="tiny muted" style={{ fontWeight: 400 }}>· 尚未打单 {unsingled.length} 首 / 可打单曲目 {singleTracks.length} 首{fillerTracks.length > 0 ? `（另有 ${fillerTracks.length} 首量产 filler 不参与打单）` : ''}</span></div>
+              {noSingleCandidate && <div className="notice small" style={{ marginBottom: 8 }}>这张{epTypeLabel}的曲目都已经作为单曲发行或已定档单曲（含「旧作新收」收录的已发行单曲{fillerTracks.length > 0 ? `、量产 filler ${fillerTracks.length} 首` : ''}），没有可再作为单曲发行的曲目：请直接切到「💿 发行专辑/EP」整体发行，或继续收歌后再打单。</div>}
               <div className="grid g2" style={{ gap: 7 }}>
                 {singleTracks.map((t) => {
                   const usedRel = trackSingleRelease(s, project, t);
@@ -657,12 +659,12 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {project!.tracks.map((t) => {
                     const srel = trackSingleRelease(s, project!, t);
                     const singled = isTrackSingled(s, project!, t);
-                    const statusTxt = t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
+                    const statusTxt = t.filler ? '🎼 filler · 不可打单' : t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
                     return (
-                      <button key={t.id} className={`btn tiny ${singled ? 'ghost' : 'primary'}`} disabled={singled}
-                        title={singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
+                      <button key={t.id} className={`btn tiny ${singled || t.filler ? 'ghost' : 'primary'}`} disabled={singled || !!t.filler}
+                        title={t.filler ? `《${t.title}》是量产 filler：外包批量补录的非主打曲目，不能作为单曲发行` : singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
                         onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id })}>
-                        {t.trackNo}. {t.title}{singled ? ` · ${statusTxt}` : ' · 🎵 发后续单曲'}
+                        {t.trackNo}. {t.title}{t.filler ? ` · ${statusTxt}` : singled ? ` · ${statusTxt}` : ' · 🎵 发后续单曲'}
                       </button>
                     );
                   })}

@@ -11,7 +11,7 @@ import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
-import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
+import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, batchProduceFiller, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
@@ -616,6 +616,19 @@ export function releaseAlbumAction(d: GameState, projectId: string, cfg: Release
   const artist = d.artists.find((a) => a.id === project.artistId);
   news(d, `💿 ${artist?.name ?? ''} 专辑《${rel.title}》整装待发`, 'info', `《${rel.title}》发行方案已确定：${rel.certMult && rel.certMult > 1 ? `${rel.certMult}CD 多碟规格 · ` : ''}${rel.webStore ? '官网 D2C · ' : ''}${rel.signedEdition ? '签名版 · ' : ''}${rel.limitedEdition ? '限量编号版 · ' : ''}将在下次推进周正式发行并进入打单期。`, 'player', '💿');
   return { ok: true, message: `《${rel.title}》专辑发行方案已确定！`, releaseId: rel.id };
+}
+
+/** r61：量产 filler——为未发行的专辑 / EP 批量外包补录 N 首非主打曲目（立刻完成、便宜、质量偏低、不可打单） */
+export function batchProduceFillerAction(d: GameState, projectId: string, count: number): ActionResult & { added?: number; cost?: number } {
+  const rng = stateRng(d);
+  const res = batchProduceFiller(d, rng, projectId, count);
+  if (!res.ok) return fail(res.error ?? '量产 filler 失败');
+  const p = d.projects.find((x) => x.id === projectId);
+  if (p) {
+    news(d, `🎼 《${p.title}》量产 ${res.added?.length ?? count} 首 filler`, 'info',
+      `${res.message ?? ''} 提示：filler 只用于充实专辑曲目，不能作为单曲（先行曲 / 后续打单曲）发行，且会计入乐评 fillerRatio 惩罚并拉低专辑均质与整体性。`, 'player', '🎼');
+  }
+  return { ok: true, message: res.message, added: res.added?.length, cost: res.cost };
 }
 
 export function releaseEditionAction(d: GameState, originalId: string, type: 'deluxe' | 'live' | 'anniversary', cfg: ReleaseConfig): ActionResult & { releaseId?: string } {

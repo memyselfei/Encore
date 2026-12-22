@@ -39,12 +39,17 @@ export const CHART_GLOSSARY: { term: string; desc: string }[] = [
   { term: '卡二（Runner-up）', desc: '最高只到第 2 名、尤其多次冲冠失败；ATRL 数据楼常见的「so close」话题，也是「亚军常客」标签的来源。' },
   { term: '认证与里程碑', desc: 'RIAA 口径：金唱片 50 万、白金 100 万、钻石 1000 万；ATRL 对「每 5 万销量 / 1 亿流媒」类小里程碑有限制，只有够分量的认证与纪录才单开帖。' },
   { term: '反噬（回旋镖）', desc: '粉丝在 Base 开帖用实绩嘲对家，结果自家下一张同类型新作没打过对家名次，嘲讽原样弹回。ATRL 的 Base 论战帖里每天都在上演。' },
-  { term: 'Best Of / AOTY', desc: 'ATRL 每年年末的 Best Of 与 AOTY 年度盘点：会员发帖盘点年度专辑/单曲，社区投票与榜单文化由此而来。' },
+  { term: 'Best Of / AOTY', desc: 'ATRL 每年年末的 Best Of 与 AOTY 年度盘点：会员一人一楼盘点年度专辑/单曲，持续到次年 1 月；本页每年第 52 周自动结算 Best Of 年度票选。' },
+  { term: 'ATRL Official Chart（ChartFM）', desc: '会员通过 ChartFM 提交个人周榜（每人最多 2 个活跃榜、最多 100 首），社区汇总成每周 ATRL Official Chart Top 100；本页按本周 Hot 100 表现 + 会员投票模拟 Top 10。' },
+  { term: 'HDD 销量预测', desc: 'Hits Daily Double 在每张专辑首周前发布 Early → Final 销量预测；本页首周预测同时给出名次区间与 HDD 销量区间，开奖时标注命中 / 高于 / 低于预测。' },
+  { term: 'Rate 规则（11 / 0 / 1–10）', desc: 'Base 的 Rate 通常按 1–10 分打分（允许 0.1 小数）、每张专辑可投 1 首 11 分、最多 5 首 0 分，禁止刷分或蓄意破坏选票；主办方按周分轮揭晓。本页 Rate 2.0 会给出逐曲评分、有效选票数与最高 / 最低曲。' },
+  { term: 'Fan Base 规则', desc: 'Base 每位艺人只允许一个 Fan Base，标题只能写艺人名；禁止在粉丝楼拉踩其他艺人或组织对线。本页 Base 页签的 Fan Bases 按艺人话题度显示粉丝楼热度。' },
+  { term: '版规速记', desc: 'Charts & Sales：周榜集中一楼、预测帖移步 Base、请附来源；流媒里程碑只发 1 亿 / 5 亿 / 每 10 亿，销量每 5 万可发，小市场成绩会被合并。Your Top Ten：最多 2 个活跃个人榜，4 周不更新可被接手。' },
 ];
 
 export function createCommunityState(): CommunityState {
   return {
-    threads: [], predictions: [], boomerangs: [], nicknames: {}, rates: {}, fanPushUses: {}, fanWarUses: {}, antiBlackUntil: {},
+    threads: [], predictions: [], boomerangs: [], nicknames: {}, rates: {}, bestOf: [], fanPushUses: {}, fanWarUses: {}, antiBlackUntil: {},
     seenKeys: [], lastWeekSync: -1, boomerangHits: 0, boomerangDodges: 0,
   };
 }
@@ -54,6 +59,7 @@ export function ensureCommunity(s: GameState): CommunityState {
   if (!s.community) s.community = createCommunityState();
   const c = s.community;
   c.threads ??= []; c.predictions ??= []; c.boomerangs ??= []; c.nicknames ??= {}; c.rates ??= {};
+  if (!Array.isArray(c.bestOf)) c.bestOf = [];
   c.fanPushUses ??= {}; c.fanWarUses ??= {}; c.antiBlackUntil ??= {}; c.seenKeys ??= [];
   if (c.lastWeekSync == null) c.lastWeekSync = -1;
   return c;
@@ -86,7 +92,7 @@ function markSeen(c: CommunityState, key: string): boolean {
 /* ============================== 首周预测贴 ============================== */
 
 /** 按艺人当前名气/粉丝盘/死忠/话题/宣传配置估算首周落点（在发行前调用），输出预测区间与会员看好度 */
-export function predictedDebutFor(s: GameState, release: Release, artist: Artist): { lo: number; hi: number; hype: number } {
+export function predictedDebutFor(s: GameState, release: Release, artist: Artist): { lo: number; hi: number; hype: number; unitsLo: number; unitsHi: number } {
   const maxChart = release.kind === 'single' ? 100 : 200;
   const cEff = campaignEffects(s, release, artist, release.kind === 'album');
   const project = release.projectId ? findProjectById(s, release.projectId) : undefined;
@@ -115,7 +121,11 @@ export function predictedDebutFor(s: GameState, release: Release, artist: Artist
   const spread = Math.min(release.kind === 'album' ? 60 : 34, Math.max(release.kind === 'album' ? 6 : 4, rawSpread));
   const lo = Math.max(1, center - spread);
   const hi = Math.min(maxChart, center + spread);
-  return { lo, hi, hype: Math.round(score) };
+  // r61：HDD 风格首周销量预测区间（按看好度指数估算；单位：张/等效专辑）
+  const estUnits = release.kind === 'album' ? 2600 * Math.pow(1.062, score) : 900 * Math.pow(1.052, score);
+  const unitsLo = Math.max(400, Math.round(estUnits * 0.82 / 100) * 100);
+  const unitsHi = Math.max(unitsLo + 400, Math.round(estUnits * 1.2 / 100) * 100);
+  return { lo, hi, hype: Math.round(score), unitsLo, unitsHi };
 }
 
 /** 在发行启动前为本周即将上线的作品建预测贴（由 sim.ts 在 processReleaseWeek 之前调用） */
@@ -129,23 +139,24 @@ export function prepareCommunityPredictions(s: GameState, absWeek: number): void
     if (c.predictions.some((p) => p.releaseId === rel.id)) continue;
     const artist = findArtistById(s, rel.artistId);
     if (!artist) continue;
-    const { lo, hi, hype } = predictedDebutFor(s, rel, artist);
+    const { lo, hi, hype, unitsLo, unitsHi } = predictedDebutFor(s, rel, artist);
     const pred: CommunityPrediction = {
       id: `pd${s.seq++}`, releaseId: rel.id, title: rel.title, artistName: artist.name, kind: rel.kind,
       predictedLo: lo, predictedHi: hi, hype, createdAbsWeek: absWeek, createdYear: s.date.year, createdWeek: s.date.week,
+      predictedUnitsLo: unitsLo, predictedUnitsHi: unitsHi,
     };
     c.predictions.unshift(pred);
     if (c.predictions.length > 60) c.predictions.length = 60;
     const chartName = rel.kind === 'single' ? 'Hot 100' : 'Billboard 200';
     const author = rng.pick(['MidweekPredictor', 'ChartWatcher', 'ReceiptsKeeper', 'HDDWait', 'DataNerd']);
-    addThread(s, 'charts', `【Charts】《${rel.title}》${chartName} 首周早期预测：空降 #${lo}–#${hi}（会员看好度 ${hype}%）`,
-      `${artist.name} 全新${KIND_CN[rel.kind]}《${rel.title}》即将发行。Charts & Sales 会员根据当前名气（${Math.round(artist.fame)}）、粉丝盘（${fmtInt(artist.fans)}）、死忠转化、话题度与本次宣传配置，给出 ${chartName} 首周空降预测：**#${lo}–#${hi}**，会员看好度 ${hype}%。最终预测与开奖结果将在本周榜单结算后更新。`,
+    addThread(s, 'charts', `【Charts】《${rel.title}》${chartName} 首周早期预测：空降 #${lo}–#${hi}（HDD 销量预计 ${fmtInt(unitsLo)}–${fmtInt(unitsHi)}）`,
+      `${artist.name} 全新${KIND_CN[rel.kind]}《${rel.title}》即将发行。Charts & Sales 会员根据当前名气（${Math.round(artist.fame)}）、粉丝盘（${fmtInt(artist.fans)}）、死忠转化、话题度与本次宣传配置，给出 ${chartName} 首周预测：**空降 #${lo}–#${hi}**，HDD 早期销量预测 **${fmtInt(unitsLo)}–${fmtInt(unitsHi)}**，会员看好度 ${hype}%。最终预测与开奖结果将在本周榜单结算后更新。`,
       rng, {
         badge: hype >= 78 ? 'hot' : 'new', releaseId: rel.id, artistId: artist.id, author,
         replies: rng.int(35, 90) + Math.round(hype * 1.8),
         replyPreview: [
           `看好度 ${hype}%？先收藏，等首周结果出来复盘${hype >= 75 ? '，希望别是反向预测' : '，感觉还有变数'}。`,
-          `预测 #${lo}–#${hi} 算合理，但 ${artist.name} 这次宣传配置${releaseScoreNote(rel)}。`,
+          `HDD 预测 ${fmtInt(unitsLo)}–${fmtInt(unitsHi)} 张，#${lo}–#${hi} 算合理，但 ${artist.name} 这次宣传配置${releaseScoreNote(rel)}。`,
         ],
       });
   }
@@ -235,13 +246,19 @@ export function processCommunityWeek(s: GameState, rng: Rng): void {
     p.actualUnits = rel.history[0]?.units ?? rel.metrics?.units ?? 0;
     p.grade = g.grade;
     p.gradedAbsWeek = absWeek;
+    // r61：HDD 销量预测命中判定（旧存档预测记录无销量区间时不判定）
+    let hddNote = '';
+    if (p.predictedUnitsLo != null && p.predictedUnitsHi != null) {
+      p.unitsGrade = p.actualUnits < p.predictedUnitsLo ? 'under' : p.actualUnits > p.predictedUnitsHi ? 'over' : 'hit';
+      hddNote = ` HDD 首周销量预测 ${fmtInt(p.predictedUnitsLo)}–${fmtInt(p.predictedUnitsHi)}：${p.unitsGrade === 'hit' ? '落在预测区间内（命中）' : p.unitsGrade === 'over' ? '高于预测上限（大爆）' : '低于预测下限（不及预期）'}。`;
+    }
     const badge = g.grade === 'god' ? 'boom' : g.grade === 'dark' ? 'boom' : g.grade === 'face' ? 'hot' : 'new';
     addThread(s, 'charts', `【Charts】《${p.title}》首周预测开奖：${actual != null ? `空降 #${actual}` : '未上榜'}！${predictionGradeLabel(g.grade)}`,
-      `${p.artistName}《${p.title}》首周成绩出炉：${chartName(p.kind)} ${actual != null ? `最高/空降 #${actual}` : '未进榜'}，首周销量约 ${fmtInt(p.actualUnits)}。会员预测区间 #${p.predictedLo}–#${p.predictedHi}（看好度 ${p.hype}%）。${g.comment}`,
+      `${p.artistName}《${p.title}》首周成绩出炉：${chartName(p.kind)} ${actual != null ? `最高/空降 #${actual}` : '未进榜'}，首周销量约 ${fmtInt(p.actualUnits)}。会员预测区间 #${p.predictedLo}–#${p.predictedHi}（看好度 ${p.hype}%）。${g.comment}${hddNote}`,
       rng, {
         badge, releaseId: rel.id, artistId: rel.artistId,
         replies: g.grade === 'face' ? rng.int(90, 260) : g.grade === 'god' ? rng.int(40, 120) : rng.int(60, 170),
-        replyPreview: [g.reply, `首周约 ${fmtInt(p.actualUnits)} 张，预测区间 #${p.predictedLo}–#${p.predictedHi}，这波算什么水平？`],
+        replyPreview: [g.reply, `首周约 ${fmtInt(p.actualUnits)} 张，预测区间 #${p.predictedLo}–#${p.predictedHi}${p.unitsGrade ? ` · HDD 销量${p.unitsGrade === 'hit' ? '命中' : p.unitsGrade === 'over' ? '低估了' : '高估了'}` : ''}，这波算什么水平？`],
       });
   }
 
@@ -367,21 +384,47 @@ export function processCommunityWeek(s: GameState, rng: Rng): void {
     }
   }
 
-  // 3.5) ATRL Base 经典 Rate 评分企划：专辑上线次周结算会员均分（媒体分 45% + 用户分 55%），写入 c.rates 供追踪卡展示
+  // 3.5) ATRL Base Rate 评分企划 2.0：专辑上线次周结算会员均分 + 逐曲评分 / 有效选票数 / 最高与最低曲（11 分 / 0 分特殊票）
   for (const rel of s.releases) {
     if (!rel.launched || rel.editionType || rel.compilation || rel.kind !== 'album' || rel.category === 'dvd') continue;
     if (absWeek - rel.releaseAbsWeek !== 1 || !rel.review) continue;
     if (!markSeen(c, `rate:${rel.id}`)) continue;
     const score = clamp(Math.round(((rel.review.mediaScore / 10) * 0.45 + rel.review.userScore * 0.55) * 10) / 10, 1, 10);
-    (c.rates ??= {})[rel.id] = { score, updatedAbsWeek: absWeek };
+    const project = rel.projectId ? findProjectById(s, rel.projectId) : undefined;
+    const tracks = project?.tracks ?? [];
     const artist = findArtistById(s, rel.artistId);
-    addThread(s, 'arena', `【Base】《${rel.title}》Rate 评分企划：最终会员均分 ${score.toFixed(1)} / 10`,
-      `由 RateHost 主持的《${rel.title}》专辑 Rate 结束：会员结合媒体评分 ${rel.review.mediaScore} 与用户评分 ${rel.review.userScore.toFixed(1)}，给出最终均分 **${score.toFixed(1)} / 10**。${score >= 8.2 ? '评论区一片“AOTY 预定”。' : score >= 6.8 ? '口碑稳中有升，Base 评价不算差。' : 'Base 评分偏冷，粉丝正在评论区据理力争。'}`,
+    const ballots = Math.round(clamp(60 + Math.log10(1000 + Math.max(0, artist?.fans ?? 10000)) * 20 + (artist?.fame ?? 30) * 1.0 + rng.int(0, 40), 40, 480));
+    const weighted = (t: { quality: number; hook: number }) => t.quality * 0.8 + t.hook * 0.2;
+    const avgW = tracks.length ? tracks.reduce((tt, x) => tt + weighted(x), 0) / tracks.length : 64;
+    const trackScores: NonNullable<NonNullable<CommunityState['rates']>[string]['trackScores']> = tracks.map((t) => {
+      const raw = score * 0.55 + (t.quality / 10) * 0.38 + (t.hook - t.quality) * 0.008 + ((weighted(t) - avgW) / 100) * 0.6 + (t.filler ? -0.7 : 0) + rng.range(-0.22, 0.22);
+      const sc = Math.round(clamp(raw, 1, 10) * 10) / 10;
+      return { trackId: t.id, title: t.title, score: sc, ...(t.filler ? { filler: true } : {}) };
+    });
+    trackScores.sort((a, b) => b.score - a.score);
+    if (trackScores.length > 0) {
+      if (trackScores[0].score >= 9.2) trackScores[0].special = '11';
+      const last = trackScores[trackScores.length - 1];
+      if (last.score <= 4.2 || last.filler) last.special = '0';
+    }
+    const top = trackScores[0], low = trackScores[trackScores.length - 1];
+    const fillerN = trackScores.filter((x) => x.filler).length;
+    (c.rates ??= {})[rel.id] = {
+      score, updatedAbsWeek: absWeek, ballots, topTrack: top?.title, topScore: top?.score, lowTrack: low?.title, lowScore: low?.score,
+      ...(trackScores.length ? { trackScores } : {}),
+    };
+    const detail = trackScores.length
+      ? ` 逐曲评分（1–10 分制、0.1 小数；本场共 ${ballots} 份有效选票）：最高《${top.title}》${top.score.toFixed(1)}${top.special === '11' ? '（收获 11 分特殊票）' : ''}，最低《${low.title}》${low.score.toFixed(1)}${low.special === '0' ? '（收到 0 分票）' : ''}。${fillerN > 0 ? `本专含 ${fillerN} 首量产 filler，被会员在 Rate 里重点点名。` : ''}`
+      : '';
+    addThread(s, 'arena', `【Base】《${rel.title}》Rate 评分企划结果：最终会员均分 ${score.toFixed(1)} / 10`,
+      `由 RateHost 主持的《${rel.title}》专辑 Rate 结束：会员结合媒体评分 ${rel.review.mediaScore} 与用户评分 ${rel.review.userScore.toFixed(1)}，给出最终均分 **${score.toFixed(1)} / 10**。${detail}${score >= 8.2 ? '评论区一片“AOTY 预定”。' : score >= 6.8 ? '口碑稳中有升，Base 评价不算差。' : 'Base 评分偏冷，粉丝正在评论区据理力争。'}`,
       rng, {
         badge: score >= 8.2 ? 'boom' : 'hot', releaseId: rel.id, artistId: rel.artistId, replies: rng.int(80, 240),
-        replyPreview: [`均分 ${score.toFixed(1)}，这波 Rate 算公允吗？`, score >= 8.2 ? '年度专辑预定。' : '高分曲和低分曲差距有点大。'],
+        replyPreview: [
+          `均分 ${score.toFixed(1)}（${ballots} 份选票），这波 Rate 算公允吗？`,
+          top ? `最高《${top.title}》${top.score.toFixed(1)}${low ? `、最低《${low.title}》${low.score.toFixed(1)}` : ''}${fillerN ? '——filler 真的拉分了' : ''}。` : (score >= 8.2 ? '年度专辑预定。' : '高分曲和低分曲差距有点大。'),
+        ],
       });
-    void artist;
   }
 
   // 4) 数据标签（每 4 周或首次刷新）
@@ -415,7 +458,90 @@ export function processCommunityWeek(s: GameState, rng: Rng): void {
     const tpl = rng.pick(templates);
     addThread(s, 'arena', tpl.t, tpl.b, rng, { replies: rng.int(25, 95), replyPreview: tpl.r, artistId: a.id });
   }
+  // 6) r61：Best Of / ATRL Grammys 年度盘点——每年第 52 周结算（第 4 季度年尾开放，类似 ATRL Best Of 年度帖）
+  if (s.date.week >= 52 && chartsReady) processBestOf(s, c, rng);
   if (c.predictions.length > 60) c.predictions.length = 60;
+}
+
+/** r61：ATRL Best Of / Grammys 年度盘点（内部）：按年度作品评分 + 对手年度基准，评选 AOTY / ROTY / SOTY / Best New Artist 并开年度帖 */
+function processBestOf(s: GameState, c: CommunityState, rng: Rng): void {
+  const year = s.date.year;
+  c.bestOf ??= [];
+  if (c.bestOf.some((b) => b.year === year)) return;
+  const inYear = (r: Release) => r.launched && r.releaseYear === year && !r.editionType && !r.compilation && r.category !== 'dvd';
+  const scoreRelease = (r: Release, mode: 'album' | 'record' | 'song'): number => {
+    const media = r.review?.mediaScore ?? 62, user = r.review?.userScore ?? 6.5;
+    const peak = r.kind === 'album' ? r.peakAlbum : r.peakSingle;
+    const peakBonus = peak === 1 ? 14 : peak != null && peak <= 10 ? 8 : peak != null && peak <= 40 ? 3 : 0;
+    const commercial = Math.min(10, Math.log10(Math.max(1, r.totalUnits ?? 0) + 1) * 2.2);
+    const streams = r.kind === 'single' ? Math.min(6, Math.log10(Math.max(1, r.totalStreams ?? 0) + 1) * 1.1) : 0;
+    if (mode === 'song') return Math.round((media * 0.5 + user * 10 * 0.38 + peakBonus * 0.7 + streams * 0.6) * 10) / 10;
+    if (mode === 'record') return Math.round((media * 0.38 + user * 10 * 0.3 + peakBonus + commercial + streams) * 10) / 10;
+    return Math.round((media * 0.44 + user * 10 * 0.32 + peakBonus + commercial) * 10) / 10;
+  };
+  const hash = (str: string) => { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 9973; return h; };
+  // 对手年度基准：优先取今年在榜的对手专辑 / 单曲，否则从对手艺人里选一位当年代表
+  const rivalBench = (kind: 'album' | 'single', mode: 'album' | 'record' | 'song') => {
+    const labels = s.rivals?.labels ?? []; const artists = s.rivals?.artists ?? [];
+    const list = kind === 'album' ? (s.rivals?.activeAlbums ?? []) : (s.rivals?.activeSingles ?? []);
+    const cands = list.filter((r) => r.releaseYear === year && r.peak != null);
+    if (cands.length > 0) {
+      const r = cands.slice().sort((a, b) => (a.peak ?? 999) - (b.peak ?? 999) || (b.strength ?? 0) - (a.strength ?? 0))[0];
+      const art = artists.find((a) => a.id === r.artistId);
+      const lbl = labels.find((l) => l.id === r.labelId);
+      const base = 70 + (art ? art.tier * 3.5 : 0) + (r.peak === 1 ? 9 : (r.peak ?? 999) <= 10 ? 5 : 0) + (r.strength ?? 0) * 6;
+      return { title: r.title, artist: art?.name ?? '对手歌手', label: lbl?.name ?? '', score: Math.round((mode === 'song' ? base * 0.93 : base) * 10) / 10 };
+    }
+    const art = artists.slice().sort((a, b) => b.tier - a.tier || b.hits - a.hits || a.debutYear - b.debutYear)[0];
+    const score = 66 + (art ? art.tier * 3 : 0) + ((year * 7 + (s.seed % 23)) % 9);
+    return { title: art ? `${art.name} 年度${kind === 'album' ? '专辑' : '单曲'}` : '对手年度作品', artist: art?.name ?? '对手歌手', label: '', score: Math.round((mode === 'song' ? score * 0.93 : score) * 10) / 10 };
+  };
+  const albums = s.releases.filter((r) => r.kind === 'album' && inYear(r)).sort((a, b) => scoreRelease(b, 'album') - scoreRelease(a, 'album') || (b.totalUnits ?? 0) - (a.totalUnits ?? 0));
+  const singles = s.releases.filter((r) => r.kind === 'single' && inYear(r));
+  const recSingle = singles.slice().sort((a, b) => scoreRelease(b, 'record') - scoreRelease(a, 'record') || (b.totalUnits ?? 0) - (a.totalUnits ?? 0))[0];
+  const songSingle = singles.slice().sort((a, b) => scoreRelease(b, 'song') - scoreRelease(a, 'song') || (b.review?.mediaScore ?? 0) - (a.review?.mediaScore ?? 0))[0];
+  const firstYearOf = (artistId: string): number | null => {
+    const rs = s.releases.filter((r) => r.artistId === artistId && r.launched && !r.editionType && r.category !== 'dvd');
+    if (!rs.length) return null;
+    return Math.min(...rs.map((r) => r.releaseYear));
+  };
+  const newArtists = s.artists.filter((a) => firstYearOf(a.id) === year);
+  const newbie = newArtists.slice().sort((a, b) => (b.fame + Math.log10(1 + b.fans) * 8 + (b.buzz ?? 0) * 0.2) - (a.fame + Math.log10(1 + a.fans) * 8 + (a.buzz ?? 0) * 0.2))[0];
+  const picks: import('./types').CommunityBestOfPick[] = [];
+  const push = (category: string, player: { title: string; artist: string; releaseId?: string; score: number; note: string } | null, rival: { title: string; artist: string; score: number; label?: string }, rivalExtra = '') => {
+    const playerWins = !!player && player.score >= rival.score;
+    if (playerWins && player) {
+      picks.push({ category, title: player.title, artist: player.artist, releaseId: player.releaseId, isPlayer: true, score: player.score, note: `${player.note}；以 ${player.score.toFixed(1)} 对 ${rival.score.toFixed(1)} 压过对手年度代表《${rival.title}》` });
+    } else {
+      picks.push({ category, title: rival.title, artist: rival.artist, isPlayer: false, score: rival.score, note: `对手厂牌${rival.label ? ` ${rival.label}` : ''}年度代表${rivalExtra}，综合分 ${rival.score.toFixed(1)}${player ? `，高于你的提名《${player.title}》（${player.score.toFixed(1)}）` : '；你的厂牌今年没有该类别提名'}` });
+    }
+  };
+  const rAlbum = rivalBench('album', 'album');
+  push('Album of the Year', albums[0] ? { title: albums[0].title, artist: findArtistById(s, albums[0].artistId)?.name ?? '—', releaseId: albums[0].id, score: scoreRelease(albums[0], 'album'), note: `媒体 ${albums[0].review?.mediaScore ?? '—'} / 用户 ${albums[0].review?.userScore?.toFixed(1) ?? '—'}，专辑榜最高 #${albums[0].peakAlbum ?? '—'}` } : null, rAlbum);
+  const rRecord = rivalBench('single', 'record');
+  push('Record of the Year', recSingle ? { title: recSingle.title, artist: findArtistById(s, recSingle.artistId)?.name ?? '—', releaseId: recSingle.id, score: scoreRelease(recSingle, 'record'), note: `单曲榜最高 #${recSingle.peakSingle ?? '—'}，综合销量 ${fmtInt(recSingle.totalUnits ?? 0)}，流媒 ${fmtInt(recSingle.totalStreams ?? 0)}` } : null, rRecord);
+  const rSong = rivalBench('single', 'song');
+  push('Song of the Year', songSingle ? { title: songSingle.title, artist: findArtistById(s, songSingle.artistId)?.name ?? '—', releaseId: songSingle.id, score: scoreRelease(songSingle, 'song'), note: `媒体 ${songSingle.review?.mediaScore ?? '—'} / 用户 ${songSingle.review?.userScore?.toFixed(1) ?? '—'}，创作口碑突出` } : null, rSong);
+  // Best New Artist：对手新人是今年出道 / 首作发行的对手艺人
+  const rivalNewbie = (s.rivals?.artists ?? []).filter((a) => a.debutYear === year).sort((a, b) => b.tier - a.tier || b.hits - a.hits)[0] ?? (s.rivals?.artists ?? []).slice().sort((a, b) => b.tier - a.tier || b.hits - a.hits)[0];
+  const rivalNewScore = rivalNewbie ? Math.round((58 + rivalNewbie.tier * 5 + Math.min(12, rivalNewbie.hits * 0.6) + ((hash(rivalNewbie.id + year) % 9))) * 10) / 10 : 62;
+  push('Best New Artist', newbie ? { title: newbie.name, artist: newbie.name, score: Math.round((55 + newbie.fame * 0.25 + Math.log10(1 + newbie.fans) * 1.8 + (newbie.buzz ?? 0) * 0.1 + (hash(newbie.id + year) % 8)) * 10) / 10, note: `今年首度发片的旗下新人 · 知名度 ${Math.round(newbie.fame)} / 粉丝 ${fmtInt(newbie.fans)}` } : null,
+    { title: rivalNewbie?.name ?? '对手年度新人', artist: rivalNewbie?.name ?? '对手歌手', score: rivalNewScore }, '新人');
+  const playerWins = picks.filter((p) => p.isPlayer).length;
+  const entry: import('./types').CommunityBestOf = { year, picks, playerWins };
+  c.bestOf.push(entry);
+  if (c.bestOf.length > 12) c.bestOf.shift();
+  const winner = (cat: string) => picks.find((p) => p.category === cat);
+  const aoty = winner('Album of the Year'), roty = winner('Record of the Year'), soty = winner('Song of the Year'), bna = winner('Best New Artist');
+  const fmtPick = (w?: import('./types').CommunityBestOfPick) => w ? `${w.isPlayer ? '【你的厂牌】' : ''}《${w.title}》— ${w.artist}（${w.score.toFixed(1)}）` : '—';
+  const winRelease = picks.find((p) => p.isPlayer && p.releaseId);
+  addThread(s, 'arena', `【Best Of ${year}】ATRL 年度盘点：AOTY ${aoty ? `《${aoty.title}》` : '—'} · ROTY ${roty ? `《${roty.title}》` : '—'}`,
+    `ATRL Best Of ${year} 年度帖开放：会员一人一楼盘点今年的专辑、单曲、新人，持续到次年 1 月。社区票选结果——\n· Album of the Year：${fmtPick(aoty)}｜${aoty?.note ?? ''}\n· Record of the Year：${fmtPick(roty)}｜${roty?.note ?? ''}\n· Song of the Year：${fmtPick(soty)}｜${soty?.note ?? ''}\n· Best New Artist：${bna ? `${bna.isPlayer ? '【你的厂牌】' : ''}${bna.title}（${bna.score.toFixed(1)}）` : '—'}｜${bna?.note ?? ''}\n对手厂牌年度基准：AOTY《${rAlbum.title}》${rAlbum.score.toFixed(1)} · ROTY《${rRecord.title}》${rRecord.score.toFixed(1)} · SOTY《${rSong.title}》${rSong.score.toFixed(1)}。\n${playerWins > 0 ? `你的厂牌今年拿下 ${playerWins} 项年度大奖，Receipts 又添一笔。` : '今年颗粒无收——明年带上更强的作品和 receipts 再来。'}`,
+    rng, {
+      badge: playerWins > 0 ? 'boom' : 'hot', releaseId: winRelease?.releaseId,
+      replies: rng.int(180, 420),
+      replyPreview: playerWins > 0 ? ['今年的 Best Of 终于有我们了！', 'AOTY 实至名归。'] : ['今年又是陪跑的一年……', '明年再来，先把 receipt 攒够。'],
+    });
 }
 
 function certLabelShort(lv: number): string {
@@ -607,6 +733,55 @@ export function weeklyYTT(s: GameState): { releaseId: string; title: string; art
     })
     .sort((a, b) => b.points - a.points || b.votes - a.votes)
     .slice(0, 5);
+}
+
+/* ============================== r61：ATRL 深度版 UI 数据（周榜讨论楼 / Official Chart / Fan Bases） ============================== */
+
+export interface BillboardWeekTop { weekLabel: string; settled: boolean; singles: ChartRow[]; albums: ChartRow[]; }
+/** 本周 Billboard 周榜楼数据：Hot 100 与 Billboard 200 的前 10（玩家作品会被 UI 高亮） */
+export function weeklyBillboardTop(s: GameState): BillboardWeekTop {
+  const settled = s.charts.lastWeekAbs === s.date.absWeek && ((s.charts.lastSingles ?? []).length > 0 || (s.charts.lastAlbums ?? []).length > 0);
+  const weekLabel = settled ? `${s.date.year} 年第 ${s.date.week} 周` : '等待本周榜单结算';
+  return { weekLabel, settled, singles: (s.charts.lastSingles ?? []).slice(0, 10), albums: (s.charts.lastAlbums ?? []).slice(0, 10) };
+}
+
+export interface OfficialChartEntry { rank: number; billboardPos: number; title: string; artist: string; isPlayer: boolean; releaseId?: string; votes: number; points: number; }
+/** ATRL Official Chart（ChartFM 风格）Top 10：以本周 Hot 100 前 20 为候选池，叠加会员票数后按社区积分排名（可能与 Billboard 名次不同） */
+export function weeklyOfficialChart(s: GameState): OfficialChartEntry[] {
+  const rows = (s.charts.lastSingles ?? []).slice(0, 20);
+  if (!rows.length) return [];
+  const mapped = rows.map((r) => {
+    let h = 7;
+    for (let i = 0; i < r.title.length; i++) h = (h * 31 + r.title.charCodeAt(i)) % 9973;
+    const votes = Math.round(180 + (h % 320) + (r.isPlayer ? 70 : 0) + (r.weeks <= 2 ? 40 : 0));
+    const points = Math.round(((21 - r.pos) * 3.2 + Math.log10(1 + Math.max(0, r.points)) * 3.2 + votes * 0.11 + (r.isPlayer ? 3 : 0)) * 10) / 10;
+    return { billboardPos: r.pos, title: r.title, artist: r.artist, isPlayer: r.isPlayer, releaseId: r.releaseId, votes, points };
+  });
+  mapped.sort((a, b) => b.points - a.points || a.billboardPos - b.billboardPos);
+  return mapped.slice(0, 10).map((x, i) => ({ ...x, rank: i + 1 }));
+}
+
+export interface ArtistFanBase { artistId: string; name: string; replies: number; views: number; pages: number; active: boolean; topics: string[]; }
+/** Base 粉丝楼（Fan Base）：每位艺人一个，标题只写艺人名（ATRL Base 版规），回复 / 浏览按粉丝盘与话题度估算 */
+export function artistFanBases(s: GameState): ArtistFanBase[] {
+  return s.artists.map((a) => {
+    const rels = s.releases.filter((r) => r.artistId === a.id && r.launched && !r.editionType && r.category !== 'dvd').sort((x, y) => y.releaseAbsWeek - x.releaseAbsWeek);
+    const latest = rels[0];
+    const fanIdx = Math.max(0, Math.log10(1000 + Math.max(0, a.fans)) - 3);
+    const replies = Math.round(clamp(220 + fanIdx * 900 + (a.fame ?? 40) * 35 + (a.buzz ?? 20) * 18 + rels.length * 25, 60, 30000));
+    const views = Math.round(replies * (34 + (a.fame ?? 40) * 0.25));
+    const topics: string[] = [];
+    topics.push(latest ? (latest.kind === 'album' ? `新专《${latest.title}》追踪` : `单曲《${latest.title}》追踪`) : '等待新作');
+    if (latest && (latest.peakSingle === 1 || latest.peakAlbum === 1)) topics.push('👑 冠军周数实录');
+    if (latest && latest.peakSingle != null && latest.peakSingle <= 10) topics.push(`《${latest.title}》#${latest.peakSingle} 在榜楼`);
+    if ((a.buzz ?? 0) >= 45) topics.push('热搜与通告汇总');
+    if (topics.length < 3) topics.push('日常安利 / 数据打卡');
+    return {
+      artistId: a.id, name: a.name, replies, views, pages: Math.max(1, Math.ceil(replies / 25)),
+      active: (latest ? s.date.absWeek - latest.releaseAbsWeek <= 52 : false) || (a.buzz ?? 0) >= 40,
+      topics: topics.slice(0, 3),
+    };
+  }).sort((x, y) => y.replies - x.replies).slice(0, 6);
 }
 
 /* 供 UI 查询：Base 论战列表中可用的作品（已上线、在榜前 20 且尚未对线） */

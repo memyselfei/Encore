@@ -522,6 +522,7 @@ export interface Track {
   sparkNote?: string;      // 火花说明
   fromReleaseId?: string;  // 收录自已发行的独立单曲
   addedAbsWeek?: number;   // 加入企划的周（慢慢攒歌）
+  filler?: boolean;        // r61：量产 filler（批量外包补录的非主打曲目：不能作为单曲发行，会计入 fillerRatio）
   feat?: { name: string; artistId?: string; bonusQ: number; bonusH: number; fee: number; external?: boolean }; // 合唱/Feat 嘉宾
   isRemixVersion?: boolean; // 预录 Remix 版（随单曲发行或作为混音专辑素材）
   remixStyle?: string;
@@ -1625,6 +1626,10 @@ export interface CommunityPrediction {
   actualUnits?: number;
   grade?: PredictionGrade;
   gradedAbsWeek?: number;
+  // r61：HDD 风格首周销量预测区间（旧存档预测记录缺省视为未记录）
+  predictedUnitsLo?: number;
+  predictedUnitsHi?: number;
+  unitsGrade?: 'hit' | 'over' | 'under';
 }
 export interface Boomerang {
   id: string;
@@ -1642,12 +1647,24 @@ export interface Boomerang {
   nextReleaseId?: string;
   resolvedAbsWeek?: number;
 }
+export interface CommunityBestOfPick {
+  category: string; // Album of the Year / Record of the Year / Song of the Year / Best New Artist
+  title: string; artist: string; releaseId?: string; isPlayer: boolean; score: number; note: string;
+}
+export interface CommunityBestOf { year: number; picks: CommunityBestOfPick[]; playerWins: number; }
+
 export interface CommunityState {
   threads: CommunityThread[];
   predictions: CommunityPrediction[];
   boomerangs: Boomerang[];
   nicknames: Record<string, { labels: string[]; updatedAbsWeek: number }>;
-  rates?: Record<string, { score: number; updatedAbsWeek: number }>; // r60：ATRL 风格 Rate 评分企划结果（专辑 Rate 均分）
+  rates?: Record<string, {
+    score: number; updatedAbsWeek: number;
+    // r61：Rate 2.0——逐曲评分 / 有效选票数 / 最高与最低曲（旧存档只含 score / updatedAbsWeek，缺省字段安全忽略）
+    ballots?: number; topTrack?: string; topScore?: number; lowTrack?: string; lowScore?: number;
+    trackScores?: { trackId: string; title: string; score: number; filler?: boolean; special?: '11' | '0' }[];
+  }>;
+  bestOf?: CommunityBestOf[]; // r61：每年第 52 周结算的 ATRL Best Of / Grammys 年度盘点
   fanPushUses: Record<string, number>;
   fanWarUses: Record<string, number>;
   antiBlackUntil: Record<string, number>;

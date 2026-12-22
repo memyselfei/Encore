@@ -1026,9 +1026,151 @@ export function isTrackSingled(s: GameState, project: Project, track: Track): bo
   return !!track.singleReleaseId || !!track.fromReleaseId || (s.releases ?? []).some((r) => r.kind === 'single' && r.projectId === project.id && r.trackIds?.[0] === track.id);
 }
 
-/** 尚未作为单曲发行的曲目（旧作新收曲目、已定档单曲的曲目、历史存档中仅有 release 记录的曲目都不算可打单） */
+/** 尚未作为单曲发行的曲目（旧作新收曲目、已定档单曲的曲目、历史存档中仅有 release 记录的曲目都不算可打单；r61：量产 filler 不可打单，也不算可打单曲目） */
 export function unsingledTracks(s: GameState, project: Project): Track[] {
-  return project.tracks.filter((t) => !isTrackSingled(s, project, t));
+  return project.tracks.filter((t) => !t.filler && !isTrackSingled(s, project, t));
+}
+
+/* ============================== r61：专辑 filler 量产（外包写歌营批量补录非主打曲目） ============================== */
+
+export const FILLER_MAX_BATCH = 8;      // 单次最多量产 8 首
+export const FILLER_COHESION = 60;      // filler 对整体性的折算值（与已有曲目加权平均，拉低整体性）
+export const FILLER_QUALITY_CAP = 72;   // filler 质量硬上限（再强的团队也做不出主打级 filler）
+export const FILLER_HOOK_CAP = 68;      // filler 抓耳度硬上限
+
+/** 第 index 首（0 起）filler 的单价（2020 美元基准 × 年代 CPI）：按录音棚档位与已有曲目数递增，远低于单独录一首正式歌曲 */
+export function fillerUnitCost(s: GameState, project: Project, index = 0): number {
+  const studio = STUDIO_TIERS[clamp(project.studioTier, 0, 2)] ?? STUDIO_TIERS[0];
+  const grow = 1 + Math.max(0, project.tracks.length + index) * 0.04;
+  return Math.round(2400 * studio.costMult * grow * dollarScale(s.date.year) / 50) * 50;
+}
+
+/** filler 质量 / 抓耳中心值（预览与生成共用；实际生成在中心值 ±4 左右浮动） */
+function fillerBase(s: GameState, project: Project, artist: Artist, producer: Producer): { q: number; h: number } {
+  const base = trackBase(s, project, artist, producer, project.genre);
+  // filler 约为团队正常水准的 85% / 82%（再略扣一点“流水线”折价）：普通艺人约 45–55，一线/顶级团队可到 60–72，但永远摸不到主打级
+  return {
+    q: clamp(Math.round(base.q * 0.85 + 6), 26, FILLER_QUALITY_CAP),
+    h: clamp(Math.round(base.h * 0.82 + 4), 24, FILLER_HOOK_CAP),
+  };
+}
+
+export function fillerBatchBlocker(s: GameState, project: Project | undefined | null, count: number): string | null {
+  if (!project) return '找不到企划';
+  if (project.type === 'single') return 'filler 量产只适用于专辑 / EP 企划';
+  if (project.variant) return '现场专辑 / 混音专辑使用专属制作流程，不支持 filler 量产';
+  if (project.releaseId) return '专辑已经定档或发行，不能再补录曲目';
+  if (project.status !== 'finished') return '只有录制完成、尚未发行的专辑 / EP 可以量产 filler';
+  if (!s.artists.some((a) => a.id === project.artistId)) return '找不到该艺人（可能已离队），无法补录 filler';
+  const remaining = COLLECTION_ALBUM_MAX_TRACKS - project.tracks.length;
+  if (remaining <= 0) return `这张专辑已收满 ${COLLECTION_ALBUM_MAX_TRACKS} 首，无法再补录`;
+  if (!Number.isFinite(count) || count < 1) return '至少补录 1 首 filler';
+  const maxAdd = Math.min(FILLER_MAX_BATCH, remaining);
+  if (count > maxAdd) return `单次最多量产 ${FILLER_MAX_BATCH} 首，且曲目上限 ${COLLECTION_ALBUM_MAX_TRACKS} 首（当前最多可补 ${maxAdd} 首）`;
+  return null;
+}
+
+export interface FillerBatchPreview {
+  ok: boolean; error?: string;
+  count: number; maxCount: number; remainingSlots: number;
+  tracksNow: number; tracksAfter: number; typeNow: 'album' | 'ep'; typeAfter: 'album' | 'ep'; upgradesToAlbum: boolean;
+  unitCostFirst: number; totalCost: number;
+  estQuality: number; estHook: number; estQualityMin: number; estQualityMax: number; estHookMin: number; estHookMax: number;
+  avgQualityNow: number; avgQualityAfter: number; avgHookNow: number; avgHookAfter: number;
+  cohesionNow: number; cohesionAfter: number; fillersAfter: number; fillerRatioAfter: number;
+}
+
+/** 量产 filler 预览（UI 用）：费用、预计质量 / 抓耳区间、对均质 / 整体性 / filler 占比 / 规格的影响 */
+export function fillerBatchPreview(s: GameState, project: Project | undefined | null, countRaw: number): FillerBatchPreview {
+  const count = Math.max(0, Math.round(Number.isFinite(countRaw) ? countRaw : 0));
+  const tracks = project?.tracks ?? [];
+  const remainingSlots = project ? Math.max(0, COLLECTION_ALBUM_MAX_TRACKS - tracks.length) : 0;
+  const maxCount = Math.max(1, Math.min(FILLER_MAX_BATCH, remainingSlots || 1));
+  const err = fillerBatchBlocker(s, project, count);
+  const p = project;
+  const artist = p ? s.artists.find((a) => a.id === p.artistId) : undefined;
+  const producer = p ? (s.producers.find((x) => x.id === p.producerId) ?? s.producers[0] ?? fallbackProducer(p)) : undefined;
+  let estQ = 52, estH = 50;
+  if (p && artist && producer) { const b = fillerBase(s, p, artist, producer); estQ = b.q; estH = b.h; }
+  let totalCost = 0;
+  for (let i = 0; i < count; i++) totalCost += p ? fillerUnitCost(s, p, i) : 0;
+  const n = tracks.length;
+  const avgQNow = n ? tracks.reduce((t, x) => t + x.quality, 0) / n : 0;
+  const avgHNow = n ? tracks.reduce((t, x) => t + x.hook, 0) / n : 0;
+  const avgQAfter = (avgQNow * n + estQ * count) / Math.max(1, n + count);
+  const avgHAfter = (avgHNow * n + estH * count) / Math.max(1, n + count);
+  const cohNow = p?.cohesion ?? 80;
+  const cohAfter = n + count > 0 ? clamp(Math.round((cohNow * n + FILLER_COHESION * count) / (n + count)), 35, 97) : cohNow;
+  const fillersAfter = tracks.filter((t) => t.filler).length + count;
+  const fillerRatioAfter = n + count > 0 ? fillersAfter / (n + count) : 0;
+  const typeNow: 'album' | 'ep' = p?.type === 'ep' ? 'ep' : 'album';
+  const typeAfter: 'album' | 'ep' = p ? (p.collection ? collectionTypeForCount(n + count, typeNow) : typeNow) : typeNow;
+  return {
+    ok: !err, error: err ?? undefined, count, maxCount, remainingSlots, tracksNow: n, tracksAfter: n + count, typeNow, typeAfter,
+    upgradesToAlbum: typeNow === 'ep' && typeAfter === 'album',
+    unitCostFirst: p ? fillerUnitCost(s, p, 0) : 0, totalCost,
+    estQuality: estQ, estHook: estH, estQualityMin: Math.max(18, estQ - 4), estQualityMax: Math.min(FILLER_QUALITY_CAP, estQ + 4),
+    estHookMin: Math.max(16, estH - 4), estHookMax: Math.min(FILLER_HOOK_CAP, estH + 4),
+    avgQualityNow: Math.round(avgQNow * 10) / 10, avgQualityAfter: Math.round(avgQAfter * 10) / 10,
+    avgHookNow: Math.round(avgHNow * 10) / 10, avgHookAfter: Math.round(avgHAfter * 10) / 10,
+    cohesionNow: Math.round(cohNow * 10) / 10, cohesionAfter: clamp(Math.round(cohAfter), 35, 97),
+    fillersAfter, fillerRatioAfter: Math.round(fillerRatioAfter * 100) / 100,
+  };
+}
+
+export interface FillerBatchResult { ok: boolean; error?: string; added?: Track[]; cost?: number; message?: string; }
+
+/** 量产 filler：立刻为未发行的专辑 / EP 批量补录 N 首外包非主打曲目（质量 / 抓耳偏低、无火花、拉低整体性、不可作为单曲发行） */
+export function batchProduceFiller(s: GameState, rng: Rng, projectId: string, countRaw: number): FillerBatchResult {
+  const project = s.projects.find((p) => p.id === projectId);
+  const count = Math.max(0, Math.round(Number.isFinite(countRaw) ? countRaw : 0));
+  const err = fillerBatchBlocker(s, project, count);
+  if (err) return { ok: false, error: err };
+  const p = project!;
+  const artist = s.artists.find((a) => a.id === p.artistId)!;
+  const producer = s.producers.find((x) => x.id === p.producerId) ?? s.producers[0] ?? fallbackProducer(p);
+  let totalCost = 0;
+  for (let i = 0; i < count; i++) totalCost += fillerUnitCost(s, p, i);
+  if (s.label.cash < totalCost) return { ok: false, error: `现金不足：量产 ${count} 首 filler 需要 $${totalCost.toLocaleString()}` };
+  const base = fillerBase(s, p, artist, producer);
+  const used = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((x) => x.title), ...s.projects.flatMap((x) => x.tracks.map((t) => t.title))]);
+  const lang: NameLang = /[\u4e00-\u9fff]/.test(p.title) || /[\u4e00-\u9fff]/.test(artist.name) ? 'zh' : 'en';
+  const flavors = ['写歌营按模板快速产出的填充曲，顺耳但缺少记忆点', '为撑满专辑时长补录的深曲，编曲完整但火花欠奉', '外包创作营批量供应的非主打，结构工整、听过即忘', '典型的专辑凑数曲：旋律平顺，副歌没有钩子', '流水线式的补曲，放在后半张刚好能听下去'];
+  const oldCount = p.tracks.length;
+  const oldCoh = p.cohesion ?? 80;
+  s.label.cash -= totalCost; s.label.totalCosts += totalCost; p.totalCost += totalCost;
+  const added: Track[] = [];
+  let qSum = 0, hSum = 0;
+  for (let i = 0; i < count; i++) {
+    const q = clamp(Math.round(base.q + rng.gauss() * 3.2 + rng.range(-1.5, 1.5)), 22, FILLER_QUALITY_CAP);
+    const h = clamp(Math.round(base.h + rng.gauss() * 3.2 + rng.range(-1.5, 1.5)), 20, FILLER_HOOK_CAP);
+    const title = genSongTitle(rng, { used, lang, genre: p.genre });
+    used.add(title);
+    const t: Track = {
+      id: `tk${s.seq++}`, title, trackNo: p.tracks.length + 1, quality: q, hook: h, durationSec: rng.int(132, 236),
+      note: `🎼 量产 filler：${rng.pick(flavors)}。`, genre: p.genre, producerName: '外包写歌营（批量）',
+      addedAbsWeek: s.date.absWeek, filler: true,
+    };
+    p.tracks.push(t); added.push(t); qSum += q; hSum += h;
+  }
+  p.trackCount = p.tracks.length;
+  p.mastered = false;
+  p.cohesion = oldCount > 0
+    ? clamp(Math.round((oldCoh * oldCount + FILLER_COHESION * count) / (oldCount + count)), 35, 97)
+    : clamp(FILLER_COHESION, 35, 97);
+  artist.happiness = clamp(artist.happiness - 0.25 * count, 0, 100);
+  const judged = normalizeCollectionType(s, p, true);
+  const avgQ = Math.round(qSum / count), avgH = Math.round(hSum / count);
+  p.notes.push({
+    absWeek: s.date.absWeek, year: s.date.year, week: s.date.week,
+    text: `🎼 量产 filler ×${count}：外包写歌营批量补录 ${count} 首非主打（平均质量 ${avgQ} / 抓耳 ${avgH}，花费 $${Math.round(totalCost).toLocaleString()}）；整体性降至 ${p.cohesion}。filler 不能作为单曲发行，会计入专辑 fillerRatio 与乐评惩罚。`,
+  });
+  if (p.notes.length > 60) p.notes.shift();
+  const typeLabel = judged === 'ep' ? 'EP' : '专辑';
+  return {
+    ok: true, added, cost: totalCost,
+    message: `《${p.title}》已量产 ${count} 首 filler（现共 ${p.tracks.length} 首，${typeLabel}；平均质 ${avgQ} / 钩 ${avgH}，整体性 ${p.cohesion}；花费 $${Math.round(totalCost).toLocaleString()}）。`,
+  };
 }
 
 /** 专辑上线后可打后续单曲的企划（原始专辑/EP 正式上线；排除现场专辑、特别版本、精选集、DVD 与缺失/错配企划） */
