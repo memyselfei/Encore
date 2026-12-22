@@ -1586,9 +1586,76 @@ export interface BankLoan {
   totalInterestPaid: number;   // 累计已付利息
 }
 
+/** r59：乐迷社区（公告牌数据吧 + 乱斗吃瓜吧）——所有帖子与称号均为游戏内虚构内容 */
+export type CommunityBoard = 'charts' | 'arena';
+export type PredictionGrade = 'god' | 'close' | 'dark' | 'face';
+export interface CommunityThread {
+  id: string;
+  board: CommunityBoard;
+  title: string;
+  body: string;
+  author: string;
+  replies: number;
+  views: number;
+  badge?: 'hot' | 'boom' | 'pin' | 'new';
+  absWeek: number;
+  year: number;
+  week: number;
+  releaseId?: string;
+  artistId?: string;
+  replyPreview: string[];
+}
+export interface CommunityPrediction {
+  id: string;
+  releaseId: string;
+  title: string;
+  artistName: string;
+  kind: 'single' | 'album';
+  predictedLo: number;
+  predictedHi: number;
+  hype: number;
+  createdAbsWeek: number;
+  createdYear: number;
+  createdWeek: number;
+  actualPeak?: number | null;
+  actualUnits?: number;
+  grade?: PredictionGrade;
+  gradedAbsWeek?: number;
+}
+export interface Boomerang {
+  id: string;
+  createdAtAbsWeek: number;
+  expiresAbsWeek: number;
+  artistId: string;
+  sourceReleaseId: string;
+  sourceTitle: string;
+  kind: 'single' | 'album';
+  targetTitle: string;
+  targetArtist: string;
+  targetPeak: number;
+  targetPos: number;
+  status: 'watching' | 'hit' | 'dodged' | 'expired';
+  nextReleaseId?: string;
+  resolvedAbsWeek?: number;
+}
+export interface CommunityState {
+  threads: CommunityThread[];
+  predictions: CommunityPrediction[];
+  boomerangs: Boomerang[];
+  nicknames: Record<string, { labels: string[]; updatedAbsWeek: number }>;
+  fanPushUses: Record<string, number>;
+  fanWarUses: Record<string, number>;
+  antiBlackUntil: Record<string, number>;
+  seenKeys: string[];
+  lastWeekSync?: number;
+  boomerangHits?: number;
+  boomerangDodges?: number;
+}
+
 export interface GameState {
   version: number;
   bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
+  community?: CommunityState; // r59：乐迷社区（旧存档缺省时懒初始化）
   saveId: string;
   createdAt: number;
   seed: number;

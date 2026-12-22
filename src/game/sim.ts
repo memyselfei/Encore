@@ -45,6 +45,7 @@ import { processChartTools } from './charttools';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
+import { createCommunityState, prepareCommunityPredictions, processCommunityWeek } from './community';
 import { compactStateWeekly } from './perf';
 import { recordFinanceWeekly } from './finreport';
 import { applyPersonaToArtist, personaName } from './artistplus';
@@ -133,6 +134,7 @@ export function newGame(opts: NewGameOptions): GameState {
     },
     finance: { lastWeek: null, history: [] }, summaries: [], lastSeenEraId: era.id, lastSeenSummaryYear: null, eraTransitionPending: null,
     onboarding: { dismissed: false, step: 0 }, settings: { hints: true, autosave: true }, gameOver: null, initialCash,
+    community: createCommunityState(),
   };
   const prng = stateRng(s);
   s.producers = makeProducers(s, prng);
@@ -1316,6 +1318,8 @@ export function advanceWeek(state: GameState): GameState {
   const dueReleases = s.releases.filter(isActiveRelease);
   // 先单曲后专辑；同专辑内原版排在特别版本之前（r57：特别版本在 processReleaseWeek 末尾把本周数据并入原版，原版必须先完成自身结算）
   dueReleases.sort((a, b) => (a.kind === b.kind ? ((a.editionType ? 1 : 0) - (b.editionType ? 1 : 0)) : a.kind === 'single' ? -1 : 1));
+  // r59：乐迷社区——在本周作品正式上线前生成首周预测贴（需要发行前的艺人/宣传配置）
+  prepareCommunityPredictions(s, absWeek);
   const __tr = profStart();
   for (const rel of dueReleases) {
     if (!rel.launched && rel.releaseAbsWeek > absWeek) continue;
@@ -1347,6 +1351,8 @@ export function advanceWeek(state: GameState): GameState {
   updateCycles(s);
   postChartReinventionCheck(s);
   refreshArtistStatuses(s);
+  // r59：乐迷社区——首周预测开奖、榜单里程碑追踪贴、回旋镖结算、吧友称号刷新
+  processCommunityWeek(s, rng);
   // 记录对手厂牌发行总量等平衡（略）
 
   profMark('4_chartsAndSystems', __t); __t = profStart();

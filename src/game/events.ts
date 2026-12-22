@@ -11,6 +11,7 @@ import { roleEnabled } from './roles';
 import { GENRE_MAP } from './genres';
 import { scandalHitRegions } from './global';
 import { albumCommitmentOf, albumWaiverPrice } from './contracts';
+import { isAntiBlackActive } from './community';
 
 /* ------------------------------- 效果执行 ------------------------------- */
 
@@ -115,11 +116,17 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
       case 'reputation': {
         const a = findArtistById(s, eff.artistId);
         if (a) {
+          // r59：反黑控评保护期内，负面口碑损伤 -35%（粉丝控评组压热搜/澄清）
+          const shield = isAntiBlackActive(s, eff.artistId) ? 0.65 : 1;
           if (eff.publicRep != null) {
-            a.publicRep = clamp((a.publicRep ?? 55) + eff.publicRep, 0, 100);
-            if (eff.publicRep < 0) scandalHitRegions(a, clamp(Math.abs(eff.publicRep) / 5, 0.3, 1.3));
+            const delta = eff.publicRep < 0 ? eff.publicRep * shield : eff.publicRep;
+            a.publicRep = clamp((a.publicRep ?? 55) + delta, 0, 100);
+            if (eff.publicRep < 0) scandalHitRegions(a, clamp(Math.abs(delta) / 5, 0.3, 1.3));
           }
-          if (eff.fandomRep != null) a.fandomRep = clamp((a.fandomRep ?? 55) + eff.fandomRep, 0, 100);
+          if (eff.fandomRep != null) {
+            const delta = eff.fandomRep < 0 ? eff.fandomRep * shield : eff.fandomRep;
+            a.fandomRep = clamp((a.fandomRep ?? 55) + delta, 0, 100);
+          }
           if (eff.buzz != null) a.buzz = clamp((a.buzz ?? 25) + eff.buzz, 0, 100);
         }
         break;

@@ -20,6 +20,7 @@ import {
 import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
 import { applyStunt, type StuntResult } from './stunts';
 import { takeLoan, repayLoan } from './loans';
+export { antiBlackAction, fanPushAction, fanWarAction } from './community';
 import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_MODES, tourSponsorById, VOCAL_MODE_LIST } from './tours';
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { createJapanPlan, cancelJapanPlan, type JapanPlanInput } from './japanplan';

@@ -22,6 +22,7 @@ import { ArtistEraPage } from './pages/ArtistEra';
 import { WorkPage } from './pages/Work';
 import { JapanPage } from './pages/Japan';
 import { RivalsPage } from './pages/Rivals';
+import { CommunityPage } from './pages/Community';
 
 interface PageMeta { en: string; zh: string; icon: string; art: string; }
 
@@ -30,6 +31,7 @@ const PAGE_META: Record<PrimaryPageId, PageMeta> = {
   studio: { en: 'MUSIC PRODUCTION', zh: '制作企划', icon: '🎛️', art: 'studio' },
   releases: { en: 'RELEASES', zh: '发行与打单', icon: '💿', art: 'charts' },
   charts: { en: 'CHARTS', zh: '榜单中心', icon: '🏆', art: 'charts' },
+  community: { en: 'FAN COMMUNITY', zh: '乐迷社区', icon: '📣', art: 'charts' },
   roster: { en: 'ARTISTS', zh: '旗下艺人', icon: '🎤', art: 'stage' },
   scout: { en: 'SCOUTING', zh: '星探与签约', icon: '🔍', art: 'radio' },
   japan: { en: 'JAPAN', zh: '日本企划', icon: '🗾', art: 'global' },
@@ -71,6 +73,7 @@ function EntryPage({ entry }: { entry: WindowEntry }) {
     case 'studio': return <StudioPage />;
     case 'releases': return <ReleasesPage />;
     case 'charts': return <ChartsPage />;
+    case 'community': return <CommunityPage />;
     case 'roster': return <RosterPage />;
     case 'scout': return <ScoutPage />;
     case 'japan': return <JapanPage />;
