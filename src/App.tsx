@@ -15,7 +15,7 @@ const NAV: { id: PageId; label: string; icon: string; sepBefore?: string }[] = [
   { id: 'studio', label: '制作企划', icon: '🎛️', sepBefore: '音乐制作' },
   { id: 'releases', label: '发行与打单', icon: '💿' },
   { id: 'charts', label: '榜单中心', icon: '🏆' },
-  { id: 'community', label: '乐迷社区', icon: '📣' },
+  { id: 'community', label: '乐迷论坛', icon: '📣' },
   { id: 'roster', label: '旗下艺人', icon: '🎤' },
   { id: 'scout', label: '星探与签约', icon: '🔍' },
   { id: 'japan', label: '日本企划', icon: '🗾', sepBefore: '市场与现场' },
@@ -134,7 +134,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-22 · r59</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-22 · r60</div>
       </div>
     </div>
   );

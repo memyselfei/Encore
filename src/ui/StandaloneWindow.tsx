@@ -31,7 +31,7 @@ const PAGE_META: Record<PrimaryPageId, PageMeta> = {
   studio: { en: 'MUSIC PRODUCTION', zh: '制作企划', icon: '🎛️', art: 'studio' },
   releases: { en: 'RELEASES', zh: '发行与打单', icon: '💿', art: 'charts' },
   charts: { en: 'CHARTS', zh: '榜单中心', icon: '🏆', art: 'charts' },
-  community: { en: 'FAN COMMUNITY', zh: '乐迷社区', icon: '📣', art: 'charts' },
+  community: { en: 'ATRL FORUM', zh: '乐迷论坛', icon: '📣', art: 'charts' },
   roster: { en: 'ARTISTS', zh: '旗下艺人', icon: '🎤', art: 'stage' },
   scout: { en: 'SCOUTING', zh: '星探与签约', icon: '🔍', art: 'radio' },
   japan: { en: 'JAPAN', zh: '日本企划', icon: '🗾', art: 'global' },

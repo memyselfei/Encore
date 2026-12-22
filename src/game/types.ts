@@ -770,6 +770,10 @@ export interface ReleaseWeekRecord {
   singlePos?: number | null;
   albumPos?: number | null;
   points?: number;
+  // r60：专辑每周销量中来自打单联动的加成（百分比，便于作品页每周明细与历史追踪；旧记录缺省视为 0）
+  promoLiftPct?: number;   // 同企划先行曲 / 后续打单曲本周引流加成
+  funnelLiftPct?: number;  // 先行曲蓄水 funnel 当周加成
+  preHypeLiftPct?: number; // 先行预热 preHype 首周加成
 }
 
 export interface ReviewInfo {
@@ -1643,6 +1647,7 @@ export interface CommunityState {
   predictions: CommunityPrediction[];
   boomerangs: Boomerang[];
   nicknames: Record<string, { labels: string[]; updatedAbsWeek: number }>;
+  rates?: Record<string, { score: number; updatedAbsWeek: number }>; // r60：ATRL 风格 Rate 评分企划结果（专辑 Rate 均分）
   fanPushUses: Record<string, number>;
   fanWarUses: Record<string, number>;
   antiBlackUntil: Record<string, number>;

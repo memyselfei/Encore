@@ -209,7 +209,11 @@ export function StudioPage() {
                 {q && <span className="chip">平均抓耳 {q.avgH}</span>}
                 {p.cohesion != null && !collectionEmpty && <span className="chip">整体性 {Math.round(p.cohesion)}</span>}
                 <span className="chip">{p.collection ? `已收 ${p.tracks.length}/${COLLECTION_ALBUM_MAX_TRACKS} 首` : `曲目 ${p.trackCount} 首`}</span>
-                {p.preHype > 0 && <span className="chip gold">先行预热 {Math.round(p.preHype)}</span>}
+                {(p.preHype > 0 || (p.funnel ?? 0) > 0) && (() => {
+                  const f = Math.min(1, Math.max(0, p.funnel ?? 0)), ph = Math.max(0, p.preHype);
+                  const firstBoost = ((1 + 0.5 * f) * (1 + Math.min(0.25, ph * 0.008)) - 1) * 100;
+                  return <span className="chip gold" title={`先行曲蓄水 funnel ${Math.round(f * 100)}%、先行预热 ${Math.round(ph)} → 专辑首周销量加成约 +${firstBoost.toFixed(0)}%（funnel 之后每周 ×0.95 衰减，同时作用于专辑早期销量与流媒体）`}>先行蓄水 {Math.round(f * 100)}% · 预热 {Math.round(ph)}</span>;
+                })()}
                 <span className="chip">总投入 {fmtMoney(p.totalCost)}</span>
                 {p.eraPlan && (p.eraPlan.singles.length + p.eraPlan.specials.length + (p.eraPlan.albumTargetAbsWeek != null ? 1 : 0)) > 0 && <span className="chip purple">📅 回归企划已排期</span>}
               </div>
@@ -274,7 +278,7 @@ export function StudioPage() {
               {done && cancelInfo.ok && <button className="btn tiny ghost" title="未正式上线的定档方案可撤回并取消企划" onClick={() => doCancelProject(p)}>🗑️ 取消企划（撤回定档）</button>}
               {albumPromoReady && (
                 unsingled.length > 0
-                  ? <button className="btn tiny primary" title={`从已发行的《${p.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）：每首歌只能打单一次，后续单曲上线当周带动专辑热度 +6、3 周销量 +12%`} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: unsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {unsingled.length} 首）</button>
+                  ? <button className="btn tiny primary" title={`从已发行的《${p.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）：每首歌只能打单一次，后续单曲上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: unsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {unsingled.length} 首）</button>
                   : <span className="chip" style={{ fontSize: 11 }}>🎵 全部曲目已打单</span>
               )}
               {primaryRel && <button className="btn tiny" title="打开发行档案：商业发售控制、渠道投放、特别企划、营销活动、电台拍台（单曲）与财务数据" onClick={() => openModal({ type: 'releaseDetail', releaseId: primaryRel.id })}>📂 发行档案</button>}
@@ -707,7 +711,7 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
               </tbody>
             </table>
           )}
-          {project.tracks.length > 0 && <div className="notice small" style={{ marginTop: 8 }}>🎯 打单提示：筹备发行时可把不同曲风的曲目分别发单曲（并勾选不同发行地区）。每首单曲的在榜名次、热度与电台表现都会为专辑引流——打单的最终目的是促进专辑销量，顺便赚点单曲收入。</div>}
+          {project.tracks.length > 0 && <div className="notice small" style={{ marginTop: 8 }}>🎯 打单提示：筹备发行时可把不同曲风的曲目分别发单曲（并勾选不同发行地区）。专辑上线前的先行曲会累积 funnel 与预热（专辑首周销量 / 早期流媒体放大）；专辑上线后的后续单曲上线当周让专辑热度 +6、3 周销量 ×1.12、funnel +3.5%，且每首同企划单曲都会按在榜名次 / 热度 / 电台持续为专辑引流（合计上限 +48% 销量 / +24% 流媒体）——打单的最终目的是促进专辑销量，顺便赚点单曲收入。专辑作品页的「🎵 打单联动」面板会实时显示每首歌的贡献。</div>}
         </div>
       </div>
     </Modal>

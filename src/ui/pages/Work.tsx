@@ -18,7 +18,141 @@ import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radi
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks } from '../../game/projects';
+import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail } from '../../game/releases';
 import type { GameState, Release } from '../../game/types';
+
+const PROMO_ROLE_LABEL: Record<string, string> = { pre: '先行单曲', promo: '后续打单曲', single: '同企划单曲' };
+
+/* r60：专辑页「打单联动」面板——把先行曲蓄水、同企划单曲引流明细、后续打单回温与打单期新鲜度全部显性化 */
+function AlbumPromoLinkCard({ s, rel }: { s: GameState; rel: Release }) {
+  const { openModal, openWork } = useStore();
+  const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  if (!proj || proj.variant === 'live' || rel.editionType || rel.compilation || rel.category === 'dvd') return null;
+  const sum = albumPromoLinkSummary(s, rel);
+  const promoProj = albumPromoProject(s, rel);
+  const unsingled = rel.launched ? (promoProj ? unsingledTracks(s, promoProj) : []) : unsingledTracks(s, proj);
+  const fb = sum.funnel;
+  const lw = sum.lastWeek;
+  const useLast = rel.launched && !!lw && lw.detailAvailable;
+  const detailItems = useLast ? lw!.items : sum.live.items;
+  const detailTotal = useLast ? lw!.promoLiftPct : sum.live.totalPct;
+  const detailStream = useLast ? lw!.streamLiftPct : sum.live.streamPct;
+  const detailLabel = useLast ? `${lw!.year} 年第 ${lw!.week} 周结算` : '按本周榜单 / 热度 / 电台估算';
+  const hasFunnel = fb.funnel > 0 || fb.preHype > 0 || fb.preSingles.length > 0;
+  return (
+    <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid #b5442c' }}>
+      <div className="card-title">🎵 打单联动 · 单曲如何带动这张专辑 <span className="more">{rel.launched ? detailLabel : '专辑尚未正式发行 · 先行曲蓄水持续累积中'}</span></div>
+      <div className="grid g3" style={{ gap: 10, marginBottom: 10 }}>
+        <div className="kpi">
+          <div className="k">同企划单曲引流（销量 / 流媒体）</div>
+          <div className="v" style={{ fontSize: 24 }}>{rel.launched ? `+${detailTotal}% / +${detailStream}%` : '待发行'}</div>
+          <div className="s">{rel.launched ? (detailItems.length > 0 ? detailItems.map((it) => `《${it.title}》+${it.contributionPct}%`).join(' · ') : '本周无活跃的同企划单曲（未在榜且热度 / 电台不足）') : '上线后每周按同企划单曲名次 / 热度 / 电台结算（合计上限 +48%）'}</div>
+        </div>
+        <div className="kpi">
+          <div className="k">先行曲蓄水 → 首周销量</div>
+          <div className="v" style={{ fontSize: 24 }}>{hasFunnel ? `+${fb.firstWeekSalesBoostPct}%` : '—'}</div>
+          <div className="s">funnel {Math.round(fb.funnel * 100)}%（销量 / 流媒体 +{fb.funnelLiftPct}%，每周 ×0.95 衰减）· 预热 {Math.round(fb.preHype)}（首周额外 +{fb.preHypeLiftPct}%）· 先行曲 {fb.preSingles.length} 首</div>
+        </div>
+        <div className="kpi">
+          <div className="k">后续打单曲 / 打单期</div>
+          <div className="v" style={{ fontSize: 24 }}>{fb.followUps.length} 首</div>
+          <div className="s">{sum.salesBoost ? `${sum.salesBoost.label}：${sum.salesBoost.weeksLeft} 周内销量 ×${sum.salesBoost.mult}` : '上线当周：专辑热度 +6、3 周销量 ×1.12、funnel +3.5%'}{sum.cycle ? ` · 打单期新鲜度 ${Math.round(sum.cycle.freshness)}（已打 ${sum.cycle.singlesReleased} 首）` : rel.launched ? ' · 专辑打单期已结束' : ''}</div>
+        </div>
+      </div>
+      {rel.launched && detailItems.length > 0 && (
+        <div style={{ marginBottom: 8 }}>
+          <div className="tiny muted b" style={{ marginBottom: 4 }}>单曲引流贡献明细（{detailLabel}；流媒体按销量加成的一半计入）</div>
+          <div className="col" style={{ gap: 5 }}>
+            {detailItems.map((it) => (
+              <div key={it.releaseId} className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+                <span className="chip blue" style={{ fontSize: 10 }}>{PROMO_ROLE_LABEL[it.role] ?? '同企划单曲'}</span>
+                <span className="small link" onClick={() => openWork(it.releaseId)}>《{it.title}》</span>
+                <span className="tiny muted">本周 {it.pos != null ? `#${it.pos}` : '未上榜'} · 热度 {it.heat} · 发行 {it.ageWeeks} 周</span>
+                <span className="grow" />
+                <span className="mono small b">+{it.contributionPct}%</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {(fb.preSingles.length > 0 || fb.followUps.length > 0 || !rel.launched) && (
+        <div className="grid g2" style={{ gap: 10, marginBottom: 8 }}>
+          <div className="card flat" style={{ padding: '8px 10px' }}>
+            <div className="tiny muted b">先行曲蓄水（专辑上线前打单）</div>
+            {fb.preSingles.length === 0 ? <div className="tiny muted" style={{ marginTop: 3 }}>尚无先行曲：发行前从曲目里挑 1–3 首发先行曲，累积 funnel 与预热，首周销量和早期流媒体会更稳。</div> : fb.preSingles.map((p) => (
+              <div key={p.releaseId} className="tiny" style={{ marginTop: 4 }}>
+                <span className="link small" onClick={() => openWork(p.releaseId)}>《{p.title}》</span> <span className="muted">最高 {p.peak ? `#${p.peak}` : '—'} · 本周 {p.pos ? `#${p.pos}` : '未上榜'} · 热度 {p.heat}</span>
+              </div>
+            ))}
+          </div>
+          <div className="card flat" style={{ padding: '8px 10px' }}>
+            <div className="tiny muted b">后续打单曲（专辑上线后持续打单）</div>
+            {fb.followUps.length === 0 ? <div className="tiny muted" style={{ marginTop: 3 }}>{rel.launched ? '尚未打后续单曲：从曲目里挑一首发后续单曲，当周即可带动专辑回温。' : '专辑上线后可继续从曲目里挑歌发后续单曲，上线当周带动专辑回温。'}</div> : fb.followUps.map((p) => (
+              <div key={p.releaseId} className="tiny" style={{ marginTop: 4 }}>
+                <span className="link small" onClick={() => openWork(p.releaseId)}>《{p.title}》</span> <span className="muted">最高 {p.peak ? `#${p.peak}` : '—'} · 本周 {p.pos ? `#${p.pos}` : '未上榜'} · 热度 {p.heat}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+        {rel.launched && promoProj && (unsingled.length > 0
+          ? <button className="btn small primary" onClick={() => openModal({ type: 'releaseWizard', projectId: promoProj.id, kind: 'single', trackId: unsingled[0].id })}>🎵 接着打下一首（剩 {unsingled.length} 首）</button>
+          : <span className="chip">🎵 全部曲目已打单</span>)}
+        {!rel.launched && unsingled.length > 0 && (
+          <button className="btn small" onClick={() => openModal({ type: 'releaseWizard', projectId: proj.id, kind: 'single', trackId: unsingled[0].id })}>🎵 先打一首先行曲（剩 {unsingled.length} 首）</button>
+        )}
+        <span className="tiny muted">打单有上限与节奏：funnel 最高 100%、预热最高 32；每首歌只能打一次，后续单曲越强（名次高 / 热度高 / 电台强），给专辑的每周引流越大（合计上限 +48% 销量、+24% 流媒体）。</span>
+      </div>
+    </div>
+  );
+}
+
+/* r60：单曲页「这张单曲如何带动专辑」卡片——先行曲显示蓄水进度，已发行专辑显示本曲贡献 */
+function SingleAlbumLinkCard({ s, rel }: { s: GameState; rel: Release }) {
+  const { openWork } = useStore();
+  const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  if (!proj || proj.type === 'single' || proj.variant === 'live') return null;
+  const albumRaw = proj.releaseId ? s.releases.find((r) => r.id === proj.releaseId) : undefined;
+  const album = albumRaw && !albumRaw.editionType ? albumRaw : undefined;
+  const fb = albumFunnelBreakdown(s, proj);
+  const roleTxt = PROMO_ROLE_LABEL[rel.singleRole === 'pre' ? 'pre' : rel.singleRole === 'promo' ? 'promo' : 'single'];
+  const sum = album ? albumPromoLinkSummary(s, album) : null;
+  const lw = sum?.lastWeek;
+  const useLast = !!album && !!lw && lw.detailAvailable;
+  const items = useLast ? lw!.items : sum?.live.items ?? [];
+  const myDetail = items.find((it) => it.releaseId === rel.id);
+  const liveDetail = album && !useLast ? albumSinglePromoLiftDetail(s, album, s.date.absWeek) : null;
+  const myPct = myDetail?.contributionPct ?? liveDetail?.items.find((it) => it.releaseId === rel.id)?.contributionPct ?? 0;
+  const totalPct = useLast ? lw!.promoLiftPct : sum?.live.totalPct ?? 0;
+  const label = useLast ? `${lw!.year} 年第 ${lw!.week} 周结算` : album ? '按本周榜单 / 热度 / 电台估算' : '专辑尚未发行 · 先行曲蓄水阶段';
+  return (
+    <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid #b5442c' }}>
+      <div className="card-title">💿 这张单曲如何带动专辑 <span className="more">{album ? `《${album.title}》· ${label}` : label}</span></div>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+        <span className="chip blue">{roleTxt}</span>
+        {album && <button className="btn tiny" onClick={() => openWork(album.id)}>📂 打开专辑《{album.title}》→</button>}
+        {!album && rel.singleRole === 'pre' && <span className="chip gold">已为《{proj.title}》蓄水：funnel {Math.round(fb.funnel * 100)}% · 预热 {Math.round(fb.preHype)} → 预计首周销量 +{fb.firstWeekSalesBoostPct}%</span>}
+      </div>
+      <div className="small" style={{ lineHeight: 1.7, color: 'var(--ink-2)' }}>
+        {rel.singleRole === 'pre' ? (
+          <>先行单曲上线当周为企划 +6 预热、+6% 蓄水；之后每周按单曲销量 / 名次 / 热度 / 电台继续蓄水（单周最多 +7%，funnel 上限 100%）。专辑首周把 funnel 折算为销量 ×(1 + 0.5×funnel) 并叠加预热 ×(1 + min(25%, 预热×0.8%))；funnel 还会在之后每周按 0.95^周 持续为专辑销量与流媒体引流，专辑上线后本曲仍在榜期间继续计入「同企划单曲引流」。</>
+        ) : rel.singleRole === 'promo' ? (
+          <>后续打单曲上线当周：专辑热度 +6、未来 3 周销量 ×1.12、企划 funnel +3.5%（每周 ×0.95 衰减）；在榜与热度活跃期间按名次 / 热度 / 电台持续为专辑引流（同企划单曲合计最高 +48% 销量，流媒体按一半计入）。</>
+        ) : (
+          <>同企划单曲在榜与活跃期间会按名次 / 热度 / 电台持续为专辑引流（合计最高 +48% 销量，流媒体按一半计入）。</>
+        )}
+      </div>
+      {album && sum && (
+        <div className="grid g3" style={{ gap: 10, marginTop: 8 }}>
+          <div className="kpi"><div className="k">本曲为专辑引流</div><div className="v" style={{ fontSize: 22 }}>+{myPct}%</div><div className="s">销量加成 · 流媒体约 +{(myPct * 0.5).toFixed(1)}%</div></div>
+          <div className="kpi"><div className="k">专辑同企划单曲合计引流</div><div className="v" style={{ fontSize: 22 }}>+{totalPct}%</div><div className="s">funnel {Math.round(fb.funnel * 100)}% · 打单期{sum.cycle ? `新鲜度 ${Math.round(sum.cycle.freshness)}` : '已结束'}</div></div>
+          <div className="kpi"><div className="k">专辑本周名次</div><div className="v" style={{ fontSize: 22 }}>{album.lastAlbumPos ? `#${album.lastAlbumPos}` : '未上榜'}</div><div className="s">{fb.followUps.length} 首后续打单曲{album.salesBoost ? ` · ${album.salesBoost.label}剩 ${album.salesBoost.weeksLeft} 周` : ''}</div></div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.ReactNode; tone?: 'good' | 'bad' }) {
   return <div className="kpi"><div className="k">{k}</div><div className={`v ${tone ?? ''}`}>{v}</div>{s && <div className="s">{s}</div>}</div>;
@@ -220,6 +354,7 @@ export function WorkPage() {
           </div>
         </div>
       )}
+      {isSingle && <SingleAlbumLinkCard s={s} rel={rel} />}
       {albumCard && (
         <div className="card" style={{ marginBottom: 14, borderLeft: '4px solid #2f6f68' }}>
           <div className="card-title">🏅 专辑评价卡 <span className="more">质量 / 口碑 / 商业 / 时代影响 四维分开评，热单不等于好专辑</span></div>
@@ -236,6 +371,7 @@ export function WorkPage() {
           <div className="notice small">首周销量 = 热度/死忠/营销；总销量 = 首周 + 长尾（质量/口碑/深曲/流媒体磨榜）；媒体乐评与销量可背离。当前判定：{albumCard.legsText}；「好专辑」主要看艺术质量、口碑与时间检验，商业是另一种成功。</div>
         </div>
       )}
+      {!isSingle && !isEditionPage && <AlbumPromoLinkCard s={s} rel={rel} />}
       {(() => {
         const legacy: any[] = isSingle && (rel.mvList ?? []).length === 0 && rel.mvPlan?.officialReleased
           ? [{ id: 'legacy-mv', trackTitle: rel.title, style: rel.mvPlan.style ?? '—', tier: rel.mvPlan.officialTier ?? 2, quality: rel.mvPlan.officialQuality ?? 0, cost: 0, views: rel.mvPlan.views ?? 0, absWeek: rel.mvPlan.officialAbsWeek ?? rel.releaseAbsWeek, year: rel.releaseYear, week: 0, lead: true }]
@@ -634,12 +770,13 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
                 <th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">销量</th>
                 {hasClub && <th className="right">其中俱乐部</th>}
                 {isSingle && <><th className="right">流媒体</th><th className="right">电台(M)</th></>}
+                {!isSingle && <th className="right" title="来自先行曲蓄水 / 预热与同企划打单曲的销量加成（旧存档无记录显示 —）">打单联动</th>}
                 <th className="right">收入</th><th className="right">利润</th><th className="right">利润率</th>
               </tr>
             </thead>
             <tbody>
               {items.map((it, i) => it.kind === 'gap' ? (
-                <tr key={`gap-${i}`}><td colSpan={isSingle ? 9 : hasClub ? 8 : 7} className="center tiny muted">… 中间省略 {it.omitted} 周（专辑超过 100 周仅显示前 20 周与后 20 周）…</td></tr>
+                <tr key={`gap-${i}`}><td colSpan={isSingle ? 9 : hasClub ? 9 : 8} className="center tiny muted">… 中间省略 {it.omitted} 周（专辑超过 100 周仅显示前 20 周与后 20 周）…</td></tr>
               ) : (
                 <tr key={`${it.h.absWeek}-${i}`} className={((isSingle ? it.h.singlePos : it.h.albumPos) === 1) ? 'top1' : ''}>
                   <td>{it.h.year}·W{it.h.week}</td>
@@ -648,6 +785,11 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
                   <td className="right mono">{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtNum(it.h.clubUnits)}）</span> : null}</td>
                   {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtNum(it.h.clubUnits!) : '—'}</td>}
                   {isSingle && <><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{(it.h.airplay ?? 0).toFixed(1)}</td></>}
+                  {!isSingle && (() => {
+                    const p = it.h.promoLiftPct ?? 0, f = it.h.funnelLiftPct ?? 0, h = it.h.preHypeLiftPct ?? 0;
+                    const tot = p + f + h;
+                    return <td className="right mono small" title={`同企划单曲引流 +${p}% · 先行蓄水 +${f}% · 先行预热 +${h}%`}>{tot > 0.05 ? `+${tot.toFixed(1)}%` : '—'}</td>;
+                  })()}
                   <td className="right mono">{fmtMoney(it.h.revenue)}</td>
                   <td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td>
                   <td className="right mono small">{it.h.revenue > 0 ? `${((it.h.profit / it.h.revenue) * 100).toFixed(0)}%` : '—'}</td>
@@ -701,7 +843,7 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
                 <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
               </div>
               {promoEligible && !singled && (
-                <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id })}>🎵 以此曲打单</button>
+                <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id })}>🎵 以此曲打单</button>
               )}
               <span className="tiny muted mono">{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</span>
               <span className="tracklist-stars" title={`质量 ${t.quality} · 抓耳 ${t.hook}`}>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>

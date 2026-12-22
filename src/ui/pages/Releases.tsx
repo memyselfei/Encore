@@ -103,7 +103,15 @@ export function ReleasesPage() {
                     <td className="right mono small">{r.weeksOnChart || '—'}</td>
                     <td className="right mono">{fmtNum(shownUnits)}{r.editionType && <span className="tiny muted">（并入原版）</span>}</td>
                     <td className="right mono">{fmtMoney(r.totalRevenue)}</td>
-                    <td className="small">{r.soldCatalog ? <span className="chip dark">曲库已售</span> : r.editionType ? <span className="chip gold" title="豪华版 / 现场版 / 周年纪念版的销量、流媒体、榜单与认证已并入原版">并入原版</span> : r.recurrent ? <span className="chip">Recurrent</span> : !r.launched ? <span className="chip gold">已定档</span> : r.weeksAtNo1 > 0 ? <span className="chip gold">👑 冠军 ×{r.weeksAtNo1} 周</span> : r.onSale === false && isSingle ? <span className="chip">未在售</span> : <span className="chip green">在宣</span>}</td>
+                    <td className="small">{r.soldCatalog ? <span className="chip dark">曲库已售</span> : r.editionType ? <span className="chip gold" title="豪华版 / 现场版 / 周年纪念版的销量、流媒体、榜单与认证已并入原版">并入原版</span> : r.recurrent ? <span className="chip">Recurrent</span> : !r.launched ? <span className="chip gold">已定档</span> : r.weeksAtNo1 > 0 ? <span className="chip gold">👑 冠军 ×{r.weeksAtNo1} 周</span> : r.onSale === false && isSingle ? <span className="chip">未在售</span> : <span className="chip green">在宣</span>}
+                      {!isSingle && !r.editionType && !r.compilation && r.category !== 'dvd' && r.launched && (() => {
+                        const lh = r.history?.[r.history.length - 1];
+                        const p = lh?.promoLiftPct ?? 0, f = lh?.funnelLiftPct ?? 0, ph = lh?.preHypeLiftPct ?? 0;
+                        const tot = p + f + ph;
+                        if (tot <= 0.05) return null;
+                        return <div className="tiny muted" style={{ marginTop: 2 }} title={`同企划单曲引流 +${p}% · 先行蓄水 +${f}% · 先行预热 +${ph}%`}>🎵 打单联动 +{tot.toFixed(1)}%</div>;
+                      })()}
+                    </td>
                     <td><button className="btn tiny" onClick={(e) => { e.stopPropagation(); openModal({ type: 'releaseDetail', releaseId: r.id }); }}>📂 发行档案</button></td>
                   </tr>
                 );
@@ -138,7 +146,7 @@ export function ReleasesPage() {
                     <CoverArt cover={r.cover} title={r.title} artist={a?.name} size={42} />
                     <div style={{ minWidth: 0 }}>
                       <div className="pick-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
-                      <div className="tiny muted">{a?.name} · {pos ? `当前 #${pos}` : '未上榜'} · 热度 {Math.round(r.heat)} · 电台 {(r.radioMomentum * 100).toFixed(0)}%</div>
+                      <div className="tiny muted">{a?.name} · {pos ? `当前 #${pos}` : '未上榜'} · 热度 {Math.round(r.heat)} · 电台 {(r.radioMomentum * 100).toFixed(0)}%{r.kind === 'album' && (() => { const lh = r.history?.[r.history.length - 1]; const t = (lh?.promoLiftPct ?? 0) + (lh?.funnelLiftPct ?? 0) + (lh?.preHypeLiftPct ?? 0); return t > 0.05 ? ` · 打单联动 +${t.toFixed(1)}%` : ''; })()}</div>
                     </div>
                   </div>
                 </button>

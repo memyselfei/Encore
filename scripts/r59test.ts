@@ -97,7 +97,7 @@ function runCommunity(d: GameState, seed = 1) {
   const relAlbum = fakeRelease(w, strong.id, { id: 'rel_pred_album', kind: 'album', launched: false });
   const predA = predictedDebutFor(w, relAlbum, strong);
   check('专辑预测按 Billboard 200 口径（hi ≤ 200 且区间宽于单曲）', predA.hi <= 200 && predA.lo >= 1 && predA.hi - predA.lo >= predS.hi - predS.lo, { predA });
-  check('预测评级文案映射完整（神预测/接近/黑马/毒奶翻车/待开奖）', predictionGradeLabel('god').includes('神预测') && predictionGradeLabel('close').includes('接近') && predictionGradeLabel('dark').includes('黑马') && predictionGradeLabel('face').includes('毒奶') && predictionGradeLabel(undefined).includes('待开奖'));
+  check('预测评级文案映射完整（神预测/接近/黑马/毒奶翻车/待开奖）', predictionGradeLabel('god').includes('精准命中') && predictionGradeLabel('close').includes('接近') && predictionGradeLabel('dark').includes('黑马') && predictionGradeLabel('face').includes('预测失准') && predictionGradeLabel(undefined).includes('待揭晓'));
 }
 
 /* ============================== 2) 预测贴：开盘 / 不重复 / 开奖 ============================== */
@@ -112,8 +112,8 @@ function runCommunity(d: GameState, seed = 1) {
   const c = ensureCommunity(d);
   check('发行前自动开盘：只为本期上线作品建 1 条预测贴，不重复', c.predictions.length === 1 && c.predictions[0].releaseId === rel.id, c.predictions.map((p) => p.releaseId));
   check('未到排期的未来作品 / 特别版本不建预测贴', !c.predictions.some((p) => p.releaseId === future.id || p.releaseId === ed.id));
-  const pt = c.threads.find((t) => t.title.includes('首周预测贴') && t.releaseId === rel.id);
-  check('同时生成数据吧预测贴（含预测区间与看好度）', !!pt && pt.board === 'charts' && pt.title.includes('首周预测贴') && pt.title.includes(`#${c.predictions[0].predictedLo}–#${c.predictions[0].predictedHi}`), pt?.title);
+  const pt = c.threads.find((t) => t.title.includes('首周早期预测') && t.releaseId === rel.id);
+  check('同时生成数据吧预测贴（含预测区间与看好度）', !!pt && pt.board === 'charts' && pt.title.includes('首周早期预测') && pt.title.includes(`#${c.predictions[0].predictedLo}–#${c.predictions[0].predictedHi}`), pt?.title);
 
   // 5 种开奖结果一次性验证
   const d2 = baseWorld(5903);
@@ -139,7 +139,7 @@ function runCommunity(d: GameState, seed = 1) {
   check('开奖：远差于预测上界 → 毒奶翻车（face）', byId('face').grade === 'face' && byId('face').actualPeak === 80, byId('face').grade);
   check('开奖：未上榜 → 毒奶翻车（face）且 actualPeak = null', byId('none').grade === 'face' && byId('none').actualPeak == null, byId('none'));
   const resultThreads = d2.community!.threads.filter((t) => t.title.includes('首周预测开奖'));
-  check('5 条预测全部生成开奖帖（含实际名次与评级）', resultThreads.length === 5 && resultThreads.some((t) => t.title.includes('神预测')) && resultThreads.some((t) => t.title.includes('毒奶翻车')) && d2.community!.threads.length >= before + 5, { resultThreads: resultThreads.length, total: d2.community!.threads.length });
+  check('5 条预测全部生成开奖帖（含实际名次与评级）', resultThreads.length === 5 && resultThreads.some((t) => t.title.includes('精准命中')) && resultThreads.some((t) => t.title.includes('预测失准')) && d2.community!.threads.length >= before + 5, { resultThreads: resultThreads.length, total: d2.community!.threads.length });
   const threadCount = d2.community!.threads.length;
   processCommunityWeek(d2, makeRng(8));
   check('同一周再次同步不会重复发帖（lastWeekSync 幂等）', d2.community!.threads.length === threadCount, { before: threadCount, after: d2.community!.threads.length });
@@ -163,7 +163,7 @@ function runCommunity(d: GameState, seed = 1) {
   const c = ensureCommunity(d);
   const titles = c.threads.map((t) => t.title);
   check('首次夺冠 → 数据吧「登顶 Hot 100」爆帖', titles.some((t) => t.includes('《冠军单曲》登顶 Hot 100')), titles.slice(0, 4));
-  check('首周空降 Top 10 → 「空降兵报道」帖', titles.some((t) => t.includes('空降 #1') && t.includes('空降兵')), titles.slice(0, 5));
+  check('首周空降 Top 10 → 「空降兵报道」帖', titles.some((t) => t.includes('首周空降 #1') && t.includes('空降 Top 10')), titles.slice(0, 5));
   check('认证升级 → 「获得金唱片认证」追踪贴', titles.some((t) => t.includes('获得「金唱片」认证')) && c.threads.some((t) => t.title.includes('获得「金唱片」认证') && t.releaseId === rel.id), titles.slice(0, 6));
   const n1 = c.threads.length;
   c.lastWeekSync = -1; d.charts.lastWeekAbs = d.date.absWeek; processCommunityWeek(d, makeRng(12));
@@ -178,7 +178,7 @@ function runCommunity(d: GameState, seed = 1) {
   d2.charts.lastAlbums = [];
   ensureCommunity(d2).threads = []; ensureCommunity(d2).seenKeys = [];
   processCommunityWeek(d2, makeRng(13));
-  check('连续在 #2 且最高 #2 → 数据吧「又卡二了」帖', ensureCommunity(d2).threads.some((t) => t.title.includes('又卡二了') && t.releaseId === rel2.id), ensureCommunity(d2).threads.map((t) => t.title));
+  check('连续在 #2 且最高 #2 → 数据吧「又卡二了」帖', ensureCommunity(d2).threads.some((t) => t.title.includes('再度卡二') && t.releaseId === rel2.id), ensureCommunity(d2).threads.map((t) => t.title));
   const n2 = ensureCommunity(d2).threads.length;
   ensureCommunity(d2).lastWeekSync = -1; processCommunityWeek(d2, makeRng(14));
   check('卡二帖同样只发一次', ensureCommunity(d2).threads.length === n2);
@@ -188,9 +188,9 @@ function runCommunity(d: GameState, seed = 1) {
   rr.weeksAtNo1 = 1;
   d2.charts.lastSingles = [chartRow(d2, 1, { id: rr.id, rivalId: rr.id, title: rr.title, artist: '对手歌手' })];
   ensureCommunity(d2).lastWeekSync = -1; d2.charts.lastWeekAbs = d2.date.absWeek; processCommunityWeek(d2, makeRng(15));
-  const rivalPosts1 = ensureCommunity(d2).threads.filter((t) => t.title.includes('对手来势汹汹')).length;
+  const rivalPosts1 = ensureCommunity(d2).threads.filter((t) => t.title.includes('本周冠军易主')).length;
   d2.date.absWeek += 1; d2.date.week += 1; rr.weeksAtNo1 = 2; ensureCommunity(d2).lastWeekSync = -1; d2.charts.lastWeekAbs = d2.date.absWeek; processCommunityWeek(d2, makeRng(16));
-  const rivalPosts2 = ensureCommunity(d2).threads.filter((t) => t.title.includes('对手来势汹汹')).length;
+  const rivalPosts2 = ensureCommunity(d2).threads.filter((t) => t.title.includes('本周冠军易主')).length;
   check('对手 #1 帖降频：新登顶发 1 条，次周连冠不再刷屏', rivalPosts1 === 1 && rivalPosts2 === 1, { rivalPosts1, rivalPosts2 });
 }
 
@@ -201,7 +201,7 @@ function runCommunity(d: GameState, seed = 1) {
   fakeRelease(d, a.id, { id: 'n_s1', title: '卡二1', peakSingle: 2, weeksOnChart: 31, chartRun: [{ absWeek: 1, pos: 3 }], totalStreams: 60_000_000, isHoliday: false, releaseAbsWeek: d.date.absWeek - 10 });
   fakeRelease(d, a.id, { id: 'n_s2', title: '卡二2', peakSingle: 2, weeksOnChart: 5, chartRun: [{ absWeek: 1, pos: 8 }], isHoliday: false, releaseAbsWeek: d.date.absWeek - 5 });
   const labelsA = computeArtistNicknames(d, a);
-  check('称号：卡二专业户 / 空降兵 / 磨榜大师 / 流媒大户 / 实销大户', ['卡二专业户', '空降兵', '磨榜大师', '流媒大户', '实销大户'].every((x) => labelsA.includes(x)), labelsA);
+  check('称号：卡二专业户 / 空降兵 / 磨榜大师 / 流媒大户 / 实销大户', ['亚军常客', '空降 Top 10', '长线磨榜', '流媒大户', '实销大户'].every((x) => labelsA.includes(x)), labelsA);
 
   const b = addArtist(d, { id: 'a_nick2', history: { weeks: 100, singlesReleased: 2, albumsReleased: 1, no1Singles: 0, top10Singles: 0, bestSinglePeak: 50, bestAlbumPeak: 1, awards: 0, totalRevenue: 0, totalUnits: 500_000 } });
   fakeRelease(d, b.id, { id: 'n_a1', title: '冠专', kind: 'album', peakAlbum: 1, weeksOnChart: 8, chartRun: [{ absWeek: 1, pos: 2 }], history: [{ units: 150000 }, { units: 30000 }, { units: 20000 }] as any, releaseAbsWeek: d.date.absWeek - 20 });
@@ -209,7 +209,7 @@ function runCommunity(d: GameState, seed = 1) {
   fakeRelease(d, b.id, { id: 'n_s4', title: '普通单2', kind: 'single', peakSingle: 60, weeksOnChart: 2, releaseAbsWeek: d.date.absWeek - 3 });
   ensureCommunity(d).boomerangs.push({ id: 'bm_nick', createdAtAbsWeek: 1, expiresAbsWeek: 27, artistId: b.id, sourceReleaseId: 'n_s3', sourceTitle: '普通单1', kind: 'single', targetTitle: '对家', targetArtist: '对家歌手', targetPeak: 5, targetPos: 5, status: 'hit' });
   const labelsB = computeArtistNicknames(d, b);
-  check('称号：冠专无冠单 / 首周战神 / 空降兵 / 劳模 / 回旋镖受害者', ['冠专无冠单', '首周战神', '空降兵', '劳模', '回旋镖受害者'].every((x) => labelsB.includes(x)), labelsB);
+  check('称号：冠专无冠单 / 首周战神 / 空降兵 / 劳模 / 回旋镖受害者', ['冠专未冠单', '首周爆发', '空降 Top 10', '劳模', '舆论反噬'].every((x) => labelsB.includes(x)), labelsB);
   const clean = addArtist(d, { id: 'a_clean' });
   check('无数据艺人暂无称号；每个称号都有图鉴说明', computeArtistNicknames(d, clean).length === 0 && [...labelsA, ...labelsB].every((l) => NICKNAME_DEFS.some((x) => x.label === l)), { clean: computeArtistNicknames(d, clean) });
   check('称号数量上限 5 个（避免刷屏）', labelsA.length <= 5 && labelsB.length <= 5, { a: labelsA.length, b: labelsB.length });
@@ -222,7 +222,7 @@ function runCommunity(d: GameState, seed = 1) {
   fakeRelease(d2, x.id, { peakSingle: 2, weeksOnChart: 30, chartRun: [{ absWeek: 1, pos: 4 }], totalStreams: 55_000_000, releaseAbsWeek: d2.date.absWeek - 2 });
   fakeRelease(d2, x.id, { peakSingle: 2, weeksOnChart: 3, releaseAbsWeek: d2.date.absWeek - 1 });
   runCommunity(d2, 21);
-  const newThread = ensureCommunity(d2).threads.find((t) => t.board === 'arena' && t.title.includes('起了新外号'));
+  const newThread = ensureCommunity(d2).threads.find((t) => t.board === 'arena' && t.title.includes('Receipts 数据标签更新'));
   check('新称号出现时乱斗吧自动开帖，且记录到社区称号表', !!newThread && newThread.title.includes(x.name) && (ensureCommunity(d2).nicknames[x.id]?.labels?.length ?? 0) >= 2, newThread?.title);
   const count2 = ensureCommunity(d2).threads.length;
   d2.date.absWeek += 1; d2.date.week += 1; ensureCommunity(d2).lastWeekSync = -1; processCommunityWeek(d2, makeRng(22));
@@ -246,9 +246,9 @@ function runCommunity(d: GameState, seed = 1) {
   const c = ensureCommunity(d);
   check('粉丝出征生效：热度 +10、本周销量 ×1.08、话题 +12、公众口碑 -1.2、扣费', war.ok && Math.abs(rel.heat - (heat0 + 10)) < 0.01 && rel.salesBoost?.mult === 1.08 && rel.salesBoost?.weeksLeft === 1 && Math.abs(a.buzz - (buzz0 + 12)) < 0.01 && Math.abs(a.publicRep - (pub0 - 1.2)) < 0.01 && d.label.cash < cash0 - 100, { ok: war.ok, heat: rel.heat, boost: rel.salesBoost, buzz: a.buzz, pub: a.publicRep });
   check('埋下回旋镖：观察中、目标 #5、26 周后过期', c.boomerangs.length === 1 && c.boomerangs[0].status === 'watching' && c.boomerangs[0].targetPeak === 5 && c.boomerangs[0].expiresAbsWeek === d.date.absWeek + 26, c.boomerangs[0]);
-  check('乱斗吧生成出征帖（含“回旋镖”提醒）', c.threads.some((t) => t.board === 'arena' && t.title.includes('粉丝出征') && t.replyPreview.some((r) => r.includes('回旋镖'))), c.threads[0]?.title);
+  check('乱斗吧生成出征帖（含“回旋镖”提醒）', c.threads.some((t) => t.board === 'arena' && t.title.includes('开帖对线') && t.replyPreview.some((r) => r.includes('回旋镖'))), c.threads[0]?.title);
   const again = fanWarAction(d, a.id, rel.id);
-  check('同一张作品不能重复出征（失败并提示反噬）', !again.ok && (again.error ?? '').includes('出征过'), again.error);
+  check('同一张作品不能重复出征（失败并提示反噬）', !again.ok && (again.error ?? '').includes('发起过一次 Base 论战'), again.error);
   check('已出征作品从候选列表移除', !fanWarCandidates(d).some((x) => x.release.id === rel.id));
 
   // 回旋镖命中：下一张同类型新作最高 #12，不如对家 #5
@@ -258,7 +258,7 @@ function runCommunity(d: GameState, seed = 1) {
   const pub1 = a.publicRep; const buzz1 = a.buzz;
   runCommunity(d, 31);
   const bm = ensureCommunity(d).boomerangs[0];
-  check('回旋镖命中：新作最高 #12 不如对家 #5 → 状态 hit、计数 +1、生成“好美的回旋镖”爆帖', bm.status === 'hit' && bm.nextReleaseId === nxt.id && ensureCommunity(d).boomerangHits === 1 && ensureCommunity(d).threads.some((t) => t.board === 'arena' && t.title.includes('好美的回旋镖')), { status: bm.status, hits: ensureCommunity(d).boomerangHits, title: ensureCommunity(d).threads[0]?.title });
+  check('回旋镖命中：新作最高 #12 不如对家 #5 → 状态 hit、计数 +1、生成“好美的回旋镖”爆帖', bm.status === 'hit' && bm.nextReleaseId === nxt.id && ensureCommunity(d).boomerangHits === 1 && ensureCommunity(d).threads.some((t) => t.board === 'arena' && t.title.includes('回旋镖命中')), { status: bm.status, hits: ensureCommunity(d).boomerangHits, title: ensureCommunity(d).threads[0]?.title });
   check('回旋镖惩罚：公众口碑 -2、粉圈口碑 -1.2、话题 +16，并发布新闻', Math.abs(a.publicRep - (pub1 - 2)) < 0.01 && Math.abs(a.fandomRep - (60 - 0.3 - 1.2)) < 0.01 && Math.abs(a.buzz - (buzz1 + 16)) < 0.01 && d.news.some((n) => n.title.includes('回旋镖来了') && n.title.includes('回旋镖新单')), { pub: a.publicRep, fan: a.fandomRep, buzz: a.buzz, pub1, buzz1 });
 
   // 回旋镖躲过：对家 #10，新作 #3
@@ -275,7 +275,7 @@ function runCommunity(d: GameState, seed = 1) {
   const pubD = a2.publicRep;
   runCommunity(d2, 41);
   const bm2 = ensureCommunity(d2).boomerangs[0];
-  check('回旋镖躲过：对家 #10、新作 #3 → 状态 dodged、计数 +1、不再扣口碑', war2.ok && bm2.status === 'dodged' && ensureCommunity(d2).boomerangDodges === 1 && Math.abs(a2.publicRep - pubD) < 0.01 && ensureCommunity(d2).threads.some((t) => t.title.includes('回旋镖没打回来')), { status: bm2.status, pub: a2.publicRep, before: pubD });
+  check('回旋镖躲过：对家 #10、新作 #3 → 状态 dodged、计数 +1、不再扣口碑', war2.ok && bm2.status === 'dodged' && ensureCommunity(d2).boomerangDodges === 1 && Math.abs(a2.publicRep - pubD) < 0.01 && ensureCommunity(d2).threads.some((t) => t.title.includes('反噬解除')), { status: bm2.status, pub: a2.publicRep, before: pubD });
   check('躲过回旋镖：话题 +6、粉圈口碑 +0.3', Math.abs(a2.buzz - (20 + 12 + 6)) < 0.01, { buzz: a2.buzz });
 
   // 过期
@@ -307,8 +307,8 @@ function runCommunity(d: GameState, seed = 1) {
   const r = antiBlackAction(d, a.id);
   const c = ensureCommunity(d);
   check('反黑控评上线：扣费、保护 6 周、冷却 4 周、粉圈口碑 +1.2、话题 +5', r.ok && st0.ok && d.label.cash === cash0 - st0.cost && c.antiBlackUntil[a.id] === d.date.absWeek + 6 && a.cooldowns['antiBlack'] === d.date.absWeek && Math.abs(a.fandomRep - 61.2) < 0.01 && Math.abs(a.buzz - 30) < 0.01, { cost: st0.cost, delta: cash0 - d.label.cash });
-  check('保护期内不能重复组织（提示控评组还在加班）', !antiBlackAction(d, a.id).ok && isAntiBlackActive(d, a.id) && (antiBlackStatus(d, a.id).error ?? '').includes('加班'));
-  check('乱斗吧生成「反黑站连夜成立」帖', c.threads.some((t) => t.board === 'arena' && t.title.includes('反黑站连夜成立')));
+  check('保护期内不能重复组织（提示控评组还在加班）', !antiBlackAction(d, a.id).ok && isAntiBlackActive(d, a.id) && (antiBlackStatus(d, a.id).error ?? '').includes('仍在进行'));
+  check('乱斗吧生成「反黑站连夜成立」帖', c.threads.some((t) => t.board === 'arena' && t.title.includes('启动公关维护')));
 
   // 丑闻负面口碑 -35%
   const dNo = clone(baseWorld(5913)); const aNo = addArtist(dNo, { id: 'a_ab2', publicRep: 60, fandomRep: 60 });
@@ -358,7 +358,7 @@ function runCommunity(d: GameState, seed = 1) {
   if (okState && okRes) {
     const r2 = okState.releases.find((r) => r.id === rel.id)!; const a2 = okState.artists[0]; const c2 = ensureCommunity(okState);
     check('打投成功：未来 2 周销量 ×1.16、流媒体 ×1.10、热度 +8、粉圈口碑 +0.6、话题 +4', Math.abs((r2.salesBoost?.mult ?? 0) - 1.16) < 0.001 && r2.salesBoost?.weeksLeft === 2 && Math.abs((r2.viralBoost?.streamMult ?? 0) - 1.10) < 0.001 && r2.viralBoost?.weeksLeft === 2 && Math.abs(r2.heat - 58) < 0.01 && Math.abs(a2.fandomRep - 60.6) < 0.01 && Math.abs(a2.buzz - 24) < 0.01, { sales: r2.salesBoost, viral: r2.viralBoost, heat: r2.heat, fandomRep: a2.fandomRep, buzz: a2.buzz });
-    check('打投成功扣费、记录 1 轮、生成乱斗吧帖', okState.label.cash === 20_000_000 - st.cost && c2.fanPushUses[rel.id] === 1 && c2.threads.some((t) => t.board === 'arena' && t.title.includes('粉丝又开始打投')), { uses: c2.fanPushUses[rel.id], cashDelta: 20_000_000 - okState.label.cash });
+    check('打投成功扣费、记录 1 轮、生成乱斗吧帖', okState.label.cash === 20_000_000 - st.cost && c2.fanPushUses[rel.id] === 1 && c2.threads.some((t) => t.board === 'arena' && t.title.includes('粉丝应援会发起冲榜')), { uses: c2.fanPushUses[rel.id], cashDelta: 20_000_000 - okState.label.cash });
   } else {
     check('打投成功：未来 2 周销量 ×1.16、流媒体 ×1.10、热度 +8、粉圈口碑 +0.6、话题 +4', false, '未在 400 个种子内找到成功分支');
     check('打投成功扣费、记录 1 轮、生成乱斗吧帖', false);
@@ -366,7 +366,7 @@ function runCommunity(d: GameState, seed = 1) {
   if (exState && exRes) {
     const r2 = exState.releases.find((r) => r.id === rel.id)!; const a2 = exState.artists[0]; const c2 = ensureCommunity(exState);
     check('打投被扒：公众口碑 -2.5、粉圈口碑 -1.2、话题 +14、热度 +4（黑红），无销量/流媒加成', Math.abs(a2.publicRep - 57.5) < 0.01 && Math.abs(a2.fandomRep - 58.8) < 0.01 && Math.abs(a2.buzz - 34) < 0.01 && Math.abs(r2.heat - 54) < 0.01 && !r2.salesBoost && !r2.viralBoost, { pub: a2.publicRep, fan: a2.fandomRep, buzz: a2.buzz, heat: r2.heat, sales: r2.salesBoost });
-    check('打投被扒仍扣费、记录 1 轮、生成“账目被扒”爆帖与新闻', exState.label.cash === 20_000_000 - st.cost && c2.fanPushUses[rel.id] === 1 && c2.threads.some((t) => t.board === 'arena' && t.title.includes('账目被扒')) && exState.news.some((n) => n.title.includes('集资打投被扒')), { uses: c2.fanPushUses[rel.id], cashDelta: 20_000_000 - exState.label.cash });
+    check('打投被扒仍扣费、记录 1 轮、生成“账目被扒”爆帖与新闻', exState.label.cash === 20_000_000 - st.cost && c2.fanPushUses[rel.id] === 1 && c2.threads.some((t) => t.board === 'arena' && t.title.includes('账目被扒')) && exState.news.some((n) => n.title.includes('应援集资被扒')), { uses: c2.fanPushUses[rel.id], cashDelta: 20_000_000 - exState.label.cash });
   } else {
     check('打投被扒：公众口碑 -2.5、粉圈口碑 -1.2、话题 +14、热度 +4（黑红），无销量/流媒加成', false, '未在 400 个种子内找到被扒分支');
     check('打投被扒仍扣费、记录 1 轮、生成“账目被扒”爆帖与新闻', false);

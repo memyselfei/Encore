@@ -10,6 +10,7 @@ import {
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
   suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
+  albumFunnelBreakdown,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
 import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, STUNT_GOAL_LABEL, stuntStatus, stuntSupportsGoal, type StuntGoal } from '../game/stunts';
@@ -241,9 +242,25 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
           </div>
           {isFollowUp && (
             <div className="notice small" style={{ marginBottom: 10 }}>
-              🎵 <b>后续打单曲：</b>从已发行的《{project.title}》里选一首尚未打单的曲目发单曲。正式上线当周：专辑热度 +6、销量加成 3 周 +12%；单曲活跃期还会按榜单名次、热度与电台持续为专辑引流（海外按当地发行与曲风口味单独计算）。每首歌只能打单一次；上线前可在「已定档待上线企划」里取消方案。
+              🎵 <b>后续打单曲：</b>从已发行的《{project.title}》里选一首尚未打单的曲目发单曲。正式上线当周：专辑热度 +6、销量加成 3 周 +12%、企划蓄水 funnel +3.5%（之后每周 ×0.95 衰减，持续为专辑销量与流媒体引流）；单曲活跃期还会按榜单名次、热度与电台持续为专辑引流（海外按当地发行与曲风口味单独计算）。每首歌只能打单一次；上线前可在「已定档待上线企划」里取消方案。
             </div>
           )}
+          {mode === 'single' && project.type !== 'single' && !albumReleased && !isLiveAlbum && (() => {
+            const fb = albumFunnelBreakdown(s, project);
+            return (
+              <div className="notice small" style={{ marginBottom: 10 }}>
+                🎵 <b>先行单曲：</b>上线当周为企划 +6 先行预热、+6% 蓄水；之后每周按单曲销量 / 名次 / 热度 / 电台继续蓄水（单周最多 +7%，funnel 上限 100%、预热上限 32）。当前《{project.title}》已蓄水 funnel <b>{Math.round(fb.funnel * 100)}%</b>、预热 <b>{Math.round(fb.preHype)}</b> → 专辑首周销量加成约 <b>+{fb.firstWeekSalesBoostPct}%</b>（funnel 同时作用于早期销量与流媒体）。
+              </div>
+            );
+          })()}
+          {mode === 'album' && project.type !== 'single' && !isLiveAlbum && (() => {
+            const fb = albumFunnelBreakdown(s, project);
+            return (
+              <div className="notice small" style={{ marginBottom: 10 }}>
+                💿 <b>打单与专辑联动：</b>当前先行曲蓄水 funnel <b>{Math.round(fb.funnel * 100)}%</b>、先行预热 <b>{Math.round(fb.preHype)}</b> → 首周销量预计额外 <b>+{fb.firstWeekSalesBoostPct}%</b>（funnel 销量 / 流媒体 +{fb.funnelLiftPct}%，之后每周 ×0.95 衰减；预热首周额外 +{fb.preHypeLiftPct}%）；已打先行曲 {fb.preSingles.length} 首{fb.preSingles.length ? `（${fb.preSingles.map((p) => `《${p.title}》`).join('、')}）` : ''}。专辑上线后还可从曲目里打后续单曲：上线当周热度 +6、3 周销量 ×1.12、funnel +3.5%，在榜期间按名次 / 热度 / 电台持续为专辑引流（合计上限 +48% 销量 / +24% 流媒体）。
+              </div>
+            );
+          })()}
 
           {mode === 'single' && (
             <div className="card flat" style={{ padding: 12 }}>
@@ -643,14 +660,14 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                     const statusTxt = t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
                     return (
                       <button key={t.id} className={`btn tiny ${singled ? 'ghost' : 'primary'}`} disabled={singled}
-                        title={singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%`}
+                        title={singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
                         onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id })}>
                         {t.trackNo}. {t.title}{singled ? ` · ${statusTxt}` : ' · 🎵 发后续单曲'}
                       </button>
                     );
                   })}
                 </div>
-                <div className="tiny muted" style={{ marginTop: 6 }}>每首歌只能打单一次（已作为先行曲发过的曲目也不能重复打）。后续单曲正式上线当周：专辑热度 +6、销量加成 3 周 +12%，并在单曲活跃期按在榜名次、热度与电台持续为专辑引流。定档后上线前可在「已定档待上线企划」里取消方案。</div>
+                <div className="tiny muted" style={{ marginTop: 6 }}>每首歌只能打单一次（已作为先行曲发过的曲目也不能重复打）。后续单曲正式上线当周：专辑热度 +6、销量加成 3 周 +12%、企划蓄水 funnel +3.5%，并在单曲活跃期按在榜名次、热度与电台持续为专辑引流（同企划单曲合计上限 +48% 销量 / +24% 流媒体）。定档后上线前可在「已定档待上线企划」里取消方案。</div>
               </>
             )}
           </div>

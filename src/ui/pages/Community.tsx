@@ -1,14 +1,17 @@
-/* r59 乐迷社区：公告牌数据吧（追踪贴/预测贴/数据科普/认证纪录）+ 乱斗吃瓜吧（吧友称号/回旋镖/吃瓜）+ 粉圈运营（反黑控评/粉丝打投/粉丝出征）
- * 灵感来自国内欧美乐迷贴吧生态，全部社区、帖子、吧友与称号均为游戏内虚构内容。 */
+/* r60 乐迷论坛：ATRL 风格（Charts & Sales × Base）
+ * Charts & Sales：Receipts 追踪贴、首周早期/最终预测与揭晓、Your Top Ten 会员榜、常识速查、夺冠/卡二/认证/对手追踪帖
+ * Base：Rate 评分企划、数据标签（Receipts 标签）、反噬观察（回旋镖）与讨论热帖
+ * 粉丝运营：公关维护（反黑控评）、粉丝应援冲榜、Base 论战（粉丝对线，高风险）。
+ * 全部论坛、帖子、会员 ID、标签与事件均为游戏内虚构内容。 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
 import { Avatar, Tabs, StatusBadge, fmtMoney, fmtNum, fmtFans, fmtStreams } from '../components';
 import {
   CHART_GLOSSARY, NICKNAME_DEFS, activeTrackerReleases, antiBlackStatus, computeArtistNicknames, ensureCommunity,
-  fanPushStatus, fanWarCandidates, predictionGradeLabel,
+  fanPushStatus, fanWarCandidates, predictionGradeLabel, weeklyYTT,
 } from '../../game/community';
 import { antiBlackAction, fanPushAction, fanWarAction } from '../../game/actions';
-import type { CommunityThread, GameState, Release } from '../../game/types';
+import type { CommunityThread, Release } from '../../game/types';
 
 function badgeText(b?: CommunityThread['badge']): string {
   if (b === 'boom') return '🔥 爆';
@@ -43,6 +46,7 @@ export function CommunityPage() {
   const c = ensureCommunity(s);
   const abs = s.date.absWeek;
   const trackers = useMemo(() => activeTrackerReleases(s), [s]);
+  const ytt = useMemo(() => weeklyYTT(s), [s]);
   const chartThreads = c.threads.filter((t) => t.board === 'charts');
   const arenaThreads = c.threads.filter((t) => t.board === 'arena');
   const predictions = c.predictions.slice(0, 10);
@@ -67,22 +71,22 @@ export function CommunityPage() {
     <div>
       <div className="page-head">
         <div>
-          <h2>📣 乐迷社区</h2>
-          <div className="sub">公告牌数据吧 × 乱斗吃瓜吧：追踪贴、首周预测开奖、吧友称号、回旋镖与粉圈运营——灵感来自国内欧美乐迷贴吧生态（社区、帖子、吧友与称号均为游戏内虚构）</div>
+          <h2>📣 乐迷论坛</h2>
+          <div className="sub">Charts &amp; Sales × Base（ATRL 风格）：榜单追踪与首周预测、Receipts 实绩档案、Rate 评分企划、Your Top Ten 会员榜与粉丝应援——论坛、帖子、会员与标签均为游戏内虚构</div>
         </div>
         <div className="grow" />
         <div className="row wrap" style={{ gap: 6 }}>
-          <span className="chip">🪃 回旋镖命中 {c.boomerangHits ?? 0}</span>
-          <span className="chip green">🛡️ 躲过回旋镖 {c.boomerangDodges ?? 0}</span>
+          <span className="chip">🪃 反噬命中 {c.boomerangHits ?? 0}</span>
+          <span className="chip green">🛡️ 躲过反噬 {c.boomerangDodges ?? 0}</span>
           <span className="chip">📮 帖子 {c.threads.length}</span>
         </div>
       </div>
       <Tabs
         tabs={[
-          { id: 'charts', label: `📊 公告牌数据吧 (${chartThreads.length})` },
-          { id: 'arena', label: `🎭 乱斗吃瓜吧 (${arenaThreads.length})` },
-          { id: 'names', label: '🏷️ 吧友称号' },
-          { id: 'ops', label: '🎛️ 粉圈运营' },
+          { id: 'charts', label: `📊 Charts & Sales (${chartThreads.length})` },
+          { id: 'arena', label: `💬 Base (${arenaThreads.length})` },
+          { id: 'names', label: '🏷️ Receipts 档案' },
+          { id: 'ops', label: '🎛️ 粉丝运营' },
         ]}
         value={tab}
         onChange={(v) => setTab(v as any)}
@@ -91,8 +95,8 @@ export function CommunityPage() {
       {tab === 'charts' && (
         <div className="col" style={{ gap: 12 }}>
           <div className="card">
-            <div className="card-title">📈 综合追踪贴 <span className="more">最近活跃作品：名次 / 最高 / 销量 / 流媒 / 首周预测</span></div>
-            {trackers.length === 0 ? <div className="empty">还没有上线的作品。发行首周后，数据吧会自动为你的作品开综合追踪贴与首周预测开奖。</div> : (
+            <div className="card-title">📈 Receipts 追踪贴 <span className="more">最近活跃作品：名次 / 最高 / 销量 / 流媒 / Rate 均分 / 首周预测</span></div>
+            {trackers.length === 0 ? <div className="empty">还没有上线的作品。发行首周后，Charts &amp; Sales 会自动为你的作品开 Receipts 追踪贴与首周预测楼。</div> : (
               <div className="grid g2" style={{ gap: 10 }}>
                 {trackers.map((r) => {
                   const artist = s.artists.find((a) => a.id === r.artistId) ?? s.alumni.find((a) => a.id === r.artistId);
@@ -114,10 +118,11 @@ export function CommunityPage() {
                         <span className="chip">在榜 {r.weeksOnChart} 周{r.weeksAtNo1 > 0 ? ` · 冠军 ×${r.weeksAtNo1}` : ''}</span>
                         <span className="chip">累计销量 {fmtNum(r.totalUnits ?? 0)}</span>
                         <span className="chip">播放 {fmtStreams(r.totalStreams ?? 0)}</span>
+                        {c.rates?.[r.id] && <span className="chip gold">Rate 均分 {c.rates[r.id].score.toFixed(1)}/10</span>}
                       </div>
                       {pred && (
                         <div className="tiny" style={{ marginTop: 7 }}>
-                          🔮 吧友预测 <b className="mono">#{pred.predictedLo}–#{pred.predictedHi}</b>（看好度 {pred.hype}%） · {pred.grade ? <b>{predictionGradeLabel(pred.grade)}</b> : <span className="muted">等待首周开奖</span>}
+                          🔮 会员预测 <b className="mono">#{pred.predictedLo}–#{pred.predictedHi}</b>（看好度 {pred.hype}%） · {pred.grade ? <b>{predictionGradeLabel(pred.grade)}</b> : <span className="muted">等待首周揭晓</span>}
                         </div>
                       )}
                     </div>
@@ -128,27 +133,46 @@ export function CommunityPage() {
           </div>
 
           <div className="grid g2" style={{ gap: 12, alignItems: 'start' }}>
-            <div className="card">
-              <div className="card-title">🔮 首周预测贴与开奖 <span className="more">发行前自动开盘，首周榜单结算后开奖</span></div>
-              {predictions.length === 0 ? <div className="empty">还没有预测贴。下一张作品定档上线时，吧友会先发预测贴。</div> : (
-                <div className="col" style={{ gap: 7 }}>
-                  {predictions.map((p) => (
-                    <div key={p.id} className="list-row" style={{ padding: '7px 0', alignItems: 'flex-start' }}>
-                      <div className="grow" style={{ minWidth: 0 }}>
-                        <div className="small"><b>《{p.title}》</b> <span className="chip" style={{ fontSize: 10 }}>{p.kind === 'single' ? '单曲' : '专辑'}</span> <span className="tiny muted">{p.artistName}</span></div>
-                        <div className="tiny muted" style={{ marginTop: 2 }}>
-                          预测 <b className="mono">#{p.predictedLo}–#{p.predictedHi}</b> · 看好度 {p.hype}% · 开贴 {p.createdYear} W{p.createdWeek}
-                          {p.grade && <> · 实际 {p.actualPeak != null ? <b className="mono">#{p.actualPeak}</b> : <b>未上榜</b>}{p.actualUnits != null ? ` · 首周约 ${fmtNum(p.actualUnits)}` : ''}</>}
+            <div className="col" style={{ gap: 12 }}>
+              <div className="card">
+                <div className="card-title">🔮 Hot 100 / Billboard 200 首周预测 <span className="more">发行前开预测楼（Early Predictions），首周榜单结算后揭晓</span></div>
+                {predictions.length === 0 ? <div className="empty">还没有预测帖。下一张作品定档上线时，Charts &amp; Sales 会先开预测楼。</div> : (
+                  <div className="col" style={{ gap: 7 }}>
+                    {predictions.map((p) => (
+                      <div key={p.id} className="list-row" style={{ padding: '7px 0', alignItems: 'flex-start' }}>
+                        <div className="grow" style={{ minWidth: 0 }}>
+                          <div className="small"><b>《{p.title}》</b> <span className="chip" style={{ fontSize: 10 }}>{p.kind === 'single' ? '单曲' : '专辑'}</span> <span className="tiny muted">{p.artistName}</span></div>
+                          <div className="tiny muted" style={{ marginTop: 2 }}>
+                            预测 <b className="mono">#{p.predictedLo}–#{p.predictedHi}</b> · 看好度 {p.hype}% · 发帖 {p.createdYear} W{p.createdWeek}
+                            {p.grade && <> · 实际 {p.actualPeak != null ? <b className="mono">#{p.actualPeak}</b> : <b>未上榜</b>}{p.actualUnits != null ? ` · 首周约 ${fmtNum(p.actualUnits)}` : ''}</>}
+                          </div>
                         </div>
+                        <span className={`chip ${p.grade === 'god' || p.grade === 'dark' ? 'green' : p.grade === 'face' ? 'red' : p.grade ? 'gold' : ''}`}>{predictionGradeLabel(p.grade)}</span>
                       </div>
-                      <span className={`chip ${p.grade === 'god' || p.grade === 'dark' ? 'green' : p.grade === 'face' ? 'red' : p.grade ? 'gold' : ''}`}>{predictionGradeLabel(p.grade)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="card">
+                <div className="card-title">🎵 Your Top Ten · 本周会员榜 <span className="more">会员个人榜汇总的 ATRL Official Chart 风格 Top 5（按本周名次 / 热度 / 电台 / 流媒）</span></div>
+                {ytt.length === 0 ? <div className="empty">最近 26 周还没有上线的单曲。发行首周后会员榜就会收录。</div> : (
+                  <div className="col" style={{ gap: 6 }}>
+                    {ytt.map((x, i) => (
+                      <div key={x.releaseId} className="list-row" style={{ padding: '5px 0' }}>
+                        <span className="mono b" style={{ width: 22 }}>{i + 1}</span>
+                        <div className="grow" style={{ minWidth: 0 }}>
+                          <div className="small"><b>《{x.title}》</b> <span className="tiny muted">{x.artistName}</span></div>
+                          <div className="tiny muted">本周 {x.pos != null ? `#${x.pos}` : '未上榜'} · 会员票数 {x.votes}</div>
+                        </div>
+                        <span className="mono small">{x.points.toFixed(1)} 分</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="card">
-              <div className="card-title">📌 置顶科普：B 榜常识速查 <span className="more">“现在缺乏榜单常识的人好多……”</span></div>
+              <div className="card-title">📌 置顶速查：Charts &amp; Sales × Base <span className="more">ATRL 风格论坛：数据帖讲来源，预测与争论去 Base</span></div>
               <div className="col" style={{ gap: 6 }}>
                 {CHART_GLOSSARY.map((g) => (
                   <div key={g.term} className="small" style={{ lineHeight: 1.6 }}>
@@ -159,8 +183,8 @@ export function CommunityPage() {
             </div>
           </div>
 
-          <div className="section-label">📊 数据吧热帖（{chartThreads.length}）</div>
-          {chartThreads.length === 0 ? <div className="empty">数据吧暂时没有新帖。推进几周、发片打榜后，这里会热闹起来。</div> : (
+          <div className="section-label">📊 Charts &amp; Sales 热帖（{chartThreads.length}）</div>
+          {chartThreads.length === 0 ? <div className="empty">Charts &amp; Sales 暂时没有新帖。推进几周、发片打榜后，这里会热闹起来。</div> : (
             <div className="col" style={{ gap: 9 }}>
               {chartThreads.map((t) => <ThreadCard key={t.id} t={t} onOpen={openWork} exists={(id) => s.releases.some((r) => r.id === id)} />)}
             </div>
@@ -170,17 +194,18 @@ export function CommunityPage() {
 
       {tab === 'arena' && (
         <div className="col" style={{ gap: 12 }}>
+          <div className="notice">💬 <b>Base 是 ATRL 的粉丝讨论版</b>：专辑 / 单曲 Rate 评分企划、Receipts 数据标签与预测争论都在这里发生；下方热帖按时间倒序排列，随每周结算自动同步。</div>
           <div className="card">
-            <div className="card-title">🪃 回旋镖观察名单 <span className="more">纵容粉丝出征对家后：26 周内自家同类型新作若打不过对家最高名次，回旋镖就会命中</span></div>
-            {activeBoomerangs.length === 0 && doneBoomerangs.length === 0 && <div className="empty">还没有回旋镖。在「粉圈运营」里对榜上的对手发起一次粉丝出征，就会开始观察。</div>}
+            <div className="card-title">🪃 反噬观察名单（Boomerang Watch） <span className="more">粉丝在 Base 开帖对线后：26 周内自家同类型新作若打不过被对线作品的最高名次，就会触发反噬</span></div>
+            {activeBoomerangs.length === 0 && doneBoomerangs.length === 0 && <div className="empty">还没有反噬观察项。在「粉丝运营」里对榜上的对手发起一次 Base 论战，就会开始 26 周观察。</div>}
             {activeBoomerangs.length > 0 && (
               <div className="col" style={{ gap: 7, marginBottom: doneBoomerangs.length ? 10 : 0 }}>
                 {activeBoomerangs.map((b) => (
                   <div key={b.id} className="list-row" style={{ padding: '7px 0', alignItems: 'flex-start' }}>
                     <span className="chip gold">⏳ 观察中 · 剩 {Math.max(0, b.expiresAbsWeek - abs)} 周</span>
                     <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="small">粉丝曾出征 <b>《{b.targetTitle}》</b>（{b.targetArtist}，最高 <b className="mono">#{b.targetPeak}</b>）以抬高《{b.sourceTitle}》</div>
-                      <div className="tiny muted">触发条件：接下来 26 周内，自家新{b.kind === 'single' ? '单曲' : '专辑'}最高名次低于 #{b.targetPeak} 或未进榜。回旋镖命中会掉公众口碑 / 粉圈口碑、涨黑红话题。</div>
+                      <div className="small">《{b.sourceTitle}》粉丝曾在 Base 开帖对线 <b>《{b.targetTitle}》</b>（{b.targetArtist}，最高 <b className="mono">#{b.targetPeak}</b>）</div>
+                      <div className="tiny muted">触发条件：接下来 26 周内，自家新{b.kind === 'single' ? '单曲' : '专辑'}最高名次低于 #{b.targetPeak} 或未进榜。触发反噬会扣公众口碑 / 粉圈口碑，并推高争议话题。</div>
                     </div>
                   </div>
                 ))}
@@ -192,8 +217,8 @@ export function CommunityPage() {
                 <div className="col" style={{ gap: 5 }}>
                   {doneBoomerangs.map((b) => (
                     <div key={b.id} className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
-                      <span className={`chip ${b.status === 'hit' ? 'red' : b.status === 'dodged' ? 'green' : ''}`}>{b.status === 'hit' ? '🪃 回旋镖命中' : b.status === 'dodged' ? '🛡️ 躲过一劫' : '⌛ 已过期'}</span>
-                      <span className="tiny">曾嘲《{b.targetTitle}》#{b.targetPeak} → 新作最高 {b.status === 'hit' ? '不如对家' : b.status === 'dodged' ? '守住了' : '未发行'}</span>
+                      <span className={`chip ${b.status === 'hit' ? 'red' : b.status === 'dodged' ? 'green' : ''}`}>{b.status === 'hit' ? '🪃 反噬命中' : b.status === 'dodged' ? '🛡️ 守住反噬' : '⌛ 已过期'}</span>
+                      <span className="tiny">曾对线《{b.targetTitle}》#{b.targetPeak} → 新作最高 {b.status === 'hit' ? '不如对手' : b.status === 'dodged' ? '压过对手' : '未发行'}</span>
                     </div>
                   ))}
                 </div>
@@ -201,8 +226,8 @@ export function CommunityPage() {
             )}
           </div>
 
-          <div className="section-label">🎭 乱斗吧热帖（{arenaThreads.length}）</div>
-          {arenaThreads.length === 0 ? <div className="empty">乱斗吧暂时风平浪静。发片、拿称号、粉丝出征或触发回旋镖后，这里会出现热帖。</div> : (
+          <div className="section-label">💬 Base 热帖（{arenaThreads.length}）</div>
+          {arenaThreads.length === 0 ? <div className="empty">Base 暂时没有新帖。发片、触发数据标签、发起 Base 论战或反噬结算后，这里会出现热帖。</div> : (
             <div className="col" style={{ gap: 9 }}>
               {arenaThreads.map((t) => <ThreadCard key={t.id} t={t} onOpen={openWork} exists={(id) => s.releases.some((r) => r.id === id)} />)}
             </div>
@@ -212,9 +237,9 @@ export function CommunityPage() {
 
       {tab === 'names' && (
         <div className="col" style={{ gap: 12 }}>
-          <div className="notice">🏷️ <b>吧友称号（数据梗）</b>：依据真实生涯数据自动生成，纯属吧友玩梗，不是人身攻击，也不影响游戏数值。称号会随新成绩自动更新；新称号出现时，乱斗吧还会专门开帖。</div>
+          <div className="notice">🏷️ <b>Receipts 数据标签</b>：ATRL 的 Receipts 文化——把冠军、Top 10、销量、流媒与口碑整理成可核对的数据标签。标签由真实生涯数据自动生成，不影响游戏数值；标签更新时 Base 会自动开帖。</div>
           <div className="card">
-            <div className="card-title">🎤 旗下艺人称号 <span className="more">基于单曲 / 专辑榜、销量、流媒与社区事件</span></div>
+            <div className="card-title">🎤 旗下艺人 Receipts 档案 <span className="more">基于单曲 / 专辑榜、销量、流媒与社区事件</span></div>
             {s.artists.length === 0 ? <div className="empty">还没有签约艺人。</div> : (
               <div className="grid g2" style={{ gap: 10 }}>
                 {s.artists.map((a) => {
@@ -229,7 +254,7 @@ export function CommunityPage() {
                         </div>
                       </div>
                       <div className="row wrap" style={{ gap: 5, marginTop: 8 }}>
-                        {labels.length === 0 ? <span className="tiny muted">暂无称号——继续冲榜、攒销量 / 流媒，吧友迟早会给你起一个。</span> : labels.map((l) => {
+                        {labels.length === 0 ? <span className="tiny muted">暂无数据标签——继续冲榜、累积销量与流媒，Receipts 档案会自动更新。</span> : labels.map((l) => {
                           const def = NICKNAME_DEFS.find((d) => d.label === l);
                           return <span key={l} className="chip gold" title={def?.desc ?? ''}>{l}</span>;
                         })}
@@ -241,7 +266,7 @@ export function CommunityPage() {
             )}
           </div>
           <div className="card">
-            <div className="card-title">📖 称号图鉴 <span className="more">共 {NICKNAME_DEFS.length} 种数据梗</span></div>
+            <div className="card-title">📖 数据标签图鉴 <span className="more">共 {NICKNAME_DEFS.length} 种 Receipts 标签</span></div>
             <div className="grid g2" style={{ gap: 7 }}>
               {NICKNAME_DEFS.map((d) => (
                 <div key={d.label} className="small" style={{ lineHeight: 1.55 }}>
@@ -255,10 +280,10 @@ export function CommunityPage() {
 
       {tab === 'ops' && (
         <div className="col" style={{ gap: 12 }}>
-          <div className="notice">🎛️ <b>粉圈运营是双刃剑</b>：反黑控评能减轻负面口碑损伤；粉丝打投短期拉销量 / 流媒但可能被扒账目；纵容粉丝出征能制造热度与黑红话题，但会掉口碑，并可能在 26 周内触发回旋镖。花费计入公司成本，操作立即生效。</div>
+          <div className="notice">🎛️ <b>粉丝运营是双刃剑</b>：公关维护能减轻丑闻 / 翻车带来的负面口碑损伤；粉丝应援冲榜短期拉销量 / 流媒，但可能因集资账目被扒而翻车；Base 论战能制造热度与话题，但会损失口碑，并可能在 26 周内触发反噬。花费计入公司成本，操作立即生效。</div>
 
           <div className="card">
-            <div className="card-title">🛡️ 反黑控评 <span className="more">花费支持反黑站：6 周内丑闻 / 翻车事件的负面口碑损伤 -35%，粉圈口碑 +1.2、话题 +5（冷却 4 周）</span></div>
+            <div className="card-title">🛡️ 公关维护（反黑与澄清） <span className="more">花费支持公关与粉丝澄清小组：6 周内丑闻 / 翻车事件的负面口碑损伤 -35%，粉圈口碑 +1.2、话题 +5（冷却 4 周）</span></div>
             {opsArtists.length === 0 ? <div className="empty">还没有签约艺人。</div> : (
               <div className="col" style={{ gap: 7 }}>
                 {opsArtists.map((a) => {
@@ -269,10 +294,10 @@ export function CommunityPage() {
                       <div className="grow" style={{ minWidth: 0 }}>
                         <div className="small"><b>{a.name}</b> <span className="tiny muted">粉圈口碑 {Math.round(a.fandomRep ?? 55)} · 公众口碑 {Math.round(a.publicRep ?? 55)} · 话题 {Math.round(a.buzz ?? 20)}</span></div>
                         <div className="tiny muted">
-                          {st.activeLeft > 0 ? <span style={{ color: 'var(--good)' }}>🛡️ 反黑保护中，剩余 {st.activeLeft} 周</span> : st.ok ? <>花费 <b className="mono">{fmtMoney(st.cost, false)}</b> · 安排控评组 6 周</> : <span style={{ color: 'var(--bad)' }}>{st.error}</span>}
+                          {st.activeLeft > 0 ? <span style={{ color: 'var(--good)' }}>🛡️ 公关维护中，剩余 {st.activeLeft} 周</span> : st.ok ? <>花费 <b className="mono">{fmtMoney(st.cost, false)}</b> · 安排澄清与反黑 6 周</> : <span style={{ color: 'var(--bad)' }}>{st.error}</span>}
                         </div>
                       </div>
-                      <button className="btn small" disabled={!st.ok} title={st.ok ? '' : st.error} onClick={() => act(() => antiBlackAction(s, a.id))}>🛡️ 组织反黑控评（{fmtMoney(st.cost)}）</button>
+                      <button className="btn small" disabled={!st.ok} title={st.ok ? '' : st.error} onClick={() => act(() => antiBlackAction(s, a.id))}>🛡️ 启动公关维护（{fmtMoney(st.cost)}）</button>
                     </div>
                   );
                 })}
@@ -281,8 +306,8 @@ export function CommunityPage() {
           </div>
 
           <div className="card">
-            <div className="card-title">📣 粉丝打投冲榜 <span className="more">后援会集资 + 公司配资：2 周销量 ×1.16、流媒体 ×1.10、热度 +8；发片 16 周内可用，每张最多 3 轮；轮次越多越可能被扒账目</span></div>
-            {pushReleases.length === 0 ? <div className="empty">最近 16 周没有在宣传期的作品可打投（已售曲库 / 影像作品 / 未发行作品不参与）。</div> : (
+            <div className="card-title">📣 粉丝应援冲榜 <span className="more">后援会集资 + 公司配资：2 周销量 ×1.16、流媒体 ×1.10、热度 +8；发片 16 周内可用，每张最多 3 轮；轮次越多，集资账目越可能被扒</span></div>
+            {pushReleases.length === 0 ? <div className="empty">最近 16 周没有在宣传期的作品可应援（已售曲库 / 影像作品 / 未发行作品不参与）。</div> : (
               <div className="col" style={{ gap: 7 }}>
                 {pushReleases.map((r) => {
                   const st = fanPushStatus(s, r.id);
@@ -292,11 +317,11 @@ export function CommunityPage() {
                       <div className="grow" style={{ minWidth: 0 }}>
                         <div className="small"><b>《{r.title}》</b> <span className="chip" style={{ fontSize: 10 }}>{releaseKindLabel(r)}</span> <span className="tiny muted">{artist?.name ?? '—'} · 本周 {releasePos(r) != null ? `#${releasePos(r)}` : '未上榜'} · 热度 {Math.round(r.heat)}</span></div>
                         <div className="tiny muted">
-                          已打投 {st.uses}/{st.maxUses} 轮 · 被扒风险 <b style={{ color: st.exposeChance >= 32 ? 'var(--bad)' : 'inherit' }}>{st.exposeChance}%</b> · 花费 <b className="mono">{fmtMoney(st.cost, false)}</b>
+                          已应援 {st.uses}/{st.maxUses} 轮 · 被扒风险 <b style={{ color: st.exposeChance >= 32 ? 'var(--bad)' : 'inherit' }}>{st.exposeChance}%</b> · 花费 <b className="mono">{fmtMoney(st.cost, false)}</b>
                           {!st.ok && <> · <span style={{ color: 'var(--bad)' }}>{st.error}</span></>}
                         </div>
                       </div>
-                      <button className="btn small" disabled={!st.ok} title={st.ok ? '' : st.error} onClick={() => act(() => fanPushAction(s, r.id))}>📣 发起打投（{fmtMoney(st.cost)}）</button>
+                      <button className="btn small" disabled={!st.ok} title={st.ok ? '' : st.error} onClick={() => act(() => fanPushAction(s, r.id))}>📣 发起应援冲榜（{fmtMoney(st.cost)}）</button>
                     </div>
                   );
                 })}
@@ -305,20 +330,20 @@ export function CommunityPage() {
           </div>
 
           <div className="card">
-            <div className="card-title">🔥 纵容粉丝出征（对线） <span className="more">让营销号联动大粉，出征最新榜单上排在自己前面的对手：热度 +10、本周销量 ×1.08、话题 +12；公众口碑 -1.2、粉圈口碑 -0.3；每张作品限一次，并埋下回旋镖</span></div>
-            {warCandidates.length === 0 ? <div className="empty">当前没有可出征的目标：需要一张已上线、最新榜单排在第 2–20 名、且上面有对手作品的单曲 / 专辑。</div> : (
+            <div className="card-title">🔥 Base 论战（粉丝对线） <span className="more">让营销号联动大粉，在 Base 开帖用实绩对线最新榜单上排在自己前面的作品：热度 +10、本周销量 ×1.08、话题 +12；公众口碑 -1.2、粉圈口碑 -0.3；每张作品限一次，并埋下 26 周反噬观察</span></div>
+            {warCandidates.length === 0 ? <div className="empty">当前没有可发起论战的目标：需要一张已上线、最新榜单排在第 2–20 名、且前面有对手作品的单曲 / 专辑。</div> : (
               <div className="col" style={{ gap: 7 }}>
                 {warCandidates.map((w) => (
                   <div key={w.release.id} className="list-row" style={{ alignItems: 'center' }}>
                     <div className="grow" style={{ minWidth: 0 }}>
                       <div className="small"><b>《{w.release.title}》</b> <span className="chip" style={{ fontSize: 10 }}>本周 #{releasePos(w.release)}</span> <span className="tiny muted">{w.artist.name}</span></div>
-                      <div className="tiny muted">目标：排在前面的《{w.target.title}》（{w.target.artist} · {w.target.labelName}，最高 <b className="mono">#{w.target.pos}</b>）· 花费 <b className="mono">{fmtMoney(w.cost, false)}</b> · ⚠️ 26 周内自家同类型新作若打不过 #{w.target.pos} 会触发回旋镖</div>
+                      <div className="tiny muted">论战目标：排在前面的《{w.target.title}》（{w.target.artist} · {w.target.labelName}，最高 <b className="mono">#{w.target.pos}</b>）· 花费 <b className="mono">{fmtMoney(w.cost, false)}</b> · ⚠️ 26 周内自家同类型新作若打不过 #{w.target.pos} 会触发反噬</div>
                     </div>
                     <button className="btn small" onClick={() => {
-                      if (confirm(`纵容 ${w.artist.name} 粉丝出征《${w.target.title}》（#${w.target.pos}）？\n\n· 花费 ${fmtMoney(w.cost, false)}\n· 热度 +10、本周销量 ×1.08、话题 +12\n· 公众口碑 -1.2、粉圈口碑 -0.3\n· 若 26 周内自家同类型新作最高名次不如 #${w.target.pos}，将触发回旋镖（负面口碑 + 黑红话题）`)) {
+                      if (confirm(`在 Base 开帖，让 ${w.artist.name} 粉丝论战《${w.target.title}》（#${w.target.pos}）？\n\n· 花费 ${fmtMoney(w.cost, false)}\n· 热度 +10、本周销量 ×1.08、话题 +12\n· 公众口碑 -1.2、粉圈口碑 -0.3\n· 若 26 周内自家同类型新作最高名次不如 #${w.target.pos}，将触发反噬（负面口碑 + 争议话题）`)) {
                         act(() => fanWarAction(s, w.artist.id, w.release.id));
                       }
-                    }}>🔥 纵容粉丝出征（{fmtMoney(w.cost)}）</button>
+                    }}>🔥 发起 Base 论战（{fmtMoney(w.cost)}）</button>
                   </div>
                 ))}
               </div>
@@ -351,4 +376,3 @@ function ThreadCard({ t, onOpen, exists }: { t: CommunityThread; onOpen: (id: st
   );
 }
 
-void ({} as GameState | undefined);

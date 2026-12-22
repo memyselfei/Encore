@@ -1286,9 +1286,16 @@ function calcRingtoneRevenue(artist: Artist, release: Release, hook: number, app
 }
 
 /** 结算一张发行品的某一周（会写入 history、更新累计数据、计入 report） */
-/** 同企划单曲对专辑本周销量的引流：在榜名次 / 热度 / 电台越强、越近期，带动越大（打单的最终目的是促进专辑销量） */
-function albumSinglePromoLift(s: GameState, album: Release, absWeek: number): number {
-  const scores: number[] = [];
+/** r60：同企划单曲对专辑本周销量的引流明细（榜单名次 / 热度 / 电台越强、越近期，带动越大；打单的最终目的是促进专辑销量）。
+ *  返回可直接展示给玩家的分项贡献，避免「打单与专辑」成为黑箱。 */
+export interface AlbumPromoItem {
+  releaseId: string; title: string; role: 'pre' | 'promo' | 'single'; pos: number | null; heat: number; ageWeeks: number;
+  score: number;          // 0–1 综合引流分
+  contributionPct: number; // 对专辑本周销量的加成百分比（如 18 表示 +18%）
+}
+export function albumSinglePromoLiftDetail(s: GameState, album: Release, absWeek: number): { totalPct: number; streamPct: number; items: AlbumPromoItem[] } {
+  if (!album.projectId) return { totalPct: 0, streamPct: 0, items: [] };
+  const raw: { r: Release; score: number; age: number }[] = [];
   for (const r of s.releases) {
     if (r.kind !== 'single' || !r.launched || r.projectId !== album.projectId) continue;
     if (album.editionType && r.releaseAbsWeek > album.releaseAbsWeek) continue;
@@ -1300,13 +1307,105 @@ function albumSinglePromoLift(s: GameState, album: Release, absWeek: number): nu
     const airScore = clamp((r.metrics.airplay ?? 0) / 45, 0, 1) * 0.24;
     const recency = Math.exp(-age / 26);
     const score = clamp(Math.max(posScore, heatScore + airScore) * recency, 0, 1);
-    if (score > 0.02) scores.push(score);
+    if (score > 0.02) raw.push({ r, score, age });
   }
-  if (scores.length === 0) return 0;
-  scores.sort((a, b) => b - a);
-  let lift = scores[0] * 0.3;
-  for (let i = 1; i < Math.min(4, scores.length); i++) lift += scores[i] * (i === 1 ? 0.13 : i === 2 ? 0.07 : 0.04);
-  return clamp(lift, 0, 0.48);
+  if (raw.length === 0) return { totalPct: 0, streamPct: 0, items: [] };
+  raw.sort((a, b) => b.score - a.score);
+  const weights = [0.30, 0.13, 0.07, 0.04];
+  const items: AlbumPromoItem[] = [];
+  let rawTotal = 0;
+  for (let i = 0; i < raw.length && i < 4; i++) {
+    const { r, score, age } = raw[i];
+    if (i > 0 && score <= 0.02) continue;
+    const contrib = score * weights[i];
+    rawTotal += contrib;
+    items.push({
+      releaseId: r.id, title: r.title, role: r.singleRole === 'pre' ? 'pre' : r.singleRole === 'promo' ? 'promo' : 'single',
+      pos: r.lastSinglePos, heat: Math.round(r.heat), ageWeeks: Math.max(0, age), score: Math.round(score * 1000) / 1000,
+      contributionPct: Math.round(contrib * 1000) / 10,
+    });
+  }
+  const total = clamp(rawTotal, 0, 0.48);
+  // 达到 48% 上限时按比例缩放分项，保证「分项之和 = 总加成」
+  const scale = rawTotal > 0 && total < rawTotal ? total / rawTotal : 1;
+  for (const it of items) it.contributionPct = Math.round(it.contributionPct * scale * 10) / 10;
+  const totalPct = Math.round(total * 1000) / 10;
+  return { totalPct, streamPct: Math.round(total * 0.5 * 1000) / 10, items };
+}
+
+/** 同企划单曲对专辑本周销量的引流（0–0.48 比例）；保留旧函数名给内部热路径使用 */
+export function albumSinglePromoLift(s: GameState, album: Release, absWeek: number): number {
+  return albumSinglePromoLiftDetail(s, album, absWeek).totalPct / 100;
+}
+
+/** r60：汇总某张专辑/EP 企划的「先行曲蓄水」与「后续打单曲」状态，供 UI / 预测提示使用。
+ *  - preSingles：已发行的先行曲（singleRole='pre'），它们的销量/热度/榜单/电台每周累积成 funnel，并叠加 preHype；
+ *  - followUps：专辑上线后打出的后续单曲（singleRole='promo'）；
+ *  - firstWeekSalesBoostPct：专辑首周销量相对无先行曲的加成 = (1 + 0.5×funnel)×(1 + min(25%, preHype×0.8%)) - 1；
+ *  - weekSalesBoostPct(w)：专辑第 w 周（w=0 为首周）来自 funnel 的销量加成；funnel 每周按 0.95 衰减；
+ *  - 后续单曲上线当周另给专辑热度 +6、销量 3 周 ×1.12，并在活跃期按榜单/热度/电台持续引流（见 albumSinglePromoLiftDetail）。 */
+export interface AlbumFunnelBreakdown {
+  funnel: number; preHype: number;
+  funnelLiftPct: number; preHypeLiftPct: number; firstWeekSalesBoostPct: number;
+  preSingles: { releaseId: string; title: string; peak: number | null; pos: number | null; heat: number }[];
+  followUps: { releaseId: string; title: string; peak: number | null; pos: number | null; heat: number }[];
+}
+export function albumFunnelBreakdown(s: GameState, project: Project | undefined | null): AlbumFunnelBreakdown {
+  const funnel = clamp(project?.funnel ?? 0, 0, 1);
+  const preHype = clamp(project?.preHype ?? 0, 0, 32);
+  const preSingles = (project ? s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'pre' && r.launched && !r.editionType) : [])
+    .map((r) => ({ releaseId: r.id, title: r.title, peak: r.peakSingle, pos: r.lastSinglePos, heat: Math.round(r.heat) }));
+  const followUps = (project ? s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'promo' && r.launched && !r.editionType) : [])
+    .map((r) => ({ releaseId: r.id, title: r.title, peak: r.peakSingle, pos: r.lastSinglePos, heat: Math.round(r.heat) }));
+  const funnelLift = 0.5 * funnel;
+  const preHypeLift = Math.min(0.25, preHype * 0.008);
+  return {
+    funnel, preHype, funnelLiftPct: Math.round(funnelLift * 1000) / 10, preHypeLiftPct: Math.round(preHypeLift * 1000) / 10,
+    firstWeekSalesBoostPct: Math.round(((1 + funnelLift) * (1 + preHypeLift) - 1) * 1000) / 10,
+    preSingles, followUps,
+  };
+}
+
+/** r60：一张专辑的「打单联动」快照（作品页面板 / r60 测试共用）：
+ *  - funnel：先行曲蓄水与预热换算的首周销量加成 + 已打先行曲 / 后续曲清单；
+ *  - lastWeek：最近一次周结算实际应用的加成（来自周历史 promoLiftPct / funnelLiftPct / preHypeLiftPct）与各单曲贡献明细；
+ *  - live：按当前榜单/热度/电台计算的即时同企划单曲引流明细；
+ *  - cycle：当前专辑打单期新鲜度（autoFollowUps 依据它决定是否继续打单）；
+ *  - salesBoost：后续单曲上线 / 特别版本等带来的短期销量加成。 */
+export function albumPromoLinkSummary(s: GameState, album: Release): {
+  funnel: AlbumFunnelBreakdown;
+  lastWeek: { absWeek: number; year: number; week: number; promoLiftPct: number; streamLiftPct: number; funnelLiftPct: number; preHypeLiftPct: number; items: AlbumPromoItem[]; detailAvailable: boolean } | null;
+  live: { totalPct: number; streamPct: number; items: AlbumPromoItem[] };
+  cycle: { freshness: number; weeksIn: number; singlesReleased: number; preSingles: number } | null;
+  salesBoost: { weeksLeft: number; mult: number; label: string } | null;
+} {
+  const project = album.projectId ? findProjectById(s, album.projectId) : undefined;
+  const funnel = albumFunnelBreakdown(s, project);
+  const live = albumSinglePromoLiftDetail(s, album, s.date.absWeek);
+  const hist = album.history ?? [];
+  const last = hist.length ? hist[hist.length - 1] : null;
+  let lastWeek: ReturnType<typeof albumPromoLinkSummary>['lastWeek'] = null;
+  if (last) {
+    const hasFields = last.promoLiftPct != null || last.funnelLiftPct != null || last.preHypeLiftPct != null;
+    const weekAbs = last.absWeek;
+    const detail = hasFields ? albumSinglePromoLiftDetail(s, album, weekAbs) : { totalPct: 0, streamPct: 0, items: [] };
+    const promoLiftPct = last.promoLiftPct ?? 0;
+    lastWeek = {
+      absWeek: last.absWeek, year: last.year, week: last.week,
+      promoLiftPct, streamLiftPct: Math.round(promoLiftPct * 0.5 * 10) / 10,
+      funnelLiftPct: last.funnelLiftPct ?? 0, preHypeLiftPct: last.preHypeLiftPct ?? 0,
+      items: detail.items, detailAvailable: hasFields,
+    };
+  }
+  const artist = findArtistById(s, album.artistId);
+  const cycRaw = artist?.promoCycle;
+  const cycle = cycRaw && cycRaw.kind === 'album' && (cycRaw.anchorReleaseId === album.id || cycRaw.projectId === album.projectId)
+    ? { freshness: Math.round(cycRaw.freshness * 10) / 10, weeksIn: cycRaw.weeksIn, singlesReleased: cycRaw.singlesReleased, preSingles: cycRaw.preSingles }
+    : null;
+  return {
+    funnel, lastWeek, live, cycle,
+    salesBoost: album.salesBoost ? { weeksLeft: album.salesBoost.weeksLeft, mult: album.salesBoost.mult, label: album.salesBoost.label } : null,
+  };
 }
 
 /** 公司历史累计销量（全球口径，含海外各地区销量）：取 label.totalUnits 与全部作品「美国累计 + 海外各地区累计」之和的较大值。
@@ -1567,6 +1666,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
   // ---------- 专辑指标 ----------
   let pureSalesBase = 0;
+  // r60：专辑本周「打单与蓄水」加成（写入周历史供作品页每周明细与测试断言使用）
+  let albumPromoLiftFrac = 0, albumFunnelLiftFrac = 0, albumPreHypeLiftFrac = 0;
   let albumStreams = { paid: 0, ad: 0, programmed: 0, video: 0, total: 0, weighted: 0 };
   let albumQuality = 65, albumHook = 65;
   if (isAlbum) {
@@ -1599,6 +1700,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const radioSalesLift = 1 + (year < 2013 ? 0.07 : 0.03) * radioLift;
     const funnelFactor = 1 + 0.5 * clamp(project?.funnel ?? 0, 0, 1) * Math.pow(0.95, Math.min(wk, 60));
     const preBoost = wk === 0 && project ? 1 + Math.min(0.25, project.preHype * 0.008) : 1;
+    albumFunnelLiftFrac = funnelFactor - 1;
+    albumPreHypeLiftFrac = preBoost - 1;
     // 版本修正
     let edSales = 1, edStream = 1, baseMult = 1;
     if (release.editionType === 'deluxe') { edSales = 0.62; edStream = 0.72; }
@@ -1622,6 +1725,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const launchAdj = wk === 0 ? (hasTrait(artist, 'slowburn') ? 0.9 : 1.05) : 1;
     // 同企划打单曲为专辑引流：专辑越卖越受益（打单最终目的是促进专辑销量）
     const singlePromoLift = release.compilation || release.category === 'dvd' ? 0 : albumSinglePromoLift(s, release, absWeek);
+    albumPromoLiftFrac = singlePromoLift;
     // r29 现实校准：专辑是唱片公司的收入主力（单曲可以为打单让路，但专辑首周/长尾应付得起一线体量）
     const albumHeatIdx = 0.42 + 0.58 * clamp(release.heat, 0, 100) / 100;
     pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.82) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36)
@@ -1634,7 +1738,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const viralMult = release.viralBoost && release.viralBoost.weeksLeft > 0 ? release.viralBoost.streamMult : 1;
       const sSeason = isHoliday ? 1 + 4.4 * Math.pow(season, 1.1) : week >= 46 ? 1 + (week - 45) * 0.01 : week <= 2 ? 0.97 : 1;
       const compression = comp?.kind === 'label' ? 0.55 : 1;
-      const promoStreamMul = release.compilation || release.category === 'dvd' ? 1 : 1 + albumSinglePromoLift(s, release, absWeek) * 0.5;
+      const promoStreamMul = release.compilation || release.category === 'dvd' ? 1 : 1 + singlePromoLift * 0.5;
       const core = refs.streamsRaw * 1e6 * 0.3 * compression * Math.pow(compFameIdx, 1.0) * Math.pow(compFanIdx, 0.75) * qualityIdx * heatIdx * decay * funnelFactor * genreF
         * promoStreamMul * userLift * sSeason * world.streamsMult * chartBoost * (1 + cEff.streamMult) * edStream * (1 + 0.03 * ownedRadio) * (1 - (1 - condSales) * 0.5) * explicitStreamMult * fatigueMult;
       const tail = refs.streamsRaw * 1e6 * 0.025 * compression * Math.pow(compFameIdx, 0.8) * Math.pow(compFanIdx, 0.65) * qualityIdx * sSeason * world.streamsMult * viralMult * edStream * explicitStreamMult;
@@ -2025,6 +2129,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const rec: ReleaseWeekRecord = {
     absWeek, year, week, units: metrics.units, clubUnits: metrics.clubUnits ?? 0, streamsTotal: metrics.streamsTotal, airplay: metrics.airplay,
     revenue: metrics.revenue, profit: metrics.profit, heat: Math.round(release.heat),
+    ...(isAlbum ? {
+      promoLiftPct: Math.round(albumPromoLiftFrac * 1000) / 10,
+      funnelLiftPct: Math.round(albumFunnelLiftFrac * 1000) / 10,
+      preHypeLiftPct: Math.round(albumPreHypeLiftFrac * 1000) / 10,
+    } : {}),
   };
   release.history.push(rec);
   if (release.history.length > 520) release.history.shift();
@@ -2261,6 +2370,10 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
       if (albumRel) {
         albumRel.heat = clamp(albumRel.heat + 6, 0, 100);
         albumRel.salesBoost = { weeksLeft: 3, mult: 1.12, label: '新单曲带动' };
+        // r60：后续打单不只带动 3 周——同时为企划蓄水 funnel +3.5%（专辑每周按 0.95^周 衰减，持续给销量与流媒体引流）
+        project.funnel = clamp((project.funnel ?? 0) + 0.035, 0, 1);
+        news(s, `🎵 后续打单曲《${release.title}》带动专辑《${albumRel.title}》`, 'good',
+          `《${release.title}》作为《${albumRel.title}》的后续打单曲上线：专辑热度 +6、未来 3 周销量 ×1.12、企划蓄水 funnel +3.5%（之后每周按 0.95^周 衰减，持续为专辑销量与流媒体引流）。`, 'player', '🎵');
       }
     }
   }
@@ -2301,6 +2414,16 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
       if (a) { a.fans = Math.round(a.fans * 1.03); a.fame = clamp(a.fame + 0.8, 0, 100); }
     }
     s.label.fame = clamp(s.label.fame + 1.5, 0, 100);
+  }
+  // r60：先行曲蓄水兑现提示（专辑正式发行时一次性播报，让「打单→专辑」的联系可见）
+  if (isAlbum && project && !release.editionType && !release.compilation && release.category !== 'dvd') {
+    const preN = s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'pre' && r.launched).length;
+    const f = clamp(project.funnel ?? 0, 0, 1), ph = clamp(project.preHype ?? 0, 0, 32);
+    const boostPct = ((1 + 0.5 * f) * (1 + Math.min(0.25, ph * 0.008)) - 1) * 100;
+    if (preN > 0 && boostPct >= 1) {
+      news(s, `📈 《${release.title}》先行曲蓄水兑现：首周销量约 +${boostPct.toFixed(0)}%`, 'good',
+        `《${release.title}》发行前已打出 ${preN} 首先行曲，累积 funnel ${Math.round(f * 100)}%、先行预热 ${Math.round(ph)}：首周销量加成约 +${boostPct.toFixed(0)}%；funnel 还会在之后数周按 0.95^周 衰减，持续为专辑销量与流媒体引流。`, 'player', '📈');
+    }
   }
   // 新闻
   if (release.review) {
