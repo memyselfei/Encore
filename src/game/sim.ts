@@ -10,7 +10,7 @@ import {
 import { GENRES, GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
 import {
-  addFans, beginWeeklyFanAccum, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, flushWeeklyFanAccum, generateScoutCandidate, queueFans, recomputeBandStats, statAvg,
+  addFans, beginWeeklyFanAccum, bumpRadioRep, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, flushWeeklyFanAccum, generateScoutCandidate, queueFans, radioRepOf, recomputeBandStats, statAvg,
 } from './artists';
 import {
   addCondition, conditionMods, driftMembers, effectiveStats, hasCondition, removeCondition, TREATMENT_MAP, weeklyConditions,
@@ -37,15 +37,14 @@ import { archiveRegionYear, processRegionCharts, processRegionOps } from './regi
 import { archiveCriticsYear } from './revieweco';
 import { archiveUSYear } from './chartarchive';
 import { processDiscounts } from './discounts';
-import { executeJapanPlans } from './japanplan';
 import { refundOrphanRadioPlans } from './radiopromo';
 import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from './radioformats';
-import { processRenpatsu } from './renpatsu';
 import { processChartTools } from './charttools';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
-import { createCommunityState, prepareCommunityPredictions, processCommunityWeek } from './community';
+import { createCommunityState, postAwardsNominationThread, prepareCommunityPredictions, processCommunityWeek } from './community';
+import { ensureAwardsSeason, publishAwardsSeasonNews } from './awards';
 import { compactStateWeekly } from './perf';
 import { recordFinanceWeekly } from './finreport';
 import { applyPersonaToArtist, personaName } from './artistplus';
@@ -73,7 +72,7 @@ export function emptyFinanceReport(year: number, week: number, absWeek: number, 
   return {
     absWeek, year, week, revenueTotal: 0, salesRevenue: 0, streamingRevenue: 0, bookingRevenue: 0, radioAdRevenue: 0, sponsorRevenue: 0, costTotal: 0,
     manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, loanPrincipal: 0, otherCosts: 0, net: 0,
-    cashStart, cashEnd: cashStart, byRelease: [], notes: [],
+    cashStart, cashEnd: cashStart, channelCuts: 0, preWeekRevenue: 0, preWeekCosts: 0, byRelease: [], notes: [],
     divisions: { management: { revenue: 0, costs: 0, profit: 0 }, label: { revenue: 0, costs: 0, profit: 0 }, corporate: { revenue: 0, costs: 0, profit: 0 } },
   };
 }
@@ -132,7 +131,7 @@ export function newGame(opts: NewGameOptions): GameState {
       no1Singles: [], no1Albums: [], bestSinglePeak: null, bestAlbumPeak: null, awards: [], totalNo1WeeksSingles: 0, totalNo1WeeksAlbums: 0,
       top10Singles: 0, top10Albums: 0, chartedSingles: 0, chartedAlbums: 0,
     },
-    finance: { lastWeek: null, history: [] }, summaries: [], lastSeenEraId: era.id, lastSeenSummaryYear: null, eraTransitionPending: null,
+    finance: { lastWeek: null, history: [], ledger: { cash: initialCash, costs: 0, revenue: 0 } }, summaries: [], lastSeenEraId: era.id, lastSeenSummaryYear: null, eraTransitionPending: null,
     onboarding: { dismissed: false, step: 0 }, settings: { hints: true, autosave: true }, gameOver: null, initialCash,
     community: createCommunityState(),
   };
@@ -1056,7 +1055,25 @@ export function advanceWeek(state: GameState): GameState {
   const world = collectWorld(s);
   const financeDisc = financeDiscount(s);
   const promoStaffDiscount = Math.min(0.25, (roleStaff(s, 'promo')?.skill ?? 0) * 0.05);
-  const report = emptyFinanceReport(year, week, absWeek, s.label.cash);
+  // r64：玩家在周推进前进行的一次性操作（签约预付、项目制作费、营销投放、并购、周边备货等）会直接改现金与累计收支，
+  // 但过去不进入任何一周财报，导致财报净利率长期虚高到 90%+。这里以上周收盘为基线，把这段“周前操作”在下一份周报中兑现。
+  const prevLedger = s.finance.ledger;
+  const cashAtWeekStart = s.label.cash;
+  let actionCosts = 0, actionRevenue = 0, reportCashStart = cashAtWeekStart;
+  if (prevLedger) {
+    actionCosts = Math.max(0, (s.label.totalCosts ?? 0) - prevLedger.costs);
+    actionRevenue = Math.max(0, (s.label.totalRevenue ?? 0) - prevLedger.revenue);
+    const actionNet = actionRevenue - actionCosts;
+    const actualCashDelta = s.label.cash - prevLedger.cash;
+    const unclassified = actualCashDelta - actionNet; // 测试直接改现金 / 贷款本金等非损益现金流：只调整期初现金，不伪装成利润
+    reportCashStart = prevLedger.cash + unclassified;
+  } else {
+    // 旧存档首次推进：以当前现金与累计收支为新基线（不追溯历史操作）
+    s.finance.ledger = { cash: s.label.cash, costs: s.label.totalCosts ?? 0, revenue: s.label.totalRevenue ?? 0 };
+  }
+  const report = emptyFinanceReport(year, week, absWeek, reportCashStart);
+  report.preWeekRevenue = actionRevenue;
+  report.preWeekCosts = actionCosts;
   const ctx: WeekCtx = { s, rng, year, week, absWeek, scale, world, report, financeDisc, promoStaffDiscount };
 
   // 0) 重置每周计数器
@@ -1065,8 +1082,6 @@ export function advanceWeek(state: GameState): GameState {
 
   // 1) 回归企划执行器（排期到周自动发单/发专/执行宣传节点/启动巡演）
   executeEraPlans(s, rng, report);
-  // 1b) 独立日本连发企划执行器（日本企划页排期的单曲/专辑/现场/混音多弹连发）
-  executeJapanPlans(s, rng);
   processUnits(s);
 
   // 2) 自动化前置：自动上架商业单曲、自动接洽同步许可、商务通告、发行主管自动发行、制作主管自动立项
@@ -1170,6 +1185,7 @@ export function advanceWeek(state: GameState): GameState {
       const bookingFameRoom = 0.2 + 0.8 * clamp(1 - artist.fame / 100, 0.08, 1);
       artist.fame = clamp(artist.fame + bk.famePerWeek * bookingFameRoom, 0, 100);
       queueFans(artist, 1 + bk.fansPctPerWeek, 0.0012, 0.0004);
+      if (bk.type === '电台节目') bumpRadioRep(artist, 0.28);
       if (bk.type === '代言') artist.publicRep = clamp((artist.publicRep ?? 55) + 0.12, 0, 100);
       if (bk.type === '综艺' || bk.type === '直播') artist.buzz = clamp((artist.buzz ?? 25) + 0.25, 0, 100);
       const shy = artist.prefs?.mediaShy ?? 40;
@@ -1335,6 +1351,14 @@ export function advanceWeek(state: GameState): GameState {
   profMark('3_rivals', __t); __t = profStart();
   // 8) 周榜结算 + 打单期新鲜度 + 奖项外记录
   const __t3 = profStart();
+  // r64：第 49 周公布颁奖季提名（第一轮投票），年末颁奖礼终审揭晓
+  if (week >= 49 && year >= 1959) {
+    const aw = ensureAwardsSeason(s, year);
+    if (aw.created) {
+      publishAwardsSeasonNews(s, aw.season);
+      if (aw.season.nominations.length) postAwardsNominationThread(s, aw.season);
+    }
+  }
   computeWeeklyCharts(s, rng);
   profMark('4a_computeCharts', __t3);
   const __t2 = profStart();
@@ -1343,7 +1367,6 @@ export function advanceWeek(state: GameState): GameState {
   processRegionOps(s, rng, report);
   processMarketPlays(s);
   processDiscounts(s);
-  processRenpatsu(s);
   processChartTools(s);
   processPressing(s, rng, report);
   processIdolShow(s, rng, report);
@@ -1379,7 +1402,7 @@ export function advanceWeek(state: GameState): GameState {
   if (acqCatalog > 0) { report.salesRevenue += acqCatalog; report.revenueTotal += acqCatalog; report.divisions.label.revenue += acqCatalog; report.catalogIncome = (report.catalogIncome ?? 0) + acqCatalog; }
   // 现金与利息（报告净额 = 收入 - 成本；r47：本周所有收支统一走 report，周终一次结算现金）
   // 防御：若仍有未走报表的直接现金变动，归入其他收支（正常应为 0），保证现金不丢、报表与现金恒等
-  const cashDrift = s.label.cash - report.cashStart;
+  const cashDrift = s.label.cash - cashAtWeekStart;
   if (Number.isFinite(cashDrift) && Math.abs(cashDrift) > 0.5) {
     if (cashDrift > 0) { report.revenueTotal += cashDrift; report.divisions.corporate.revenue += cashDrift; }
     else { report.otherCosts += -cashDrift; report.costTotal += -cashDrift; report.divisions.corporate.costs += -cashDrift; }
@@ -1407,6 +1430,22 @@ export function advanceWeek(state: GameState): GameState {
       br.profit = br.revenue - br.manufacturing - br.royalties - br.promo;
     }
   }
+  // r64：把周前玩家操作的一次性收支计入本期报表（不参与难度缩放；对应累计收支已在操作发生时计入，周末不再重复累加）
+  if (actionCosts > 0) {
+    report.otherCosts += actionCosts;
+    report.costTotal += actionCosts;
+    report.divisions.corporate.costs += actionCosts;
+  }
+  if (actionRevenue > 0) {
+    report.revenueTotal += actionRevenue;
+    report.divisions.corporate.revenue += actionRevenue;
+  }
+  if (actionCosts > 0 || actionRevenue > 0) {
+    const parts: string[] = [];
+    if (actionCosts > 0) parts.push(`支出 $${Math.round(actionCosts).toLocaleString()}`);
+    if (actionRevenue > 0) parts.push(`收入 $${Math.round(actionRevenue).toLocaleString()}`);
+    report.notes.push(`本期含周推进前操作的一次性收支（签约预付 / 制作费 / 营销 / 并购等）：${parts.join('、')}。`);
+  }
   let cashBeforeFinance = report.cashStart + (report.revenueTotal - report.costTotal);
   if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -600001 * scale;
   // r57：银行贷款周供（等额本息）——利息计入 interest、本金计入 loanPrincipal；均不受难度成本系数缩放，先于透支利息扣除
@@ -1428,15 +1467,18 @@ export function advanceWeek(state: GameState): GameState {
     }
   }
   if (cashBeforeFinance < 0) {
-    const interest = Math.min(Math.round(-cashBeforeFinance * 0.015), Math.round(5000 * scale));
+    // r64：CFO 与银行谈授信 / 安排过桥资金，压低透支利息（每星 -8%，最高 -40%；仅透支利息，不含银行贷款固定利息）
+    const fin = roleStaff(s, 'finance');
+    const finRelief = roleEnabled(s, 'finance') && fin ? clamp(fin.skill * 0.08, 0, 0.4) : 0;
+    const interest = Math.min(Math.round(-cashBeforeFinance * 0.015 * (1 - finRelief)), Math.round(5000 * scale));
     report.interest += interest; report.costTotal += interest; report.divisions.corporate.costs += interest;
   }
   for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].profit = report.divisions[d].revenue - report.divisions[d].costs;
   report.net = report.revenueTotal - report.costTotal;
   report.cashEnd = Number.isFinite(report.cashStart + report.net) ? report.cashStart + report.net : -999999999;
   s.label.cash = report.cashEnd;
-  s.label.totalRevenue += report.revenueTotal;
-  s.label.totalCosts += report.costTotal;
+  s.label.totalRevenue += report.revenueTotal - actionRevenue;
+  s.label.totalCosts += report.costTotal - actionCosts;
   s.label.peakCash = Math.max(s.label.peakCash ?? 0, s.label.cash);
   report.byRelease.sort((a, b) => b.revenue - a.revenue);
   // 财务简报备注
@@ -1444,6 +1486,7 @@ export function advanceWeek(state: GameState): GameState {
   if (s.label.cash < 0) report.notes.push(`现金为负，本周利息支出 $${report.interest.toLocaleString()}（透支利息 / 贷款利息）。尽快回款或控制支出！`);
   s.finance.lastWeek = report;
   recordFinanceWeekly(s, report); // 详细财报：周历史细项 + 年度财务台账
+  s.finance.ledger = { cash: s.label.cash, costs: s.label.totalCosts, revenue: s.label.totalRevenue };
   // 破产检查（沙盒模式不会破产）
   const bankruptcyLine = -600000 * scale;
   if (s.label.cash < bankruptcyLine && s.difficulty !== 'sandbox' && !s.gameOver) {
@@ -1597,14 +1640,18 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   if (!hasRecentRelease && artist.fame > 8) artist.fame = clamp(artist.fame - (artist.fame > 60 ? 0.05 : 0.03), 0, 100);
   artist.publicRep = clamp((artist.publicRep ?? 55) + (52 - (artist.publicRep ?? 55)) * 0.004, 0, 100);
   artist.fandomRep = clamp((artist.fandomRep ?? 55) + (55 - (artist.fandomRep ?? 55)) * 0.003, 0, 100);
-  // 公众口碑驱动路人盘自然增减；粉圈口碑驱动死忠转化/脱粉（addFans 内部已按口碑处理）
+  // r64：电台口碑缓慢回归中性 50（长期无电台经营不会永远吃老本，也不会永远背锅）
+  { const rr = radioRepOf(artist); artist.radioRep = Math.round(clamp(rr + (50 - rr) * 0.0025, 0, 100) * 10) / 10; }
+  // 公众口碑驱动粉丝增减（r64：不再因口碑 >50 每周白送涨粉——没有新作/活动的艺人粉丝只会缓慢流失）
   const pub = artist.publicRep ?? 55;
-  if (pub > 64 && artist.fame > 16) {
-    queueFans(artist, 1 + ((pub - 62) / 100) * 0.0019, 0, 0.0004);
-  } else if (pub < 34 && artist.fame > 8) {
-    queueFans(artist, 1 - ((35 - pub) / 100) * 0.0042, 0, 0);
+  const touringNow = !!artist.tourId || !!artist.booking || !!artist.promoCycle;
+  if (pub < 38) {
+    queueFans(artist, 1 - ((38 - pub) / 100) * 0.0048, 0, 0);
+  } else if (!hasRecentRelease && !touringNow) {
+    // 超过一年没有新作、也没有巡演/通告：老粉热情消退，每年约流失 7%–10%
+    queueFans(artist, 0.9978 - (artist.fame > 60 ? 0.0004 : 0), -0.0012, 0);
   } else {
-    queueFans(artist, 1, 0, 0.0004);
+    queueFans(artist, 1, 0, 0.00012);
   }
   // 公众疲劳度：高话题、密集曝光、频繁发片会累积；低曝光时自然消退
   const buzzNow = artist.buzz ?? 25;
@@ -1743,6 +1790,7 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
   archiveUSYear(s, finishedYear); // 把该年 Hot 100 / Billboard 200 全部周榜压缩归档（永久留存）
   archiveCriticsYear(s, finishedYear);
   applyAwardEffects(s, archive.awards.shows);
+  s.awardsSeason = undefined; // 颁奖礼已落幕，下一年重新开启提名季
   s.summaries.push(summary);
   if (s.summaries.length > 80) s.summaries.shift();
   // 十年榜
@@ -1790,7 +1838,8 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
     2018: 'Hot 100 分档计权：付费流 1.0 / 广告流 2/3 / 程序化被动流 1/2；Billboard 200 改为付费音频 1250、广告音频 3750 = 1 张（视频与被动播放不计）。',
     2020: '历史总榜系数进入 0.75 → 0.5 的逐年下调通道（推测值）；疫情冲击线下演出。',
     2024: '官方音乐视频流正式计入 Billboard 200 的 SEA 折算（付费 1250 / 广告支持与视频 3750 = 1 张）。',
-    2026: '2026 新规：单曲榜折算——销量 1:1、电台 700 人次 = 1 单位、付费流 100 次 = 1 单位、广告流 250 次 = 1 单位、被动流 400 次 = 1 单位、视频按广告档 250 次 = 1 单位；专辑 SEA：付费 1000 次 / 广告支持 2500 次 = 1 张。',
+    2026: '2026 新规（2026-01-17 起）：Luminate 将付费/广告流权重比收窄至 1:2.5——付费流 100 次 = 1 单位、广告流 250 次 = 1 单位、程序化被动流 400 次 = 1 单位；YouTube 因权重分歧自 2026-01 底暂停报送数据，视频流暂不计入 Hot 100。专辑 SEA：付费 1000 次 / 广告音频 2500 次 = 1 张。',
+    2027: '2027 新规（2027-01-16 起）：Billboard 与 YouTube 和解，YouTube 恢复报送；付费/广告流权重比由 1:2.5 收窄至 1:1.5——付费流 100 次、广告流 150 次、视频流 150 次、程序化被动流 250 次 = 1 单位。专辑 SEA：付费 1100 次 / 广告与视频 1650 次 = 1 张。',
   };
   if (ruleNews[newYear]) news(s, `📊 ${newYear} 年榜单与折算规则更新`, 'era', ruleNews[newYear], 'world', '📊');
 }

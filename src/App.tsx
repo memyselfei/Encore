@@ -9,6 +9,8 @@ import { DashboardPage } from './ui/pages/Dashboard';
 import { StandaloneWindow } from './ui/StandaloneWindow';
 import { GameModals } from './ui/modals';
 import { useAudio, TRACK_BY_ID, eraBgmGenre, primeAudioUnlock, playSfx } from './audio';
+import { awardsEditionLabel } from './game/awards';
+import type { AwardResult, YearAwards } from './game/types';
 
 const NAV: { id: PageId; label: string; icon: string; sepBefore?: string }[] = [
   { id: 'dashboard', label: '总览工作台', icon: '🏠' },
@@ -18,8 +20,7 @@ const NAV: { id: PageId; label: string; icon: string; sepBefore?: string }[] = [
   { id: 'community', label: '乐迷论坛', icon: '📣' },
   { id: 'roster', label: '旗下艺人', icon: '🎤' },
   { id: 'scout', label: '星探与签约', icon: '🔍' },
-  { id: 'japan', label: '日本企划', icon: '🗾', sepBefore: '市场与现场' },
-  { id: 'global', label: '全球市场', icon: '🌍' },
+  { id: 'global', label: '全球市场', icon: '🌍', sepBefore: '市场与现场' },
   { id: 'rivals', label: '竞争公司', icon: '⚔️' },
   { id: 'tours', label: '巡演与周边', icon: '🎫' },
   { id: 'inbox', label: '收件箱', icon: '📥', sepBefore: '经营' },
@@ -134,8 +135,141 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-22 · r63</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-23 · r64</div>
       </div>
+    </div>
+  );
+}
+
+function AwardsCeremony({ awards, year }: { awards: YearAwards; year: number }) {
+  const shows = awards.shows ?? [];
+  const skipped = awards.skipped ?? [];
+  const bodies = ['grammy', 'vma', 'ama'] as const;
+  const bodyLabel: Record<string, string> = { grammy: '🏆 格莱美大奖', vma: '📺 MTV 音乐录影带大奖', ama: '🎤 全美音乐奖' };
+  const [revealed, setRevealed] = useState<Record<string, number>>({ grammy: 0, vma: 0, ama: 0 });
+  const [allOpen, setAllOpen] = useState(false);
+  const playerNoms = shows.flatMap((sh) => sh.nominees.filter((n) => n.isPlayer).map((n) => `${sh.bodyName} · ${sh.category}（${n.name}）`));
+  const playerWins = shows.filter((sh) => sh.isPlayer);
+  const revealOne = (body: string, max: number) => {
+    setRevealed((prev) => ({ ...prev, [body]: Math.min(max, (prev[body] ?? 0) + 1) }));
+  };
+  const revealAll = () => {
+    const next: Record<string, number> = { grammy: 0, vma: 0, ama: 0 };
+    for (const b of bodies) next[b] = shows.filter((x) => x.body === b).length;
+    setRevealed(next); setAllOpen(true);
+  };
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <div className="ceremony-banner">
+        <div className="ceremony-spot" />
+        <div>
+          <div className="ceremony-kicker">🎬 {year} 年度颁奖季 · 终审投票已结束</div>
+          <div className="ceremony-title">提名只是入场券，信封拆开才算数</div>
+          <div className="tiny" style={{ opacity: 0.86, marginTop: 4, lineHeight: 1.6 }}>
+            格莱美为学院派两轮投票（第一轮定提名、终审定赢家），VMA / AMA 为粉丝与商业人气投票；每个类别须有至少 5 件/位合格参评，否则按规则空缺。第一轮领跑者未必笑到最后——终审爆冷也是典礼的一部分。
+          </div>
+        </div>
+        <div className="ceremony-scoreboard">
+          <div><b>{playerNoms.length}</b><span>旗下提名</span></div>
+          <div><b>{playerWins.length}</b><span>旗下获奖</span></div>
+        </div>
+      </div>
+      {playerNoms.length > 0 && (
+        <div className="notice blue"><b>📜 旗下入围名单：</b>{playerNoms.join('；')}</div>
+      )}
+      {playerWins.length > 0 && (
+        <div className="notice good"><b>🎉 最终获奖：</b>{playerWins.map((x) => `${x.bodyName}「${x.category}」${x.winnerName}`).join('；')}</div>
+      )}
+      <div className="row wrap" style={{ alignItems: 'center' }}>
+        <button className="btn primary" onClick={revealAll} disabled={allOpen}>✉️ 按顺序揭晓全部奖项</button>
+        <span className="tiny muted">也可以逐个拆信封：先看 5 位提名，再揭晓获奖者。{allOpen ? '（已全部揭晓）' : ''}</span>
+      </div>
+      {shows.length === 0 && <div className="empty">今年没有任何奖项进入终审（合格参评不足或颁奖礼尚未创立）。</div>}
+      {bodies.map((body) => {
+        const list = shows.filter((x) => x.body === body);
+        if (!list.length) return null;
+        const openN = allOpen ? list.length : (revealed[body] ?? 0);
+        const first = list[0];
+        const nextAw = list[openN];
+        return (
+          <div key={body} className={`ceremony-show ceremony-${body}`}>
+            <div className="ceremony-hero">
+              <div className="ceremony-redcarpet"><span>RED CARPET</span><i /><i /><i /><i /><i /></div>
+              <div className="ceremony-hero-title">{awardsEditionLabel(body, year)}</div>
+              <div className="ceremony-hero-sub">📍 {first.venue} · 🎙️ 主持：{first.host} · 🎬 颁奖嘉宾：{first.presenter} 等</div>
+              <div className="ceremony-hero-note">{openN >= list.length ? '🏁 本场已落幕' : `🎥 典礼进行中 · 已揭晓 ${openN} / ${list.length} 个奖项`}</div>
+            </div>
+            <div className="ceremony-awards">
+              {list.map((aw, idx) => {
+                const open = idx < openN;
+                return (
+                  <div key={aw.id} className={`ceremony-award ${open ? 'open' : 'locked'} ${open && aw.isPlayer ? 'mine' : ''}`}>
+                    <div className="ceremony-award-head">
+                      <div>
+                        <span className="chip gold">第 {idx + 1} 个信封</span>
+                        <b className="ceremony-cat">{aw.category}</b>
+                      </div>
+                      <span className="tiny muted">颁奖嘉宾：{aw.presenter ?? '特邀嘉宾'}</span>
+                    </div>
+                    <div className="ceremony-nominees">
+                      {aw.nominees.map((n, i) => {
+                        const isWinner = open && n.name === aw.winnerName && (n.artistName ?? '') === (aw.artistName ?? '');
+                        const isWinnerFallback = open && n.name === aw.winnerName;
+                        const won = isWinner || isWinnerFallback;
+                        return (
+                          <div key={`${n.name}_${i}`} className={`ceremony-nom ${won ? 'won' : ''} ${n.isPlayer ? 'mine' : ''}`}>
+                            <div className="row between">
+                              <span className="small"><b>{n.isPlayer ? '🌟 ' : ''}{n.name}</b>{n.artistName && n.artistName !== n.name ? <span className="muted"> · {n.artistName}</span> : null}</span>
+                              {i === 0 && <span className="chip" title="第一轮投票第一名">领跑</span>}
+                              {won && <span className="chip gold">🏆 获奖</span>}
+                            </div>
+                            <div className="tiny muted">{n.labelName}{n.note ? ` · ${n.note}` : ''}{open ? ` · 终审分 ${n.seedScore?.toFixed(1) ?? '—'} 起` : ''}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {!open && (
+                      <div className="ceremony-envelope">
+                        <div className="ceremony-envelope-ico">✉️</div>
+                        <div className="grow">
+                          <div className="small b">获奖者尚未揭晓</div>
+                          <div className="tiny muted">五位提名者都在台下屏息等待；第一轮领跑者：{aw.seedLeader ?? '—'}</div>
+                        </div>
+                        {idx === openN && (
+                          <button className="btn primary" onClick={() => revealOne(body, list.length)}>拆开信封</button>
+                        )}
+                      </div>
+                    )}
+                    {open && (
+                      <div className="ceremony-winner">
+                        <div className="ceremony-winner-main">
+                          <div className="tiny muted">🏆 最终获奖者</div>
+                          <div className="ceremony-winner-name">{aw.isPlayer ? '🌟 ' : ''}{aw.winnerName}</div>
+                          {aw.artistName && aw.artistName !== aw.winnerName && <div className="small muted">{aw.artistName} · {aw.labelName}</div>}
+                        </div>
+                        <div className="ceremony-winner-meta">
+                          {aw.isUpset && <span className="chip red">爆冷！第一轮领跑者 {aw.seedLeader} 落败</span>}
+                          {!aw.isUpset && <span className="chip green">守住领跑</span>}
+                          {aw.isPlayer && <span className="chip gold">旗下获奖</span>}
+                          <div className="tiny muted" style={{ marginTop: 4 }}>{aw.detail}{aw.runnerUpName ? ` · 险胜 ${aw.runnerUpName}（差 ${aw.voteMargin ?? '—'} 分）` : ''}</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {openN < list.length && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="btn" onClick={() => revealOne(body, list.length)}>✉️ 揭晓下一个：{nextAw?.category}</button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {skipped.length > 0 && (
+        <div className="card flat"><div className="card-title">📭 本届空缺（合格参评不足 5 件/位，按规则不颁发）</div>{skipped.map((x) => <div key={x.bodyName + x.category} className="small" style={{ padding: '3px 0' }}>{x.bodyName}「{x.category}」：{x.reason}</div>)}</div>
+      )}
     </div>
   );
 }
@@ -143,7 +277,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
 function YearEndModal({ year, onClose }: { year: number; onClose: () => void }) {
   const state = useStore((s) => s.state)!;
   const sum = state.summaries.find((x) => x.year === year);
-  const [tab, setTab] = useState<'year' | 'awards' | 'news'>('year');
+  const [tab, setTab] = useState<'year' | 'awards' | 'news'>(() => (sum && ((sum.playerAwardsWon?.length ?? 0) > 0 || (sum.playerNominations?.length ?? 0) > 0 || (sum.awards?.shows?.length ?? 0) > 0) ? 'awards' : 'year'));
   if (!sum) return null;
   const awards = sum.awards;
   return (
@@ -195,28 +329,7 @@ function YearEndModal({ year, onClose }: { year: number; onClose: () => void }) 
         </div>
       )}
       {tab === 'awards' && (
-        <div className="col">
-          {sum.playerAwardsWon.length > 0 && <div className="notice good"><b>🎉 旗下艺人今年斩获：</b>{sum.playerAwardsWon.join('；')}</div>}
-          {(['grammy', 'vma', 'ama'] as const).map((k) => {
-            const a = (awards as any)[k];
-            if (!a) return null;
-            const names: Record<string, string> = { grammy: '🏆 格莱美大奖', vma: '📺 MTV 音乐录影带大奖', ama: '🎤 全美音乐奖' };
-            return (
-              <div key={k} className="card flat">
-                <div className="card-title">{names[k]}</div>
-                {(a.categories ?? []).length === 0 && <div className="tiny muted">{a.note ?? '今年未颁发。'}</div>}
-                {(a.categories ?? []).map((c: any, i: number) => (
-                  <div key={i} className="list-row">
-                    <div className="grow"><div className="b small">{c.name}</div><div className="small">获奖：<span className="accent b">{c.winner?.name ?? c.winnerName ?? '—'}</span></div>
-                      {c.nominees?.length > 0 && <div className="tiny muted">提名：{c.nominees.map((n: any) => n.name ?? n).join('、')}</div>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
-          {(awards as any).note && <div className="tiny muted">{(awards as any).note}</div>}
-        </div>
+        <AwardsCeremony awards={awards} year={year} />
       )}
       {tab === 'news' && (
         <div>

@@ -16,11 +16,11 @@ import { refsFor, dollarScale } from './eras';
 import { bumpRegionPop, regionScale, regionTaste, isReleasedOverseas } from './global';
 import { releaseGenreForMarket } from './trackmeta';
 import { news } from './releases';
-import { MARKET_CHARTS, marketSpec, chartTitleFor, type MarketId7 } from './multicharts';
+import { MARKET_CHARTS, marketSpec, chartTitleFor, type ChartMarketId } from './multicharts';
 import { archiveRegionYearSnapshots } from './chartarchive';
 import { marketWindScore } from './marketwind';
 import {
-  ensureLocalScene, simulateLocalScene, localArtistsOf, localReleaseUnits, localUnitsBase, marketFlag,
+  ensureLocalScene, simulateLocalScene, localArtistsOf, localReleaseUnits, localUnitsBase, marketFlag, CHART_SCENE_MARKETS,
   type SceneMarketId, type LocalRelease, type LocalArtist,
 } from './localscene';
 
@@ -40,9 +40,6 @@ export const REGION_CHART_DEFS: RegionChartDef[] = [
   { regionId: 'uk', name: '英国', flag: '🇬🇧', chartName: '英国 Official Charts', singleName: 'Official 单曲榜', albumName: 'Official 专辑榜', dvdName: 'Official 音乐影像榜', note: '销量/下载 + 音频流媒体（2014 起），不计电台；在榜 10 周后连续下滑触发 ACR 流媒体折算减半；单曲 3-track 规则。影像榜 1985 起。' },
   { regionId: 'europe', name: '欧洲大陆', flag: '🇪🇺', chartName: '欧洲大陆 European Charts', singleName: 'European 单曲榜', albumName: 'European 专辑榜', dvdName: 'European 音乐影像榜', note: '多语言市场：实体占比高，2012–2016 陆续并入流媒体（付费高权、广告折减、视频低权）；不计电台。影像榜 1986 起。' },
   { regionId: 'japan', name: '日本', flag: '🇯🇵', chartName: '日本 Oricon 公信榜', singleName: 'Oricon 单曲周榜', albumName: 'Oricon 专辑周榜', dvdName: 'Oricon 影像榜', note: '纯实体实销：单曲/专辑/影像分开排；数字下载、流媒体、电台均不计，须在当地发行实体版本（通常盘/初回/数量限定/CD+DVD）才上榜。日本听众格外爱精选集，但精选会透支「卖气」。影像榜 1984 起（VHS/LD）。' },
-  { regionId: 'korea', name: '韩国', flag: '🇰🇷', chartName: '韩国 Circle 综合榜', singleName: 'Circle 综合销量榜', albumName: 'Circle 综合销量榜', note: '单曲+EP+专辑合并 1 个综合销量榜，纯实体实销；音源/下载/流媒体/电台均不计。须有实体版本（多封面/特典版冲首周），粉丝团购与签售推动。' },
-  { regionId: 'latam', name: '拉丁美洲', flag: '🌎', chartName: '拉丁美洲 Charts', singleName: 'LatAm 单曲榜', albumName: 'LatAm 专辑榜', note: '流媒体主导（广告/视频流权重高、短视频加成），实体与下载占比低；不计电台。' },
-  { regionId: 'anz', name: '澳新', flag: '🌏', chartName: '澳新 ARIA / RMNZ', singleName: 'ARIA 单曲榜', albumName: 'ARIA 专辑榜', note: '约 2014–2015 并入流媒体（付费全权/广告折减）；实体与彩胶稳健；不计电台。' },
 ];
 
 export const TOUR_CHART_DEF: RegionChartDef = { regionId: 'global', name: '全球', flag: '🌐', chartName: '全球巡演票房榜', singleName: '', albumName: '', note: '按每周巡演票房（gross）排名：Era 巡演 / 独立巡演 / 隐退 Farewell 巡演同榜竞技，年末归档年榜。' };
@@ -56,15 +53,15 @@ export function regionChartDefs(): RegionChartDef[] {
   return REGION_CHART_DEFS;
 }
 
-export function regionMarketDef(market: MarketId7): RegionChartDef {
+export function regionMarketDef(market: ChartMarketId): RegionChartDef {
   return REGION_CHART_DEFS.find((d) => d.regionId === market) ?? REGION_CHART_DEFS[0];
 }
 
 /** 某市场某类榜单的显示名（按年代命名影像榜） */
 export function regionChartTitle(regionId: string, kind: RegionChartKind, year: number): string {
   if (regionId === 'global') return '全球巡演票房榜';
-  const m = regionId as MarketId7;
-  if (kind === 'combined') return chartTitleFor('korea', 'combined', year);
+  const m = regionId as ChartMarketId;
+  if (kind === 'combined') return '综合销量榜';
   if (kind === 'dvd') return chartTitleFor(m, 'dvd', year);
   const def = regionMarketDef(m);
   return kind === 'single' ? def.singleName : def.albumName;
@@ -344,7 +341,7 @@ function buildChartCtx(s: GameState, absWeek: number, year: number): ChartCtx {
   const localActive = new Map<string, LocalArtist[]>();
   const localTop = new Map<string, LocalArtist[]>();
   const localRels = new Map<string, LocalRelRef[]>();
-  for (const market of ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'] as SceneMarketId[]) {
+  for (const market of CHART_SCENE_MARKETS) {
     const all = localArtistsOf(s, market);
     const active: LocalArtist[] = [];
     for (let i = 0; i < all.length; i++) {
@@ -467,9 +464,9 @@ function tourCandidates(s: GameState, ctx: ChartCtx, absWeek: number, year: numb
   // 竞争巡演（全球乐坛大牌 + 对手厂牌艺人）
   const dScale = dollarScale(year);
   const names: { artist: string; title: string }[] = [];
-  for (const m of ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'] as SceneMarketId[]) {
+  for (const m of CHART_SCENE_MARKETS) {
     const tops = (ctx.localTop.get(m) ?? []).slice(0, 2);
-    for (const a of tops) names.push({ artist: a.name, title: m === 'japan' ? `${a.name} 全国ツアー` : m === 'korea' ? `${a.name} WORLD TOUR` : `${a.name} World Tour` });
+    for (const a of tops) names.push({ artist: a.name, title: m === 'japan' ? `${a.name} 全国ツアー` : `${a.name} World Tour` });
   }
   const rivalTop = s.rivals.activeAlbums.filter((r) => !r.ended).sort((a, b) => b.points - a.points).slice(0, 5);
   for (const r of rivalTop) {
@@ -497,7 +494,7 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
   const absWeek = s.date.absWeek;
   const year = s.date.year;
   const week = s.date.week;
-  // 本地乐坛持续推演（7 市场）
+  // 本地乐坛持续推演（r64：只维护美国 / 英国 / 欧洲大陆 / 日本 4 个榜单市场；韩国/拉美/澳新仅保留出口销量与当地知名度）
   const __tl = profStart();
   ensureLocalScene(s, rng);
   simulateLocalScene(s, rng);
@@ -611,7 +608,7 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
         artist.cooldowns[`no1:${chartKey}`] = absWeek;
         if (!wasNo1) {
           if (regionId === 'japan' || regionId === 'global') artist.fame = clamp(artist.fame + 0.5, 0, 100);
-          const def = jobDef ?? (jobDef = regionMarketDef(regionId as MarketId7));
+          const def = jobDef ?? (jobDef = regionMarketDef(regionId as ChartMarketId));
           const chartLabel = jobChartLabel ?? (jobChartLabel = regionChartTitle(regionId, kind, year));
           const flag = regionId === 'global' ? '🌐' : marketFlag(regionId as SceneMarketId);
           const body = regionId === 'global'

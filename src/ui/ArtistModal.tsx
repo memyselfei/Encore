@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { Artist } from '../game/types';
+import { radioRepOf } from '../game/artists';
 import { GENRE_MAP, genreFit } from '../game/genres';
 import { THEMES } from '../game/content';
 import { REINVENTION_ARCHETYPES } from '../game/content';
@@ -119,6 +120,8 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <div className="tiny muted">影响路人盘、电台好感、封杀与代言</div>
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">粉圈口碑</span><Bar value={a.fandomRep} color="#c08a2e" /><span className="val">{Math.round(a.fandomRep)}</span></div>
               <div className="tiny muted">影响死忠增减、路人转死忠与丑闻护主</div>
+              <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">电台口碑</span><Bar value={radioRepOf(a)} color="#3b6fb0" /><span className="val">{Math.round(radioRepOf(a))}</span></div>
+              <div className="tiny muted">DJ / 节目总监 / 听众测试（callout）对艺人的信任度：影响电台 momentum、拍台加播与有机加播、电台播放量</div>
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">话题度</span><Bar value={a.buzz} color="#b5442c" /><span className="val">{Math.round(a.buzz)}</span></div>
               <div className="tiny muted">提升首发热度，每周自然衰减；曝光过度会累积公众疲劳</div>
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">公众疲劳</span><Bar value={a.fatigue ?? 0} color={(a.fatigue ?? 0) > 68 ? '#b23a2c' : '#7b6c5c'} /><span className="val">{Math.round(a.fatigue ?? 0)}</span></div>

@@ -7,7 +7,6 @@ import {
 import { demandForType } from '../src/game/artists';
 import { effectiveAcquiredIncome } from '../src/game/acquisition';
 import { mfgDef, mfgUnitCostMult, idolStore } from '../src/game/companyplus';
-import { activeRenpatsuOf } from '../src/game/renpatsu';
 import { creditSummary } from '../src/game/credits';
 import { ROLES } from '../src/game/content';
 
@@ -42,7 +41,7 @@ log('acq income week1 (ramp)', effectiveAcquiredIncome(d), 'vs catalog', d.acqui
 const acqId = d.acquisitions![0].id;
 log('divest', divestAcquisitionAction(d, acqId).message, 'friendly now', d.friendlyStations);
 
-// 连发企划：连续 3 周发 3 张单曲
+// r64：连续发 3 张单曲（日本连发队列已移除，普通按周发行照常）
 for (let n = 0; n < 3; n++) {
   const pj = createProjectAction(d, { artistId: a.id, type: 'single', genre: a.genre, theme: a.prefs?.themes[0] ?? '都市', producerId: d.producers[0].id, studioTier: 1, ghostWriter: false, approach: 'standard', autoRelease: false } as never);
   const proj = d.projects.find((p) => p.id === pj.projectId) ?? d.projects[d.projects.length - 1];
@@ -59,8 +58,7 @@ for (let n = 0; n < 3; n++) {
   }
   advanceWeek(d);
 }
-const plan = activeRenpatsuOf(d, a.id) ?? (d.renpatsu ?? []).slice(-1)[0];
-log('renpatsu', plan ? `count ${plan.count} momentum ${plan.momentum} fatigue ${plan.fatigue.toFixed(1)} milestones ${plan.milestonesHit.join(',')} shots ${plan.shots.map((s) => `${s.trend}(${s.firstWeekUnits})`).join(' ')}` : 'none', 'baiqi', Math.round(a.japanBaiqi ?? 0));
+log('single releases after 3 weeks', d.releases.filter((r) => r.launched && r.kind === 'single').length, 'japanPlans/renpatsu removed:', (d as any).japanPlans === undefined && (d as any).renpatsu === undefined);
 
 // 折扣
 const rel = [...d.releases].reverse().find((r) => r.launched && r.kind === 'single');

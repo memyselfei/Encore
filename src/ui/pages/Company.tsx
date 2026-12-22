@@ -648,7 +648,7 @@ function AutoTab() {
             ['promoEnabled', '📣 宣传主管：自动维护渠道投放', '在每周宣传预算上限内自动维护各渠道投放强度，按年代与打单阶段切换主攻阵地，收尾停投避免无效烧钱。'],
             ['productionEnabled', '🎚️ 规划经理人（制作主管）：为艺人自动立项', '为开启「自动企划」的艺人自动启动新企划：所有支出都是公司的钱，但经理人只拿到每张企划的一笔预算，必须在预算内精打细算挑制作人/录音棚组合——超预算就不开新企划。'],
             ['releaseEnabled', '📅 发行主管：自动排期与长线打单', '为完成的项目自动筹备发行；专辑先打先行曲、择机发专辑、持续打后续单曲；1999–2012 自动采用电台预热择机上架。'],
-            ['financeEnabled', '🧮 财务总监：成本优化与现金流预警', '启用财务总监后所有运营与制作/制造成本按技能打折；没有 CFO 时此项仅作提示。'],
+            ['financeEnabled', '🧮 财务总监：成本优化 + 税务合规 + 现金流预警', 'CFO 在岗且启用后：制作/制造成本按技能每星 -2%（上限 -10%）；税务稽查概率大降、罚款预估每星 -6%（上限 -30%），并自动申诉处理（需现金安全垫）；现金为负时透支利息每星 -8%（上限 -40%）。没有 CFO 时此项仅作提示。'],
           ].map(([k, title, desc]) => {
             const key = k as keyof typeof a;
             const hasStaff = s.staff.some((x) => x.enabled && ({ managerEnabled: 'manager', bookingEnabled: 'booking', liveEnabled: 'live', promoEnabled: 'promo', productionEnabled: 'production', releaseEnabled: 'release', financeEnabled: 'finance' } as any)[k as string] === x.role);

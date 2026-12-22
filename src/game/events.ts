@@ -5,9 +5,9 @@ import {
 import { Rng, clamp, round } from './rng';
 import { dollarScale, genreFitLabel } from './eras';
 import { CONDITION_DEFS, CONDITION_MAP, TREATMENTS, TREATMENT_MAP, addCondition, hasCondition, removeCondition, conditionMods } from './conditions';
-import { addFans, FAN_CAP, hasTrait, TRAITS, TRAIT_MAP } from './artists';
+import { addFans, bumpRadioRep, FAN_CAP, hasTrait, TRAITS, TRAIT_MAP } from './artists';
 import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost } from './releases';
-import { roleEnabled } from './roles';
+import { roleEnabled, roleStaff } from './roles';
 import { GENRE_MAP } from './genres';
 import { scandalHitRegions } from './global';
 import { albumCommitmentOf, albumWaiverPrice } from './contracts';
@@ -91,6 +91,7 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
           const scaled = Math.max(1, Math.round(eff.weeks * (1.25 - publicRep / 160)));
           a.radioBanWeeks = Math.max(a.radioBanWeeks ?? 0, scaled);
           a.radioBanReason = eff.reason;
+          bumpRadioRep(a, -3);
           a.buzz = clamp((a.buzz ?? 25) + 8, 0, 100);
           a.publicRep = clamp(publicRep - 5, 0, 100);
           scandalHitRegions(a, 1.5);
@@ -431,14 +432,46 @@ function buildSocialScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent 
   ], { artistId: artist.id });
 }
 
+/** r64：当前真正在岗且已启用权责的财务总监（团队等效星级）；主理人 / 托管不会凭空获得 CFO 能力 */
+export function activeFinanceStaff(s: GameState): StaffMember | null {
+  if (!roleEnabled(s, 'finance')) return null;
+  return roleStaff(s, 'finance') ?? null;
+}
+
+/** r64：无 CFO 时每周税务稽查概率 10%（仅当周没有其他事件时判定）；CFO 星级越高，账目越规范，概率越低 */
+export function taxAuditChance(s: GameState): number {
+  const fin = activeFinanceStaff(s);
+  if (!fin) return 0.1;
+  return 0.1 * clamp(0.55 - fin.skill * 0.09, 0.08, 0.5);
+}
+
+/** r64：CFO 在岗时稽查罚款预估减免比例（按等效星级，每星 6%，上限 30%） */
+export function taxAuditFineRelief(s: GameState): number {
+  const fin = activeFinanceStaff(s);
+  return fin ? clamp(fin.skill * 0.06, 0, 0.3) : 0;
+}
+
+/** r64：CFO 在岗时申诉成功率（基础 50%，每星 +4%，上限 72%） */
+export function taxAuditAppealChance(s: GameState): number {
+  const fin = activeFinanceStaff(s);
+  return clamp(0.5 + (fin ? fin.skill * 0.04 : 0), 0.5, 0.72);
+}
+
 function buildTaxAudit(s: GameState, rng: Rng): BuiltEvent {
   const scale = dollarScale(s.date.year);
-  const base = Math.max(15000, Math.round(Math.abs(s.label.cash) * 0.035 * scale + 10000 * scale));
-  return mk(s, 'tax_audit', 'label', '🧾 税务局上门稽查', `税务部门对公司的账目展开例行稽查，指出去年有几笔制作与宣传费用票据不合规，要求补缴并处罚款 $${base.toLocaleString()}。`, [
+  const fin = activeFinanceStaff(s);
+  const rawBase = Math.max(15000, Math.round(Math.abs(s.label.cash) * 0.035 * scale + 10000 * scale));
+  const relief = taxAuditFineRelief(s);
+  const base = Math.round(rawBase * (1 - relief));
+  const appealChance = taxAuditAppealChance(s);
+  const appealWin = rng.chance(appealChance);
+  const appealFee = Math.round(base * 0.45);
+  const finNote = fin ? ` 公司财务总监 ${fin.name} 已提前整理账目并压缩风险敞口（罚款预估 -${Math.round(relief * 100)}%，申诉成功率 ${Math.round(appealChance * 100)}%）。` : '';
+  return mk(s, 'tax_audit', 'label', '🧾 税务局上门稽查', `税务部门对公司的账目展开例行稽查，指出现有制作与宣传费用票据存在不合规风险，要求补缴并处罚款 $${base.toLocaleString()}。${finNote}`, [
     { id: 'a', label: '补缴税款与罚款', hint: `${cashLabel(-base)} · 无后续影响`, outcomeText: '破财消灾，账目理清后税务部门没有再追究。', effects: [{ kind: 'cash', amount: -base }] },
-    { id: 'b', label: `请会计师事务所申诉（${cashLabel(-Math.round(base * 0.45))}）`, hint: '有一半概率把罚款砍到三成，但也有可能维持原判', outcomeText: rng.chance(0.5) ? '会计师成功据理力争，罚款被大幅削减！' : '申诉失败，不仅照罚，还多花了一笔服务费。', effects: rng.chance(0.5) ? [{ kind: 'cash', amount: -Math.round(base * 0.45) - Math.round(base * 0.3) }] : [{ kind: 'cash', amount: -base - Math.round(base * 0.45) }] },
+    { id: 'b', label: `请会计师事务所申诉（${cashLabel(-appealFee)}）`, hint: `${Math.round(appealChance * 100)}% 概率把罚款砍到三成，但也可能维持原判`, outcomeText: appealWin ? '会计师成功据理力争，罚款被大幅削减！' : '申诉失败，不仅照罚，还多花了一笔服务费。', effects: appealWin ? [{ kind: 'cash', amount: -appealFee - Math.round(base * 0.3) }] : [{ kind: 'cash', amount: -base - appealFee }] },
     { id: 'c', label: '拖着不交，能拖一天是一天', hint: '现金 +0，但可能影响公司声誉：公众口碑通道不适用；公司声望 -2', outcomeText: '税务部门放话要加重处罚，业内也开始议论这家公司的财务不规范。', effects: [{ kind: 'cash', amount: 0 }, { kind: 'worldMod', mod: { id: 'tax_heat', name: '税务纠纷', desc: '与税务局的拉锯战让合作方变得谨慎（宣传成本 +5%）', emoji: '🧾', weeksLeft: 10, totalWeeks: 10, effects: { promoCostMult: 1.05 } } }] },
-  ]);
+  ], { autoRole: 'finance', autoChoiceId: 'b' });
 }
 
 /* ------------------------------- 世界事件 ------------------------------- */
@@ -638,9 +671,15 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
       }
     }
   }
-  // E. 公司级事件
-  if (!event && rng.chance(0.1) && !s.pendingEvents.some((e) => e.defId === 'tax_audit')) {
-    event = buildTaxAudit(s, rng);
+  // E. 公司级事件：税务稽查（r64：至少间隔 52 周；CFO 在岗且启用时大幅降低稽查概率）
+  // 保留每周一次 RNG 消耗，避免未触发稽查时打乱既有随机序列
+  if (!event) {
+    const taxRoll = rng.next();
+    const taxCooldownOk = s.lastTaxAuditAbsWeek == null || absWeek - s.lastTaxAuditAbsWeek >= 52;
+    if (taxCooldownOk && taxRoll < taxAuditChance(s) && !s.pendingEvents.some((e) => e.defId === 'tax_audit')) {
+      event = buildTaxAudit(s, rng);
+      s.lastTaxAuditAbsWeek = absWeek;
+    }
   }
   if (event) s.pendingEvents.push(event);
 
@@ -693,6 +732,7 @@ export function resolveEventChoice(s: GameState, eventId: string, choiceId: stri
 
 /** 每周自动处理：属于已授权部门的“安全类”事件由主管代劳；其余留给老板拍板 */
 export function autoResolveEvents(s: GameState, report?: FinanceReport): void {
+  const scale = dollarScale(s.date.year);
   const keep: PendingEvent[] = [];
   for (const ev of s.pendingEvents) {
     if (ev.autoRole && ev.autoChoiceId) {
@@ -714,6 +754,14 @@ export function autoResolveEvents(s: GameState, report?: FinanceReport): void {
         } else if (ev.autoRole === 'booking' && s.automation.bookingEnabled) {
           resolveEventChoice(s, ev.id, ev.autoChoiceId, true, st.name, report);
           continue;
+        } else if (ev.autoRole === 'finance' && s.automation.financeEnabled) {
+          // r64：CFO 自动处理税务稽查——优先走申诉（成本更低、胜率更高）；现金安全垫不足时仍交给老板拍板
+          const pick = ev.defId === 'tax_audit' ? (ev.choices.find((c) => c.id === 'b') ?? choice) : choice;
+          const pickCost = pick ? pick.effects.reduce((t, e) => t + (e.kind === 'cash' && e.amount < 0 ? -e.amount : 0), 0) : 0;
+          if (pick && (pickCost <= 0 || availCash > pickCost * 3 + 15000 * scale)) {
+            resolveEventChoice(s, ev.id, pick.id, true, st.name, report);
+            continue;
+          }
         }
       }
     }

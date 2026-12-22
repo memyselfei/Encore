@@ -313,7 +313,6 @@ export function StudioPage() {
         <div className="row wrap studio-actions" style={{ gap: 6, alignItems: 'center' }}>
           <button className="btn pa-sec" disabled={s.artists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })} title="精选集企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气）">📀 发精选集</button>
           <button className="btn pa-sec" disabled={s.artists.length < 2} onClick={() => openModal({ type: 'compilation', kind: 'label' })} title="厂牌合辑企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 2 位艺人、6–24 首，每两年一张）">🏢 发合辑</button>
-          <button className="btn ghost pa-sec" onClick={() => { (useStore.getState() as any).setPage('japan'); }} title="日本专属的连发企划（单曲/现场专辑/混音专辑多弹连发）">🗾 日本企划</button>
           <button className="btn pa-album" disabled={s.artists.length === 0 || !anyRecordable} onClick={() => setAlbumPicker({ songId: null })} title={!anyRecordable && s.artists.length > 0 ? `⛔ ${recordBlockTitle}` : '新建空专辑 / EP 合集企划：把已单独录好的歌曲、已发行的独立单曲（旧作新收）或曲库歌曲收进来；专辑至少 8 首，不足 8 首自动按 EP 判定（不自动录歌、无录制周成本、不收费）'}>📀 新建专辑 / EP</button>
           <button className="btn primary big pa-primary" disabled={s.artists.length === 0 || !anyRecordable} onClick={() => setWizardArtist(recordable[0]?.id)} title={s.artists.length === 0 ? '请先签约艺人' : !anyRecordable ? `⛔ ${recordBlockTitle}` : '每首歌单独录制：选流派、主题、制作人、录音棚、脏标与封面，录完再决定发单曲 / 收进专辑 / 放入曲库'}>🎙️ 录一首新歌</button>
         </div>

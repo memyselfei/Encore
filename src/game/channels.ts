@@ -15,7 +15,9 @@ export interface RetailChannelDef {
   from: number;
   to: number;
   share: [number, number][]; // 在同类渠道中的份额（按年代）
-  priceMult?: number;        // 实体/数字：单张收入倍率（批发折扣等）
+  priceMult?: number;        // 实体/数字：相对建议零售价的渠道加价/折扣倍率
+  storeCut?: number;         // r64：零售店 / 数字平台抽成（占成交价比例；如唱片店 30%–38%、iTunes 30%）
+  direct?: boolean;          // r64：直营/现场渠道（不经过经销商，不再扣 distShare）
   explicitMult?: number;     // 脏标版在该渠道的需求倍率
   holidayMult?: number;      // 11–12 月节日季需求加成
   tourMult?: number;         // 巡演期间的加成
@@ -33,52 +35,52 @@ export const RETAIL_CHANNELS: RetailChannelDef[] = [
   {
     id: 'indieStores', name: '独立唱片店', short: '独立唱片店', icon: '🏪', category: 'physical', from: 1950, to: 2060,
     share: [[1950, .42], [1960, .34], [1970, .3], [1980, .24], [1990, .16], [2000, .1], [2008, .08], [2012, .1], [2018, .14], [2025, .18], [2040, .2]],
-    priceMult: 1.0, explicitMult: 1.0, holidayMult: 1.12, tourMult: 1.0, diehardMult: 1.08,
+    priceMult: 1.0, storeCut: 0.30, explicitMult: 1.0, holidayMult: 1.12, tourMult: 1.0, diehardMult: 1.08,
     genres: { rock: 1.12, jazz: 1.15, folk: 1.1, punk: 1.1, metal: 1.08, grunge: 1.1, synthpop: 1.08, country: 0.95, pop: 0.92 },
-    desc: '街角的老牌唱片行与黑胶店，乐迷淘碟圣地：单价实在，对脏标和实验作品友好，摇滚/爵士/独立音乐在这里更吃香。',
+    desc: '街角的老牌唱片行与黑胶店，乐迷淘碟圣地：唱片店通常抽走约 30% 零售价（寄售/批发），对脏标和实验作品友好，摇滚/爵士/独立音乐在这里更吃香。',
   },
   {
     id: 'chainRetail', name: '连锁零售与百货', short: '连锁零售', icon: '🛒', category: 'physical', from: 1950, to: 2018,
     share: [[1950, .4], [1958, .48], [1970, .52], [1985, .55], [1995, .58], [2003, .56], [2008, .5], [2012, .44], [2018, .36]],
-    priceMult: 0.8, explicitMult: 0.72, holidayMult: 1.24, tourMult: 1.0, diehardMult: 1.0,
+    priceMult: 1.0, storeCut: 0.38, explicitMult: 0.72, holidayMult: 1.24, tourMult: 1.0, diehardMult: 1.0,
     genres: { pop: 1.08, country: 1.1, rnb: 1.04, rock: 0.98 },
-    desc: '百货公司、购物中心与大型连锁唱片区：走量最大，但要给零售巨头约 20% 的批发折扣；大型连锁常拒售脏标唱片（脏标需求 -28%）。11–12 月圣诞送礼季销量大涨。',
+    desc: '百货公司、购物中心与大型连锁唱片区：走量最大，但零售巨头按约 6.2 折批发进货（抽走 38% 零售价）；大型连锁常拒售脏标唱片（脏标需求 -28%）。11–12 月圣诞送礼季销量大涨。',
   },
   {
     id: 'liveVenue', name: '演出现场摊位', short: '现场摊位', icon: '🎪', category: 'physical', from: 1950, to: 2060,
     share: [[1950, .07], [1970, .08], [1985, .1], [2000, .1], [2015, .12], [2030, .12]],
-    priceMult: 1.05, explicitMult: 1.05, holidayMult: 1.0, tourMult: 1.6, diehardMult: 1.18,
+    priceMult: 1.0, storeCut: 0.18, direct: true, explicitMult: 1.05, holidayMult: 1.0, tourMult: 1.6, diehardMult: 1.18,
     genres: { rock: 1.1, country: 1.08, metal: 1.15, punk: 1.12, hiphop: 1.05 },
-    desc: '巡演与签售现场直接卖给歌迷：毛利好、死忠粉最爱，只有艺人正在跑巡演（巡演渠道开启）时才能发挥威力。',
+    desc: '巡演与签售现场直接卖给歌迷：场馆/主办抽成约 18%，不经过经销商，死忠粉最爱；只有艺人正在跑巡演（巡演渠道开启）时才能发挥威力。',
   },
   {
     id: 'directStore', name: '官网 / 邮购直营', short: '官网直营', icon: '📦', category: 'physical', from: 1950, to: 2060,
     share: [[1950, .05], [1970, .06], [1995, .08], [2005, .1], [2015, .14], [2020, .2], [2030, .22]],
-    priceMult: 1.38, explicitMult: 1.1, holidayMult: 1.15, tourMult: 1.0, diehardMult: 1.3,
+    priceMult: 1.30, storeCut: 0.10, direct: true, explicitMult: 1.1, holidayMult: 1.15, tourMult: 1.0, diehardMult: 1.3,
     genres: {},
-    desc: '邮购广告、粉丝俱乐部与官网限量直营（签名版、多封面、彩胶）：没有中间商，单张收入最高；2020 年代更成为死忠粉抢购多版本的主阵地。',
+    desc: '邮购广告、粉丝俱乐部与官网限量直营（签名版、多封面、彩胶）：没有中间商，但支付手续费与履约成本约占 10%；2020 年代更成为死忠粉抢购多版本的主阵地。',
   },
   // ---------------- 数字下载 ----------------
   {
     id: 'itunes', name: 'iTunes 数字商店', short: 'iTunes', icon: '🎵', category: 'digital', from: 2004, to: 2030,
     share: [[2004, .95], [2008, .9], [2010, .86], [2012, .8], [2014, .7], [2016, .58], [2018, .5], [2020, .45], [2030, .4]],
-    priceMult: 1.0, explicitMult: 0.98, holidayMult: 1.1, diehardMult: 1.0,
+    priceMult: 1.0, storeCut: 0.30, explicitMult: 0.98, holidayMult: 1.1, diehardMult: 1.0,
     genres: { pop: 1.06, rock: 1.02, country: 1.02, hiphop: 0.98 },
-    desc: '苹果 iTunes 商店：2004 年后数字下载的绝对主角，99 美分一首、9.99 美元一张。2008–2016 年可以“包下整个 iTunes 首页”做视觉专辑式突袭。',
+    desc: '苹果 iTunes 商店：2004 年后数字下载的绝对主角，99 美分一首、9.99 美元一张；平台抽成 30%（厂牌结算约 70%）。2008–2016 年可以“包下整个 iTunes 首页”做视觉专辑式突袭。',
   },
   {
     id: 'amazonDigital', name: '亚马逊数字音乐', short: '亚马逊下载', icon: '🛍️', category: 'digital', from: 2005, to: 2030,
     share: [[2005, .05], [2008, .12], [2012, .18], [2016, .26], [2020, .3], [2030, .3]],
-    priceMult: 0.9, explicitMult: 1.0, holidayMult: 1.15, diehardMult: 1.0,
+    priceMult: 0.9, storeCut: 0.30, explicitMult: 1.0, holidayMult: 1.15, diehardMult: 1.0,
     genres: { rock: 1.06, country: 1.06, metal: 1.05 },
-    desc: '亚马逊 MP3 商店：经常打折促销，价格略低（单张收入 -10%）；适合配合限时折扣冲首周销量。',
+    desc: '亚马逊 MP3 商店：经常打折促销，价格略低（单张收入 -10%），平台再抽 30%；适合配合限时折扣冲首周销量。',
   },
   {
     id: 'directDigital', name: '官网数字直营', short: '官网数专', icon: '💾', category: 'digital', from: 2005, to: 2060,
     share: [[2005, .04], [2010, .06], [2015, .08], [2020, .1], [2030, .1]],
-    priceMult: 1.22, explicitMult: 1.05, holidayMult: 1.05, diehardMult: 1.25,
+    priceMult: 1.18, storeCut: 0.10, direct: true, explicitMult: 1.05, holidayMult: 1.05, diehardMult: 1.25,
     genres: {},
-    desc: '通过官网或粉丝俱乐部直接售卖数字专辑/单曲（含独家附赠内容）：单张收入最高，但只靠死忠粉走量。',
+    desc: '通过官网或粉丝俱乐部直接售卖数字专辑/单曲（含独家附赠内容）：没有平台抽成，但支付通道手续费约占 10%，单张收入最高，只靠死忠粉走量。',
   },
   // ---------------- 流媒体平台 ----------------
   {
@@ -224,21 +226,22 @@ function dmAll(c: RetailChannelDef, ctx: RetailCtx): number {
   return dm;
 }
 /** 汇总实体/数字下载渠道：selected 缺省视为全选。覆盖度不足会让总需求下降（铺货不全） */
+export interface RetailMixLine { id: string; name: string; share: number; priceMult: number; storeCut: number; direct: boolean; demandMult: number; }
 export function computeRetailMix(
   category: 'physical' | 'digital',
   year: number,
   selected: string[] | undefined,
   ctx: RetailCtx,
-): { coverage: number; demandMult: number; priceMult: number; lines: { id: string; name: string; share: number; priceMult: number; demandMult: number }[] } {
+): { coverage: number; demandMult: number; priceMult: number; storeCut: number; distShareMult: number; lines: RetailMixLine[] } {
   const snap = retailSnapshot(category, year);
   const avail = snap.avail;
   const entries = snap.entries;
-  if (!avail.length) return { coverage: 1, demandMult: 1, priceMult: 1, lines: [] };
+  if (!avail.length) return { coverage: 1, demandMult: 1, priceMult: 1, storeCut: 0, distShareMult: 1, lines: [] };
   const fullCoverage = snap.fullCoverage;
   const selSet = new Set(selected ?? snap.ids);
   // 全选时覆盖度为 1；少选渠道会损失部分触达（按份额^0.7 计）
   let coverageRaw = 0;
-  const lines: { id: string; name: string; share: number; priceMult: number; demandMult: number }[] = [];
+  const lines: RetailMixLine[] = [];
   const dms: number[] = new Array(entries.length);
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
@@ -248,15 +251,18 @@ export function computeRetailMix(
     dms[i] = dm;
     if (!selSet.has(c.id)) continue;
     coverageRaw += e.powShare;
-    lines.push({ id: c.id, name: c.short, share: e.share, priceMult: c.priceMult ?? 1, demandMult: dm });
+    lines.push({ id: c.id, name: c.short, share: e.share, priceMult: c.priceMult ?? 1, storeCut: c.storeCut ?? 0, direct: !!c.direct, demandMult: dm });
   }
   const coverage = clamp(coverageRaw / fullCoverage, 0.3, 1);
-  if (!lines.length) return { coverage: 0.3, demandMult: 0.5, priceMult: 1, lines: [] };
+  if (!lines.length) return { coverage: 0.3, demandMult: 0.5, priceMult: 1, storeCut: 0, distShareMult: 1, lines: [] };
   const wSum = lines.reduce((t, l) => t + l.share, 0) || 1;
-  let priceMult = 0;
+  let priceMult = 0, storeCut = 0, distShareMult = 0;
   for (const l of lines) {
     // 归一化到“相对全选时的平均表现”（l.demandMult / 同一渠道的 dm 恒为 1，与原式等价）
-    priceMult += (l.share / wSum) * l.priceMult;
+    const w = l.share / wSum;
+    priceMult += w * l.priceMult;
+    storeCut += w * l.storeCut;
+    distShareMult += w * (l.direct ? 0 : 1);
   }
   // 需求 = 渠道覆盖 × 已选渠道相对表现（相对全选平均）
   let fullAvg = 0;
@@ -264,7 +270,7 @@ export function computeRetailMix(
   fullAvg = fullAvg || 1;
   const selAvgRaw = lines.reduce((t, l) => t + (l.share / wSum) * l.demandMult, 0);
   const relDemand = (selAvgRaw * 1) / fullAvg;
-  return { coverage, demandMult: relDemand, priceMult, lines };
+  return { coverage, demandMult: relDemand, priceMult, storeCut, distShareMult, lines };
 }
 
 /* ------------------------------- 流媒体平台分配 ------------------------------- */

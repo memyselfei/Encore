@@ -509,7 +509,7 @@ export function createProject(s: GameState, rng: Rng, params: CreateProjectParam
       return { ok: false, error: `混音专辑是把艺人已发行的旧歌拿来重混（不是写新歌）：至少需要 5 首已发行曲目，目前只有 ${remixPool.length} 首。先发行专辑或单曲再来做 Remix 吧。` };
     }
   }
-  if (variant === 'live') return { ok: false, error: '现场专辑必须在演唱会/巡演中录制：先在巡演里选定录制场，等该场演完后在巡演页制作现场专辑（或到日本企划/制作企划发行）。' };
+  if (variant === 'live') return { ok: false, error: '现场专辑必须在演唱会/巡演中录制：先在巡演里选定录制场，等该场演完后在巡演页制作现场专辑（或到制作企划发行）。' };
   const genre = params.genre ?? artist.genre;
   // 专辑/EP 可多选制作人：主制作人 + 合作制作人；额外制作人收 50% 合作制作费
   const extraProducers = (params.producerIds ?? [])

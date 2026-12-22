@@ -12,6 +12,7 @@ import { scheduleUsRadioVisitAction } from '../game/actions';
 import { campaignWeeklyCost } from '../game/releases';
 import { Bar, fmtMoney, fmtNum } from './components';
 import { roleStaff } from '../game/roles';
+import { radioRepOf } from '../game/artists';
 
 function fmtAudience(m: number): string {
   if (!Number.isFinite(m) || m <= 0) return '0';
@@ -108,6 +109,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           <RelRankChip rel={rel} chartLabel={chartLabel} />
           <span className="chip">结算周：{weekTag}</span>
           {artist && <span className="chip">🎤 {artist.name}</span>}
+          {artist && <span className="chip blue" title="电台口碑影响 momentum、拍台成功率、有机加播与电台播放量；电台节目/热门单曲提升，Payola/封杀/丑闻下降">📻 电台口碑 {Math.round(radioRepOf(artist))}</span>}
           {bannedWeeks > 0 && <span className="chip red">📵 电台封杀中（还剩 {bannedWeeks} 周）</span>}
           {promoStaff && <span className="chip green">宣传主管 {promoStaff.name} ★{promoStaff.skill} 在岗：拍台 -{Math.round(Math.min(0.3, promoStaff.skill * 0.06) * 100)}% 费用、多跑 {Math.ceil(promoStaff.skill / 2)} 家</span>}
         </div>

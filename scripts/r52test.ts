@@ -12,7 +12,6 @@
  *  B7. 旧存档兼容：缺字段按 0；旧约不追溯、正常到期离队；旧约续约写入新承诺；旧约不能谈判追加
  *  B8. 限定组合单曲录制受成员合约录音守卫拦截（专辑已交齐 / 经纪约）
  *  B9. executeEraPlans 口径：已定档未上线顺延（专辑日与后续单曲）、已打单/旧作新收/历史单曲取消、现场专辑取消单曲与不自动发专辑、缺失记录取消、上线后仍可自动发后续单曲
- *  B10. japanWorkPool 口径：待发行专辑/先行曲/后续曲/现场专辑/已定档未上线/已打单剔除
  *  B11. applyMarketPlay：失败（无对手）不扣费；执行中失败完整回滚（费用/used/冷却/历史/新闻）；成功后正常记账
  *  B12. albumPromoProject 口径（live/edition/compilation/dvd/未上线/错配/缺失 均排除）
  * 运行：quicktest-run.mjs r52test */
@@ -24,7 +23,6 @@ import {
   recordAlbumDelivery, contractRecordingBlocker, contractExitBlocker, albumWaiverPrice, extraAlbumNegotiationCost,
 } from '../src/game/contracts';
 import { albumPromoProject, unsingledTracks, isTrackSingled } from '../src/game/projects';
-import { japanWorkPool } from '../src/game/japanplan';
 import { MARKET_PLAY_MAP, marketPlayStatus, applyMarketPlay, ensureMarketPlays } from '../src/game/marketplays';
 import { applyEffects, triggerWeeklyEvents } from '../src/game/events';
 import { defaultTourParams } from '../src/game/tours';
@@ -753,86 +751,6 @@ function artist0Snapshot(a: Artist) {
     && plan3.singles[0].done === true && (plan3.singles[0].resultNote ?? '').includes('后续单曲')
     && !!newPromo && newPromo.singleRole === 'promo' && newPromo.launched === false && tPromo.singleReleaseId === newPromo.id && isTrackSingled(d, p, tPromo),
     { albumDone: plan3.albumDone, note: plan3.albumNote, sp: plan3.singles[0], promoId: newPromo?.id, role: newPromo?.singleRole, err: plan3.singles[0].resultNote });
-}
-
-/* ============================== B10. japanWorkPool 口径 ============================== */
-{
-  const d = newSandbox(5300, 2000, '日本作品池');
-  const s = signNext(d, { type: 'full360' });
-  const artist = s.artist;
-  if (artist) { artist.contract.albumsRequired = 20; artist.contract.albumsDelivered = 0; artist.contract.endAbsWeek = d.date.absWeek + 52 * 20; }
-  check('B10-0a 准备：签下测试艺人', s.res.ok && !!artist, s.res.error);
-  const rec = artist ? recordStudioAlbum(d, artist.id, '日本连发测试专辑') : { ok: false, error: 'no artist', project: undefined };
-  const base = rec.project!;
-  check('B10-0 准备：完成一张 8 首原创专辑（未定档）', rec.ok && base.tracks.length >= 8 && !base.releaseId, { ok: rec.ok, err: rec.error, n: base.tracks?.length });
-
-  const of = (pid: string) => japanWorkPool(d, artist.id).filter((o) => o.projectId === pid);
-
-  // 1) 未定档：待发行专辑 + 全部未打单曲目的先行单曲
-  const pool1 = of(base.id);
-  check('B10-1 未定档完成专辑：含「待发行专辑」+ 每首未打单曲目的「先行单曲」',
-    pool1.some((o) => o.kind === 'album' && o.source === '待发行专辑' && o.title === base.title)
-    && pool1.filter((o) => o.kind === 'single' && o.source === '先行单曲').length === base.tracks.length,
-    pool1.map((o) => `${o.kind}:${o.source}:${o.title}`).slice(0, 4));
-
-  // 2) 已打单/旧作新收/历史 release-only 剔除
-  const legacyRel = testRel({ id: 'rl_jp_legacy', kind: 'single', launched: true, projectId: base.id, trackIds: [base.tracks[0].id], releaseAbsWeek: d.date.absWeek, weeksSinceRelease: 0 });
-  d.releases.push(legacyRel);
-  base.tracks[1].singleReleaseId = 'rl_jp_dummy';
-  base.tracks[2].fromReleaseId = 'rl_jp_from';
-  const pool2 = of(base.id);
-  const excludedIds = new Set([base.tracks[0].id, base.tracks[1].id, base.tracks[2].id]);
-  check('B10-2 已打单（含历史仅有 release 记录）/ 旧作新收曲目：从先行/后续单曲池剔除',
-    pool2.filter((o) => o.kind === 'single').length === base.tracks.length - 3 && !pool2.some((o) => o.kind === 'single' && excludedIds.has(o.trackId!)),
-    { singles: pool2.filter((o) => o.kind === 'single').length, expect: base.tracks.length - 3 });
-  d.releases = d.releases.filter((r) => r.id !== legacyRel.id);
-  delete base.tracks[1].singleReleaseId; delete base.tracks[2].fromReleaseId;
-
-  // 3) 先行曲满 3 首：保留待发行专辑、不再列先行单曲
-  base.preSinglesReleased = 3;
-  const pool3 = of(base.id);
-  check('B10-3 先行曲已满 3 首：不再列先行单曲，但仍列「待发行专辑」',
-    pool3.some((o) => o.kind === 'album') && pool3.filter((o) => o.kind === 'single').length === 0, pool3.map((o) => o.kind));
-  base.preSinglesReleased = 0;
-
-  // 4) 已定档未上线：不列专辑、不列先行/后续单曲
-  const schedProj = cloneProject(base, { releaseId: 'rl_jp_sched' });
-  const schedRel = testRel({ id: 'rl_jp_sched', kind: 'album', launched: false, projectId: schedProj.id, trackIds: schedProj.tracks.map((t) => t.id), releaseAbsWeek: d.date.absWeek });
-  d.projects.push(schedProj); d.releases.push(schedRel);
-  const pool4 = of(schedProj.id);
-  check('B10-4 专辑已定档未上线：作品池不列该专辑、也不列任何先行/后续单曲（等待正式上线）',
-    pool4.length === 0, pool4.map((o) => `${o.kind}:${o.source}`));
-
-  // 5) 已上线专辑：未打单曲目作为「后续单曲」，不再列专辑本身
-  const outProj = cloneProject(base, { releaseId: 'rl_jp_out', status: 'released' });
-  const outRel = testRel({ id: 'rl_jp_out', kind: 'album', launched: true, projectId: outProj.id, trackIds: outProj.tracks.map((t) => t.id), releaseAbsWeek: d.date.absWeek, weeksSinceRelease: 0 });
-  d.projects.push(outProj); d.releases.push(outRel);
-  outProj.tracks[0].singleReleaseId = 'rl_jp_out_pre';
-  const pool5 = of(outProj.id);
-  check('B10-5 已上线专辑：未打单曲目列为「后续单曲」（已打单曲目剔除），不再把专辑本身列为待发行',
-    !pool5.some((o) => o.kind === 'album')
-    && pool5.filter((o) => o.kind === 'single' && o.source === '后续单曲').length === outProj.tracks.length - 1
-    && !pool5.some((o) => o.trackId === outProj.tracks[0].id),
-    { n: pool5.filter((o) => o.kind === 'single').length, expect: outProj.tracks.length - 1, sources: [...new Set(pool5.map((o) => o.source))] });
-
-  // 6) 现场专辑：列为「待发行现场专辑」，永不拆单曲
-  const liveProj = cloneProject(base, { variant: 'live', type: 'album' });
-  d.projects.push(liveProj);
-  const pool6 = of(liveProj.id);
-  check('B10-6 现场专辑（未定档）：列为「待发行现场专辑」，不提供任何先行/后续单曲',
-    pool6.length === 1 && pool6[0].kind === 'live' && pool6[0].source === '待发行现场专辑' && pool6.every((o) => o.kind !== 'single'),
-    pool6.map((o) => `${o.kind}:${o.source}`));
-
-  // 7) 单曲企划已有同企划 release 记录但缺 singleReleaseId：不再列为待发行单曲
-  const singleProj = cloneProject(base, { type: 'single', title: '日本待发单曲', tracks: [{ ...base.tracks[0], id: 'tk_jp_single_legacy', singleReleaseId: undefined, fromReleaseId: undefined }] });
-  d.projects.push(singleProj);
-  const spBefore = of(singleProj.id);
-  const legacySingleRel = testRel({ id: 'rl_jp_single_legacy', kind: 'single', launched: true, projectId: singleProj.id, trackIds: ['tk_jp_single_legacy'], releaseAbsWeek: d.date.absWeek, weeksSinceRelease: 0 });
-  d.releases.push(legacySingleRel);
-  const spAfter = of(singleProj.id);
-  check('B10-7 单曲企划：未打单时列为「待发行单曲」；历史存档缺 singleReleaseId 但有同企划 release 记录时不重复列出',
-    spBefore.length === 1 && spBefore[0].kind === 'single' && spBefore[0].source === '待发行单曲' && spAfter.length === 0,
-    { before: spBefore.map((o) => o.source), after: spAfter.length });
 }
 
 /* ============================== B11. applyMarketPlay 失败回滚 + B12. albumPromoProject ============================== */

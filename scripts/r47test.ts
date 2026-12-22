@@ -100,9 +100,13 @@ function signAuto(d: GameState, n = 2): void {
     advanceWeek(d); weeks += 1;
     const rep = d.finance.lastWeek!;
     const eps = 0.05;
+    const preRev = rep.preWeekRevenue ?? 0, preCost = rep.preWeekCosts ?? 0;
+    // r64：周前一次性操作在 advanceWeek 前已改变现金/累计收支；报表把它们并入本期，因此从“上周收盘”起算：
+    // 现金末值仍等于实际现金；本周现金变动 = 本期净额 - 周前操作净额；累计增量 = 报表 - 周前操作。
     const okNet = Math.abs(rep.net - (rep.revenueTotal - rep.costTotal)) < eps;
-    const okCash = Math.abs((d.label.cash - cashBefore) - rep.net) < eps && Math.abs(rep.cashStart - cashBefore) < eps && Math.abs(rep.cashEnd - d.label.cash) < eps;
-    const okTotals = Math.abs((d.label.totalRevenue - revBefore) - rep.revenueTotal) < eps && Math.abs((d.label.totalCosts - costBefore) - rep.costTotal) < eps;
+    const okCash = Math.abs(rep.cashEnd - d.label.cash) < eps && Math.abs(rep.cashStart + rep.net - rep.cashEnd) < eps
+      && Math.abs((d.label.cash - cashBefore) - (rep.net - (preRev - preCost))) < eps;
+    const okTotals = Math.abs((d.label.totalRevenue - revBefore) - (rep.revenueTotal - preRev)) < eps && Math.abs((d.label.totalCosts - costBefore) - (rep.costTotal - preCost)) < eps;
     if (!(okNet && okCash && okTotals)) { mismatches++; if (!firstBad) firstBad = `${rep.year}W${rep.week} netDiff=${(d.label.cash - cashBefore - rep.net).toFixed(2)} startDiff=${(rep.cashStart - cashBefore).toFixed(2)}`; }
     const line = weekLineFromReport(rep); const lt = lineTotals(line);
     if (Math.abs(lt.revSum - rep.revenueTotal) > 12 || Math.abs(lt.costSum - rep.costTotal) > 12) lineMismatches++;

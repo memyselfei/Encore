@@ -1,4 +1,4 @@
-/* 限定组合：临时把 2–4 位旗下艺人组成一个限定组合，在活动期内录制合作单曲（全球同步发行，可排入日本连发企划）。 */
+/** 限定组合：临时把 2–4 位旗下艺人组成一个限定组合，在活动期内录制合作单曲（全球同步发行）。 */
 import type { GameState, Project, SpecialUnit, Track } from './types';
 import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
@@ -35,8 +35,8 @@ export function createUnit(d: GameState, input: { name?: string; memberIds: stri
     a.buzz = clamp((a.buzz ?? 20) + 8, 0, 100);
     a.happiness = clamp(a.happiness + 4, 0, 100);
   }
-  news(d, `👥 限定组合「${name}」成立！`, 'good', `${members.map((a) => a!.name).join(' × ')} 组成期间限定组合「${name}」（活动期 ${weeks} 周，组建宣传费 $${cost.toLocaleString()}）。限定组合可录制合作单曲：单曲全球同步发行（计入 Hot 100 / 各国榜单与日本 O 榜），并可作为日本连发弹次；到期自动解散。`, 'player', '👥');
-  return { ok: true, unitId: unit.id, message: `限定组合「${name}」已成立！活动期 ${weeks} 周，可到日本企划页或制作企划查看并录制合作单曲。` };
+  news(d, `👥 限定组合「${name}」成立！`, 'good', `${members.map((a) => a!.name).join(' × ')} 组成期间限定组合「${name}」（活动期 ${weeks} 周，组建宣传费 $${cost.toLocaleString()}）。限定组合可录制合作单曲：单曲全球同步发行（计入 Hot 100 / 英国 / 欧洲 / 日本 O 榜），到期自动解散。`, 'player', '👥');
+  return { ok: true, unitId: unit.id, message: `限定组合「${name}」已成立！活动期 ${weeks} 周，可到制作企划查看并录制合作单曲。` };
 }
 
 export function disbandUnit(d: GameState, unitId: string): { ok: boolean; error?: string; message?: string } {
@@ -48,7 +48,7 @@ export function disbandUnit(d: GameState, unitId: string): { ok: boolean; error?
   return { ok: true, message: `限定组合「${u.name}」已解散。` };
 }
 
-/** 录制限定组合合作单曲：立即生成一个已完成的单曲企划（进入作品池 / 可排日本连发 / 可去筹备发行） */
+/** 录制限定组合合作单曲：立即生成一个已完成的单曲企划（进入待发行列表 / 可去筹备发行） */
 export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleInput?: string): { ok: boolean; error?: string; message?: string; projectId?: string } {
   const u = (d.units ?? []).find((x) => x.id === unitId);
   if (!u) return { ok: false, error: '找不到该限定组合' };
@@ -81,7 +81,7 @@ export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleIn
     createdAbsWeek: d.date.absWeek, createdYear: year, weeksTotal: 1, weeksLeft: 0, progress: 100,
     producerId: d.producers[0]?.id ?? '', studioTier: 1, ghostWriter: false, approach: 'standard', explicitPlan: 'clean',
     cohesion: 84, funnel: 0, weeklyCost: 0, totalCost: cost, energyDrain: 0,
-    notes: [{ absWeek: d.date.absWeek, year, week: d.date.week, text: `限定组合「${u.name}」合作单曲《${title}》录制完成（成员：${members.map((a) => a.name).join('、')}）。单曲全球同步发行，可排入日本连发企划。` }],
+    notes: [{ absWeek: d.date.absWeek, year, week: d.date.week, text: `限定组合「${u.name}」合作单曲《${title}》录制完成（成员：${members.map((a) => a.name).join('、')}）。单曲全球同步发行。` }],
     trackCount: 1, tracks: [track], mastered: true, preHype: 16, autoRelease: false, preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
   };
   d.projects.push(project);
@@ -90,6 +90,6 @@ export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleIn
     a.buzz = clamp((a.buzz ?? 20) + 6, 0, 100);
     a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.01 + 300));
   }
-  news(d, `🎵 限定组合「${u.name}」合作单曲《${title}》录制完成`, 'good', `由 ${members.map((a) => a.name).join(' × ')} 合唱，质量 ${quality} / 抓耳 ${hook}（制作费 $${cost.toLocaleString()}）。已进入「日本企划 → 已录制作品池」与制作企划待发行列表：可排入日本连发企划，或直接筹备发行——作品全球同步发行，计入 Hot 100 / 各国榜单 / 日本 O 榜。`, 'player', '🎵');
-  return { ok: true, projectId: project.id, message: `限定单曲《${title}》已录制完成！可在日本企划作品池中排入连发，或去制作企划筹备发行。` };
+  news(d, `🎵 限定组合「${u.name}」合作单曲《${title}》录制完成`, 'good', `由 ${members.map((a) => a.name).join(' × ')} 合唱，质量 ${quality} / 抓耳 ${hook}（制作费 $${cost.toLocaleString()}）。已进入制作企划待发行列表：筹备发行后作品全球同步发行，计入 Hot 100 / 英国 / 欧洲 / 日本 O 榜。`, 'player', '🎵');
+  return { ok: true, projectId: project.id, message: `限定单曲《${title}》已录制完成！可去制作企划筹备发行。` };
 }

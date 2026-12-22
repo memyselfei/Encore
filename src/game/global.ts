@@ -235,12 +235,9 @@ export function regionBranchWeeklyCost(year: number): number {
   return Math.round(BRANCH_DEF.weeklyCostBase * dollarScale(year) / 50) * 50;
 }
 
-/** 地区榜单名次带来的当地销量加成（上周名次越高，本周越热） */
+/** 地区榜单名次带来的当地销量加成（上周名次越高，本周越热；r64 仅日本仍有地区榜反馈，韩国/拉美/澳新只保留出口销量与知名度） */
 function regionChartLift(release: Release, regionId: string): number {
-  // 韩国 Circle 是单曲+EP+专辑合并榜（key: korea:combined），此前只查 single/album 导致韩国名次永远不反哺销量
-  const cp = regionId === 'korea'
-    ? release.regionChartPos?.['korea:combined']
-    : (release.regionChartPos?.[`${regionId}:single`] ?? release.regionChartPos?.[`${regionId}:album`]);
+  const cp = release.regionChartPos?.[`${regionId}:single`] ?? release.regionChartPos?.[`${regionId}:album`];
   if (!cp) return 1;
   return cp === 1 ? 1.28 : cp <= 3 ? 1.18 : cp <= 10 ? 1.1 : cp <= 20 ? 1.04 : 1;
 }
@@ -417,8 +414,8 @@ export function computeOverseas(
     const op = ops[r.id];
     const opMult = op?.mode === 'branch' ? BRANCH_DEF.unitsMult : op?.mode === 'partner' ? PARTNER_DEF.unitsMult : 1;
     let units = input.usUnits * 0.62 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * mkBoost * physicalBias * (hasPhysical || release.streaming ? 1 : 0.85) * fanF * opMult;
-    // 地区榜单热度
-    if (r.id === 'japan' || r.id === 'korea') {
+    // 地区榜单热度（r64：仅日本 Oricon 仍有周榜反馈；其他地区不设榜，销量与知名度照常结算）
+    if (r.id === 'japan') {
       const lift = regionChartLift(release, r.id);
       if (lift - 1 > 0) units *= Math.max(1, (lift - 1) * 0.8 + 1);
     }

@@ -6,6 +6,7 @@ import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
 import { news, findArtistById, applySalesBoost, applyStreamBoost } from './releases';
 import { japanBaiqiOf } from './regioncharts';
+import { bumpRadioRep } from './artists';
 
 export type ChartToolId = 'late_night_spin' | 'channel_stuffing' | 'fan_bulk' | 'digital_bundle' | 'yt_views' | 'stream_farm' | 'jp_tokuten' | 'kr_sajaegi';
 
@@ -81,8 +82,8 @@ export function useChartTool(d: GameState, rng: Rng, releaseId: string, toolId: 
 
   switch (toolId) {
     case 'late_night_spin': {
-      if (caught) { artist.mediaPenaltyWeeks = Math.max(artist.mediaPenaltyWeeks ?? 0, 2); rel.radioMomentum = clamp(rel.radioMomentum * 0.7, 0, 1.25); fail('电台被曝收受好处安排垃圾时段播放，监管介入调查', 2.2, 0.8); break; }
-      rel.radioMomentum = clamp(rel.radioMomentum + 0.16, 0, 1.25); rel.djSupportWeeks = Math.max(rel.djSupportWeeks ?? 0, 2); rel.heat = clamp(rel.heat + 2, 0, 100);
+      if (caught) { artist.mediaPenaltyWeeks = Math.max(artist.mediaPenaltyWeeks ?? 0, 2); rel.radioMomentum = clamp(rel.radioMomentum * 0.7, 0, 1.25); bumpRadioRep(artist, -2.5); fail('电台被曝收受好处安排垃圾时段播放，监管介入调查', 2.2, 0.8); break; }
+      rel.radioMomentum = clamp(rel.radioMomentum + 0.16, 0, 1.25); rel.djSupportWeeks = Math.max(rel.djSupportWeeks ?? 0, 2); rel.heat = clamp(rel.heat + 2, 0, 100); bumpRadioRep(artist, 0.35);
       news(d, `🌙 ${artist.name}《${rel.title}》深夜电台悄然多播了几轮`, 'info', `几张“辛苦费”（$${cost.toLocaleString()}）让垃圾时段的 spin 多了起来：电台 momentum +0.16、DJ 余温 2 周、热度 +2。成功没被盯上。`, 'player', '🌙');
       msg = `垃圾时段 Spin 生效：电台 momentum +0.16、DJ 余温 2 周。`; break;
     }

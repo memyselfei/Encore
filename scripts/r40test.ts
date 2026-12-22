@@ -144,13 +144,16 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
   // 到期清理
   rel.regionBoosts!.japan![0].weeksLeft = 1; processMarketPlays(d); processMarketPlays(d);
   check('地区加成池按周倒计时到期自动清理', (rel.regionBoosts?.japan?.length ?? 0) === 0, rel.regionBoosts);
-  // 韩国 Circle 综合榜名次反哺：korea:combined 命中后当地销量 +28%
+  // r64：韩国只保留销量/知名度，不再有独立周榜 → 旧 korea:combined 不再反哺；日本 Oricon 仍反哺当地销量
   const relNo = createPendingRelease(d, { ...MARKET_PLAYS[0], kinds: ['album'], requiresPhysical: false, genres: undefined, pendingOnly: false, compilationOnly: false, id: 'dummy' } as any);
-  relNo.compilation = undefined; relNo.category = 'remix'; // 破坏不了专辑属性，直接使用已创建专辑
-  const a1 = computeOverseas(d, artist, relNo, 2010, { usUnits: 100_000, usSalesRevenue: 1_000_000, usStreamRevenue: 200_000, rng: fixedRng, isAlbum: true, physicalRevShare: 0.8 }).regions.find((r) => r.id === 'korea')!.units;
-  relNo.regionChartPos = { 'korea:combined': 1 };
-  const a2 = computeOverseas(d, artist, relNo, 2010, { usUnits: 100_000, usSalesRevenue: 1_000_000, usStreamRevenue: 200_000, rng: fixedRng, isAlbum: true, physicalRevShare: 0.8 }).regions.find((r) => r.id === 'korea')!.units;
-  check('韩国 Circle 综合榜（korea:combined）冠军反哺当地销量（修复此前键名漏接，#1 → 当地销量 +22.4%）', Math.abs(a2 / a1 - 1.224) < 0.005, { ratio: a2 / a1 });
+  relNo.compilation = undefined; relNo.category = 'remix';
+  const noBoost = { usUnits: 100_000, usSalesRevenue: 1_000_000, usStreamRevenue: 200_000, rng: fixedRng, isAlbum: true, physicalRevShare: 0.8 };
+  const a1 = computeOverseas(d, artist, relNo, 2010, noBoost).regions.find((r) => r.id === 'korea')!.units;
+  const j1 = computeOverseas(d, artist, relNo, 2010, noBoost).regions.find((r) => r.id === 'japan')!.units;
+  relNo.regionChartPos = { 'korea:combined': 1, 'japan:album': 1 };
+  const a2 = computeOverseas(d, artist, relNo, 2010, noBoost).regions.find((r) => r.id === 'korea')!.units;
+  const j2 = computeOverseas(d, artist, relNo, 2010, noBoost).regions.find((r) => r.id === 'japan')!.units;
+  check('r64 韩国榜单已删除：旧 korea:combined 不再反哺销量；日本 Oricon 冠军仍反哺当地销量（#1 → ×1.224）', Math.abs(a2 / a1 - 1) < 1e-9 && Math.abs(j2 / j1 - 1.224) < 0.005, { koreaRatio: a2 / a1, japanRatio: j2 / j1 });
 }
 
 /* ---------------- 5) 正面对撞 / 精选正撞 / 超用反噬 / 欧洲歌唱大赛冠军 ---------------- */

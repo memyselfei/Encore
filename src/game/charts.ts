@@ -13,6 +13,7 @@ import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost
 import { fillChartRows } from './chartfill';
 import { imprintNameOf } from './projects';
 import { findRivalRelease, findRivalArtist, rivalArtistName, rivalLabelOf, rivalLabelTier, rivalTierBasePrestige } from './rivals';
+import { awardsEditionLabel, finalizeAwardsSeason } from './awards';
 
 const SINGLE_ROWS = 100;
 const ALBUM_ROWS = 200; // Billboard 200：完整 200 张专辑
@@ -95,25 +96,29 @@ export interface RecurrentRule {
   note: string;
 }
 
-/** 各年代 Recurrent（旧作转出）规则：让主榜保持流动性；节日单曲永久豁免 */
+/** 各年代 Recurrent（旧作转出）规则：让主榜保持流动性；节日单曲永久豁免
+ *  r64 按 Billboard 真实历史校准：
+ *  - 1991-11-30 前 Hot 100 没有 Recurrent 规则，老歌靠热度自然下滑
+ *  - 1991-11-30 启用 20 周/#20，1992 年春放宽为 20 周/#50（并沿用至 2015）
+ *  - 2015-12-05 新增 52 周/#25；2025-10-25 改为 20/#50、26/#25、52/#10、78/#5 四档 */
 export function recurrentRuleFor(year: number): RecurrentRule {
-  if (year < 1960) {
-    return { ageWeeks: 15, belowPos: 40, longWeeks: 25, longBelowPos: 100, hardCapWeeks: 25, note: '1950 年代：在榜满 15 周且排名低于 #40 即转出；满 25 周强制转出' };
+  if (year < 1991) {
+    return { ageWeeks: 9999, belowPos: 0, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 9999, tiers: [], note: '1991-11-30 前 Hot 100 无 Recurrent 强制转出规则：老歌靠热度自然下滑，节日经典也可回榜' };
   }
-  if (year < 1980) {
-    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 100, hardCapWeeks: 30, note: '1960–1970 年代：在榜满 20 周且低于 #50 转出；满 30 周强制转出' };
+  if (year === 1991) {
+    return { ageWeeks: 20, belowPos: 20, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 9999, note: '1991-11-30 新规：在榜满 20 周且低于 #20 转出（1992 年春改为 #50）' };
   }
-  if (year < 1999) {
-    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '1980–1990 年代：在榜满 20 周且低于 #50，或满 52 周且低于 #25 即转出' };
+  if (year <= 2015) {
+    return { ageWeeks: 20, belowPos: 50, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 999, note: '1992–2015 规则：仅在榜满 20 周且低于 #50 转出；没有 52 周条款，长红热单可一直留在榜内' };
   }
   if (year < 2025) {
-    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '1999–2024 规则：在榜满 20 周且低于 #50，或满 52 周且低于 #25 即转出（节日单曲豁免，每年 11–12 月可回归）' };
+    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '2015-12-05 起规则：在榜满 20 周且低于 #50，或满 52 周且低于 #25 转出（仅限“下滑中”的歌曲）' };
   }
-  // 2025-10 起 Billboard 新规：分档转出（低于 #5 满 78 周 / 低于 #10 满 52 周 / 低于 #25 满 26 周 / 低于 #50 满 20 周）
+  // 2025-10-25 起 Billboard 新规：分档转出（低于 #5 满 78 周 / 低于 #10 满 52 周 / 低于 #25 满 26 周 / 低于 #50 满 20 周）
   return {
     ageWeeks: 20, belowPos: 50, longWeeks: 26, longBelowPos: 25, hardCapWeeks: 999,
     tiers: [{ weeks: 20, belowPos: 50 }, { weeks: 26, belowPos: 25 }, { weeks: 52, belowPos: 10 }, { weeks: 78, belowPos: 5 }],
-    note: '2025 起 Billboard 新规：在榜满 20 周且低于 #50、满 26 周且低于 #25、满 52 周且低于 #10、或满 78 周且低于 #5 即转出（节日单曲豁免）',
+    note: '2025-10-25 起 Billboard 新规：在榜满 20 周且低于 #50、满 26 周且低于 #25、满 52 周且低于 #10、或满 78 周且低于 #5 即转出（仅限下滑中；节日单曲豁免）',
   };
 }
 
@@ -186,6 +191,9 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const slowGrind = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(c.row.genre);
       const hardGate = slowGrind ? rule.hardCapWeeks + 12 : rule.hardCapWeeks;
       const tiers = rule.tiers ?? [{ weeks: rule.ageWeeks, belowPos: rule.belowPos }, { weeks: rule.longWeeks, belowPos: rule.longBelowPos }];
+      // Billboard 只移除“下滑中（descending）”的老歌：本周点数仍在明显上涨的歌曲（电台加播/流媒体反弹）即使低于档位线也暂留
+      const descending = c.row.points < c.prevPoints * 0.995;
+      if (!descending) return;
       const isRecurrent = tiers.some((t, ti) => weeksNow >= t.weeks + (slowGrind ? (ti === 0 ? 10 : 12) : 0) && posNow > t.belowPos)
         || (weeksNow >= hardGate);
       if (isRecurrent) remove.add(i);
@@ -451,7 +459,8 @@ function applyChartReward(artist: import('./types').Artist, pos: number, kind: '
       convert = 0.002 + (top10 ? 0.003 : 0) + (no1 ? 0.003 : 0);
     }
     queueFans(art, totalMult, dieExtra, convert);
-    art.fame = clamp(art.fame + (top40 ? 0.04 : 0.008) + (top10 ? 0.08 : 0) + (no1 ? 0.2 : 0), 0, 100);
+    // r64：只有真正打进 Top 40 才明显涨知名度；#41–100 仅象征性曝光，不再每周白拿名气
+    art.fame = clamp(art.fame + (top40 ? 0.03 : 0) + (top10 ? 0.07 : 0) + (no1 ? 0.18 : 0), 0, 100);
     art.happiness = clamp(art.happiness + (top10 ? 0.8 : 0.15) + (no1 ? 2.2 : 0), 0, 100);
     // 成绩也会慢慢养口碑与话题
     if (art.publicRep != null) art.publicRep = clamp(art.publicRep + (no1 ? 0.25 : top10 ? 0.08 : 0.01), 0, 100);
@@ -549,194 +558,19 @@ export function buildYearArchive(s: GameState, year: number, rng: Rng): { archiv
   const albumsAll = Object.values(s.accumulators.albums).sort((a, b) => b.points - a.points);
   const topSingles = singlesAll.slice(0, 40);
   const topAlbums = albumsAll.slice(0, 40);
-  const shows: AwardResult[] = [];
-
-  const artistKey = (e: AccumEntry) => `${e.artist}__${e.isPlayer ? 'P' : e.labelId}`;
-  // 汇总艺人年度表现
-  const artistAgg = new Map<string, { name: string; labelId: string; labelName: string; isPlayer: boolean; artistId?: string; points: number; singlePoints: number; albumPoints: number; entries: AccumEntry[]; acclaimSum: number; acclaimN: number }>();
+  const { shows, skipped } = finalizeAwardsSeason(s, year);
+  // 年度艺人汇总（单曲 1.0 + 专辑 0.8 权重）
+  const artistAgg = new Map<string, { name: string; labelName: string; isPlayer: boolean; points: number }>();
   for (const e of singlesAll) {
-    const k = artistKey(e);
-    if (!artistAgg.has(k)) artistAgg.set(k, { name: e.artist, labelId: e.labelId, labelName: e.labelName, isPlayer: e.isPlayer, artistId: e.artistId, points: 0, singlePoints: 0, albumPoints: 0, entries: [], acclaimSum: 0, acclaimN: 0 });
-    const a = artistAgg.get(k)!;
-    a.points += e.points; a.singlePoints += e.points; a.entries.push(e); a.acclaimSum += acclaimOf(s, e, 'single', year); a.acclaimN += 1;
+    const k = `${e.artist}__${e.isPlayer ? 'P' : e.labelId}`;
+    const cur = artistAgg.get(k) ?? { name: e.artist, labelName: e.labelName, isPlayer: e.isPlayer, points: 0 };
+    cur.points += e.points; artistAgg.set(k, cur);
   }
   for (const e of albumsAll) {
-    const k = artistKey(e) + '_alb';
-    // 专辑也按艺人聚合：为合辑/同名不同厂牌分别处理，简单用名称+厂牌合并
-    const baseK = artistKey(e);
-    let a = artistAgg.get(baseK);
-    if (!a) { a = { name: e.artist, labelId: e.labelId, labelName: e.labelName, isPlayer: e.isPlayer, artistId: e.artistId, points: 0, singlePoints: 0, albumPoints: 0, entries: [], acclaimSum: 0, acclaimN: 0 }; artistAgg.set(baseK, a); }
-    a.points += e.points * 0.8; a.albumPoints += e.points; a.entries.push(e); a.acclaimSum += acclaimOf(s, e, 'album', year); a.acclaimN += 1;
-    void k;
+    const k = `${e.artist}__${e.isPlayer ? 'P' : e.labelId}`;
+    const cur = artistAgg.get(k) ?? { name: e.artist, labelName: e.labelName, isPlayer: e.isPlayer, points: 0 };
+    cur.points += e.points * 0.8; artistAgg.set(k, cur);
   }
-
-  // ---------- 格莱美大奖（学院派，1959 起） ----------
-  if (year >= GRAMMY_FROM) {
-    // 年度专辑
-    const albumCands: EntryAwardCand[] = albumsAll.map((e) => {
-      const ac = acclaimOf(s, e, 'album', year);
-      const score = ac * 0.62 + peakScore(e.peak) * 12 + Math.min(12, e.weeks * 0.3) + (e.isPlayer ? 0 : 0);
-      return { entry: e, name: e.title, artistName: e.artist, labelName: e.labelName, isPlayer: e.isPlayer, score: score + rng.range(-0.8, 0.8), releaseId: e.releaseId, artistId: e.artistId, acclaim: ac };
-    }).filter((c) => c.entry.isPlayer || c.acclaim != null);
-    const wAlbum = pickWinner(albumCands);
-    if (wAlbum) {
-      shows.push({
-        id: `aw_grammy_album_${year}`, body: 'grammy', bodyName: '格莱美大奖', category: '年度专辑', winnerKind: 'album',
-        winnerName: wAlbum.name, artistName: wAlbum.artistName, labelId: wAlbum.entry.labelId, labelName: wAlbum.labelName,
-        isPlayer: wAlbum.isPlayer, releaseId: wAlbum.releaseId, artistId: wAlbum.artistId,
-        detail: `学院口碑 ${wAlbum.acclaim} 分 · 年度专辑`, nominees: nomineesOf(albumCands),
-      });
-    }
-    // 年度歌曲（单曲）
-    const songCands: EntryAwardCand[] = singlesAll.map((e) => {
-      const ac = acclaimOf(s, e, 'single', year);
-      const score = ac * 0.66 + peakScore(e.peak) * 15 + Math.min(10, e.weeks * 0.25);
-      return { entry: e, name: e.title, artistName: e.artist, labelName: e.labelName, isPlayer: e.isPlayer, score: score + rng.range(-0.8, 0.8), releaseId: e.releaseId, artistId: e.artistId, acclaim: ac };
-    });
-    const wSong = pickWinner(songCands);
-    if (wSong) {
-      shows.push({
-        id: `aw_grammy_song_${year}`, body: 'grammy', bodyName: '格莱美大奖', category: '年度歌曲', winnerKind: 'single',
-        winnerName: wSong.name, artistName: wSong.artistName, labelId: wSong.entry.labelId, labelName: wSong.labelName,
-        isPlayer: wSong.isPlayer, releaseId: wSong.releaseId, artistId: wSong.artistId,
-        detail: `学院口碑 ${wSong.acclaim} 分 · 年度歌曲`, nominees: nomineesOf(songCands),
-      });
-    }
-    // 最佳新人
-    type NewCand = { name: string; artistName?: string; labelName: string; isPlayer: boolean; score: number; artistId?: string; labelId: string; detail: string };
-    const newCands: NewCand[] = [];
-    for (const [k, a] of artistAgg) {
-      if (a.isPlayer) {
-        const artist = s.artists.find((x) => x.name === a.name) ?? s.alumni.find((x) => x.name === a.name);
-        if (artist && artist.joinedYear === year && s.releases.some((r) => r.artistId === artist.id && r.launched && r.releaseYear === year)) {
-          const avgAc = a.acclaimSum / Math.max(1, a.acclaimN);
-          newCands.push({ name: a.name, artistName: a.name, labelName: a.labelName, isPlayer: true, score: avgAc * 0.55 + Math.min(100, a.points / 8000) * 0.45 + rng.range(-1, 1), artistId: artist.id, labelId: 'PLAYER', detail: `新人首年 · 作品均分 ${Math.round(avgAc)}` });
-        }
-      } else {
-        // 对手：出道年份 === year 的新面孔
-        const rArtists = s.rivals.artists.filter((x) => x.debutYear === year && x.name === a.name);
-        if (rArtists.length) {
-          const avgAc = a.acclaimSum / Math.max(1, a.acclaimN);
-          newCands.push({ name: a.name, artistName: a.name, labelName: a.labelName, isPlayer: false, score: avgAc * 0.55 + Math.min(100, a.points / 9000) * 0.45 + rng.range(-1, 1), artistId: rArtists[0].id, labelId: a.labelId, detail: `新人首年 · 作品均分 ${Math.round(avgAc)}` });
-        }
-      }
-    }
-    // 若当年无严格意义的“新人”上榜，则从年度表现最亮眼的新人中放宽（用出道 ≤2 年）
-    if (newCands.length < 2) {
-      for (const a of artistAgg.values()) {
-        if (newCands.some((n) => n.name === a.name)) continue;
-        if (a.isPlayer) {
-          const artist = s.artists.find((x) => x.name === a.name);
-          if (artist && year - artist.joinedYear <= 2 && year - artist.joinedYear >= 1) newCands.push({ name: a.name, artistName: a.name, labelName: a.labelName, isPlayer: true, score: 0.55 * (a.acclaimSum / Math.max(1, a.acclaimN)) + Math.min(100, a.points / 9000) * 0.4 + rng.range(-1, 1), artistId: artist.id, labelId: 'PLAYER', detail: '出道第二年 · 年度突破' });
-        } else {
-          const rArt = s.rivals.artists.find((x) => x.name === a.name && year - x.debutYear <= 2 && year - x.debutYear >= 1);
-          if (rArt) newCands.push({ name: a.name, artistName: a.name, labelName: a.labelName, isPlayer: false, score: 0.55 * (a.acclaimSum / Math.max(1, a.acclaimN)) + Math.min(100, a.points / 9000) * 0.4 + rng.range(-1, 1), artistId: rArt.id, labelId: a.labelId, detail: '出道第二年 · 年度突破' });
-        }
-      }
-    }
-    const wNew = newCands.slice().sort((a, b) => b.score - a.score)[0];
-    if (wNew) {
-      shows.push({
-        id: `aw_grammy_new_${year}`, body: 'grammy', bodyName: '格莱美大奖', category: '最佳新人', winnerKind: 'artist',
-        winnerName: wNew.name, artistName: wNew.name, labelId: wNew.labelId, labelName: wNew.labelName, isPlayer: wNew.isPlayer, artistId: wNew.artistId,
-        detail: wNew.detail, nominees: newCands.slice().sort((a, b) => b.score - a.score).slice(0, 5).map((x) => ({ name: x.name, artistName: x.artistName, labelName: x.labelName, isPlayer: x.isPlayer })),
-      });
-    }
-    // 最佳流派艺人：当年最热流派里的年度最佳艺人
-    const genrePoints = new Map<GenreId, number>();
-    for (const e of [...singlesAll, ...albumsAll]) genrePoints.set(e.genre, (genrePoints.get(e.genre) ?? 0) + e.points);
-    const topGenre = [...genrePoints.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'pop';
-    const genreArtistScores = new Map<string, { name: string; labelName: string; isPlayer: boolean; labelId: string; artistId?: string; score: number }>();
-    for (const e of [...singlesAll, ...albumsAll]) {
-      if (e.genre !== topGenre) continue;
-      const k = artistKey(e);
-      const ac = acclaimOf(s, e, e === (singlesAll as unknown) ? 'single' : 'album');
-      const cur = genreArtistScores.get(k) ?? { name: e.artist, labelName: e.labelName, isPlayer: e.isPlayer, labelId: e.labelId, artistId: e.artistId, score: 0 };
-      cur.score += ac * 0.5 + Math.min(30, (e.points / Math.max(1, refPointScale(year))) * 18) + rng.range(0, 0.6);
-      genreArtistScores.set(k, cur);
-    }
-    const gaList = [...genreArtistScores.values()];
-    const wGenre = gaList.sort((a, b) => b.score - a.score)[0];
-    if (wGenre) {
-      shows.push({
-        id: `aw_grammy_genre_${year}`, body: 'grammy', bodyName: '格莱美大奖', category: `最佳${GM[topGenre].name}艺人`, winnerKind: 'artist',
-        winnerName: wGenre.name, artistName: wGenre.name, labelId: wGenre.labelId, labelName: wGenre.labelName, isPlayer: wGenre.isPlayer, artistId: wGenre.artistId,
-        detail: `${GM[topGenre].name}年度代表人物`, nominees: gaList.slice(0, 5).map((x) => ({ name: x.name, artistName: x.name, labelName: x.labelName, isPlayer: x.isPlayer })),
-      });
-    }
-  }
-
-  // ---------- VMA（粉丝与视觉向，1984 起） ----------
-  if (year >= VMA_FROM) {
-    const videoCands: EntryAwardCand[] = [];
-    for (const e of singlesAll) {
-      if (e.isPlayer && e.releaseId) {
-        const rel = findReleaseById(s, e.releaseId);
-        if (!rel) continue;
-        const mvWeeks = rel.mvWeeks ?? 0;
-        const vidStreams = rel.totalVideoStreams ?? 0;
-        const userScore = rel.review?.userScore ?? 6.5;
-        const score = Math.min(24, mvWeeks * 2.2) + Math.min(20, vidStreams / 1.8e6) + (userScore / 10) * 8 + peakScore(e.peak) * 10 + rng.range(-1.2, 1.2) + (rel.awardsPushYear === year ? 5 : 0);
-        if (mvWeeks > 0 || vidStreams > 200000 || e.peak <= 10) {
-          videoCands.push({ entry: e, name: e.title, artistName: e.artist, labelName: e.labelName, isPlayer: true, score, releaseId: rel.id, artistId: e.artistId, acclaim: acclaimOf(s, e, 'single', year) });
-        }
-      } else if (e.rivalId) {
-        const r = findRivalRelease(s, 'single', e.rivalId);
-        const strength = r?.strength ?? 0.55;
-        const ac = r?.acclaim ?? 65;
-        const isVisualGenre = ['pop', 'hiphop', 'edm', 'latin', 'rnb', 'synthpop', 'disco'].includes(e.genre);
-        const score = strength * 22 * (isVisualGenre ? 1.12 : 0.92) + ac * 0.1 + peakScore(e.peak) * 6 + rng.range(-1.5, 1.5);
-        videoCands.push({ entry: e, name: e.title, artistName: e.artist, labelName: e.labelName, isPlayer: false, score, artistId: e.artistId, acclaim: ac });
-      }
-    }
-    const wVideo = pickWinner(videoCands);
-    if (wVideo) {
-      shows.push({
-        id: `aw_vma_video_${year}`, body: 'vma', bodyName: 'MTV 音乐录影带大奖 (VMA)', category: '年度音乐录影带', winnerKind: 'single',
-        winnerName: wVideo.name, artistName: wVideo.artistName, labelId: wVideo.entry.labelId, labelName: wVideo.labelName, isPlayer: wVideo.isPlayer,
-        releaseId: wVideo.releaseId, artistId: wVideo.artistId, detail: '视觉与粉丝热度双冠', nominees: nomineesOf(videoCands),
-      });
-    }
-    // VMA 年度艺人（粉丝热度向）：年度总积分 + 流行度加成
-    const vmaArtistCands = [...artistAgg.values()].map((a) => ({ name: a.name, artistName: a.name, labelName: a.labelName, isPlayer: a.isPlayer, labelId: a.labelId, artistId: a.artistId, score: a.points * (a.singlePoints > a.albumPoints * 0.8 ? 1.05 : 0.98) + rng.range(-600, 600) }));
-    const wVmaArtist = vmaArtistCands.slice().sort((a, b) => b.score - a.score)[0];
-    if (wVmaArtist) {
-      shows.push({
-        id: `aw_vma_artist_${year}`, body: 'vma', bodyName: 'MTV 音乐录影带大奖 (VMA)', category: '年度艺人', winnerKind: 'artist',
-        winnerName: wVmaArtist.name, artistName: wVmaArtist.name, labelId: wVmaArtist.labelId, labelName: wVmaArtist.labelName, isPlayer: wVmaArtist.isPlayer, artistId: wVmaArtist.artistId,
-        detail: '年度人气与视觉影响力第一', nominees: vmaArtistCands.slice().sort((a, b) => b.score - a.score).slice(0, 5).map((x) => ({ name: x.name, artistName: x.artistName, labelName: x.labelName, isPlayer: x.isPlayer })),
-      });
-    }
-  }
-
-  // ---------- AMA（纯商业人气，1974 起） ----------
-  if (year >= AMA_FROM) {
-    const topArtist = [...artistAgg.values()].sort((a, b) => b.points - a.points)[0];
-    if (topArtist) {
-      shows.push({
-        id: `aw_ama_artist_${year}`, body: 'ama', bodyName: '全美音乐奖 (AMA)', category: '年度艺人', winnerKind: 'artist',
-        winnerName: topArtist.name, artistName: topArtist.name, labelId: topArtist.labelId, labelName: topArtist.labelName, isPlayer: topArtist.isPlayer, artistId: topArtist.artistId,
-        detail: '年度榜单总积分第一', nominees: [...artistAgg.values()].sort((a, b) => b.points - a.points).slice(0, 5).map((x) => ({ name: x.name, artistName: x.name, labelName: x.labelName, isPlayer: x.isPlayer })),
-      });
-    }
-    if (topSingles[0]) {
-      const e = topSingles[0];
-      shows.push({
-        id: `aw_ama_song_${year}`, body: 'ama', bodyName: '全美音乐奖 (AMA)', category: '最受欢迎单曲', winnerKind: 'single',
-        winnerName: e.title, artistName: e.artist, labelId: e.labelId, labelName: e.labelName, isPlayer: e.isPlayer, releaseId: e.releaseId, artistId: e.artistId,
-        detail: '年度单曲榜积分第一', nominees: topSingles.slice(0, 5).map((x) => ({ name: x.title, artistName: x.artist, labelName: x.labelName, isPlayer: x.isPlayer })),
-      });
-    }
-    if (topAlbums[0]) {
-      const e = topAlbums[0];
-      shows.push({
-        id: `aw_ama_album_${year}`, body: 'ama', bodyName: '全美音乐奖 (AMA)', category: '最受欢迎专辑', winnerKind: 'album',
-        winnerName: e.title, artistName: e.artist, labelId: e.labelId, labelName: e.labelName, isPlayer: e.isPlayer, releaseId: e.releaseId, artistId: e.artistId,
-        detail: '年度专辑榜积分第一', nominees: topAlbums.slice(0, 5).map((x) => ({ name: x.title, artistName: x.artist, labelName: x.labelName, isPlayer: x.isPlayer })),
-      });
-    }
-  }
-
   const ySong = topSingles[0];
   const yAlbum = topAlbums[0];
   const topArtistEntry = [...artistAgg.values()].sort((a, b) => b.points - a.points)[0];
@@ -747,12 +581,14 @@ export function buildYearArchive(s: GameState, year: number, rng: Rng): { archiv
     artistOfYear: topArtistEntry ? { artist: topArtistEntry.name, labelName: topArtistEntry.labelName, isPlayer: topArtistEntry.isPlayer, points: round(topArtistEntry.points) } : { artist: '—', labelName: '—', isPlayer: false, points: 0 },
     bestNewArtist: newArtistShow ? { artist: newArtistShow.winnerName, labelName: newArtistShow.labelName, isPlayer: newArtistShow.isPlayer, points: 0 } : { artist: '—', labelName: '—', isPlayer: false, points: 0 },
     shows,
+    skipped,
   };
   const archive: YearArchive = { year, singles: topSingles, albums: topAlbums, awards };
 
   const playerSinglePos = topSingles.findIndex((x) => x.isPlayer);
   const playerAlbumPos = topAlbums.findIndex((x) => x.isPlayer);
   const playerAwardsWon = shows.filter((x) => x.isPlayer).map((x) => `${x.bodyName} · ${x.category}`);
+  const playerNominations = shows.flatMap((sh) => sh.nominees.filter((n) => n.isPlayer).map((n) => `${sh.bodyName} · ${sh.category}（${n.name}）`));
   const headline = ySong ? (ySong.isPlayer ? `《${ySong.title}》成为 ${year} 年度冠军单曲！` : `${year} 年度冠军单曲：${ySong.artist}《${ySong.title}》`) : `${year} 年度总结`;
   const summary: YearSummary = {
     year,
@@ -768,6 +604,7 @@ export function buildYearArchive(s: GameState, year: number, rng: Rng): { archiv
     playerBestSingle: playerSinglePos >= 0 ? { title: topSingles[playerSinglePos].title, artist: topSingles[playerSinglePos].artist, pos: playerSinglePos + 1, points: round(topSingles[playerSinglePos].points) } : undefined,
     playerBestAlbum: playerAlbumPos >= 0 ? { title: topAlbums[playerAlbumPos].title, artist: topAlbums[playerAlbumPos].artist, pos: playerAlbumPos + 1, points: round(topAlbums[playerAlbumPos].points) } : undefined,
     playerAwardsWon,
+    playerNominations,
     headline,
   };
   void GENRE_MAP;
@@ -777,6 +614,21 @@ export function buildYearArchive(s: GameState, year: number, rng: Rng): { archiv
 /** 将年度盛典奖项效果落到玩家/对手（在 sim 的 finalizeYear 中调用） */
 export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
   const year = s.date.year - 1; // 刚刚结束的年份
+  // r64：格莱美提名也算履历（每项类别提名 +1 次；BNA 后续不再重复入围）
+  for (const sh of shows) {
+    if (sh.body !== 'grammy') continue;
+    const counted = new Set<string>();
+    for (const n of sh.nominees ?? []) {
+      if (!n.isPlayer) continue;
+      const artist = (n.artistId ? findArtistById(s, n.artistId) : undefined)
+        ?? s.artists.find((a) => a.name === (n.artistName ?? n.name));
+      if (!artist) continue;
+      const key = `${sh.category}|${artist.id}`;
+      if (counted.has(key)) continue;
+      counted.add(key);
+      artist.history.grammyNominations = (artist.history.grammyNominations ?? 0) + 1;
+    }
+  }
   for (const aw of shows) {
     if (aw.isPlayer) {
       const isMajor = ['年度专辑', '年度歌曲', '年度音乐录影带', '年度艺人'].includes(aw.category);
@@ -805,16 +657,24 @@ export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
           if (rel.status === 'catalog') rel.status = 'active';
         }
       }
-      news(s, `🏆 ${aw.artistName ?? ''} 荣获 ${aw.bodyName}「${aw.category}」${aw.winnerKind !== 'artist' ? `：《${aw.winnerName}》` : ''}`, 'good', `年度盛典传来捷报：${aw.labelName} 旗下${aw.artistName ?? aw.winnerName}凭借《${aw.winnerName}》拿下${aw.bodyName}「${aw.category}」。获奖效应将带动作品销量与流媒体上涨！`, 'player', '🏆');
+      news(s, `🏆 ${aw.artistName ?? ''} 荣获 ${aw.bodyName}「${aw.category}」${aw.winnerKind !== 'artist' ? `：《${aw.winnerName}》` : ''}`, 'good', `年度盛典传来捷报：${aw.labelName} 旗下${aw.artistName ?? aw.winnerName}凭借《${aw.winnerName}》拿下${aw.bodyName}「${aw.category}」${aw.isUpset ? '（终审爆冷击败第一轮领跑者！）' : ''}。${aw.detail}。获奖效应将带动作品销量、流媒体与热度回升。`, 'player', '🏆');
     } else {
       // 对手获奖
       const lbl = rivalLabelOf(s, aw.labelId);
       if (lbl) { lbl.prestige = clamp(lbl.prestige + (aw.category === '年度专辑' ? 2.2 : 1.2), 20, 100); if (aw.category === '年度专辑') lbl.albumsWon += 1; }
       const isMajor = ['年度专辑', '年度歌曲', '年度音乐录影带', '年度艺人'].includes(aw.category);
       if (isMajor) {
-        news(s, `🎖️ ${aw.bodyName}：${aw.artistName ?? aw.winnerName} 凭《${aw.winnerName}》获「${aw.category}」`, 'info', `${aw.labelName} 旗下 ${aw.artistName ?? aw.winnerName} 拿下${aw.bodyName}「${aw.category}」。`, 'rival', '🎖️');
+        news(s, `🎖️ ${aw.bodyName}：${aw.artistName ?? aw.winnerName} 凭《${aw.winnerName}》获「${aw.category}」`, 'info', `${aw.labelName} 旗下 ${aw.artistName ?? aw.winnerName} 拿下${aw.bodyName}「${aw.category}」${aw.isUpset ? '，终审爆冷' : ''}。`, 'rival', '🎖️');
       }
     }
+  }
+  // r64：每个颁奖礼只发一条完整典礼 recap（避免逐奖刷屏，也更有“典礼落幕”的仪式感）
+  for (const body of ['grammy', 'vma', 'ama'] as const) {
+    const list = shows.filter((x) => x.body === body);
+    if (!list.length) continue;
+    const major = list.filter((x) => ['年度专辑', '年度歌曲', '年度音乐录影带', '年度艺人'].includes(x.category));
+    const lines = list.map((x) => `${x.category}：${x.winnerName}${x.artistName && x.artistName !== x.winnerName ? `（${x.artistName}）` : ''}${x.isUpset ? ' [爆冷]' : ''}`);
+    news(s, `🎬 ${awardsEditionLabel(body, year)}落幕`, 'chart', `颁奖礼由 ${list[0].host ?? '司仪'} 主持，${list[0].venue ?? '洛杉矶'} 现场揭晓：${lines.join('；')}。${major.some((x) => x.isPlayer) ? '你的厂牌拿下重要大奖，庆功宴走起！' : major.some((x) => x.isUpset) ? '终审投票爆出冷门，论坛已经吵翻。' : ''}`, 'world', body === 'grammy' ? '🏆' : body === 'vma' ? '📺' : '🎤');
   }
 }
 

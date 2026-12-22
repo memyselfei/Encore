@@ -16,7 +16,7 @@ function pct(v: number, base: number): string {
 export function FinancePanel() {
   const { state, openWork } = useStore();
   const s = state!;
-  const [period, setPeriod] = useState<PeriodKey>('week');
+  const [period, setPeriod] = useState<PeriodKey>('year');
   const [trendRange, setTrendRange] = useState<number>(52);
   const [relSort, setRelSort] = useState<'revenue' | 'profit' | 'margin'>('revenue');
   const rep = s.finance.lastWeek;
@@ -152,6 +152,7 @@ export function FinancePanel() {
                 <div className="row between" style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
                   <b>收入合计</b><b className="mono">{fmtMoney(totals.revSum)}</b>
                 </div>
+                {(summary.line.channelCuts ?? 0) > 0 && <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>🏪 唱片店 / 数字平台 / 经销商分成已从销售收入中扣除：<b>{fmtMoney(summary.line.channelCuts ?? 0)}</b>（唱片店与大型零售约抽 30%–38%、iTunes/亚马逊抽 30%，直营渠道扣约 10% 手续费；销售收入为厂牌结算净额，不再把零售全价记成收入）。</div>}
                 {Math.abs(totals.revSum - summary.revenue) > 2 && <div className="tiny muted" style={{ marginTop: 3 }}>与报表总收入差 {fmtMoney(summary.revenue - totals.revSum)}（四舍五入/一次性项目）。</div>}
               </div>
               <div className="card flat" style={{ background: 'var(--card-2)' }}>

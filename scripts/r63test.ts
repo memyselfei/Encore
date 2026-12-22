@@ -175,8 +175,8 @@ function advanceMerchWeek(d: GameState) {
   const gNeutral = big.fans / f0 - 1;
   check('高公众口碑正向漂移受体量饱和约束：3000 万粉/名气 60 连打 8 次中性 addFans 总涨幅 < 0.3%（旧实现约 +4.5%）', gNeutral >= 0 && gNeutral < 0.003, { gainPct: +(gNeutral * 100).toFixed(3), fans: big.fans });
 
-  const lowFame = mkFanArtist({ fans: 20_000_000, diehardFans: 4_000_000, fame: 55, publicRep: 60, fandomRep: 60 });
-  const highFame = mkFanArtist({ fans: 20_000_000, diehardFans: 4_000_000, fame: 95, publicRep: 60, fandomRep: 60 });
+  const lowFame = mkFanArtist({ fans: 20_000_000, diehardFans: 4_000_000, fame: 55, peakTier: 3, publicRep: 60, fandomRep: 60 });
+  const highFame = mkFanArtist({ fans: 20_000_000, diehardFans: 4_000_000, fame: 95, peakTier: 3, publicRep: 60, fandomRep: 60 });
   addFans(lowFame, 1.05, 0, 0);
   addFans(highFame, 1.05, 0, 0);
   const dLow = lowFame.fans - 20_000_000; const dHigh = highFame.fans - 20_000_000;
@@ -244,7 +244,7 @@ function advanceMerchWeek(d: GameState) {
   }
   const cur = d.artists.find((x) => x.id === a.id) ?? d.alumni.find((x) => x.id === a.id);
   const fansEnd = cur?.fans ?? pf;
-  check('周推进集成：3000 万粉高口碑艺人 12 周无新作，粉丝不因每周漂移复利滚向 6000 万（总涨幅 < 1%）', !!cur && fansEnd >= f0 * 0.98 && fansEnd < f0 * 1.01 && maxJump < 0.02, { f0, fansEnd, gainPct: +((fansEnd / f0 - 1) * 100).toFixed(3), maxWeekPct: +(maxJump * 100).toFixed(3) });
+  check('周推进集成：3000 万粉高口碑艺人 12 周无新作，不再滚向 6000 万（r64：真实缓慢流失约 -1%～-5%）', !!cur && fansEnd >= f0 * 0.9 && fansEnd < f0 * 1.005 && maxJump < 0.02, { f0, fansEnd, gainPct: +((fansEnd / f0 - 1) * 100).toFixed(3), maxWeekPct: +(maxJump * 100).toFixed(3) });
   check('周推进集成无 NaN / 负粉丝 / 死忠不超总盘', Number.isFinite(fansEnd) && fansEnd >= 100 && (cur?.diehardFans ?? 0) >= 0 && (cur?.diehardFans ?? 0) <= fansEnd, { fansEnd, die: cur?.diehardFans });
 }
 {

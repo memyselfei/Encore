@@ -13,7 +13,7 @@ import {
 import { GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
-import { FAN_CAP, queueFans, hasTrait, isTeenIdol, statAvg } from './artists';
+import { FAN_CAP, queueFans, hasTrait, isTeenIdol, radioRepOf, bumpRadioRep, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek } from './radiopromo';
 import { ALBUM_MIN_TRACKS, FILLER_MAX_PROMOTED_PER_ALBUM, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
@@ -1472,13 +1472,23 @@ export function companyLifetimeUnits(s: GameState): number {
  *  - 作品实际表现（榜单名次、热度）决定转化效率：上榜/高位/高热才真正涨粉，未上榜的普通发行只带来很小增量；
  *  - 受状态（fanGrowthMod）与是否处于打单周期影响；单周硬上限 3.5%，避免任何配置造成指数级「一夜爆红」。 */
 export function releaseWeeklyFanRate(opts: { fansPct: number; fanGrowthMod?: number; inCycle?: boolean; heat?: number; chartPos?: number | null; isHoliday?: boolean }): number {
-  const reach = clamp(opts.fansPct ?? 0, 0, 0.08) * 0.26;
-  const base = Math.max(0.0004, 0.0014 + reach + (clamp(opts.fanGrowthMod ?? 1, 0.5, 1.3) - 1) * 0.25);
+  // r64：涨粉不再有“低保底”。作品/宣传带来的曝光要与实际热度结合：
+  // 热单持续吸粉；冷门、低热度、无榜单支撑的作品会自然掉粉（此前最低 +0.04%/周，任何菜作都一直涨）。
+  const heat = clamp(opts.heat ?? 0, 0, 100);
+  const reach = clamp(opts.fansPct ?? 0, 0, 0.08) * 0.24;
+  const growthMod = clamp(opts.fanGrowthMod ?? 1, 0.5, 1.3);
+  const promoPush = reach * 1.2;
   const pos = opts.chartPos ?? null;
-  const chartFactor = pos == null ? 0.55 : pos === 1 ? 1.8 : pos <= 5 ? 1.55 : pos <= 10 ? 1.35 : pos <= 20 ? 1.12 : pos <= 40 ? 0.85 : 0.62;
-  const heatFactor = (0.72 + clamp(opts.heat ?? 0, 0, 100) * 0.005) * (opts.isHoliday ? 0.6 : 1);
-  const cycleFactor = opts.inCycle ? 1.1 : 1;
-  return clamp(base * chartFactor * heatFactor * cycleFactor, 0, 0.035);
+  const chartFactor = pos == null ? 0.35 : pos === 1 ? 1.8 : pos <= 5 ? 1.55 : pos <= 10 ? 1.35 : pos <= 20 ? 1.12 : pos <= 40 ? 0.85 : pos <= 100 ? 0.45 : 0.3;
+  const heatFactor = Math.pow(heat / 100, 1.25) * 1.35;
+  let growth = promoPush * Math.max(0.04, chartFactor * heatFactor) + 0.00055 * chartFactor * (heat / 100);
+  // 无榜单且热度低迷：作品没有打进听众视野，新增抵不过流失
+  if (pos == null && heat < 36) growth -= ((36 - heat) / 36) * 0.0016;
+  // 节日季单曲主要靠节日刚需，对艺人个人粉丝盘的沉淀弱于常规热单
+  if (opts.isHoliday) growth *= 0.7;
+  if (opts.inCycle) growth *= 1.08;
+  growth *= growthMod;
+  return clamp(growth, -0.005, 0.03);
 }
 
 /* r57：特别版本（豪华版 / 现场版 / 周年纪念版）数据并入原版——
@@ -1559,10 +1569,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const season = holidaySeason(week);
 
   const fame = clamp(artist.fame, 0, 100);
-  const fameIdx = 0.16 + 0.84 * Math.pow(fame / 100, 0.9);
+  // r64 写实化：去除“再菜也有人买”的高保底——低知名度几乎带不动销量与播放，名气/质量/热度共同决定下限
+  const fameIdx = Math.max(0.02, Math.pow(fame / 100, 1.1));
   const fans = Math.max(100, artist.fans);
-  const fanIdx = clamp(Math.pow(fans / 2000000, 0.35), 0.06, 1.35);
-  const heatIdx = 0.3 + 0.7 * clamp(release.heat, 0, 100) / 100;
+  const fanIdx = clamp(Math.pow(fans / 2000000, 0.4), 0.02, 1.35);
+  const heatIdx = 0.08 + 0.92 * clamp(release.heat, 0, 100) / 100;
   let genreF = genreFit(release.genre, year) * (world.genreMult[release.genre] ?? 1);
   if (isAlbum && project && release.trackIds.length > 1) {
     const gs = releaseTrackGenres(s, release);
@@ -1645,12 +1656,14 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const track = project?.tracks.find((t) => t.id === release.trackIds[0]);
     const hook = track?.hook ?? 65;
     const quality = track?.quality ?? 65;
-    const appealIdx = clamp((0.55 * hook + 0.45 * quality) / 72, 0.2, 1.7);
+    // r64：质量/抓耳的差距被放大——低质作品不再靠保底卖出像样数字，高质作品优势更明显
+    const appealBase = (0.55 * hook + 0.45 * quality) / 72;
+    const appealIdx = clamp(Math.pow(Math.max(0.01, appealBase), 2.1), 0.02, 1.7);
     const decay = Math.pow(0.975, Math.min(wk, 300)) * (slowburn ? Math.pow(1.012, Math.min(wk, 40)) : 1) * (countryFamily ? Math.pow(1.0065, Math.min(wk, 90)) : 1);
     // 电台 momentum 演化
     let target = 0.1 + 0.26 * fameIdx + 0.2 * (release.heat / 100) + cEff.radioPromo + 0.034 * ownedRadio
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0007 + (touringNow ? 0.03 : 0) + (statusRadio - 1) * 0.22 + (explicitLv === 'explicit' ? -0.03 : 0) + (fatigueVal > 60 ? -0.04 : 0)
-      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0);
+      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0) + (radioRepOf(artist) - 50) * 0.0018;
     if ((release.djSupportWeeks ?? 0) > 0) target += 0.12;
     if (year >= 2010 && (release.heat > 78 || (release.viralBoost?.weeksLeft ?? 0) > 0)) target += 0.07;
     if (inCycle) target += 0.02;
@@ -1666,7 +1679,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const radioLift = clamp(release.radioMomentum, 0, 1.25);
     // r42：电台封杀期间正式电台全部停播（逐台零播放，因此 airplay 归零，与逐台听众合计保持严格一致）
     const airplayMult = (1 + 0.04 * ownedRadio) * (1 + 0.015 * (s.friendlyStations ?? 0)) * (banned ? 0 : 1) * (1 + (criticLift - 1) * 0.8) * (isHoliday ? 1 + 0.5 * season : 1) * world.airplayMult * explicitRadioMult * headBonus.revenueMult * fatigueMult
-      * ownedRadioPref.airplayMult * (teenIdol ? 0.72 : 1) * (countryFamily ? 1.16 : 1);
+      * ownedRadioPref.airplayMult * (teenIdol ? 0.72 : 1) * (countryFamily ? 1.16 : 1) * (0.65 + 0.7 * radioRepOf(artist) / 100);
     const airplay = refs.airplay * 0.56 * Math.pow(fameIdx, 1.08) * Math.pow(appealIdx, 0.9) * release.radioMomentum * Math.pow(heatIdx, 0.35) * genreF * radioFitF * chartBoost * airplayMult * rng.range(0.94, 1.06);
 
     // 流媒体（2013+ 且开启流媒体）
@@ -1680,7 +1693,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const core = refs.streamsRaw * 1e6 * 0.5 * Math.pow(fameIdx, 1.05) * Math.pow(appealIdx, 1.05) * Math.pow(fanIdx, 0.85) * heatIdx
         * decay * genreF * affIdx * imprintB * userLift * sSeason * world.streamsMult * chartBoost * (1 + cEff.streamMult) * (1 + 0.03 * ownedRadio) * (1 - (1 - condSales) * 0.5) * explicitStreamMult * fatigueMult
         * (countryFamily ? 0.86 : 1) * (rapFamily ? 1.06 : 1);
-      const tail = refs.streamsRaw * 1e6 * 0.03 * Math.pow(fameIdx, 0.8) * Math.pow(fanIdx, 0.7) * appealIdx * sSeason * world.streamsMult * viralMult * explicitStreamMult;
+      const tail = refs.streamsRaw * 1e6 * 0.008 * Math.pow(fameIdx, 0.8) * Math.pow(fanIdx, 0.7) * appealIdx * sSeason * world.streamsMult * viralMult * explicitStreamMult;
       streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06));
       const alloc = allocateStreams(year, streamsTotal, release.distChannels, mix, streamCtxBase);
       streamsPaid = alloc.paid; streamsAd = alloc.ad; streamsProgrammed = alloc.programmed; streamsVideo = alloc.video;
@@ -1720,8 +1733,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       albumQuality = project.tracks.length ? sumQ / project.tracks.length : 65;
       albumHook = project.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, project.tracks.length);
     }
-    const appealIdx = clamp((0.42 * albumHook + 0.58 * albumQuality) / 72, 0.2, 1.65);
-    const qualityIdx = clamp(albumQuality / 64, 0.3, 1.6);
+    const appealBase = (0.42 * albumHook + 0.58 * albumQuality) / 72;
+    const appealIdx = clamp(Math.pow(Math.max(0.01, appealBase), 1.9), 0.02, 1.65);
+    // r64：专辑质量差距同样放大，低分专辑难以靠“基本盘”保底
+    const qualityIdx = clamp(Math.pow(albumQuality / 64, 1.3), 0.08, 1.6);
     // 流媒体时代专辑磨榜：好专辑衰减更慢（深曲长尾，逆跌回榜）；Remaster/纪念版并入原版后永久获得长尾加成
     // 专辑衰减：流媒体时代（2013+）有长尾磨榜；流媒体之前专辑是典型的前置爆发——首周/早期见顶，随后每周约 -8% 左右衰减，
     // 普通专辑半年左右基本跌出主榜，只有少数高质量经典能靠口碑慢磨（质量加成最高约 +1.3%/周）。
@@ -1733,7 +1748,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // 电台 momentum（专辑）
     let target = 0.1 + 0.2 * fameIdx + 0.16 * (release.heat / 100) + cEff.radioPromo + 0.03 * ownedRadio + (inCycle ? 0.03 : 0)
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0007 + (touringNow ? 0.02 : 0) + (statusRadio - 1) * 0.2 + (explicitLv === 'explicit' ? -0.03 : 0)
-      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0);
+      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0) + (radioRepOf(artist) - 50) * 0.0014;
     if (banned) target = 0.02;
     target = clamp(target, 0.02, 1.15);
     const speed = target > release.radioMomentum ? 0.34 : 0.26;
@@ -1761,8 +1776,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const avgFame = arts.reduce((t, a) => t + a.fame, 0) / arts.length;
       const maxFame = Math.max(...arts.map((a) => a.fame));
       const totalFans = arts.reduce((t, a) => t + a.fans, 0);
-      compFameIdx = 0.16 + 0.84 * Math.pow((avgFame * 0.55 + maxFame * 0.45) / 100, 0.9);
-      compFanIdx = clamp(Math.pow(totalFans / 2000000, 0.35), 0.06, 1.35);
+      compFameIdx = Math.max(0.02, Math.pow((avgFame * 0.55 + maxFame * 0.45) / 100, 1.1));
+      compFanIdx = clamp(Math.pow(totalFans / 2000000, 0.4), 0.02, 1.35);
     }
     const seasonAlbum = isHoliday ? 1 + 4.2 * Math.pow(season, 1.15) : week >= 46 ? 1 + (week - 45) * 0.03 : week <= 2 ? 0.92 : 1;
     const launchAdj = wk === 0 ? (hasTrait(artist, 'slowburn') ? 0.9 : 1.05) : 1;
@@ -1770,7 +1785,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const singlePromoLift = release.compilation || release.category === 'dvd' ? 0 : albumSinglePromoLift(s, release, absWeek);
     albumPromoLiftFrac = singlePromoLift;
     // r29 现实校准：专辑是唱片公司的收入主力（单曲可以为打单让路，但专辑首周/长尾应付得起一线体量）
-    const albumHeatIdx = 0.42 + 0.58 * clamp(release.heat, 0, 100) / 100;
+    const albumHeatIdx = 0.08 + 0.92 * clamp(release.heat, 0, 100) / 100;
     pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.82) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36)
       * (1 + singlePromoLift)
       * decay * funnelFactor * preBoost * genreF * affIdx * imprintB * baseMult * edSales * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift
@@ -1784,7 +1799,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const promoStreamMul = release.compilation || release.category === 'dvd' ? 1 : 1 + singlePromoLift * 0.5;
       const core = refs.streamsRaw * 1e6 * 0.3 * compression * Math.pow(compFameIdx, 1.0) * Math.pow(compFanIdx, 0.75) * qualityIdx * heatIdx * decay * funnelFactor * genreF
         * promoStreamMul * userLift * sSeason * world.streamsMult * chartBoost * (1 + cEff.streamMult) * edStream * (1 + 0.03 * ownedRadio) * (1 - (1 - condSales) * 0.5) * explicitStreamMult * fatigueMult;
-      const tail = refs.streamsRaw * 1e6 * 0.025 * compression * Math.pow(compFameIdx, 0.8) * Math.pow(compFanIdx, 0.65) * qualityIdx * sSeason * world.streamsMult * viralMult * edStream * explicitStreamMult;
+      const tail = refs.streamsRaw * 1e6 * 0.007 * compression * Math.pow(compFameIdx, 0.8) * Math.pow(compFanIdx, 0.65) * qualityIdx * sSeason * world.streamsMult * viralMult * edStream * explicitStreamMult;
       const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06));
       const alloc = allocateStreams(year, rawTotal, release.distChannels, mix, streamCtxBase);
       albumStreams = { paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed, total: alloc.total, weighted: weightedStreams({ paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed }, year) };
@@ -1801,6 +1816,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const __p2 = profStart();
   const metrics = emptyMetrics();
   let salesRevenue = 0, streamRevenue = 0, manufacturingCost = 0, royaltyPaid = 0, pubPool = 0;
+  let storeCutCost = 0; // r64：零售店/数字平台/经销商抽成（从销售收入中扣除，不再把零售全价记成厂牌收入）
   let linkedTrackDigitalSales = 0;
   const linkedStreams = { paid: 0, ad: 0, video: 0, weighted: 0, total: 0 };
   if (!isAlbum) {
@@ -1845,7 +1861,12 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         const price = formatUnitPrice(s, release, f, year) * (phys ? physMix.priceMult : digMix.priceMult) * (1 - rd) * (release.signedEdition ? 1.08 : 1) * (release.limitedEdition ? 1.12 : 1) * (release.webStore ? 1.04 : 1);
         let unitCost = unitCostFor(f, year, 1) * (1 - ctx.financeDisc) * world.tariffMult * mfgCostMult;
         unitCost += phys ? (release.signedEdition ? 0.45 * scale : 0) + (release.limitedEdition ? 0.5 * scale : 0) : (release.signedEdition ? 0.12 * scale : 0) + (release.limitedEdition ? 0.15 * scale : 0);
-        const rev = u * price * (phys ? (1 - chM.distShare) : 1);
+        const gross = u * price;
+        const cutStore = gross * mixCh.storeCut;
+        const afterStore = gross - cutStore;
+        const distCut = phys ? afterStore * chM.distShare * mixCh.distShareMult : 0;
+        const rev = afterStore - distCut;
+        storeCutCost += cutStore + distCut;
         const cost = u * unitCost;
         salesRevenue += rev;
         manufacturingCost += cost;
@@ -1921,7 +1942,12 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const price = formatUnitPrice(s, release, f, year) * (phys ? physMix.priceMult : digMix.priceMult) * (1 - rd) * (release.signedEdition ? 1.08 : 1) * (release.limitedEdition ? 1.12 : 1) * (release.webStore ? 1.04 : 1);
       let unitCost = unitCostFor(f, year, release.certMult ?? 1) * (1 - ctx.financeDisc) * world.tariffMult * mfgCostMult;
       unitCost += phys ? (release.signedEdition ? 0.45 * scale : 0) + (release.limitedEdition ? 0.5 * scale : 0) : (release.signedEdition ? 0.12 * scale : 0) + (release.limitedEdition ? 0.15 * scale : 0);
-      const rev = u * price * (phys ? (1 - chM.distShare) : 1);
+      const gross = u * price;
+      const cutStore = gross * mixCh.storeCut;
+      const afterStore = gross - cutStore;
+      const distCut = phys ? afterStore * chM.distShare * mixCh.distShareMult : 0;
+      const rev = afterStore - distCut;
+      storeCutCost += cutStore + distCut;
       const cost = u * unitCost;
       salesRevenue += rev;
       manufacturingCost += cost;
@@ -2051,6 +2077,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const promoCost = cEff.cost;
 
   metrics.revenue = salesRevenue + streamRevenue;
+  metrics.storeCost = storeCutCost;
   metrics.manufacturingCost = manufacturingCost;
   metrics.promoCost = promoCost;
   metrics.royaltyCost = royaltyCost;
@@ -2061,9 +2088,12 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   if (!isAlbum) {
     const { points, breakdown } = buildPointsBreakdown(metrics, year);
     const eligible = singleChartEligible(release, year);
-    metrics.points = eligible ? points : 0;
+    // r64：1991 前没有 Recurrent 强制转出后，需要靠自然老化让超长老歌真正退出竞争（只衰减榜单点数，不影响流媒体/销量收入）
+    const chartAgeMult = wk > 52 ? Math.pow(0.94, Math.min(320, wk - 52)) : 1;
+    metrics.points = eligible ? points * chartAgeMult : 0;
+    if (chartAgeMult < 1) for (const b of breakdown) { b.points *= chartAgeMult; }
     metrics.breakdown = breakdown;
-    metrics.equivalentUnits = points; // 单曲折算单位（点数口径）
+    metrics.equivalentUnits = points * chartAgeMult; // 单曲折算单位（点数口径）
     release.chartEligible = eligible;
     // 认证折算销量（RIAA：150 次官方流媒体 = 1 首单曲销量；仅 2013+ 流媒体计入）
     const certUnits = metrics.units + (year >= 2013 ? metrics.streamsTotal / 150 : 0);
@@ -2073,11 +2103,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const clubExcluded = metrics.clubUnits ?? 0;
     const chartPureUnits = Math.max(0, metrics.units - clubExcluded);
     const { chartUnits, tea, sea } = computeAlbumChart(year, chartPureUnits, linkedTrackDigitalSales, linkedStreams, albumStreams, release.certMult ?? 1);
-    metrics.chartUnits = chartUnits;
+    // r64：专辑同样按自然老化淡出（104 周后），避免无 Recurrent 规则年代出现几年不落榜的僵尸专辑；只影响榜单点数
+    const albumAgeMult = wk > 104 ? Math.pow(0.95, Math.min(320, wk - 104)) : 1;
+    metrics.chartUnits = chartUnits * albumAgeMult;
     metrics.tea = tea;
     metrics.sea = sea;
-    metrics.points = chartUnits;
-    metrics.equivalentUnits = chartUnits;
+    metrics.points = chartUnits * albumAgeMult;
+    metrics.equivalentUnits = chartUnits * albumAgeMult;
     metrics.breakdown = buildAlbumBreakdown(year, metrics, release.certMult ?? 1);
     release.chartEligible = true;
     // 认证：专辑销量（含俱乐部邮购销量——RIAA 认证计入唱片俱乐部销量）× 多碟倍数 + TEA(10:1) + 全部关联流媒体/1500
@@ -2129,8 +2161,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const fanGrowthRate = releaseWeeklyFanRate({ fansPct: cEff.fansPct, fanGrowthMod: cmod.fanGrowth, inCycle, heat: release.heat, chartPos: lastPos, isHoliday });
   queueFans(artist, 1 + fanGrowthRate, inCycle ? 0.0025 : 0, 0.0006 + (inCycle ? 0.0005 : 0) + (touringNow ? 0.0015 : 0));
   // 宣传曝光带来的知名度增长同样递减：名气越高越难再涨，且幅度下调（此前每周固定加总，几年没有热单也能刷到 100 知名度）
-  const fameRoom = clamp(1 - artist.fame / 100, 0.08, 1);
-  artist.fame = clamp(artist.fame + cEff.fameGain * 0.22 * (0.35 + 0.65 * fameRoom), 0, 100);
+  const fameRoom = clamp(1 - artist.fame / 100, 0.06, 1);
+  // r64：宣传曝光带来的知名度增长必须结合作品实际热度/榜单表现；糊作不能靠挂机宣传刷成巨星
+  const workBuzz = clamp(0.22 + 0.58 * clamp(release.heat / 100, 0, 1) + (lastPos != null && lastPos <= 100 ? 0.2 : 0), 0.18, 1.15);
+  artist.fame = clamp(artist.fame + cEff.fameGain * 0.16 * workBuzz * (0.32 + 0.68 * fameRoom), 0, 100);
   artist.stress = clamp(artist.stress + cEff.stress, 0, 100);
   artist.energy = clamp(artist.energy - cEff.energy, 0, 100);
 
@@ -2187,6 +2221,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     report.revenueTotal += metrics.revenue;
     report.salesRevenue += salesRevenue;
     report.streamingRevenue += streamRevenue;
+    report.channelCuts = (report.channelCuts ?? 0) + storeCutCost;
     report.costTotal += metrics.manufacturingCost + metrics.promoCost + royaltyCost;
     report.manufacturing += metrics.manufacturingCost;
     report.promotion += metrics.promoCost;
@@ -2203,6 +2238,18 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     metrics.revenue = 0; metrics.manufacturingCost = 0; metrics.promoCost = 0; metrics.royaltyCost = 0; metrics.profit = 0;
   }
   artist.history.totalUnits += metrics.units;
+
+  // r64：电台口碑每周演化——节目总监与听众测试（callout）喜欢一首歌时，艺人电台口碑上升；长期冷场/封杀则被电台冷落
+  if (!release.soldCatalog) {
+    let drRadio = 0;
+    if ((artist.radioBanWeeks ?? 0) > 0) drRadio -= 0.35;
+    else if (release.kind === 'single' && release.weeksSinceRelease <= 20) {
+      if (release.radioMomentum >= 0.55 && release.heat >= 42) drRadio += 0.16;
+      else if (release.weeksSinceRelease >= 2 && release.radioMomentum < 0.16) drRadio -= 0.12;
+      else if (release.radioMomentum >= 0.3) drRadio += 0.05;
+    }
+    if (drRadio !== 0) bumpRadioRep(artist, drRadio);
+  }
 
   // 递减各种周计数器
   profMark('relw_historyreport', __pw); __pw = profStart();
@@ -2391,7 +2438,7 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   release.heat = clamp(heat0, 12, 100);
 
   // 初始电台 momentum（电台需要时间累积，首周远低于稳态）
-  const radioStart = 0.05 + cEff.radioPromo * 0.2 + ctx.world.ownedRadioGroups * 0.02 + (statusFactorInline(artist) - 1) * 0.1 + ((artist.publicRep ?? 55) - 50) * 0.0018 + (artist.buzz ?? 15) * 0.0006;
+  const radioStart = 0.05 + cEff.radioPromo * 0.2 + ctx.world.ownedRadioGroups * 0.02 + (statusFactorInline(artist) - 1) * 0.1 + ((artist.publicRep ?? 55) - 50) * 0.0018 + (artist.buzz ?? 15) * 0.0006 + (radioRepOf(artist) - 50) * 0.0018;
   release.radioMomentum = clamp(radioStart, 0.02, 0.6);
 
   // 日本市场：精选集极受欢迎，但会透支未来买气——伤卖气；普通新作首周也会消耗一部分卖气

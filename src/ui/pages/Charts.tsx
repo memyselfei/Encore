@@ -7,7 +7,7 @@ import { GENRE_MAP } from '../../game/genres';
 import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtMoney, fmtStreams, StatusBadge } from '../components';
 import { TrendChart, SequenceLine } from '../TrendChart';
 import { REGION_CHART_DEFS, TOUR_CHART_DEF, regionChartHistory, japanBaiqiOf, baiqiLabel, regionYearChart, regionYearList, regionMarketDef, regionChartTitle, regionLiveYearChart } from '../../game/regioncharts';
-import { marketFormulaText, marketSpec, type MarketId7 } from '../../game/multicharts';
+import { marketFormulaText, marketSpec, type ChartMarketId } from '../../game/multicharts';
 import { localSceneFeed, localTopArtists, SCENE_LANGUAGE, type SceneMarketId } from '../../game/localscene';
 import { listUSWeeks, getUSWeekByAbs, regionWeekList, getRegionWeekSnapshot, chartRetentionStats } from '../../game/chartarchive';
 import { REGIONS, REGION_MARKETING_LEVELS, regionScale } from '../../game/global';
@@ -96,7 +96,7 @@ export function ChartsPage() {
       <div className="page-head">
         <div>
           <h2>🏆 榜单中心</h2>
-          <div className="sub">{era.singleChartName} · {era.albumChartName} · 7 大市场 17 个本地榜（美/英/欧/日/韩/拉美/澳新）+ 全球巡演票房榜 · 纯实销/流媒体/电台分市场计分 · 年榜归档</div>
+          <div className="sub">{era.singleChartName} · {era.albumChartName} · 周榜只保留美国 / 英国 / 欧洲 / 日本 Oricon + 全球巡演票房榜 · 韩/拉美/澳新保留销量与知名度但不设独立周榜 · 年榜归档</div>
         </div>
         <div className="grow" />
         <button className="btn small" onClick={() => setShowRules(true)}>📐 本周折算公式与规则</button>
@@ -455,31 +455,27 @@ function ChartRowDetail({ row, kind, onClose }: { row: ChartRow; kind: 'single' 
   );
 }
 
-/* ------------------------------- 地区榜（多市场：7 市场 17 榜 + 全球巡演榜） ------------------------------- */
+/* ------------------------------- 地区榜（多市场：美国 / 英国 / 欧洲大陆 / 日本 + 全球巡演榜；r64 精简） ------------------------------- */
 
-const MARKET_TABS: { id: MarketId7 | 'global'; flag: string; name: string }[] = [
+const MARKET_TABS: { id: ChartMarketId | 'global'; flag: string; name: string }[] = [
   { id: 'us', flag: '🇺🇸', name: '美国' },
   { id: 'uk', flag: '🇬🇧', name: '英国' },
   { id: 'europe', flag: '🇪🇺', name: '欧洲大陆' },
   { id: 'japan', flag: '🇯🇵', name: '日本' },
-  { id: 'korea', flag: '🇰🇷', name: '韩国' },
-  { id: 'latam', flag: '🌎', name: '拉美' },
-  { id: 'anz', flag: '🌏', name: '澳新' },
   { id: 'global', flag: '🌐', name: '全球巡演' },
 ];
 
 function RegionChartsView({ onOpenRelease }: { onOpenRelease: (releaseId: string) => void }) {
   const s = useStore((st) => st.state)!;
-  const setPage = useStore((st) => st.setPage);
-  const [market, setMarket] = useState<MarketId7 | 'global'>('us');
+  const [market, setMarket] = useState<ChartMarketId | 'global'>('us');
   const [kind, setKind] = useState<RegionChartKind>('single');
   const [snapAbs, setSnapAbs] = useState<number | null>(null);
   const [yearView, setYearView] = useState<number | 'latest'>('latest');
   const year = s.date.year;
 
-  const selectMarket = (m: MarketId7 | 'global') => {
+  const selectMarket = (m: ChartMarketId | 'global') => {
     setMarket(m); setSnapAbs(null); setYearView('latest');
-    setKind(m === 'global' ? 'tour' : m === 'korea' ? 'combined' : 'single');
+    setKind(m === 'global' ? 'tour' : 'single');
   };
   const selectKind = (k: RegionChartKind) => { setKind(k); setSnapAbs(null); setYearView('latest'); };
 
@@ -503,7 +499,7 @@ function RegionChartsView({ onOpenRelease }: { onOpenRelease: (releaseId: string
   const reg = market === 'global' ? null : REGIONS.find((r) => r.id === market);
   const isTour = kind === 'tour';
   const isUsMain = market === 'us' && (kind === 'single' || kind === 'album');
-  const unitCol = isTour ? '本周票房' : isUsMain ? '本周点数' : (market === 'japan' || market === 'korea') ? '本周实销' : '本周折算销量';
+  const unitCol = isTour ? '本周票房' : isUsMain ? '本周点数' : market === 'japan' ? '本周实销' : '本周折算销量';
   const feed = market === 'global' ? [] : localSceneFeed(s, market as SceneMarketId, 6);
   const tops = market === 'global' ? [] : localTopArtists(s, market as SceneMarketId, 5);
 
@@ -538,16 +534,15 @@ function RegionChartsView({ onOpenRelease }: { onOpenRelease: (releaseId: string
           {spec?.purePhysical && (kind === 'single' || kind === 'album' || kind === 'combined') && (
             <span className="chip">实体加权：多封面 / 初回限定 / 数量限定盘 / CD+DVD 额外冲首周</span>
           )}
-          {reg && market !== 'korea' && <span className="chip">市场规模：美国的 {Math.round((reg.scale ? 1 : 1) * regionScale(market, year) * 100)}%</span>}
+          {reg && <span className="chip">市场规模：美国的 {Math.round((reg.scale ? 1 : 1) * regionScale(market, year) * 100)}%</span>}
           {market === 'japan' && kind !== 'dvd' && <span className="chip gold">💴 日本实体价格较高 · 卖气决定首周爆发</span>}
           {!isTour && <span className="chip green">竞品来自「本地乐坛」实时推演（{market === 'global' ? '' : localLangName(market)}）</span>}
         </div>
       </div>
 
       {market === 'japan' && (
-        <div className="notice small" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          🗾 <b>日本市场专属玩法已整理到独立页面「日本企划」</b>：卖气、连发企划排期（单曲 / 现场专辑 / 混音专辑多弹连发）都在那里。
-          <button className="btn tiny primary" onClick={() => setPage('japan')}>前往日本企划 →</button>
+        <div className="notice small">
+          🗾 <b>日本 Oricon 纯实体榜</b>：单曲 / 专辑 / 影像分别按当地实体销量排名，数字下载、流媒体与电台不计；卖气决定新作首周爆发（最高 +55%）与精选集热卖（最高 +135%），精选会伤卖气。日本连发企划已移除——直接按普通发行排期/回归企划发行即可。
         </div>
       )}
 
@@ -658,7 +653,7 @@ function RegionChartsView({ onOpenRelease }: { onOpenRelease: (releaseId: string
 }
 
 const GO_LABEL: Record<string, string> = { single: '单曲', album: '专辑', dvd: '影像' };
-function localLangName(m: MarketId7): string {
+function localLangName(m: ChartMarketId): string {
   return SCENE_LANGUAGE[m as SceneMarketId] ?? m;
 }
 
@@ -697,12 +692,12 @@ function LiveYearCharts() {
   const year = s.date.year;
   const weeksDone = Math.max(1, Math.min(52, s.date.week));
   const [kind, setKind] = useState<'single' | 'album'>('single');
-  const [market, setMarket] = useState<MarketId7>('uk');
+  const [market, setMarket] = useState<ChartMarketId>('uk');
   const spec = marketSpec(market);
   const [marketKind, setMarketKind] = useState<RegionChartKind>('single');
   const kinds: RegionChartKind[] = (spec?.charts ?? ['single', 'album']) as RegionChartKind[];
   const curKind: RegionChartKind = kinds.includes(marketKind) ? marketKind : kinds[0];
-  const selectMarket = (m: MarketId7) => {
+  const selectMarket = (m: ChartMarketId) => {
     setMarket(m);
     const sp = marketSpec(m);
     const ks = (sp?.charts ?? ['single', 'album']) as RegionChartKind[];
@@ -745,7 +740,7 @@ function LiveYearCharts() {
         <div className="card-title">🌐 各地区 {year} 年实时年榜 <span className="more">来自各市场年内累计 · 显示 Top 20</span></div>
         <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
           {MARKET_TABS.filter((m) => m.id !== 'global').map((m) => (
-            <button key={m.id} className={`btn small ${market === m.id ? 'dark' : ''}`} onClick={() => selectMarket(m.id as MarketId7)}>{m.flag} {m.name}</button>
+            <button key={m.id} className={`btn small ${market === m.id ? 'dark' : ''}`} onClick={() => selectMarket(m.id as ChartMarketId)}>{m.flag} {m.name}</button>
           ))}
         </div>
         <div className="row wrap between" style={{ marginBottom: 8 }}>
@@ -856,7 +851,18 @@ function YearCharts() {
           <div className="card-title">🎖️ {year} 年度大奖亮点</div>
           <div className="grid g2">
             <div className="kv"><span className="k">年度歌曲</span><span className="v">{archived.awards.songOfYear?.title} — {archived.awards.songOfYear?.artist}</span><span className="k">年度专辑</span><span className="v">{archived.awards.albumOfYear?.title} — {archived.awards.albumOfYear?.artist}</span><span className="k">年度艺人</span><span className="v">{archived.awards.artistOfYear?.artist}</span><span className="k">最佳新人</span><span className="v">{archived.awards.bestNewArtist?.artist}</span></div>
-            <div>{(archived.awards.shows ?? []).slice(0, 8).map((sh: any) => <div key={sh.id} className="small" style={{ padding: '3px 0' }}><b>{sh.bodyName} {sh.category}</b>：{sh.winnerName}{sh.isPlayer ? ' 🌟（旗下）' : ''}</div>)}</div>
+            <div>
+              {(archived.awards.shows ?? []).map((sh: any) => (
+                <div key={sh.id} className="card flat" style={{ padding: '7px 9px', marginBottom: 6 }}>
+                  <div className="small"><b>{sh.bodyName}「{sh.category}」</b>：{sh.isPlayer ? '🌟 ' : ''}{sh.winnerName}
+                    {sh.artistName && sh.artistName !== sh.winnerName ? <span className="muted"> · {sh.artistName}</span> : null}
+                    {sh.isUpset ? <span className="chip red" style={{ marginLeft: 4 }}>爆冷</span> : null}
+                  </div>
+                  <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.6 }}>提名：{(sh.nominees ?? []).map((n: any) => `${n.isPlayer ? '🌟' : ''}${n.name}`).join(' · ')}</div>
+                </div>
+              ))}
+              {(archived.awards.skipped ?? []).length > 0 && <div className="tiny muted">📭 本届空缺：{(archived.awards.skipped ?? []).map((x: any) => `${x.bodyName}「${x.category}」(${x.reason})`).join('；')}</div>}
+            </div>
           </div>
         </div>
       )}
@@ -956,7 +962,7 @@ function RecordsView() {
           {r.awards.slice().reverse().map((a, i) => <div key={i} className="list-row"><span className="chip gold">{a.year}</span><div className="grow small"><b>{a.name}</b> · {a.detail}</div></div>)}
         </div>
         <div className="card">
-          <div className="card-title">🌍 日本 O 榜 / 韩国销量榜 登顶记录</div>
+          <div className="card-title">🌍 英国 / 欧洲 / 日本 O 榜 登顶记录</div>
           {intl.map((x) => <div key={x.def.regionId} className="list-row"><span style={{ fontSize: 18 }}>{x.def.flag}</span><div className="grow"><b>{x.def.chartName}</b><div className="tiny muted">{x.def.singleName} / {x.def.albumName}（仅保留最近两年周榜）</div></div><span className={`chip ${x.no1 > 0 ? 'gold' : ''}`}>登顶 {x.no1} 周</span></div>)}
           <div className="tiny muted" style={{ marginTop: 6 }}>地区榜登顶会带动当地欢迎度、卖气（日本）与后续销量。</div>
         </div>

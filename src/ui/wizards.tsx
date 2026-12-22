@@ -448,7 +448,7 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
     const released = !!project.releaseId;
     return (
       <Modal title={`🎤 现场专辑《${project.title}》· 直接发行`} sub="现场专辑不做先行曲打单与回归打单排期，直接从录制场整理完成后发行" icon="🎤" size="wide" onClose={onClose}
-        footer={<><div className="grow small muted">现场专辑进专辑榜 / 日本 O 榜，也可用于日本连发企划；不需要也不应该拆先行曲打单。</div><button className="btn ghost" onClick={onClose}>关闭</button><button className="btn primary" disabled={released} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'album' }); }}>{released ? '已发行' : '🎤 直接筹备发行现场专辑'}</button></>}>
+        footer={<><div className="grow small muted">现场专辑进专辑榜 / 日本 O 榜；不需要也不应该拆先行曲打单。</div><button className="btn ghost" onClick={onClose}>关闭</button><button className="btn primary" disabled={released} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'album' }); }}>{released ? '已发行' : '🎤 直接筹备发行现场专辑'}</button></>}>
         <div className="notice small">🎤 这张现场专辑来自巡演录制场，已在制作时完成；发行时直接配置格式、定价、渠道并首发即可，不需要先行曲 / 打单时间表 / 回归企划。发行后可在作品页做常规宣传与特别企划。</div>
       </Modal>
     );

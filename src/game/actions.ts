@@ -23,7 +23,6 @@ import { takeLoan, repayLoan } from './loans';
 export { antiBlackAction, fanPushAction, fanWarAction } from './community';
 import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_MODES, tourSponsorById, VOCAL_MODE_LIST } from './tours';
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
-import { createJapanPlan, cancelJapanPlan, type JapanPlanInput } from './japanplan';
 import { acceptBooking, declineBooking } from './sim';
 import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, restockMerch, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
@@ -567,7 +566,7 @@ export function createLiveAlbumFromTourAction(d: GameState, tourId: string, opts
   const rng = stateRng(d);
   const res = createLiveAlbumProject(d, rng, tourId, opts);
   if (!res.ok || !res.project) return fail(res.error ?? '现场专辑制作失败');
-  return { ok: true, message: `现场专辑企划《${res.project.title}》已制作完成（${res.project.tracks.length} 首曲目，制作费 $${(res.cost ?? 0).toLocaleString()}）。可在「制作企划 / 发行与打单」筹备发行，或排入日本连发企划。`, projectId: res.project.id };
+  return { ok: true, message: `现场专辑企划《${res.project.title}》已制作完成（${res.project.tracks.length} 首曲目，制作费 $${(res.cost ?? 0).toLocaleString()}）。可在「制作企划 / 发行与打单」筹备发行。`, projectId: res.project.id };
 }
 
 export function expandReleaseRegionsAction(d: GameState, releaseId: string, regionIds: string[]): ActionResult {
@@ -1441,18 +1440,6 @@ export function trainIdolGraduateAction(d: GameState, gradId: string, kind: 'voc
 export function sendGraduateToScoutAction(d: GameState, gradId: string): ActionResult {
   const res = sendGraduateToScout(d, gradId);
   return res.ok ? ok(res.message ?? '已送入星探名单') : fail(res.error ?? '操作失败');
-}
-
-
-/* ------------------------------- 日本企划（独立连发企划） ------------------------------- */
-export function createJapanPlanAction(d: GameState, input: JapanPlanInput): ActionResult {
-  const res = createJapanPlan(d, stateRng(d), input);
-  return res.ok ? ok(res.message ?? '日本连发企划已启动') : fail(res.error ?? '启动日本连发企划失败');
-}
-
-export function cancelJapanPlanAction(d: GameState, planId: string): ActionResult {
-  const res = cancelJapanPlan(d, planId);
-  return res.ok ? ok(res.message ?? '已取消日本连发企划') : fail(res.error ?? '取消失败');
 }
 
 

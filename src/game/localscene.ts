@@ -12,7 +12,9 @@ import { news } from './releases';
 
 export type SceneMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
 
-export const SCENE_MARKETS: SceneMarketId[] = ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'];
+/** r64：只有这 4 个市场维护本地乐坛推演与周榜（韩国/拉美/澳新仅作为出口销量/巡演/营销市场） */
+export const CHART_SCENE_MARKETS: SceneMarketId[] = ['us', 'uk', 'europe', 'japan'];
+export const SCENE_MARKETS: SceneMarketId[] = CHART_SCENE_MARKETS;
 
 export const SCENE_GENRES: GenreId[] = ['pop', 'rock', 'soul', 'country', 'folk', 'jazz', 'disco', 'funk', 'punk', 'metal', 'hiphop', 'rnb', 'edm', 'synthpop', 'grunge', 'reggae', 'latin', 'blues', 'gospel', 'classical', 'swing', 'rockabilly', 'altrock', 'indie', 'emo', 'bluegrass', 'americana', 'smoothjazz', 'house', 'kpop', 'jpop', 'reggaeton', 'citypop', 'trap'];
 

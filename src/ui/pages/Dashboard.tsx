@@ -55,7 +55,7 @@ export function DashboardPage() {
   for (const a of lowEnergy.slice(0, 2)) todos.push({ icon: '🛌', text: `${a.name} 体力 ${Math.round(a.energy)} / 压力 ${Math.round(a.stress)}：需要休整或治疗`, btn: '查看艺人', act: () => openModal({ type: 'artist', artistId: a.id, tab: 'cond' }) });
   if (todos.length === 0) todos.push({ icon: '🎵', text: '一切平稳：可以到「制作企划」开新企划，或在「发行与打单」为在宣作品追加特别企划。', btn: '去制作', page: 'studio' });
 
-  // 未来日程（参考 CD Market 顶部排期条）：回归企划 / 日本连发 / 已定档未发行作品
+  // 未来日程（参考 CD Market 顶部排期条）：回归企划 / 已定档未发行作品
   const upcoming: { abs: number; icon: string; text: string }[] = [];
   for (const p of s.projects) {
     const an = s.artists.find((a) => a.id === p.artistId)?.name ?? '';
@@ -65,7 +65,6 @@ export function DashboardPage() {
       for (const sp of ep.singles ?? []) if (!sp.done && !sp.cancelled && sp.targetAbsWeek >= s.date.absWeek) upcoming.push({ abs: sp.targetAbsWeek, icon: '🎵', text: `${an}《${p.title}》单曲打单节点` });
     }
   }
-  for (const jp of s.japanPlans ?? []) if (jp.active) for (const it of jp.items) if (!it.done && !it.cancelled) upcoming.push({ abs: it.targetAbsWeek, icon: '🗾', text: `${jp.title}：${it.title}` });
   for (const r of s.releases) if (!r.launched && r.releaseAbsWeek >= s.date.absWeek && r.releaseAbsWeek <= s.date.absWeek + 12) upcoming.push({ abs: r.releaseAbsWeek, icon: '📀', text: `《${r.title}》即将发行` });
   upcoming.sort((a, b) => a.abs - b.abs);
 
@@ -88,6 +87,28 @@ export function DashboardPage() {
           <span className="hero-chip">🏆 累计冠单 <b>{s.records.no1SinglesTotal ?? s.records.no1Singles.length}</b> · 冠专 <b>{s.records.no1AlbumsTotal ?? s.records.no1Albums.length}</b></span>
         </div>
       </div>
+
+      {s.awardsSeason && s.awardsSeason.year === year && (s.awardsSeason.nominations.length > 0 || s.awardsSeason.skipped.length > 0) && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-title">📜 {year} 颁奖季 · 提名公布 <span className="more">第一轮投票结束 · 终审投票进行中 · 年末颁奖礼拆信封（约剩 {Math.max(0, 52 - s.date.week)} 周）</span></div>
+          <div className="grid g2" style={{ gap: 10 }}>
+            {s.awardsSeason.nominations.slice(0, 8).map((nom) => (
+              <div key={nom.id} className="card flat" style={{ padding: '8px 10px' }}>
+                <div className="small"><b>{nom.bodyName}「{nom.category}」</b></div>
+                <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.65 }}>
+                  {nom.nominees.slice(0, 5).map((n, i) => (
+                    <span key={`${n.name}_${i}`} className={n.isPlayer ? 'accent b' : ''}>
+                      {i > 0 ? ' · ' : ''}{i === 0 ? '领跑 ' : ''}{n.isPlayer ? '🌟 ' : ''}{n.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          {s.awardsSeason.skipped.length > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>📭 本届空缺：{s.awardsSeason.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、')}（合格参评不足 5 件/位）。</div>}
+          <div className="tiny muted" style={{ marginTop: 6 }}>提名只是入场券：格莱美由学院终审投票，VMA / AMA 由粉丝与商业人气决定，第一轮领跑者也可能在典礼上被爆冷。年末结算后会弹出年度盛典，逐个拆信封揭晓。</div>
+        </div>
+      )}
 
       {!allOnboardDone && !s.onboarding.dismissed && (
         <div className="card" style={{ marginBottom: 14 }}>
@@ -117,7 +138,7 @@ export function DashboardPage() {
             const delta = u.abs - s.date.absWeek;
             return <span key={i} className="chip blue" title={`${s.date.year} 年 · 还有 ${delta} 周`}>{u.icon} {u.text} · {delta <= 0 ? '本周' : `${delta} 周后`}</span>;
           })}
-          {upcoming.length === 0 && <span className="tiny muted">暂无已排期日程：可以到「制作企划 → 回归企划」或「日本企划」排期专辑发行、打单节点与连发弹次。</span>}
+          {upcoming.length === 0 && <span className="tiny muted">暂无已排期日程：可以到「制作企划 → 回归企划」排期专辑发行与打单节点，或直接筹备发行已录好的作品。</span>}
           {upcoming.length > 8 && <span className="tiny muted">… 等共 {upcoming.length} 项</span>}
         </div>
       </div>
@@ -130,7 +151,6 @@ export function DashboardPage() {
             ['releases', '💿 发行与打单', '全部作品档案：发售方案、宣传投放、特别企划、每周点数与情况'],
             ['charts', '🏆 榜单中心', 'Billboard 风格 Hot 100 / 200、实时年榜、多市场榜、历史周榜回看'],
             ['community', '📣 乐迷论坛', 'ATRL 深度版 Charts & Sales × Base：周榜楼、HDD 预测、Official Chart、Rate 2.0、Best Of、Fan Bases、Receipts 与粉丝运营'],
-            ['japan', '🗾 日本企划', '日本专属：卖气、连发企划排期、限定组合与精选'],
             ['roster', '🎤 旗下艺人', '艺人档案：合约、训练、想法变化、形象、转型与海外'],
             ['scout', '🔍 星探与签约', '按年代发现新人，谈判合约并组建你的班底'],
             ['rivals', '⚔️ 竞争公司', '对手厂牌本周份额、声望、阵容、在宣作品与旗下艺人档案'],

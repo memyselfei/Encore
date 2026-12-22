@@ -10,6 +10,7 @@ import {
 } from '../../game/actions';
 import { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionCollabCost, regionPopOf, regionTaste, regionFansOf, regionScale, BRANCH_DEF, PARTNER_DEF } from '../../game/global';
 import { dollarScale } from '../../game/eras';
+import { radioRepOf } from '../../game/artists';
 import { Avatar, StatusBadge, Bar, CoverArt, Sparkline, Stars, fmtMoney, fmtNum, fmtFans, fmtStreams } from '../components';
 import { CONTRACT_LABEL, POLICY_LABEL, ASSIGN_LABEL } from '../labels';
 import { PersonaAppearanceCard } from '../PersonaPanel';
@@ -83,6 +84,7 @@ export function ArtistEraPage() {
               <span className="chip red">死忠 {fmtFans(era.diehard)}（{dieShare.toFixed(0)}%）</span>
               <span className="chip">公众口碑 {Math.round(artist.publicRep)}</span>
               <span className="chip">粉圈口碑 {Math.round(artist.fandomRep)}</span>
+              <span className="chip blue">电台口碑 {Math.round(radioRepOf(artist))}</span>
               <span className="chip">话题度 {Math.round(artist.buzz)}</span>
               <span className="chip">疲劳 {Math.round(artist.fatigue ?? 0)}</span>
               <span className="chip">😀 {Math.round(artist.happiness)} · ⚡ {Math.round(artist.energy)} · 😰 {Math.round(artist.stress)}</span>

@@ -12,6 +12,7 @@ import { Rng, clamp } from './rng';
 import { dollarScale } from './eras';
 import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
 import { roleStaff } from './roles';
+import { radioRepOf } from './artists';
 
 export type RadioStationTier = 'flagship' | 'major' | 'regional' | 'college' | 'niche';
 export type StationStatus = 0 | 1 | 2 | 3 | 4; // 未接触 / 已投递 / 已加播 / 重点轮播 / 已降温
@@ -529,7 +530,8 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
       const fitBonus = fit === 1 ? 0.20 : fit === -1 ? -0.24 : 0.02;
       const chance = clamp(
         base + fitBonus + (artist.fame / 100) * 0.12 + release.radioMomentum * 0.18 + skill * 0.022
-        + (st.owned ? 0.16 : 0) + (release.campaign.levels.radio ?? 0) * 0.02 + (perf.status === 4 ? 0.10 : 0),
+        + (st.owned ? 0.16 : 0) + (release.campaign.levels.radio ?? 0) * 0.02 + (perf.status === 4 ? 0.10 : 0)
+        + (radioRepOf(artist) - 50) * 0.0022,
         0.03, 0.96,
       );
       if (rng.chance(chance)) {
@@ -603,7 +605,8 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
         + release.radioMomentum * 0.08 + (release.heat / 100) * 0.035
         + (release.djSupportWeeks ?? 0) * 0.025 + (st.owned ? 0.10 : 0)
         + ((release.viralBoost?.weeksLeft ?? 0) > 0 ? 0.03 : 0)
-        + (release.campaign.levels.radio ?? 0) * 0.008;
+        + (release.campaign.levels.radio ?? 0) * 0.008
+        + (radioRepOf(artist) - 50) * 0.0006;
       if (p.status === 1) chance *= 1.15; else if (p.status === 4) chance *= 0.7;
       chance = clamp(chance, 0, 0.5);
       if (rng.chance(chance)) {

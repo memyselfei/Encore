@@ -7,7 +7,7 @@ import { dollarScale } from './eras';
 import { effectiveStats, conditionMods } from './conditions';
 import { GENRE_MAP } from './genres';
 import { news } from './releases';
-import { FAN_CAP } from './artists';
+import { FAN_CAP, bumpRadioRep } from './artists';
 
 /* ------------------------------- 外形人设 ------------------------------- */
 
@@ -145,6 +145,7 @@ export function doAppearance(d: GameState, rng: Rng, artistId: string, typeId: s
     a.buzz = clamp((a.buzz ?? 25) + 9, 0, 100);
     a.publicRep = clamp((a.publicRep ?? 55) + 2.2, 0, 100);
     a.fandomRep = clamp((a.fandomRep ?? 55) + 2.0, 0, 100);
+    if (typeId === 'radio') bumpRadioRep(a, 1.3);
     a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.018)); a.diehardFans = Math.min(a.fans, Math.round(a.diehardFans * 1.012));
     a.fame = clamp(a.fame + 0.8, 0, 100);
     for (const r of activeRels) { r.heat = clamp(r.heat + 6, 0, 100); r.salesBoost = { weeksLeft: 2, mult: 1.1, label: `名场面加持（${def.name}）` }; }
@@ -154,6 +155,7 @@ export function doAppearance(d: GameState, rng: Rng, artistId: string, typeId: s
     a.buzz = clamp((a.buzz ?? 25) + 3.2, 0, 100);
     a.publicRep = clamp((a.publicRep ?? 55) + 0.5, 0, 100);
     a.fandomRep = clamp((a.fandomRep ?? 55) + 0.4, 0, 100);
+    if (typeId === 'radio') bumpRadioRep(a, 0.5);
     a.fans = Math.min(FAN_CAP, Math.round(a.fans * 1.005));
     for (const r of activeRels) r.heat = clamp(r.heat + 1.5, 0, 100);
     detail = `表现稳健：话题 +3.2、口碑小幅上升、路人盘 +0.5%${activeRels.length ? '，在宣作品热度 +1.5' : ''}。`;
@@ -166,6 +168,7 @@ export function doAppearance(d: GameState, rng: Rng, artistId: string, typeId: s
     a.publicRep = clamp((a.publicRep ?? 55) - 3.0, 0, 100);
     a.fandomRep = clamp((a.fandomRep ?? 55) - 1.6, 0, 100);
     a.buzz = clamp((a.buzz ?? 25) + 5, 0, 100);
+    bumpRadioRep(a, typeId === 'radio' ? -1.3 : -0.4);
     a.stress = clamp(a.stress + 6, 0, 100);
     for (const r of activeRels) r.heat = clamp(r.heat - 3, 0, 100);
     detail = `现场翻车：${energy < 35 ? '状态极差、精神不济' : shy > 62 && (typeId === 'variety' || typeId === 'radio') ? '抗拒曝光的 TA 在镜头前全程社恐冷场' : '言行失当/状态掉线'}，片段被剪成鬼畜疯传：公众口碑 -3.0、粉圈口碑 -1.6，话题 +5（黑红也是红），在宣作品热度 -3。`;

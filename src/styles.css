@@ -1174,3 +1174,47 @@ tr.total-row:hover td, tr.sum-row:hover td, tr.grand-total-row:hover td { backgr
   .sw-back { min-height: 36px; }
   .studio-actions .btn { min-height: 44px; }
 }
+
+/* ================= r64：年度颁奖礼（红毯 / 信封 / 揭晓） ================= */
+.ceremony-banner { position: relative; overflow: hidden; display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 14px;
+  background: linear-gradient(120deg, #2a0f1d 0%, #5b1b2a 45%, #b78a2e 100%); color: #fff8ec; box-shadow: 0 8px 22px rgba(40, 10, 20, .28); }
+.ceremony-banner .ceremony-spot { position: absolute; right: 18%; top: -60px; width: 170px; height: 220px; background: radial-gradient(ellipse at top, rgba(255,235,180,.38), transparent 65%); transform: rotate(18deg); pointer-events: none; }
+.ceremony-kicker { font-size: 12px; letter-spacing: 1px; opacity: .85; }
+.ceremony-title { font-family: var(--font-d), serif; font-size: 21px; font-weight: 700; margin-top: 2px; }
+.ceremony-scoreboard { margin-left: auto; display: flex; gap: 10px; flex: none; }
+.ceremony-scoreboard > div { min-width: 74px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,233,185,.35); text-align: center; }
+.ceremony-scoreboard b { display: block; font-size: 22px; line-height: 1.1; }
+.ceremony-scoreboard span { font-size: 11px; opacity: .85; }
+.ceremony-show { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.ceremony-hero { position: relative; padding: 14px 16px 12px; color: #fff; }
+.ceremony-grammy .ceremony-hero { background: linear-gradient(125deg, #1d1a2e 0%, #4d2c5e 55%, #b78a2e 100%); }
+.ceremony-vma .ceremony-hero { background: linear-gradient(125deg, #16161f 0%, #472069 55%, #d13c8a 100%); }
+.ceremony-ama .ceremony-hero { background: linear-gradient(125deg, #10263d 0%, #1d5b8a 55%, #c46a2b 100%); }
+.ceremony-redcarpet { display: flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: 2px; opacity: .9; margin-bottom: 8px; }
+.ceremony-redcarpet span { padding: 2px 8px; border-radius: 999px; background: #b2172f; color: #ffe9d6; font-weight: 700; letter-spacing: 1.5px; }
+.ceremony-redcarpet i { width: 22px; height: 2px; background: linear-gradient(90deg, #ffd98a, transparent); display: inline-block; }
+.ceremony-hero-title { font-family: var(--font-d), serif; font-size: 20px; font-weight: 700; }
+.ceremony-hero-sub { font-size: 12px; opacity: .9; margin-top: 3px; }
+.ceremony-hero-note { display: inline-block; margin-top: 8px; font-size: 11px; padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,.24); border: 1px solid rgba(255,255,255,.22); }
+.ceremony-awards { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.ceremony-award { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); transition: box-shadow .2s ease, border-color .2s ease; }
+.ceremony-award.open { border-color: rgba(192,138,46,.55); box-shadow: 0 3px 12px rgba(192,138,46,.12); }
+.ceremony-award.open.mine { border-color: #c08a2e; box-shadow: 0 0 0 1px rgba(192,138,46,.35), 0 6px 18px rgba(192,138,46,.2); }
+.ceremony-award-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.ceremony-cat { margin-left: 6px; font-size: 15px; }
+.ceremony-nominees { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; }
+.ceremony-nom { border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; background: var(--card-2, rgba(127,127,127,.07)); }
+.ceremony-nom.mine { border-color: rgba(47,111,104,.45); }
+.ceremony-nom.won { border-color: #c08a2e; background: linear-gradient(120deg, rgba(192,138,46,.16), rgba(192,138,46,.04)); }
+.ceremony-envelope { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line); background: repeating-linear-gradient(135deg, rgba(192,138,46,.07), rgba(192,138,46,.07) 8px, transparent 8px, transparent 16px); }
+.ceremony-envelope-ico { font-size: 24px; flex: none; }
+.ceremony-winner { margin-top: 10px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 10px; border: 1px solid #c08a2e; background: linear-gradient(120deg, rgba(192,138,46,.18), rgba(192,138,46,.04)); animation: ceremonyReveal .45s ease both; }
+.ceremony-winner-name { font-family: var(--font-d), serif; font-size: 22px; font-weight: 700; color: var(--accent, #b9771f); line-height: 1.2; }
+.ceremony-winner-meta { text-align: right; }
+.ceremony-skipped { margin: 0 12px 12px; padding: 8px 10px; border-radius: 9px; background: var(--card-2, rgba(127,127,127,.07)); font-size: 12px; color: var(--ink-2, inherit); }
+@keyframes ceremonyReveal { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (max-width: 720px) {
+  .ceremony-banner { flex-wrap: wrap; }
+  .ceremony-scoreboard { margin-left: 0; }
+  .ceremony-winner-meta { text-align: left; }
+}

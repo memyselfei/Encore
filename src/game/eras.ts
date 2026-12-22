@@ -94,7 +94,7 @@ export const ERAS: EraDef[] = [
   {
     id: 'e2030', from: 2030, to: 2099,
     name: '后流媒体时代', tagline: '算法、互动与虚拟舞台',
-    desc: '流媒体依然是流行音乐的血液，但规则仍在流动：互动内容、虚拟演出与社交化听歌正在重新分配注意力。无论形式怎么变，好歌、抓耳的副歌与愿意为你反复播放的听众，永远是最硬的通货。',
+    desc: '流媒体依然是流行音乐的血液，但规则仍在流动：2026 年 YouTube 因付费/广告流权重分歧暂停向 Billboard 报送数据，2027 年和解回归且广告流权重上调；互动内容、虚拟演出与社交化听歌继续重新分配注意力。无论形式怎么变，好歌、抓耳的副歌与愿意为你反复播放的听众，永远是最硬的通货。',
     singleChartName: 'Hot 100', albumChartName: 'Billboard 200', albumMode: 'consumption_1250',
     theme: { accent: '#00a896', accent2: '#ff6b9d', gold: '#ffd166', heroFrom: '#062a2b', heroTo: '#0a7d7a', chip: '#cdeeea', decor: 'wave' },
   },
@@ -196,11 +196,16 @@ function streamDivisors(year: number): { paid: number; ad: number; programmed: n
     return { paid: d, ad: d, programmed: null, video: d };
   }
   if (year <= 2025) {
-    // 2018 新规：付费 1.0 / 广告（含 YouTube）2/3 / 程序化被动 1/2；以付费 125 次 = 1 单位为基准
+    // 2018–2025：付费 1.0 / 广告（含 YouTube）2/3 / 程序化被动 1/2；以付费 125 次 = 1 单位为基准
     return { paid: 125, ad: 125 / 0.67, programmed: 125 / 0.5, video: 125 / 0.67 };
   }
-  // 2026 新规（Luminate）：付费 100 次 = 1 单位；广告 250 次 = 1 单位（权重 0.4）；被动 400 次 = 1 单位（权重 0.25）；视频按广告档
-  return { paid: 100, ad: 250, programmed: 400, video: 250 };
+  if (year === 2026) {
+    // 2026 新规（Luminate）：付费 100 次 = 1 单位；广告 250 次（权重 0.4）；被动 400 次（0.25）。
+    // 2026 年 YouTube 因付费/广告权重分歧停止向 Billboard 报送数据 → 视频流不计入榜单点数。
+    return { paid: 100, ad: 250, programmed: 400, video: null };
+  }
+  // 2027 新规：YouTube 回归、付费:广告权重由 1:2.5 收窄至 1:1.5（付费 100 / 广告 150 / 被动 250 / 视频 150）。
+  return { paid: 100, ad: 150, programmed: 250, video: 150 };
 }
 
 const STREAM_PAID_CURVE: [number, number][] = [[2013, .36], [2016, .39], [2017, .40], [2018, .50], [2024, .52], [2026, .48], [2050, .46]];
@@ -232,7 +237,8 @@ export function weightedStreams(s: { paid: number; ad: number; video: number; pr
   const prog = s.programmed ?? 0;
   if (year <= 2017) return s.paid + s.ad + s.video;
   if (year <= 2025) return s.paid + 0.67 * (s.ad + s.video) + 0.5 * prog;
-  return s.paid + 0.4 * (s.ad + s.video) + 0.25 * prog;
+  if (year === 2026) return s.paid + 0.4 * s.ad + 0.25 * prog; // 2026：YouTube 暂停报送，视频流不计入 Hot 100
+  return s.paid + (2 / 3) * (s.ad + s.video) + 0.4 * prog; // 2027：YouTube 回归，广告/视频权重升至 2/3
 }
 
 function buildConversionRows(year: number): ConversionRow[] {
@@ -269,21 +275,23 @@ function buildConversionRows(year: number): ConversionRow[] {
     });
     rows.push({
       key: 'ad', label: '免费广告档主动点播流', short: '广告流', metricLabel: '次播放', divisor: sd.ad, coefficient: 1 / sd.ad,
-      note: year >= 2026 ? '2026 新规：250 次 = 1 单位（相对权重 0.4）' : year >= 2018 ? '免费广告档主动点播流（权重 2/3）' : '广告支持点播流（与付费同权）',
+      note: year === 2026 ? '2026 新规：250 次 = 1 单位（权重 0.4）' : year >= 2027 ? '2027 新规：150 次 = 1 单位（付费:广告 1:1.5，权重 2/3）' : year >= 2018 ? '免费广告档主动点播流（权重 2/3）' : '广告支持点播流（与付费同权）',
       refPoints: refStreamsM * 1e6 * mix.ad / sd.ad,
     });
     if (sd.programmed !== null) {
       rows.push({
         key: 'programmed', label: '程序化被动播放流', short: '被动流', metricLabel: '次播放', divisor: sd.programmed, coefficient: 1 / sd.programmed,
-        note: year >= 2026 ? '2026 新规：400 次 = 1 单位（相对权重 0.25）' : '程序化被动播放流，如 Pandora 电台（权重 1/2）',
+        note: year === 2026 ? '2026 新规：400 次 = 1 单位（相对权重 0.25）' : year >= 2027 ? '2027 新规：250 次 = 1 单位（相对权重 0.4）' : '程序化被动播放流，如 Pandora 电台（权重 1/2）',
         refPoints: refStreamsM * 1e6 * mix.programmed / sd.programmed,
       });
     }
-    rows.push({
-      key: 'video', label: '视频流媒体播放', short: '视频流', metricLabel: '次播放', divisor: sd.video ?? sd.ad, coefficient: 1 / (sd.video ?? sd.ad),
-      note: year >= 2026 ? '2026 新规：视频按广告支持档计，250 次 = 1 单位（权重 0.4）' : year >= 2018 ? 'YouTube 等官方视频流，按广告支持档 2/3 计' : 'YouTube 等视频播放（2013–2017 与音频同权）',
-      refPoints: refStreamsM * 1e6 * mix.video / (sd.video ?? sd.ad),
-    });
+    if (sd.video != null) {
+      rows.push({
+        key: 'video', label: '视频流媒体播放', short: '视频流', metricLabel: '次播放', divisor: sd.video, coefficient: 1 / sd.video,
+        note: year >= 2027 ? '2027 新规：YouTube 恢复报送，视频流 150 次 = 1 单位（权重 2/3）' : year >= 2018 ? 'YouTube 等官方视频流，按广告支持档 2/3 计' : 'YouTube 等视频播放（2013–2017 与音频同权）',
+        refPoints: refStreamsM * 1e6 * mix.video / sd.video,
+      });
+    }
   }
   const total = rows.reduce((t, r) => t + r.refPoints, 0);
   return rows.map(({ refPoints, ...r }) => ({ ...r, typicalShare: total > 0 ? refPoints / total : 0 }));
@@ -318,7 +326,7 @@ export function refPointScale(year: number): number {
     total += refs.streamsRaw * 1e6 * mix.paid / sd.paid;
     total += refs.streamsRaw * 1e6 * mix.ad / sd.ad;
     if (sd.programmed !== null) total += refs.streamsRaw * 1e6 * mix.programmed / sd.programmed;
-    total += refs.streamsRaw * 1e6 * mix.video / (sd.video ?? sd.ad);
+    if (sd.video != null) total += refs.streamsRaw * 1e6 * mix.video / sd.video;
   }
   if (refPointScaleCache.size > 256) refPointScaleCache.clear();
   refPointScaleCache.set(year, total);
@@ -1122,7 +1130,8 @@ export function albumSeaUnits(year: number, s: { paid: number; ad: number; video
   if (year <= 2017) return (s.paid + s.ad) / 1500; // 点播音频流 1500 次 = 1 张（视频、被动播放不计）
   if (year <= 2023) return s.paid / 1250 + s.ad / 3750; // 2018 新规：付费音频 1250 / 广告音频 3750
   if (year <= 2025) return s.paid / 1250 + (s.ad + s.video) / 3750; // 2024–2025：官方视频流计入（按广告档）
-  return s.paid / 1000 + (s.ad + s.video) / 2500; // 2026 新规（Luminate）：付费 1000 / 广告支持（音频或视频）2500
+  if (year === 2026) return s.paid / 1000 + s.ad / 2500; // 2026：YouTube 暂停报送，视频流不计；付费 1000 / 广告音频 2500
+  return s.paid / 1100 + (s.ad + s.video) / 1650; // 2027：YouTube 回归，按 Billboard 2027 新规约付费 1100 / 广告与视频 1650
 }
 
 /** 计算某张专辑的榜单消费量（用于排名） */
@@ -1145,7 +1154,8 @@ export function albumRuleNoteFor(year: number): string {
   if (year <= 2017) return '专辑消费量 = 纯专辑销量 + TEA（10 首数字单曲 = 1 张）+ SEA（点播音频流 1500 次 = 1 张；视频与程序化被动播放不计入）。';
   if (year <= 2023) return '专辑消费量 = 纯专辑销量 + TEA（10 首数字单曲 = 1 张）+ SEA（付费订阅音频流 1250 次 = 1 张；广告支持音频流 3750 次 = 1 张；视频与被动播放不计入）。';
   if (year <= 2025) return '专辑消费量 = 纯专辑销量 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1250 次 = 1 张；广告支持流与官方视频流 3750 次 = 1 张；程序化被动播放不计入）。';
-  return '2026 新规：专辑消费量 = 纯实销 + TEA（10 首数字单曲 = 1 张）+ SEA（付费音频或视频流 1000 次 = 1 张；广告支持音频或视频流 2500 次 = 1 张；程序化被动播放与 UGC 不计入）。';
+  if (year === 2026) return '2026 新规：专辑消费量 = 纯实销 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1000 次 / 广告音频流 2500 次 = 1 张；YouTube 暂停报送，视频流暂不计入；程序化被动播放不计入）。';
+  return '2027 新规：专辑消费量 = 纯实销 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1100 次 / 广告与视频流 1650 次 = 1 张；YouTube 恢复报送）。';
 }
 
 /** 对手／预估用：由专辑消费量拆出各项（便于表格展示） */

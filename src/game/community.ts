@@ -2,8 +2,8 @@
  * 参考 ATRL（Absolute TRL / ATRL.net）的 Charts & Sales（严肃数据版：HDD 早期/最终预测、周榜帖、Receipts 实绩档案、认证与里程碑）
  * 与 Base（粉丝讨论版：专辑/单曲 Rate 评分企划、预测楼、粉丝对线与「反噬」观察），以及 Your Top Ten 会员个人榜汇总。
  * 所有论坛、帖子、会员 ID、数据标签与事件均为游戏内虚构内容，不映射现实人物，也不使用现实黑称或人身攻击。 */
-import type { Artist, ChartRow, CommunityBoard, CommunityPrediction, CommunityState, CommunityThread, GameState, PredictionGrade, Release, RivalRelease } from './types';
-import { clamp, type Rng, stateRng } from './rng';
+import type { Artist, AwardNomination, AwardsSeason, ChartRow, CommunityBoard, CommunityPrediction, CommunityState, CommunityThread, CommunityTea, CommunitySurvivor, GameState, PredictionGrade, Release, RivalRelease } from './types';
+import { clamp, makeRng, type Rng, stateRng } from './rng';
 import { dollarScale } from './eras';
 import { applySalesBoost, applyStreamBoost, campaignEffects, findArtistById, findProjectById, news } from './releases';
 
@@ -51,7 +51,7 @@ export const CHART_GLOSSARY: { term: string; desc: string }[] = [
 
 export function createCommunityState(): CommunityState {
   return {
-    threads: [], predictions: [], boomerangs: [], nicknames: {}, rates: {}, bestOf: [], fanPushUses: {}, fanWarUses: {}, antiBlackUntil: {},
+    threads: [], predictions: [], boomerangs: [], nicknames: {}, rates: {}, bestOf: [], tea: [], survivors: {}, fanPushUses: {}, fanWarUses: {}, antiBlackUntil: {},
     seenKeys: [], lastWeekSync: -1, boomerangHits: 0, boomerangDodges: 0,
   };
 }
@@ -62,6 +62,8 @@ export function ensureCommunity(s: GameState): CommunityState {
   const c = s.community;
   c.threads ??= []; c.predictions ??= []; c.boomerangs ??= []; c.nicknames ??= {}; c.rates ??= {};
   if (!Array.isArray(c.bestOf)) c.bestOf = [];
+  if (!Array.isArray(c.tea)) c.tea = [];
+  if (!c.survivors || typeof c.survivors !== 'object') c.survivors = {};
   c.fanPushUses ??= {}; c.fanWarUses ??= {}; c.antiBlackUntil ??= {}; c.seenKeys ??= [];
   if (c.lastWeekSync == null) c.lastWeekSync = -1;
   return c;
@@ -226,6 +228,155 @@ export function computeArtistNicknames(s: GameState, artist: Artist): string[] {
 }
 
 /* ============================== 每周社区同步 ============================== */
+
+/* ============================== r64：论坛花样（Insider Tea + Album Survivor） ============================== */
+
+function stableForumHash01(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+function processTeaWeek(s: GameState, c: CommunityState, rng: Rng, absWeek: number): void {
+  // 1) 结算已回应的爆料
+  for (const tea of c.tea ?? []) {
+    if (tea.status !== 'confirmed' && tea.status !== 'teased' && tea.status !== 'denied') {
+      if (tea.status === 'ignored' && absWeek > tea.expiresAbsWeek) { tea.status = 'expired'; tea.handledAbsWeek = absWeek; tea.outcome = '冷处理后无人再提，爆料自然过期'; }
+      continue;
+    }
+    const rel = s.releases.find((r) => r.launched && r.projectId === tea.projectId);
+    const artist = findArtistById(s, tea.artistId);
+    const onTime = !!rel && rel.releaseAbsWeek <= tea.expiresAbsWeek;
+    if (onTime && rel) {
+      if (tea.status === 'denied') {
+        tea.status = 'reversed'; tea.handledAbsWeek = absWeek; tea.outcome = `否认后仍火速发行《${rel.title}》`;
+        if (artist) { artist.buzz = clamp((artist.buzz ?? 25) + 5, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.4, 0, 100); }
+        news(s, `🤡 打脸来得太快：${tea.artistName} 刚辟谣《${tea.projectTitle}》就发行`, 'info', `Base 会员把 Insider Tea 楼顶了回来：内幕号爆料成真，官方却先否认。话题 +5、粉圈口碑 +0.4。`, 'player', '🤡');
+        addThread(s, 'arena', `【Base】辟谣后光速发行！《${rel.title}》还是来了，insider 含金量上升`, `${tea.outcome}。会员：下次别说“没有这回事”了，直接遛粉吧。`, rng, { badge: 'hot', releaseId: rel.id, artistId: tea.artistId, replies: rng.int(60, 180), replyPreview: ['辟谣即官宣，典。', '内幕号这波赢麻了。'] });
+      } else {
+        tea.status = 'fulfilled'; tea.handledAbsWeek = absWeek; tea.outcome = `爆料成真：《${rel.title}》如期发行`;
+        if (artist) { artist.buzz = clamp((artist.buzz ?? 25) + 4, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.8, 0, 100); }
+        news(s, `🔮 Insider 爆料成真：${tea.artistName}《${rel.title}》正式发行`, 'good', `Base 爆料楼预言成真，会员开始把该账号当“真内幕”。话题 +4、粉圈口碑 +0.8。`, 'player', '🔮');
+        addThread(s, 'arena', `【Base】Insider 爆料成真：《${tea.projectTitle}》如期发行，爆料楼全员打卡`, `${tea.outcome}。原先半信半疑的会员回来打卡：以后 insider 的料先信三分。`, rng, { badge: 'boom', releaseId: rel.id, artistId: tea.artistId, replies: rng.int(70, 200), replyPreview: ['真来了，内幕号有点东西。', '已追更，蹲下一张。'] });
+      }
+    } else if (absWeek > tea.expiresAbsWeek) {
+      if (tea.status === 'denied') { tea.status = 'expired'; tea.handledAbsWeek = absWeek; tea.outcome = '否认后项目没有发行，风波自然平息'; }
+      else {
+        tea.status = 'backfired'; tea.handledAbsWeek = absWeek; tea.outcome = `承诺期内《${tea.projectTitle}》没有发行，被 Base 群嘲“遛粉 / 小丑”`;
+        if (artist) { artist.publicRep = clamp((artist.publicRep ?? 55) - 1.5, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) - 1.0, 0, 100); artist.buzz = clamp((artist.buzz ?? 25) + 4, 0, 100); }
+        news(s, `🤡 遛粉反噬：${tea.artistName}《${tea.projectTitle}》迟迟未发`, 'bad', `此前通过 Insider Tea 放出的风声到期没有兑现，Base 开嘲“clown / 遛粉”。公众口碑 -1.5、粉圈口碑 -1.0、话题 +4。`, 'player', '🤡');
+        addThread(s, 'arena', `【Base】clown check：说好的《${tea.projectTitle}》呢？insider 遛粉翻车`, `${tea.outcome}。会员贴满小丑表情：下次没有母带别放料。`, rng, { badge: 'hot', artistId: tea.artistId, replies: rng.int(80, 240), replyPreview: ['小丑竟是我自己。', '所以到底什么时候发？'] });
+      }
+    }
+  }
+  // 2) 生成新的爆料茶楼（冷却 6 周；只针对已录制完成但尚未发行的企划）
+  const openTea = (c.tea ?? []).some((t) => t.status === 'open');
+  const cooled = c.lastTeaAbsWeek == null || absWeek - c.lastTeaAbsWeek >= 6;
+  if (!openTea && cooled && rng.chance(0.38)) {
+    const viable = s.projects.filter((p) => p.status === 'finished' && s.artists.some((a) => a.id === p.artistId) && !s.releases.some((r) => r.projectId === p.id && r.launched));
+    if (viable.length) {
+      const p = rng.pick(viable);
+      const artist = findArtistById(s, p.artistId)!;
+      const weeks = rng.int(4, 7);
+      const kindTxt = p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑';
+      const tea: CommunityTea = {
+        id: `tea${s.seq++}`, artistId: artist.id, artistName: artist.name, projectId: p.id, projectTitle: p.title, kind: 'release_window',
+        claim: `${artist.name} 的${kindTxt}《${p.title}》据传已经完工，内部正在排期，传闻 ${weeks} 周内就会正式上线。`,
+        createdAbsWeek: absWeek, expiresAbsWeek: absWeek + weeks, status: 'open',
+      };
+      c.tea = [tea, ...(c.tea ?? [])].slice(0, 16);
+      c.lastTeaAbsWeek = absWeek;
+      addThread(s, 'arena', `【Base】🔮 Insider Tea：${artist.name}《${p.title}》要来了？传闻 ${weeks} 周内发行`, `${tea.claim} 爆料来自匿名内幕号，真假未知；Base 会员已经开始下注。官方尚未回应。`, rng, { badge: 'hot', artistId: artist.id, replies: rng.int(40, 140), replyPreview: ['蹲一个官宣，别又是遛粉。', '如果是真的我直接买三版。'] });
+    }
+  }
+}
+
+function finishSurvivor(s: GameState, c: CommunityState, surv: CommunitySurvivor, rel: Release, rng: Rng, absWeek: number): void {
+  const proj = rel.projectId ? findProjectById(s, rel.projectId) : undefined;
+  const winId = surv.alive[0]; const winT = proj?.tracks.find((t) => t.id === winId);
+  surv.winnerTrackId = winId; surv.winnerTitle = winT?.title ?? '—'; surv.finishedAbsWeek = absWeek;
+  const artist = findArtistById(s, surv.artistId);
+  if (artist) { artist.fandomRep = clamp((artist.fandomRep ?? 55) + 1.2, 0, 100); artist.buzz = clamp((artist.buzz ?? 25) + 3, 0, 100); }
+  rel.heat = clamp(rel.heat + 4, 0, 100);
+  news(s, `🏆 ${surv.artistName}《${surv.albumTitle}》Album Survivor 冠军：《${surv.winnerTitle}》`, 'good', `ATRL Games 幸存者赛收官：经过 ${Math.max(1, surv.round - 1)} 轮投票，《${surv.winnerTitle}》成为会员心中的专辑最佳曲目（民间打单呼声上升）。粉圈口碑 +1.2、专辑热度 +4、话题 +3。`, 'player', '🏆');
+  addThread(s, 'arena', `【Games】《${surv.albumTitle}》Album Survivor 冠军：《${surv.winnerTitle}》！`, `${surv.artistName} 的专辑《${surv.albumTitle}》幸存者赛结束：《${surv.winnerTitle}》击败其余曲目夺冠，成为 Base 与 Games 公认的 deep cut / 民间打单首选。${surv.log.slice(-3).join('；')}`, rng, { badge: 'boom', releaseId: surv.releaseId, artistId: surv.artistId, replies: rng.int(120, 320), replyPreview: [`冠军实至名归：《${surv.winnerTitle}》。`, '下一首单曲请打这首。'] });
+}
+
+function processSurvivorWeek(s: GameState, c: CommunityState, rng: Rng, absWeek: number): void {
+  const map = (c.survivors ??= {});
+  // 1) 新专辑满 1 周后开楼（只开最近 8 周内发行的专辑，避免旧存档一次性刷屏）
+  for (const rel of s.releases) {
+    if (rel.kind !== 'album' || !rel.launched || rel.editionType || rel.compilation || rel.category === 'dvd' || rel.category === 'live' || rel.category === 'remix') continue;
+    const age = absWeek - rel.releaseAbsWeek;
+    if (age < 1 || age > 8 || map[rel.id]) continue;
+    const proj = rel.projectId ? findProjectById(s, rel.projectId) : undefined;
+    const ids = rel.trackIds?.length ? rel.trackIds : (proj?.tracks ?? []).map((t) => t.id);
+    const tracks = (proj?.tracks ?? []).filter((t) => ids.includes(t.id));
+    if (tracks.length < 4) continue;
+    const artist = findArtistById(s, rel.artistId);
+    const surv: CommunitySurvivor = {
+      id: `sv${s.seq++}`, releaseId: rel.id, artistId: rel.artistId, artistName: artist?.name ?? '歌手', albumTitle: rel.title,
+      alive: tracks.map((t) => t.id), eliminated: [], round: 1, startedAbsWeek: absWeek, lastRoundAbsWeek: absWeek, log: [],
+    };
+    map[rel.id] = surv;
+    addThread(s, 'arena', `【Games】${surv.artistName}《${rel.title}》Album Survivor 首听楼｜第 1 轮投票`, `ATRL Games 传统 Album Survivor 开赛：专辑发行满一周后开楼，逐轮投票淘汰一首曲目（每轮间隔 2 周），最后留下的曲目成为 Survivor 冠军。首听楼同步开张：哪首是 instant standout，哪首是 skip？参赛曲目：${tracks.map((t, i) => `${i + 1}. ${t.title}${t.filler && !t.fillerUnlocked ? '（filler）' : ''}`).join('；')}。`, rng, { badge: 'hot', releaseId: rel.id, artistId: rel.artistId, replies: rng.int(60, 180), replyPreview: ['首听最爱已经锁定，别给我投出去。', 'filler 能不能第一个走。'] });
+  }
+  // 2) 每 2 周推进一轮淘汰
+  for (const surv of Object.values(map)) {
+    if (surv.winnerTrackId || surv.finishedAbsWeek != null) continue;
+    const rel = s.releases.find((r) => r.id === surv.releaseId);
+    const proj = rel?.projectId ? findProjectById(s, rel.projectId) : undefined;
+    if (!rel || !proj) continue;
+    if (absWeek - surv.lastRoundAbsWeek < 2) continue;
+    const tracks = proj.tracks.filter((t) => surv.alive.includes(t.id));
+    if (tracks.length <= 1) { finishSurvivor(s, c, surv, rel, rng, absWeek); continue; }
+    const scored = tracks.map((t) => ({
+      t,
+      score: t.quality * 0.62 + t.hook * 0.58 + (t.filler && !t.fillerUnlocked ? -20 : 0) + (t.fillerUnlocked ? 5 : 0) + (t.singleReleaseId ? 3 : 0) + (stableForumHash01(`${t.id}:${surv.round}`) - 0.5) * 6,
+    })).sort((a, b) => a.score - b.score);
+    let elim = scored[0];
+    let savedNote = '';
+    if (surv.savedRound === surv.round && scored.length > 1) { elim = scored[1]; savedNote = `粉丝救歌保住了《${scored[0].t.title}》`; }
+    surv.alive = surv.alive.filter((id) => id !== elim.t.id);
+    surv.eliminated.push({ trackId: elim.t.id, title: elim.t.title, round: surv.round });
+    surv.log.push(`R${surv.round}: 《${elim.t.title}》被投票淘汰${savedNote ? `（${savedNote}）` : ''}`);
+    if (surv.savedRound === surv.round) surv.savedRound = undefined;
+    surv.round += 1;
+    surv.lastRoundAbsWeek = absWeek;
+    if (surv.alive.length === 1) finishSurvivor(s, c, surv, rel, rng, absWeek);
+  }
+}
+
+/** r64：颁奖季提名公布楼（每年一条，列出入围名单与旗下提名） */
+export function postAwardsNominationThread(s: GameState, season: AwardsSeason): void {
+  if (!season.nominations.length) return;
+  const c = ensureCommunity(s);
+  const key = `awards:${season.year}`;
+  if (c.seenKeys.includes(key)) return;
+  c.seenKeys.push(key);
+  const rng = makeRng((((s.seed ^ 0x51ed270b) ^ Math.imul(season.year, 2654435761) ^ 0x9e3779b9) >>> 0) || 1);
+  const playerNoms: string[] = [];
+  for (const nom of season.nominations) for (const n of nom.nominees) if (n.isPlayer) playerNoms.push(`${nom.bodyName}「${nom.category}」${n.name}`);
+  const grammy = season.nominations.filter((n) => n.body === 'grammy');
+  const lead = (n: AwardNomination) => `${n.category}：${n.nominees.map((x) => x.isPlayer ? `【${x.name}】` : x.name).join(' / ')}`;
+  const skipped = season.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、');
+  addThread(s, 'arena',
+    `【Awards ${season.year}】颁奖季提名公布楼：第一轮投票结束，${playerNoms.length ? `旗下入围 ${playerNoms.length} 项` : '旗下颗粒无收'}`,
+    `${season.year} 颁奖季提名公布（第一轮投票结果）：\n${grammy.slice(0, 4).map(lead).join('\n') || '格莱美本届无足够参评作品'}\n${playerNoms.length ? `【旗下提名】${playerNoms.join('；')}。` : '【旗下】本届没有作品进入提名，Base 已经在开嘲“陪跑厂牌”。'}${skipped ? `\n因合格参评不足而空缺：${skipped}。` : ''}\n终审投票现在开始，年末颁奖礼揭晓；论坛传统：先锁提名楼，等典礼后挖坟。`,
+    rng, {
+      badge: playerNoms.length ? 'boom' : 'hot',
+      replies: rng.int(90, 280),
+      replyPreview: playerNoms.length ? ['今年提名含金量可以，蹲一个爆冷。', '公关费没白花，提名稳了。'] : ['又是陪跑的一年。', '评审到底听没听歌？'],
+    });
+}
+
+function processCommunityWeekR64Hook(s: GameState, c: CommunityState, absWeek: number): void {
+  // 独立确定性随机源：避免新增论坛玩法改变既有社区事件的随机序列
+  const forumRng = makeRng((((s.seed ^ 0x5f3759df) ^ Math.imul(absWeek + 1, 2654435761) ^ Math.imul(s.seq + 3, 40503)) >>> 0) || 1);
+  processTeaWeek(s, c, forumRng, absWeek);
+  processSurvivorWeek(s, c, forumRng, absWeek);
+}
 
 export function processCommunityWeek(s: GameState, rng: Rng): void {
   const c = ensureCommunity(s);
@@ -490,6 +641,8 @@ export function processCommunityWeek(s: GameState, rng: Rng): void {
   }
   // 6) r61：Best Of / ATRL Grammys 年度盘点——每年第 52 周结算（第 4 季度年尾开放，类似 ATRL Best Of 年度帖）
   if (s.date.week >= 52 && chartsReady) processBestOf(s, c, rng);
+  // 6.5) r64：Insider Tea 爆料茶楼 + ATRL Games Album Survivor
+  processCommunityWeekR64Hook(s, c, absWeek);
   if (c.predictions.length > 60) c.predictions.length = 60;
 }
 
@@ -763,6 +916,75 @@ export function weeklyYTT(s: GameState): { releaseId: string; title: string; art
     })
     .sort((a, b) => b.points - a.points || b.votes - a.votes)
     .slice(0, 5);
+}
+
+/* ============================== r64：Insider Tea / Album Survivor 玩家动作 ============================== */
+
+/** 回应 Insider Tea 爆料：confirm=官宣确认 / tease=暧昧遛粉 / deny=辟谣 / ignore=冷处理 */
+export function teaAction(d: GameState, teaId: string, action: 'confirm' | 'tease' | 'deny' | 'ignore'): CommunityActionResult {
+  const c = ensureCommunity(d);
+  const tea = (c.tea ?? []).find((t) => t.id === teaId && t.status === 'open');
+  if (!tea) return { ok: false, error: '这条爆料已经处理或不存在' };
+  const proj = findProjectById(d, tea.projectId);
+  const artist = findArtistById(d, tea.artistId);
+  let msg = '';
+  if (action === 'confirm') {
+    tea.status = 'confirmed';
+    if (proj) proj.preHype = clamp((proj.preHype ?? 0) + 8, 0, 32);
+    if (artist) artist.buzz = clamp((artist.buzz ?? 25) + 5, 0, 100);
+    tea.outcome = '官方确认 / 暗示爆料属实';
+    msg = `已官宣确认：企划预热 +8、话题 +5。若承诺期内未发行，会被 Base 群嘲“遛粉 / 小丑”，公众口碑与粉圈口碑下滑。`;
+  } else if (action === 'tease') {
+    tea.status = 'teased';
+    if (proj) proj.preHype = clamp((proj.preHype ?? 0) + 4, 0, 32);
+    if (artist) artist.buzz = clamp((artist.buzz ?? 25) + 6, 0, 100);
+    tea.outcome = '官方暧昧遛粉，不置可否';
+    msg = `暧昧遛粉：企划预热 +4、话题 +6。粉丝会盯着你的承诺期——到期不发同样会反噬。`;
+  } else if (action === 'deny') {
+    tea.status = 'denied';
+    if (proj) proj.preHype = clamp((proj.preHype ?? 0) - 1, 0, 32);
+    if (artist) { artist.publicRep = clamp((artist.publicRep ?? 55) + 0.3, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.3, 0, 100); }
+    tea.outcome = '官方否认爆料';
+    msg = `已辟谣否认：企划预热 -1、公众/粉圈口碑 +0.3。若之后在承诺期内仍发行，会被会员调侃“打脸但真香”（话题 +5、粉圈口碑 +0.4）。`;
+  } else {
+    tea.status = 'ignored';
+    if (artist) artist.buzz = clamp((artist.buzz ?? 25) + 1, 0, 100);
+    tea.outcome = '冷处理，不回应';
+    msg = `冷处理：话题 +1，爆料自然发酵但不作承诺；到期无后续。`;
+  }
+  tea.handledAbsWeek = d.date.absWeek;
+  return { ok: true, message: msg };
+}
+
+/** 为正在进行的 Album Survivor 救歌：花小钱让本轮最低分曲目免于淘汰（每轮一次） */
+export function survivorSaveAction(d: GameState, releaseId: string): CommunityActionResult {
+  const c = ensureCommunity(d);
+  const surv = c.survivors?.[releaseId];
+  if (!surv || surv.finishedAbsWeek != null) return { ok: false, error: '该专辑没有进行中的 Survivor' };
+  if (surv.savedRound === surv.round) return { ok: false, error: '本轮已经粉丝救歌过了，每轮只能救一次' };
+  const cost = Math.round(6000 * dollarScale(d.date.year));
+  if (d.label.cash < cost) return { ok: false, error: `现金不足：粉丝救歌需要 $${cost.toLocaleString()}` };
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  const artist = findArtistById(d, surv.artistId);
+  if (artist) artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.3, 0, 100);
+  surv.savedRound = surv.round;
+  const frng = makeRng((((d.seed ^ 0x9e3779b1) ^ Math.imul(d.date.absWeek + 3, 2654435761) ^ Math.imul(d.seq + 7, 40503)) >>> 0) || 1);
+  addThread(d, 'arena', `【Games】粉丝救歌！《${surv.albumTitle}》Survivor 第 ${surv.round} 轮`, `粉丝站集资 $${cost.toLocaleString()} 为本轮垫底曲目拉票保歌：这一轮得票最低的曲目会被救下，改淘汰次低曲。会员：官方下场了？`, frng, { badge: 'new', releaseId, artistId: surv.artistId, replies: frng.int(25, 80), replyPreview: ['官方救歌，这轮稳了。', '钞能力也是实力。'] });
+  return { ok: true, message: `粉丝救歌成功（花费 $${cost.toLocaleString()}）：本轮得票最低的曲目将被保住，粉圈口碑 +0.3。` };
+}
+
+export interface SurvivorSummary {
+  releaseId: string; artistName: string; albumTitle: string; round: number; alive: string[]; eliminated: { trackId: string; title: string; round: number }[];
+  winnerTrackId?: string; winnerTitle?: string; finishedAbsWeek?: number; savedRound?: number; lastRoundAbsWeek: number; log: string[];
+}
+
+/** UI：当前可展示的 Survivor（按最近活动排序） */
+export function activeSurvivors(s: GameState): SurvivorSummary[] {
+  const c = ensureCommunity(s);
+  return Object.values(c.survivors ?? {}).sort((a, b) => (b.finishedAbsWeek ?? b.lastRoundAbsWeek) - (a.finishedAbsWeek ?? a.lastRoundAbsWeek)).slice(0, 6).map((v) => ({
+    releaseId: v.releaseId, artistName: v.artistName, albumTitle: v.albumTitle, round: v.round, alive: v.alive, eliminated: v.eliminated,
+    winnerTrackId: v.winnerTrackId, winnerTitle: v.winnerTitle, finishedAbsWeek: v.finishedAbsWeek, savedRound: v.savedRound, lastRoundAbsWeek: v.lastRoundAbsWeek, log: v.log,
+  }));
 }
 
 /* ============================== r61：ATRL 深度版 UI 数据（周榜讨论楼 / Official Chart / Fan Bases） ============================== */

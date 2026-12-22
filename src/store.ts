@@ -4,7 +4,7 @@ import type { GameState } from './game/types';
 import { advanceWeek, advanceWeeksAuto, healStuckProjects, newGame, type NewGameOptions } from './game/sim';
 import { saveToSlot, loadSlot, listSaveMetas, deleteSlot, SLOT_LABELS, type SaveMeta } from './save';
 
-export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'japan' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'community' | 'artistEra' | 'work';
+export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'community' | 'artistEra' | 'work';
 export type PrimaryPageId = Exclude<PageId, 'work' | 'artistEra'>;
 
 /** 独立页面窗口栈（r34）：主菜单的各功能页、作品档案与艺人 Era 都作为「桌面窗口」浮在工作台之上，

@@ -17,7 +17,6 @@ import { specialAvailable, dollarScale } from '../src/game/eras';
 import { ensureSongwriters } from '../src/game/credits';
 import { REGIONS } from '../src/game/global';
 import { canCreateGreatestHits, canCreateLabelComp, canCreateEdition } from '../src/game/releases';
-import { japanWorkPool } from '../src/game/japanplan';
 import { MERCH_PRODUCTS, suggestedMerchPrice, canRunMerch } from '../src/game/extras';
 import { startArtistTraining } from '../src/game/training';
 import { TREATMENTS } from '../src/game/conditions';
@@ -598,17 +597,6 @@ function tryArtistLifecycle(year: number) {
   if (grad && !covered('idol:train') && throttle('idol:train', 4)) hit('idol:train', A.trainIdolGraduateAction(d, grad.id, 'vocal'));
   const grad2 = (d as any).idolShow?.graduates?.[0];
   if (grad2 && covered('idol:train') && !covered('idol:send') && throttle('idol:send', 4)) hit('idol:send', A.sendGraduateToScoutAction(d, grad2.id));
-  // 日本企划
-  if (!covered('japan:plan') && throttle('japan:plan', 8) && year >= 1980) {
-    for (const a of d.artists as any[]) {
-      const pool = japanWorkPool(d, a.id) as any[];
-      if (pool.length >= 2) {
-        const items = pool.slice(0, 2).map((o: any) => ({ kind: o.kind, projectId: o.projectId, trackId: o.trackId }));
-        const r = A.createJapanPlanAction(d, { artistId: a.id, intervalWeeks: 2, startDelayWeeks: 2, items });
-        if (hit('japan:plan', r)) break;
-      }
-    }
-  }
   // 限定组合
   if (!covered('unit:create') && throttle('unit:create', 8) && year >= 1980) {
     const a1 = d.artists.find((a: any) => a.contract.type !== 'management');
@@ -813,7 +801,7 @@ const expectedKeys: string[] = (() => {
     'edition:deluxe', 'edition:live', 'edition:anniversary', 'edition:remaster', 'edition:deluxeRemix', 'comp:greatest', 'comp:label', 'video:mv_collection', 'video:documentary', 'video:live_film',
     'artist:training', 'artist:rename', 'artist:look', 'artist:themePref', 'artist:policy', 'artist:autoProduce', 'artist:assignment', 'artist:imprint', 'artist:treatment', 'artist:persona', 'artist:appearance', 'artist:reinvention', 'artist:renew',
     'tour:club', 'tour:theater', 'tour:arena', 'tour:stadium', 'tour:residency', 'tour:sponsor', 'tour:price', 'tour:vocalMode', 'tour:recordShow', 'tour:liveAlbum', 'tour:dvd', ...(MERCH_PRODUCTS as any[]).map((p: any) => 'merch:' + p.id),
-    'region:partner', 'region:marketing', 'region:collab', 'region:branch', 'region:close', 'company:mfgUpgrade', 'channel:distributor', 'channel:platform', 'channel:ecommerce', 'radio:buy', 'acq:due', 'acq:acquire', 'acq:divest', 'catalog:sell', 'sync:accept', 'booking:accept', 'project:abandon', 'japan:plan', 'unit:create', 'unit:record', 'idol:start', 'idol:train', 'idol:send');
+    'region:partner', 'region:marketing', 'region:collab', 'region:branch', 'region:close', 'company:mfgUpgrade', 'channel:distributor', 'channel:platform', 'channel:ecommerce', 'radio:buy', 'acq:due', 'acq:acquire', 'acq:divest', 'catalog:sell', 'sync:accept', 'booking:accept', 'project:abandon', 'unit:create', 'unit:record', 'idol:start', 'idol:train', 'idol:send');
   for (const p of MARKET_PLAYS as any[]) keys.push('play:' + p.id);
   for (const pkg of RADIO_VISIT_PACKAGES as any[]) keys.push('radioPromo:' + pkg.id);
   return keys;
@@ -840,25 +828,17 @@ function checkInvariants() {
   if (rec.chartedAlbums !== ca) anomalies.push(`${y}W${d.date.week}: chartedAlbums ${rec.chartedAlbums} != ${ca}`);
   if (rec.top10Singles !== ts10) anomalies.push(`${y}W${d.date.week}: top10Singles ${rec.top10Singles} != ${ts10}`);
   if (rec.top10Albums !== ta10) anomalies.push(`${y}W${d.date.week}: top10Albums ${rec.top10Albums} != ${ta10}`);
-  // 榜单数值 / Recurrent 规则：按每一档“满 N 周且低于某名次才转出”精确校验（旧规则允许在榜 52 周以上的 Top 25 长红热单，不能只用最大周数一刀切）
+  // 榜单数值 / Recurrent 规则：r64 起按 Billboard 真实历史与“只移除下滑中歌曲”校准（精确档位/下滑判定由 r38test + r64test 覆盖）
   const rule: any = recurrentRuleFor(y);
-  const tiers: any[] = rule.tiers ?? [{ weeks: rule.ageWeeks, belowPos: rule.belowPos }, { weeks: rule.longWeeks, belowPos: rule.longBelowPos }];
   for (const r of chartsS as any[]) {
     if (!r.isPlayer || !r.releaseId) continue;
     const rel = d.releases.find((x: any) => x.id === r.releaseId);
     if (rel && !rel.isHoliday) {
       maxSingleWeeksNonHoliday = Math.max(maxSingleWeeksNonHoliday, rel.weeksOnChart ?? 0);
-      const slowGrind = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(rel.genre);
-      const wk = rel.weeksOnChart ?? 0;
-      for (let ti = 0; ti < tiers.length; ti++) {
-        const t = tiers[ti];
-        const gate = t.weeks + (slowGrind ? (ti === 0 ? 10 : 12) : 0);
-        if (wk >= gate && r.pos > t.belowPos) anomalies.push(`${y}W${d.date.week}: single ${rel.title} should be recurrent (${wk}w at #${r.pos}, tier ${gate}w below #${t.belowPos})`);
-      }
-      const hardGate = rule.hardCapWeeks + (slowGrind ? 12 : 0);
-      if (wk >= hardGate) anomalies.push(`${y}W${d.date.week}: single ${rel.title} passed hard cap ${hardGate}w (${wk}w)`);
+      if (rel.weeksOnChart > 500) anomalies.push(`${y}W${d.date.week}: single ${rel.title} stuck on chart ${rel.weeksOnChart}w`);
     }
   }
+  void rule;
   // 各模块关键数值与联动检查
   for (const p of d.projects as any[]) {
     if (p.status === 'abandoned') continue;

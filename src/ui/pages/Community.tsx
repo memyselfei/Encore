@@ -5,12 +5,13 @@
  * 粉丝运营：公关维护、粉丝应援冲榜、Base 论战（粉丝对线，高风险）。全部论坛、帖子、会员 ID、标签与事件均为游戏内虚构内容。 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
-import { Avatar, Tabs, StatusBadge, fmtMoney, fmtNum, fmtFans, fmtStreams } from '../components';
+import { Avatar, Tabs, StatusBadge, Bar, fmtMoney, fmtNum, fmtFans, fmtStreams } from '../components';
 import {
-  CHART_GLOSSARY, NICKNAME_DEFS, activeTrackerReleases, antiBlackStatus, artistFanBases, computeArtistNicknames, ensureCommunity,
-  fanPushStatus, fanWarCandidates, predictionGradeLabel, weeklyBillboardTop, weeklyOfficialChart, weeklyYTT,
+  CHART_GLOSSARY, NICKNAME_DEFS, activeSurvivors, activeTrackerReleases, antiBlackStatus, artistFanBases, computeArtistNicknames, ensureCommunity,
+  fanPushStatus, fanWarCandidates, predictionGradeLabel, survivorSaveAction, teaAction, weeklyBillboardTop, weeklyOfficialChart, weeklyYTT,
 } from '../../game/community';
 import { antiBlackAction, fanPushAction, fanWarAction } from '../../game/actions';
+import { radioRepOf } from '../../game/artists';
 import type { CommunityThread, Release } from '../../game/types';
 
 function badgeText(b?: CommunityThread['badge']): string {
@@ -49,7 +50,10 @@ export function CommunityPage() {
   const ytt = useMemo(() => weeklyYTT(s), [s]);
   const billboard = useMemo(() => weeklyBillboardTop(s), [s]);
   const official = useMemo(() => weeklyOfficialChart(s), [s]);
+  const attacks = (c.tea ?? []).slice(0, 4);
+  const survivors = useMemo(() => activeSurvivors(s), [s]);
   const fanbases = useMemo(() => artistFanBases(s), [s]);
+  const radioRows = useMemo(() => s.artists.map((a) => ({ a, rr: radioRepOf(a) })).sort((x, y) => y.rr - x.rr).slice(0, 8), [s]);
   const rateEntries = useMemo(() => Object.entries(c.rates ?? {})
     .map(([relId, info]) => ({ rel: s.releases.find((r) => r.id === relId), info }))
     .filter((x): x is { rel: Release; info: NonNullable<typeof c.rates>[string] } => !!x.rel)
@@ -258,6 +262,21 @@ export function CommunityPage() {
               </div>
             </div>
             <div className="col" style={{ gap: 12 }}>
+              {/* r64：电台口碑 / US Airplay 讨论楼（论坛研究：ATRL US Airplay Discussion + adds + callout + payola） */}
+              <div className="card">
+                <div className="card-title">📻 电台口碑 / US Airplay 讨论楼 <span className="more">ATRL「US Airplay Discussion」风格：节目总监、Adds 与听众测试（callout）怎么看你家艺人</span></div>
+                {radioRows.length === 0 ? <div className="empty">签约艺人后，这里会显示电台口碑排行。</div> : (
+                  <div className="col" style={{ gap: 6 }}>
+                    {radioRows.map(({ a, rr }) => (
+                      <div key={a.id}>
+                        <div className="row between small"><span><b>{a.name}</b>{a.radioBanWeeks ? ` · 📵 电台封杀 ${Math.ceil(a.radioBanWeeks)} 周` : ''}</span><span className="mono">{Math.round(rr)}</span></div>
+                        <Bar value={rr} color={rr >= 65 ? '#2f6f68' : rr < 35 ? '#b5442c' : '#3b6fb0'} thin />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="tiny muted" style={{ marginTop: 6 }}>电台口碑（0–100，默认 50）≠ 公众口碑：它是 DJ / 节目总监 / focus group 听众对艺人新作的信任度。影响电台 momentum、拍台加播与有机加播、电台播放量。电台节目、热门单曲与现场实力会积累；Payola、电台封杀、丑闻与失言会下跌；久无电台经营会缓慢回归 50。</div>
+              </div>
               <div className="card">
                 <div className="card-title">📌 置顶速查：Charts &amp; Sales × Base <span className="more">ATRL 风格论坛：数据帖讲来源，预测与争论去 Base</span></div>
                 <div className="col" style={{ gap: 6, maxHeight: 420, overflowY: 'auto' }}>
@@ -314,6 +333,79 @@ export function CommunityPage() {
       {tab === 'arena' && (
         <div className="col" style={{ gap: 12 }}>
           <div className="notice">💬 <b>Base 是 ATRL 的粉丝讨论版</b>：Fan Bases 艺人粉丝楼、Rate 评分企划（1–10 分制、可投 11 / 0 分特殊票）、Receipts 数据标签与预测争论都在这里发生；下方热帖按时间倒序排列，随每周结算自动同步。</div>
+          {/* r64：论坛新玩法——Insider Tea 爆料茶楼 + ATRL Games Album Survivor */}
+          <div className="grid g2" style={{ gap: 10 }}>
+            <div className="card">
+              <div className="card-title">🔮 Insider Tea · 爆料茶楼 <span className="more">ATRL Base「insider tea / 遛粉」文化：匿名内幕号放料，官方回应决定走向</span></div>
+              {attacks.length === 0 ? <div className="empty">目前没有活跃爆料。已完工但未定档的企划有概率被匿名内幕号盯上——年末发片季尤其热闹。</div> : (
+                <div className="col" style={{ gap: 8 }}>
+                  {attacks.map((t) => {
+                    const open = t.status === 'open';
+                    const statusTxt: Record<string, string> = {
+                      open: '待回应', confirmed: '已官宣确认', teased: '暧昧遛粉中', denied: '已辟谣否认', ignored: '冷处理中',
+                      fulfilled: '爆料成真', backfired: '遛粉反噬', reversed: '辟谣被打脸', expired: '自然过期',
+                    };
+                    return (
+                      <div key={t.id} className="card flat" style={{ padding: 9 }}>
+                        <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+                          <b className="small">《{t.projectTitle}》· {t.artistName}</b>
+                          <span className={`chip ${t.status === 'backfired' || t.status === 'reversed' ? 'red' : t.status === 'fulfilled' || t.status === 'confirmed' ? 'green' : t.status === 'open' ? 'gold' : ''}`}>{statusTxt[t.status] ?? t.status}</span>
+                          {open && <span className="tiny muted">承诺期：剩 {Math.max(0, t.expiresAbsWeek - abs)} 周</span>}
+                        </div>
+                        <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>{t.claim}</div>
+                        {open && (
+                          <div className="row wrap" style={{ gap: 4, marginTop: 7 }}>
+                            <button className="btn tiny primary" onClick={() => act(() => teaAction(s, t.id, 'confirm'))} title="项目预热 +8、话题 +5；若到期未发会被嘲遛粉">✅ 官宣确认</button>
+                            <button className="btn tiny" onClick={() => act(() => teaAction(s, t.id, 'tease'))} title="项目预热 +4、话题 +6；到期未发会反噬">👀 暧昧遛粉</button>
+                            <button className="btn tiny" onClick={() => act(() => teaAction(s, t.id, 'deny'))} title="公众/粉圈口碑 +0.3；若之后仍发行会被打脸但涨话题">🙅 辟谣否认</button>
+                            <button className="btn tiny" onClick={() => act(() => teaAction(s, t.id, 'ignore'))} title="话题 +1，不承诺；到期自然过期">🤷 冷处理</button>
+                          </div>
+                        )}
+                        {!open && t.outcome && <div className="tiny" style={{ marginTop: 4 }}>结果：{t.outcome}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="tiny muted" style={{ marginTop: 6 }}>玩法：承诺期内发行 → 爆料成真（话题 +4、粉圈口碑 +0.8）；官宣/遛粉后到期不发 → 遛粉反噬（公众口碑 -1.5、粉圈口碑 -1.0）；辟谣后仍发行 → 打脸但真香（话题 +5、粉圈口碑 +0.4）。</div>
+            </div>
+            <div className="card">
+              <div className="card-title">🏆 Album Survivor · 金曲幸存者 <span className="more">ATRL Games 版规：专辑发行满 1 周后开楼，逐轮淘汰，不能复活；每轮间隔 2 周</span></div>
+              {survivors.length === 0 ? <div className="empty">还没有进行中的 Survivor。专辑发行满 1 周后会自动在 Games 开首听楼，逐轮投票淘汰曲目（每 2 周一轮）。</div> : (
+                <div className="col" style={{ gap: 8 }}>
+                  {survivors.map((sv) => {
+                    const rel = s.releases.find((r) => r.id === sv.releaseId);
+                    const proj = rel?.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+                    const titleOf = (id: string) => proj?.tracks.find((t) => t.id === id)?.title ?? id;
+                    const done = !!sv.winnerTitle;
+                    return (
+                      <div key={sv.releaseId} className="card flat" style={{ padding: 9 }}>
+                        <div className="row wrap" style={{ gap: 5, alignItems: 'center' }}>
+                          <b className="small">{sv.artistName}《{sv.albumTitle}》</b>
+                          {done ? <span className="chip gold">🏆 冠军：{sv.winnerTitle}</span> : <span className="chip">第 {sv.round} 轮 · 存活 {sv.alive.length} 首</span>}
+                          {sv.savedRound === sv.round && !done && <span className="chip green">本轮已救歌</span>}
+                        </div>
+                        {!done && (
+                          <>
+                            <div className="row wrap" style={{ gap: 4, marginTop: 5 }}>
+                              {sv.alive.map((id) => <span key={id} className="chip" style={{ fontSize: 10 }}>🎵 {titleOf(id)}</span>)}
+                            </div>
+                            <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 7 }}>
+                              <button className="btn tiny" disabled={sv.savedRound === sv.round} onClick={() => act(() => survivorSaveAction(s, sv.releaseId))} title="赞助粉丝站集资救歌：本轮垫底曲目免于淘汰，改淘汰次低曲目（每轮一次）">🛟 粉丝救歌（$6,000 起）</button>
+                              <span className="tiny muted">下一轮淘汰还有 {Math.max(0, 2 - (abs - sv.lastRoundAbsWeek))} 周</span>
+                            </div>
+                          </>
+                        )}
+                        {sv.eliminated.length > 0 && <div className="tiny muted" style={{ marginTop: 4 }}>已淘汰：{sv.eliminated.map((e) => `R${e.round}《${e.title}》`).join('、')}</div>}
+                        {sv.log.length > 0 && <div className="tiny muted" style={{ marginTop: 2 }}>{sv.log.slice(-2).join('；')}</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="tiny muted" style={{ marginTop: 6 }}>玩法：会员逐轮淘汰一首曲目（filler / 低分曲更容易先走），最后留下的曲目夺冠并触发「民间打单呼声」——粉圈口碑 +1.2、专辑热度 +4、话题 +3；救歌每轮可花小钱保下本轮垫底曲。</div>
+            </div>
+          </div>
           <div className="card">
             <div className="card-title">👥 Fan Bases · 艺人粉丝楼 <span className="more">ATRL Base 规则：每位艺人仅一个 Fan Base，标题只写艺人名；回复 / 浏览按粉丝盘与话题度估算</span></div>
             {fanbases.length === 0 ? <div className="empty">还没有签约艺人，Base 暂时没有 Fan Base。</div> : (

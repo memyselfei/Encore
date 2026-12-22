@@ -58,11 +58,11 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
   const a = mk(1_000_000, 200_000);
   addFans(a, 1.2, 0, 0);
   const gain20 = (a.fans - 1_000_000) / 1_000_000;
-  check('addFans 1.2 倍不再双重计算（旧实现约 +32%；现约 +16%，落在 13%–20%）', gain20 > 0.13 && gain20 < 0.20, { gainPct: +(gain20 * 100).toFixed(2), fans: a.fans });
+  check('addFans 1.2 倍不再双重计算（普通档位受软天花板约束，实际净增约 9%–16%；旧实现约 +32%）', gain20 > 0.09 && gain20 < 0.16, { gainPct: +(gain20 * 100).toFixed(2), fans: a.fans });
   const b = mk(1_000_000, 200_000);
   addFans(b, 1.05, 0, 0);
   const gain5 = (b.fans - 1_000_000) / 1_000_000;
-  check('addFans 1.05 倍 ≈ +4%（旧实现约 +8%+）', gain5 > 0.03 && gain5 < 0.055, { gainPct: +(gain5 * 100).toFixed(2), fans: b.fans });
+  check('addFans 1.05 倍净增约 2%–4.5%（旧实现约 +8%+）', gain5 > 0.02 && gain5 < 0.045, { gainPct: +(gain5 * 100).toFixed(2), fans: b.fans });
   const c = mk(1_000_000, 200_000);
   addFans(c, 1.05, 0, 0);
   check('addFans 正倍率保持正增长、死忠不减少', c.fans > 1_000_000 && c.diehardFans >= 200_000, { fans: c.fans, die: c.diehardFans });
@@ -81,12 +81,12 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
   const rTop10 = releaseWeeklyFanRate({ fansPct: 0.047, inCycle: true, heat: 70, chartPos: 8 });
   const rNo1 = releaseWeeklyFanRate({ fansPct: 0.08, inCycle: true, heat: 95, chartPos: 1 });
   const rAbsurd = releaseWeeklyFanRate({ fansPct: 99, inCycle: true, heat: 150, chartPos: 1 });
-  check('未投宣传且未上榜的发行周涨粉率 < 0.1%', r0 > 0 && r0 < 0.001, { r0 });
-  check('普通宣传 + 未上榜：周涨粉率 < 1%（不再每周 +8%–20%）', rCamp > 0.004 && rCamp < 0.010, { rCamp });
+  check('r64：未投宣传、未上榜且热度低迷的发行周不再保底涨粉（直接掉粉）', r0 <= 0 && r0 > -0.002, { r0 });
+  check('普通宣传 + 未上榜：周涨粉率 < 0.6%（不再每周 +8%–20%）', rCamp > 0 && rCamp < 0.006, { rCamp });
   check('宣传 + Top 10：周涨粉率明显更高但 < 2.5%', rTop10 > rCamp * 1.8 && rTop10 < 0.025, { rTop10, rCamp });
-  check('冠军 + 满配宣传：封顶 ≤ 3.5%/周', rNo1 > 0.025 && rNo1 <= 0.035 && near(rAbsurd, 0.035), { rNo1, rAbsurd });
+  check('冠军 + 满配宣传：封顶 ≤ 3%/周', rNo1 > 0.02 && rNo1 <= 0.03 && near(rAbsurd, 0.03), { rNo1, rAbsurd });
   const rHoliday = releaseWeeklyFanRate({ fansPct: 0.047, inCycle: true, heat: 70, chartPos: 8, isHoliday: true });
-  check('节日季单曲的涨粉效率打折（×0.6）', rHoliday < rTop10, { rHoliday, rTop10 });
+  check('节日季单曲的涨粉效率打折（×0.7）', rHoliday < rTop10, { rHoliday, rTop10 });
   const rDepressed = releaseWeeklyFanRate({ fansPct: 0.047, inCycle: true, heat: 70, chartPos: 8, fanGrowthMod: 0.85 });
   const rLegend = releaseWeeklyFanRate({ fansPct: 0.047, inCycle: true, heat: 70, chartPos: 8, fanGrowthMod: 1.15 });
   check('状态修正仍生效：重获新生/传奇 > 正常 > 抑郁', rLegend > rTop10 && rTop10 > rDepressed, { rLegend, rTop10, rDepressed });
@@ -120,7 +120,7 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
   }
   const art = [...d.artists, ...d.alumni].find((x) => x.id === a.id)!;
   const rel = d.releases.find((r) => r.projectId === proj.id);
-  check(`新人发一张未上榜单曲 14 周后不会翻倍暴涨（12,000 → ${Math.round(art.fans)}，< 20,000）`, art.fans < 20_000 && art.fans >= 12_000, { fans: Math.round(art.fans), x: +(art.fans / 12_000).toFixed(2), peak: rel?.peakSingle ?? null });
+  check(`新人发一张未上榜单曲 14 周后不会翻倍暴涨（12,000 → ${Math.round(art.fans)}，r64：未上榜弱作不再上涨，落在 8,000–20,000）`, art.fans < 20_000 && art.fans >= 8_000, { fans: Math.round(art.fans), x: +(art.fans / 12_000).toFixed(2), peak: rel?.peakSingle ?? null });
   check('新人单周涨幅受控（最高 < 6%，旧版常见 +15%–35%/周）', maxWeeklyPct < 6, { maxWeeklyPct: +maxWeeklyPct.toFixed(2) });
   check('新人知名度不会因一轮普通宣传飙升（< 22）', art.fame < 22, { fame: +art.fame.toFixed(1) });
   check('新人未被误标为「爆红」', computeArtistStatus(d, art) !== 'breakout' && computeArtistStatus(d, art) !== 'superstar', { status: computeArtistStatus(d, art) });
@@ -142,7 +142,7 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
   const low = runBooking(25), high = runBooking(85);
   // 注：两人本周都没有新作，fame 还会各自按无新作衰减 -0.03 / -0.05，因此只看相对差值（通告本身约 +0.096 vs +0.038）
   check('商务通告知名度递减：25 知名度新人增量明显高于 85 知名度巨星（差值 ≥ 0.05）', low.dfame > 0.04 && low.dfame < 0.09 && high.dfame > -0.03 && high.dfame < 0.01 && low.dfame - high.dfame > 0.05, { low, high });
-  check('商务通告每周涨粉收敛到约 0.4%–0.6%（旧版综艺 1.1%–1.2%/周）', low.fansPct > 0.25 && low.fansPct < 0.75 && high.fansPct < 0.75, { low, high });
+  check('商务通告每周涨粉收敛（新人约 0.2%–0.75%/周；巨星叠加无新作衰减，仍远低于旧版综艺 1.1%–1.2%/周）', low.fansPct > 0.05 && low.fansPct < 0.75 && high.fansPct < 0.75, { low, high });
 
   // 一整年无新作：知名度缓慢回落（但不至于一年掉光）
   const d = baseWorld(5812, 2000);

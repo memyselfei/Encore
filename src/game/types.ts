@@ -1,6 +1,5 @@
 /* 金曲年代 ENCORE — 核心类型定义 */
 import type { LocalSceneState } from './localscene';
-import type { RenpatsuPlan } from './renpatsu';
 import type { IdolShowStore } from './companyplus';
 import type { MarketPlayStore } from './marketplays';
 import type { ReleaseUsRadio } from './radiopromo';
@@ -310,6 +309,7 @@ export interface Artist {
   mediaPenaltyWeeks?: number; // 丑闻后媒体冷遇剩余周数（媒体分 -6）
   publicRep: number; // 公众口碑 0-100
   fandomRep: number; // 粉圈口碑 0-100
+  radioRep?: number; // r64：电台口碑（0-100，默认 50；旧存档缺省按 50 处理）——电台 DJ/节目总监/听众测试（callout）对艺人新作的信任度
   buzz: number; // 话题度 0-100（每周衰减）
   fatigue: number; // 公众疲劳度 0-100（高曝光/过度投放会累积，打折首发热度与商业表现）
   statusId?: string; // 乐坛地位（系统动态判定：unknown/promising/small/breakout/superstar/past/icon/legend）
@@ -745,6 +745,7 @@ export interface WeekMetrics {
   airplay: number;           // 电台听众（百万）
   jukebox?: number;          // 点唱机指数（百万，50-60 年代）
   revenue: number;
+  storeCost?: number; // r64：本周被唱片店/数字平台/经销商抽走的渠道分成（收入已扣减，这里仅作展示）
   manufacturingCost: number;
   promoCost: number;
   royaltyCost: number;
@@ -1150,6 +1151,46 @@ export interface YearAwards {
   artistOfYear: { artist: string; labelName: string; isPlayer: boolean; points: number };
   bestNewArtist: { artist: string; labelName: string; isPlayer: boolean; points: number };
   shows: AwardResult[];
+  skipped?: { bodyName: string; category: string; reason: string }[];
+}
+
+/** r64：奖项提名（第一轮投票结果） */
+export interface AwardNominee {
+  name: string;
+  artistName?: string;
+  labelName?: string;
+  labelId?: string;
+  isPlayer: boolean;
+  releaseId?: string;
+  artistId?: string;
+  seedScore?: number; // 第一轮学院/评委分
+  acclaim?: number; // 媒体/学院口碑
+  fanScore?: number; // 粉丝/人气分（VMA/AMA 终审用）
+  peak?: number | null;
+  weeks?: number;
+  note?: string;
+}
+
+export interface AwardNomination {
+  id: string;
+  body: 'grammy' | 'vma' | 'ama';
+  bodyName: string;
+  category: string;
+  winnerKind: 'single' | 'album' | 'artist';
+  nomineeKind: 'single' | 'album' | 'artist';
+  eligibilityNote: string;
+  eligibleCount: number;
+  nominees: AwardNominee[]; // 按第一轮得分排序（#1 是领跑者）
+}
+
+/** r64：颁奖季（提名公布 → 终审投票 → 年末颁奖礼），旧存档无此字段安全 */
+export interface AwardsSeason {
+  year: number;
+  announcedAbsWeek: number;
+  announcedWeek: number;
+  nominations: AwardNomination[];
+  skipped: { bodyName: string; category: string; reason: string }[];
+  finalized?: boolean;
 }
 
 export interface AwardResult {
@@ -1166,7 +1207,17 @@ export interface AwardResult {
   releaseId?: string;
   artistId?: string;
   detail: string;
-  nominees: { name: string; artistName?: string; labelName?: string; isPlayer: boolean }[];
+  nominees: AwardNominee[];
+  // r64：仪式感与终审投票信息
+  isUpset?: boolean; // 终审投票爆冷（非第一轮领跑者）
+  seedLeader?: string; // 第一轮领跑者
+  winnerScore?: number;
+  runnerUpName?: string;
+  voteMargin?: number;
+  ceremonyOrder?: number;
+  presenter?: string;
+  venue?: string;
+  host?: string;
 }
 
 /* --------------------------------- 对手 --------------------------------- */
@@ -1459,6 +1510,9 @@ export interface FinanceReport {
   net: number;
   cashStart: number;
   cashEnd: number;
+  channelCuts?: number; // r64：已从销售收入中扣除的零售店/平台/经销商分成（仅信息展示，收入为净额）
+  preWeekRevenue?: number; // r64：周推进前玩家一次性操作带来的收入（已计本期，不再重复累计）
+  preWeekCosts?: number; // r64：周推进前玩家一次性操作带来的成本（已计本期）
   byRelease: ReleaseFinanceLine[];
   notes: string[];
   divisions: {
@@ -1471,6 +1525,7 @@ export interface FinanceReport {
 /** 周财报细项行（用于详细财报 / 利润表 / 多年趋势） */
 export interface FinanceWeekLine {
   sales: number; streaming: number; bookingFee: number; merch: number; tour: number; sponsor: number; radioAd: number; catalog: number; otherRev: number;
+  channelCuts?: number; // r64：已从销售净收入中扣除的渠道/零售分成（仅展示）
   manufacturing: number; royalties: number; promotion: number; production: number; salaries: number; rent: number; interest: number; otherCosts: number;
   mgmtRev: number; mgmtCost: number; labelRev: number; labelCost: number; corpRev: number; corpCost: number;
 }
@@ -1496,6 +1551,7 @@ export interface YearSummary {
   playerBestSingle?: { title: string; artist: string; pos: number; points: number };
   playerBestAlbum?: { title: string; artist: string; pos: number; points: number };
   playerAwardsWon: string[];
+  playerNominations?: string[]; // r64：旗下提名（按颁奖礼 · 类别）
   newEraName?: string;
   headline: string;
 }
@@ -1566,32 +1622,6 @@ export interface SpecialUnit {
   singles: string[]; // 已录制的限定合作单曲 projectId 列表
 }
 
-export interface JapanPlanItem {
-  id: string;
-  kind: 'single' | 'album' | 'live' | 'remix';
-  projectId: string;
-  trackId?: string;
-  title: string;
-  quality: number;
-  targetAbsWeek: number;
-  done: boolean;
-  cancelled?: boolean;
-  releaseId?: string;
-  note?: string;
-}
-
-export interface JapanRenpatsuPlan {
-  id: string;
-  artistId: string;
-  title: string;
-  startAbsWeek: number;
-  intervalWeeks: number;
-  active: boolean;
-  createdAbsWeek: number;
-  endedReason?: string;
-  items: JapanPlanItem[];
-}
-
 /** r57：银行贷款（单笔、等额本息周供；旧存档无此字段 = 无贷款） */
 export interface BankLoan {
   principal: number;           // 借款本金
@@ -1622,6 +1652,41 @@ export interface CommunityThread {
   releaseId?: string;
   artistId?: string;
   replyPreview: string[];
+}
+
+/** r64：Base「Insider Tea / 爆料茶楼」——匿名内幕号放料，玩家可官宣确认 / 辟谣 / 暧昧遛粉 / 冷处理 */
+export interface CommunityTea {
+  id: string;
+  artistId: string;
+  artistName: string;
+  projectId: string;
+  projectTitle: string;
+  claim: string;
+  kind: 'release_window';
+  createdAbsWeek: number;
+  expiresAbsWeek: number;
+  status: 'open' | 'confirmed' | 'teased' | 'denied' | 'ignored' | 'fulfilled' | 'backfired' | 'reversed' | 'expired';
+  handledAbsWeek?: number;
+  outcome?: string;
+}
+
+/** r64：ATRL Games「Album Survivor / 金曲幸存者」——专辑发行满 1 周后逐轮投票淘汰曲目，最后留下的曲目成为冠军 */
+export interface CommunitySurvivor {
+  id: string;
+  releaseId: string;
+  artistId: string;
+  artistName: string;
+  albumTitle: string;
+  alive: string[];
+  eliminated: { trackId: string; title: string; round: number }[];
+  round: number;
+  startedAbsWeek: number;
+  lastRoundAbsWeek: number;
+  savedRound?: number;
+  winnerTrackId?: string;
+  winnerTitle?: string;
+  finishedAbsWeek?: number;
+  log: string[];
 }
 export interface CommunityPrediction {
   id: string;
@@ -1678,6 +1743,9 @@ export interface CommunityState {
     trackScores?: { trackId: string; title: string; score: number; filler?: boolean; special?: '11' | '0' }[];
   }>;
   bestOf?: CommunityBestOf[]; // r61：每年第 52 周结算的 ATRL Best Of / Grammys 年度盘点
+  tea?: CommunityTea[]; // r64：Insider Tea 爆料楼
+  survivors?: Record<string, CommunitySurvivor>; // r64：Album Survivor（key: releaseId）
+  lastTeaAbsWeek?: number; // r64：上次生成爆料茶楼的周（冷却）
   fanPushUses: Record<string, number>;
   fanWarUses: Record<string, number>;
   antiBlackUntil: Record<string, number>;
@@ -1691,6 +1759,7 @@ export interface GameState {
   version: number;
   bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
   community?: CommunityState; // r59：乐迷社区（旧存档缺省时懒初始化）
+  lastTaxAuditAbsWeek?: number; // r64：上一次税务稽查触发的绝对周（52 周冷却；旧存档缺省安全）
   saveId: string;
   createdAt: number;
   seed: number;
@@ -1784,6 +1853,7 @@ export interface GameState {
     history: { absWeek: number; year: number; week: number; cash: number; net: number; revenue: number; costs: number; lines?: FinanceWeekLine }[];
     yearly?: FinanceYearLedger[]; // 年度财务台账（详细财报 / 历年走势）
     monthToDateNet?: number;
+    ledger?: { cash: number; costs: number; revenue: number }; // r64：上周收盘时的现金/累计收支基线，用于把玩家在周推进前的一次性支出（签约/制作/营销等）计入下周财报
   };
   summaries: YearSummary[];
   regionOps?: Record<string, RegionOp>; // 各地区当地合作 / 分公司
@@ -1811,13 +1881,13 @@ export interface GameState {
   regionYearArchives?: Record<string, RegionChartEntry[]>; // 各地区榜单年榜归档（key: region:kind:year）
   storeDiscounts?: { id: string; scope: DiscountScope; label: string; pct: number; weeksLeft: number; totalWeeks: number; startedAbsWeek: number }[]; // 全品类折扣（周边/D2C/捆绑/巡演/全店）
   discountCooldowns?: Record<string, number>; // 折扣冷却到期周（key: scope 或 release:id）
-  renpatsu?: RenpatsuPlan[]; // 日本专属：连发企划（第 N 弹 / 势头 / 连发疲劳 / 里程碑）
-  japanPlans?: JapanRenpatsuPlan[]; // 日本企划（独立）：玩家排期的连发企划队列（单曲/专辑/现场专辑/混音专辑多弹连发）
+  // 旧存档兼容：japanPlans / renpatsu（r64 已移除日本连发企划，旧字段忽略不读取）
   units?: SpecialUnit[]; // 限定组合（2–4 位旗下艺人临时组队，活动期内录制全球发行的合作单曲）
   ddResults?: Record<string, { hiddenDebt: number; absWeek: number }>; // 并购尽职调查结果
   mfgLevel?: number; // 外包代工制造体量等级 0-5（体量议价）
   idolShow?: IdolShowStore; // 美国偶像式选秀
   criticsPolls?: Record<string, CriticsPoll>; // 年度乐评榜归档（按年份）
+  awardsSeason?: AwardsSeason; // r64：当年颁奖季（提名已公布、年末颁奖礼待揭晓）
   chartToolsUsed?: Record<string, number>; // 冲榜工具箱使用次数（key: releaseId:toolId）
   channelDeals?: { distributor?: string; platform?: string; ecommerce?: string }; // 渠道与平台合约：实体经销商 / 流媒体平台 / 网购电商
   channelDealCooldown?: Record<string, number>; // 渠道更换冷却（到期周）

@@ -4,7 +4,7 @@ import type { SpecialDef } from './eras';
 import { Rng, clamp, makeRng } from './rng';
 import { dollarScale, genreFitLabel, refsFor, specialAvailable, specialCost, specialStrength, SPECIAL_MAP } from './eras';
 import { addCondition, conditionMods, effectiveStats, hasCondition } from './conditions';
-import { addFans, hasTrait } from './artists';
+import { addFans, bumpRadioRep, hasTrait } from './artists';
 import { applySalesBoost, applyStreamBoost, emptyMetrics, findArtistById, findProjectById, findReleaseById, news, releaseAvgHook } from './releases';
 import { isArtistTouring } from './tours';
 import { genCreatorName, genRadioStation } from './names';
@@ -150,6 +150,7 @@ export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, o
         rep(-7, -1, 10);
         artist.radioBanWeeks = Math.max(artist.radioBanWeeks ?? 0, 2);
         artist.radioBanReason = 'Payola 丑闻';
+        bumpRadioRep(artist, -4);
         tone = 'bad';
         toast = `东窗事发！电台打点被媒体曝光，额外罚款 $${fine.toLocaleString()}，艺人遭短暂电台封杀`;
         outcome = `《纽约邮报》刊出调查报道，直指 ${s.label.name} 向电台节目主管输送利益以换取播放。公司被追加罚款 $${fine.toLocaleString()}，${artist.name} 的公众口碑下滑，并被主要电台集团短暂封杀 2 周。`;

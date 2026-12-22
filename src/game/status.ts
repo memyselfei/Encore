@@ -98,14 +98,13 @@ export function computeArtistStatus(s: GameState, artist: Artist): ArtistStatusI
   // 2) Icon
   if (careerYears >= 8 && artist.fame >= 74 && (h.no1Singles >= 2 || h.awards >= 3) && diehard >= 420000) return 'icon';
   // 3) 一线巨星：在发片/巡演期有热作或高热度的顶尖艺人；或成绩与粉丝盘已稳固、两年半内仍有新作的天王天后（不会因为两张专辑之间的空档就掉回小有名气）
-  const inCycleStar = artist.fame >= 64 && diehard >= 200000 && (
-    hit52 || hasRecentHit || touring || buzz >= 40 ||
-    (bestSingleRecent != null && bestSingleRecent <= 20) || (bestAlbumRecent != null && bestAlbumRecent <= 5) ||
-    (fans >= 2000000 && lastReleaseAge <= 104)
+  const inCycleStar = artist.fame >= 70 && diehard >= 350000 && fans >= 3500000 && (
+    hit52 || hasRecentHit || touring || buzz >= 45 ||
+    (bestSingleRecent != null && bestSingleRecent <= 10) || (bestAlbumRecent != null && bestAlbumRecent <= 3) ||
+    (fans >= 5000000 && lastReleaseAge <= 78)
   );
-  const establishedStar = (artist.fame >= 70 && diehard >= 300000 && fans >= 3000000 && lastReleaseAge <= 156) ||
-    (artist.fame >= 78 && diehard >= 800000 && fans >= 8000000 && lastReleaseAge <= 260) ||
-    (fans >= 15000000 && diehard >= 2000000 && lastReleaseAge <= 260);
+  const establishedStar = (artist.fame >= 74 && diehard >= 500000 && fans >= 5000000 && lastReleaseAge <= 130) ||
+    (artist.fame >= 82 && diehard >= 1000000 && fans >= 10000000 && lastReleaseAge <= 260);
   if (inCycleStar || establishedStar) return 'superstar';
   // 3.5) 过气：曾达到爆红及以上，长时间没有热作且话题低迷、明显淡出一线（名气/死忠盘越厚，被媒体唱衰所需的空窗期越长：普通红人约 2.5 年、大牌约 4–5 年）
   const majorStar = (artist.fame >= 70 && diehard >= 400000) || (fans >= 8000000 && diehard >= 1000000);

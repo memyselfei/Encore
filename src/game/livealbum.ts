@@ -29,7 +29,7 @@ export function liveAlbumCost(s: GameState, tour: Tour): number {
   return Math.round((25000 + prod * 1800) * dollarScale(year) / 100) * 100;
 }
 
-/** 从巡演录制场制作一张已完成的现场专辑企划（随后可正常筹备发行 / 加入日本连发） */
+/** 从巡演录制场制作一张已完成的现场专辑企划（随后可正常筹备发行） */
 export function createLiveAlbumProject(s: GameState, rng: Rng, tourId: string, opts: { title?: string } = {}): { ok: boolean; error?: string; project?: Project; cost?: number } {
   const tour = s.tours.find((t) => t.id === tourId);
   if (!tour) return { ok: false, error: '找不到这轮巡演' };
@@ -125,7 +125,7 @@ export function createLiveAlbumProject(s: GameState, rng: Rng, tourId: string, o
   };
   s.projects.push(project);
   tour.liveAlbumProjectId = project.id;
-  news(s, `🎤 ${artist.name} 现场专辑《${title}》制作完成`, 'good', `来自巡演「${tour.name}」${venue} 录制场（当晚评分 ${log.rating}、${vocalLabel}${incidentLabel}）：共 ${tracks.length} 首曲目（含 ${newTracks.length} 首现场首唱新歌）。可前往「制作企划 / 发行与打单」筹备发行，或排入日本连发企划。`, 'player', '🎤');
+  news(s, `🎤 ${artist.name} 现场专辑《${title}》制作完成`, 'good', `来自巡演「${tour.name}」${venue} 录制场（当晚评分 ${log.rating}、${vocalLabel}${incidentLabel}）：共 ${tracks.length} 首曲目（含 ${newTracks.length} 首现场首唱新歌）。可前往「制作企划 / 发行与打单」筹备发行。`, 'player', '🎤');
   return { ok: true, project, cost };
 }
 

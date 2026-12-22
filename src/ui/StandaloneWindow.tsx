@@ -20,7 +20,6 @@ import { InboxPage } from './pages/Inbox';
 import { CompanyPage } from './pages/Company';
 import { ArtistEraPage } from './pages/ArtistEra';
 import { WorkPage } from './pages/Work';
-import { JapanPage } from './pages/Japan';
 import { RivalsPage } from './pages/Rivals';
 import { CommunityPage } from './pages/Community';
 
@@ -34,7 +33,6 @@ const PAGE_META: Record<PrimaryPageId, PageMeta> = {
   community: { en: 'ATRL FORUM', zh: '乐迷论坛', icon: '📣', art: 'charts' },
   roster: { en: 'ARTISTS', zh: '旗下艺人', icon: '🎤', art: 'stage' },
   scout: { en: 'SCOUTING', zh: '星探与签约', icon: '🔍', art: 'radio' },
-  japan: { en: 'JAPAN', zh: '日本企划', icon: '🗾', art: 'global' },
   global: { en: 'GLOBAL MARKETS', zh: '全球市场', icon: '🌍', art: 'global' },
   rivals: { en: 'RIVAL LABELS', zh: '竞争公司', icon: '⚔️', art: 'rivals' },
   tours: { en: 'TOURS & MERCH', zh: '巡演与周边', icon: '🎫', art: 'tour' },
@@ -76,7 +74,6 @@ function EntryPage({ entry }: { entry: WindowEntry }) {
     case 'community': return <CommunityPage />;
     case 'roster': return <RosterPage />;
     case 'scout': return <ScoutPage />;
-    case 'japan': return <JapanPage />;
     case 'global': return <GlobalPage />;
     case 'rivals': return <RivalsPage />;
     case 'tours': return <ToursPage />;
