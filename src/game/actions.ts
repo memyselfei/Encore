@@ -26,6 +26,7 @@ import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { acceptBooking, declineBooking } from './sim';
 import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, restockMerch, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
 import { sellPublishing } from './publishing';
+import { dropCollectorEdition } from './collectors';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
 import { refreshArtistStatuses } from './status';
 import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
@@ -808,6 +809,13 @@ export function sellCatalogAction(d: GameState, artistId: string): ActionResult 
 export function sellPublishingAction(d: GameState, artistId: string): ActionResult {
   const res = sellPublishing(d, artistId);
   return res.ok ? ok(res.message ?? '词曲份额已售出') : fail(res.error ?? '无法出售词曲份额');
+}
+
+/** r75：发售实体收藏版本（彩胶 / 溅墨 / 画胶 / 卡带复兴 / RSD 限定）：先付制作费，再按收藏需求一次结算 */
+export function dropCollectorEditionAction(d: GameState, releaseId: string, kind: 'color' | 'splatter' | 'picture' | 'cassette' | 'rsd', qty: number): ActionResult {
+  const res = dropCollectorEdition(d, releaseId, kind, qty);
+  if (!res.ok) return fail(res.error ?? '发售收藏版本失败');
+  return ok(res.message ?? '收藏版本已发售');
 }
 export function buyRadioGroupAction(d: GameState, offerId: string): ActionResult {
   const idx = d.radioMarket.offers.findIndex((o) => o.id === offerId);

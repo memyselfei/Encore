@@ -997,6 +997,26 @@ export interface ReleaseDiscovery {
   fermentMilestone?: number;    // 已播报的发酵里程碑（70 = 破圈成熟）
 }
 
+/* r75：实体唱片收藏版本（彩胶 / 溅墨 / 画胶 / 卡带复兴 / RSD 限定） */
+export type CollectorEditionKind = 'color' | 'splatter' | 'picture' | 'cassette' | 'rsd';
+export interface CollectorEditionRecord {
+  kind: CollectorEditionKind;
+  name: string;
+  icon: string;
+  qty: number;
+  sold: number;
+  sellRate: number;
+  price: number;
+  unitCost: number;
+  cost: number;
+  grossRevenue: number;
+  netRevenue: number;
+  resaleMarkup: number;
+  absWeek: number;
+  year: number;
+  note?: string;
+}
+
 export interface Release {
   id: string;
   kind: 'single' | 'album';
@@ -1068,6 +1088,7 @@ export interface Release {
   usRadio?: ReleaseUsRadio; // r42：美国单曲拍台情况 & 逐台表现（51 家电台 + 自有联播台，逐周演化）
   stuntsUsed?: Record<string, number>; // 营销活动使用记录（冷却用）
   discovery?: ReleaseDiscovery; // r70：流媒体发现（编辑歌单投稿 / 算法推荐 / Discovery Mode / 刷流处罚）
+  collectorEditions?: CollectorEditionRecord[]; // r75：实体收藏版本限定发售记录
   awardsPushYear?: number; // 格莱美/奖项公关年份（当年学院分加成）
   regionMarketing?: Record<string, { level: number; weeksLeft: number }>; // 海外各地区营销投放状态
   versions?: { absWeek: number; year: number; week: number; type: string; label: string; cost: number; note: string }[]; // 并入原版的版本记录（返工/Remaster/纪念版）

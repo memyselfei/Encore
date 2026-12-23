@@ -13,7 +13,7 @@ import { eraForYear } from '../../game/eras';
 import { riaaCertRuleFor } from '../../game/riaa';
 import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtStreams } from '../components';
 import { TrendChart } from '../TrendChart';
-import { WorkExtrasPanel } from '../WorkExtras';
+import { WorkExtrasPanel, CollectorEditionsCard } from '../WorkExtras';
 import { RadioPromoPanel } from '../RadioPromoPanel';
 import { StreamingPanel } from '../StreamingPanel';
 import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
@@ -703,6 +703,8 @@ export function WorkPage() {
           <div className="row" style={{ marginTop: 8 }}><button className="btn small" onClick={() => setCoverEdit(false)}>收起封面编辑器</button></div>
         </div>
       )}
+
+      <CollectorEditionsCard rel={rel} />
 
       <WorkExtrasPanel rel={rel} onEditCover={() => { setCoverEdit(true); }} />
 

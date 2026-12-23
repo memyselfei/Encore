@@ -300,6 +300,10 @@ export const MARKET_RESEARCH_SOURCES: { label: string; url: string; note: string
   { label: 'Digital Music News：CRB Ups 2026 Mechanical Royalty Rate for Physical & Downloads（2025-12-08）', url: 'https://www.digitalmusicnews.com/2025/12/08/mechanical-royalty-rate-2026-adjustment-crb/', note: '按 CPI 年度调整后：2025 约 12.7¢/首（2.45¢/分钟），2026 约 13.1¢/首（2.52¢/分钟），适用于实体唱片与永久下载' },
   { label: 'AltStreet：Music Catalog Valuation Methodologies（NPS 倍数与出版管理费）', url: 'https://altstreet.investments/reference/risk/music-catalog-valuation', note: '曲库价值通常以 NPS（扣除 10%–20% 管理费后的净出版收入）乘倍数：常规/经典/标志性曲库倍数递增；管理协议常见 10%–15%（第三方 15%–20%）' },
   { label: 'Investing in Music Royalties / Tower Capital：2024 年 $20M+ 曲库交易平均 16.1× NPS', url: 'https://investalternative.com/private-credit/investing-in-music-royalties', note: 'Billboard 统计的 2024 年 $20M+ 曲库交易平均约 16.1× 净出版收入（NPS），2025 年曲库估值继续回升；标志性常青曲库可达 25–35×' },
+  { label: 'Record Store Day：Official Site（2008 年起 · 独立唱片店限定发行）', url: 'https://recordstoreday.com/', note: 'RSD 自 2008 年起每年 4 月与 11 月 Black Friday 举办：独立唱片店限定独占黑胶/彩胶、限量编号、集中发售日常常秒罄并在二级市场溢价，是实体收藏经济核心事件' },
+  { label: 'Wausau Pilot & Review：Record Store Day celebrates indie retail music sellers as they ride vinyl\'s popularity wave（2024-04-20）', url: 'https://wausaupilotandreview.com/2024/04/20/record-store-day-celebrates-indie-retail-music-sellers-as-they-ride-vinyls-popularity-wave/', note: '美国黑胶唱片收入 2023 年增长约 10% 至 $1.4B，连续 17 年增长，约占实体唱片收入 71%——收藏版与独立店是黑胶复兴主力' },
+  { label: 'Best Rock News：What a Seven-Month Vinyl Pressing Queue Does to a Record', url: 'https://bestrock.news/what-a-seven-month-vinyl-pressing-queue-does-to-a-record', note: '2020–2022 黑胶需求爆发使压盘排队拉长到约 7 个月甚至更久（RSD 与限定变体进一步挤占工厂产能）：限定版必须提前数月排产，错过窗口就砸在仓库里' },
+  { label: 'AxioBench：Vinyl Record Sales Statistics（彩胶变体占比）', url: 'https://axiobench.com/vinyl-record-sales-statistics', note: '2024 年约 24% 的黑胶发行推出彩色变体（colored vinyl variants）：收藏者会为不同配色重复购买，是首周实体销量与二级溢价的重要来源' },
 ];
 
 /* ---------------------------------- 商战手段定义 ---------------------------------- */

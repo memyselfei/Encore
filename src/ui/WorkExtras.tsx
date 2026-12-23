@@ -2,12 +2,13 @@
  * r50：影像作品（MV合集/纪录片/现场精选）、巡演现场 DVD、特别版本、豪华版混音单曲都是独立企划——统一从「制作企划 → 企划工坊」/ 各自企划弹窗筹备并在发行前定价定档，不再塞在发行后操作里。 */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../store';
-import type { Release, Tour } from '../game/types';
+import type { CollectorEditionKind, Release, Tour } from '../game/types';
 import { DVD_TIERS, DVD_EXTRAS, mvTierDef, officialMvBlockerForTrack } from '../game/releaseextras';
 import { MV_TIERS, MV_STYLES } from '../game/mvdata';
 import {
-  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction,
+  releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction, dropCollectorEditionAction,
 } from '../game/actions';
+import { COLLECTOR_EDITION_DEFS, COLLECTOR_EDITION_LIST, COLLECTOR_MAX_EDITIONS, collectorEditionUnlock, estimateCollectorEdition, collectorSummary } from '../game/collectors';
 import { mfgUnitCostMult, mfgDef, mfgRegionCapacities, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgSetupFee, MFG_REGIONS } from '../game/companyplus';
 import { demandEstimate, orderQtyForMult, productionQueueWeeks } from '../game/pressing';
 import { roleStaff } from '../game/roles';
@@ -499,4 +500,95 @@ export function TourDvdButton({ tour }: { tour: Tour }) {
     );
   }
   return <button className="btn tiny" onClick={() => useStore.getState().openModal({ type: 'tourDvd', tourId: tour.id })}>📀 筹备现场 DVD 企划（定价 / 定档）</button>;
+}
+
+/* ------------------------------- r75：实体唱片收藏版本限定发售（彩胶 / 溅墨 / 画胶 / 卡带复兴 / RSD） ------------------------------- */
+export function CollectorEditionsCard({ rel }: { rel: Release }) {
+  const { state, perform } = useStore();
+  const s = state!;
+  const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
+  const [kind, setKind] = useState<CollectorEditionKind>('color');
+  const [qty, setQty] = useState<number>(1000);
+  if (!rel.launched) return null;
+  const def = COLLECTOR_EDITION_DEFS[kind];
+  const unlock = collectorEditionUnlock(s, rel, kind);
+  const est = estimateCollectorEdition(s, rel, artist, kind, qty);
+  const sum = collectorSummary(rel);
+  const editions = rel.collectorEditions ?? [];
+  const qtyChoices = Array.from(new Set([def.minQty, 500, 1000, 2000, 3000, def.maxQty].filter((q) => q >= def.minQty && q <= def.maxQty && q % 50 === 0))).sort((a, b) => a - b);
+  const pickKind = (k: CollectorEditionKind) => {
+    setKind(k);
+    const d0 = COLLECTOR_EDITION_DEFS[k];
+    setQty(Math.min(d0.maxQty, Math.max(d0.minQty, 1000)));
+  };
+  const drop = () => {
+    if (!unlock.ok) return;
+    const ok = confirm(`💿 确定发售「${def.name}」${qty.toLocaleString()} 张？\n\n制作费 ${fmtMoney(est.cost, false)}（立即支付、不可退）；预估售出 ${est.expectedUnits.toLocaleString()}/${qty.toLocaleString()} 张（${Math.round(est.sellRate * 100)}%${est.sellRate >= 0.995 ? ' · 秒罄' : ''}）、发售价 $${est.price.toFixed(2)}、净回款 ${fmtMoney(est.netRevenue, false)}（扣 20% 渠道/支付/履约）、净收益 ${fmtMoney(est.profit, false)}；热度 +${est.heatGain}、话题 +${est.buzzGain}、粉圈口碑 ${est.fandomDelta >= 0 ? '+' : ''}${est.fandomDelta.toFixed(2)} / 公众 ${est.publicDelta >= 0 ? '+' : ''}${est.publicDelta.toFixed(2)}。${est.editionIndex >= 2 ? '\n⚠️ 这是本作第 3 种收藏版本，会被粉丝吐槽“割韭菜”（粉圈口碑 −1.6）。' : est.editionIndex === 1 ? '\nℹ️ 本作第 2 种收藏版本，边际需求与口碑收益递减。' : ''}`);
+    if (!ok) return;
+    reportResult(perform((d) => dropCollectorEditionAction(d, rel.id, kind, qty)));
+  };
+  return (
+    <div className="card" style={{ marginBottom: 14, borderColor: 'rgba(181,68,44,.4)' }}>
+      <div className="card-title">💿 收藏版本限定发售（r75 黑胶彩胶 / 溅墨 / 画胶 / 卡带复兴 / RSD） <span className="more">一次性小批量压盘·收藏需求去化·限量秒罄可产生二级溢价；同一作品最多 {COLLECTOR_MAX_EDITIONS} 版，第 3 版会被骂“割韭菜”</span></div>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+        {COLLECTOR_EDITION_LIST.map((k) => {
+          const d0 = COLLECTOR_EDITION_DEFS[k];
+          const u = collectorEditionUnlock(s, rel, k);
+          const owned = editions.some((e) => e.kind === k);
+          return (
+            <button key={k} className={`opt-btn ${kind === k ? 'sel' : ''}`} disabled={owned} title={owned ? '本作已发售过此版本' : (u.ok ? d0.desc : u.reason)} onClick={() => pickKind(k)}>
+              {d0.icon} {d0.short}限定{owned ? '（已发）' : ''}{!u.ok && !owned ? ' 🔒' : ''}
+            </button>
+          );
+        })}
+        {sum.count > 0 && <span className="chip gold">已发 {sum.count} 版 · 售出 {fmtNum(sum.units)} 张 · 净回款 {fmtMoney(sum.netRevenue, false)}</span>}
+      </div>
+      {!unlock.ok ? (
+        <div className="notice warn small" style={{ marginBottom: 8 }}>✕ {unlock.reason}</div>
+      ) : (
+        <>
+          <div className="tiny muted" style={{ marginBottom: 6, lineHeight: 1.55 }}>
+            {def.icon} <b>{def.name}</b>（{def.fromYear} 年起）：{def.desc} 单张成本 ${est.unitCost.toFixed(2)}（1 张起）/ 发售价 ${est.price.toFixed(2)}；开版排产费 {fmtMoney(est.setup, false)}；回款按 80% 净额入账（扣 20% 渠道/支付/履约）；收藏版为一次性限量直售，不进入周榜销量口径。
+          </div>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginBottom: 8 }}>
+            <span className="small muted">限量张数：</span>
+            {qtyChoices.map((q) => <button key={q} className={`opt-btn ${qty === q ? 'sel' : ''}`} onClick={() => setQty(q)}>{fmtNum(q)} 张</button>)}
+            <span className="tiny muted">范围 {def.minQty}–{def.maxQty}（50 的倍数）</span>
+          </div>
+          <div className="grid g4" style={{ gap: 8, marginBottom: 8 }}>
+            <div className="kpi"><div className="k">预计售出 / 去化率</div><div className="v">{fmtNum(est.expectedUnits)} <span className="tiny muted">/ {fmtNum(est.qty)}</span></div><div className="s">{Math.round(est.sellRate * 100)}%{est.sellRate >= 0.995 ? ' · 秒罄，二级溢价约 ×' + est.resaleMarkup.toFixed(2) : est.sellRate < 0.45 ? ' · 余货转清仓' : ''}</div></div>
+            <div className="kpi"><div className="k">制作成本（立即支付）</div><div className="v">{fmtMoney(est.cost, false)}</div><div className="s">{fmtNum(est.qty)} × ${est.unitCost.toFixed(2)} + 开版 {fmtMoney(est.setup, false)}</div></div>
+            <div className="kpi"><div className="k">净回款（80%）</div><div className="v">{fmtMoney(est.netRevenue, false)}</div><div className="s">毛销售 {fmtMoney(est.grossRevenue, false)} · 净收益 <b style={{ color: est.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(est.profit, false)}</b></div></div>
+            <div className="kpi"><div className="k">口碑 / 热度</div><div className="v small" style={{ fontSize: 14 }}>粉圈 {est.fandomDelta >= 0 ? '+' : ''}{est.fandomDelta.toFixed(2)} · 公众 {est.publicDelta >= 0 ? '+' : ''}{est.publicDelta.toFixed(2)}</div><div className="s">热度 +{est.heatGain} · 话题 +{est.buzzGain}{est.editionIndex === 1 ? ' · 第 2 版边际递减' : est.editionIndex >= 2 ? ' · 第 3 版“割韭菜”反噬' : ''}</div></div>
+          </div>
+          <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+            <button className="btn primary" disabled={!unlock.ok || s.label.cash < est.cost} title={s.label.cash < est.cost ? '现金不足以支付制作费' : '立即支付制作费并发售；确认后按预估去化一次结算'} onClick={drop}>💿 发售{def.short}限定（{fmtNum(qty)} 张 · 制作费 {fmtMoney(est.cost, false)}）</button>
+            <span className="tiny muted">现金 {fmtMoney(s.label.cash, false)} · 预估毛收入 {fmtMoney(est.grossRevenue, false)} · 秒罄会加热度/话题并播报“秒罄”新闻</span>
+          </div>
+        </>
+      )}
+      {editions.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div className="section-label">已发售收藏版本</div>
+          <table className="plain">
+            <thead><tr><th>版本</th><th className="right">限量</th><th className="right">售出</th><th className="right">去化率</th><th className="right">发售价</th><th className="right">制作成本</th><th className="right">净回款</th><th>备注</th></tr></thead>
+            <tbody>
+              {editions.slice().reverse().map((e, i) => (
+                <tr key={i}>
+                  <td className="small">{e.icon} {e.name} <span className="tiny muted">第 {e.year} 年·W{e.absWeek} 周</span></td>
+                  <td className="right mono">{fmtNum(e.qty)}</td>
+                  <td className="right mono">{fmtNum(e.sold)}</td>
+                  <td className="right mono">{Math.round(e.sellRate * 100)}%</td>
+                  <td className="right mono">${e.price.toFixed(2)}</td>
+                  <td className="right mono">{fmtMoney(e.cost, false)}</td>
+                  <td className="right mono">{fmtMoney(e.netRevenue, false)}</td>
+                  <td className="small">{e.note ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
 }
