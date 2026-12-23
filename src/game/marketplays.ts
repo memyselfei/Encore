@@ -280,6 +280,13 @@ export const MARKET_RESEARCH_SOURCES: { label: string; url: string; note: string
   { label: 'Nielsen：Radio reaches 92% of U.S. adults monthly（2026）', url: 'https://www.nielsen.com/insights/2026/everywhere-everyone', note: '广播电台每月触达 92% 美国成年人（约 2.42 亿）；Nielsen Audio Today 2025 显示 AM/FM 每周触达约 93% 听众，仍是最大众的音频媒介' },
   { label: 'Radio World：iHeartMedia Says Revenue Grew Slightly in 2025', url: 'https://radioworld.com/news-and-business/business-and-law/iheartmedia-says-revenue-grew-slightly-in-2025', note: 'iHeartMedia 运营约 860 家广播电台与全国电台网；Cumulus 约 400 家、Audacy 约 220 家（业整合后的三大集团格局）' },
   { label: 'MediaLandscapes：United States — Radio（行业所有制格局）', url: 'https://medialandscapes.org/static/country/united-states/media/radio.html', note: '前十大广播公司约占行业收入 50%：iHeartMedia 862 家、Cumulus 449 家、CBS/Audacy 117 家等；1996 电信法后高度整合、联播与辛迪加节目普及' },
+  { label: 'FCC：Sponsorship Identification Rules（赞助披露与 Payola 禁令）', url: 'https://www.fcc.gov/consumers/guides/sponsorship-identification-rules', note: '《通信法》第 317 条与 FCC 47 CFR §73.1212：任何以金钱、服务或其他有价对价换取的广播内容必须在播出时披露赞助方；未披露的付费换播即 payola 违法' },
+  { label: '47 U.S.C. § 317：Announcement of payment for broadcast', url: 'https://uscode.house.gov/us/usc/t47/s317', note: '美国法典原文：广播电台接受直接或间接对价须在播出时作出赞助披露；第 507 条要求事前向执照持有人报告，违反可刑事处罚' },
+  { label: 'New York Attorney General：Sony Settles Payola Investigation（2005-07-25）', url: 'https://ag.ny.gov/press-release/2005/sony-settles-payola-investigation', note: 'Spitzer 调查揭露 Sony BMG 以度假、礼品、节目赞助等换取 airplay，达成停止 payola 的和解；2005 年四大厂牌和解合计约 $30M' },
+  { label: 'FCC Enforcement Advisory DA-25-104：Covert Manipulation of Radio Airplay（2025-02-06）', url: 'https://docs.fcc.gov/public/attachments/DA-25-104A1.pdf', note: 'FCC 执法局 2025 年警示：以免费/低价演出换取更有利 airplay、或以减播威胁强迫艺人参加电台活动均违反 payola 规则；未报告可处最高 $10,000 罚款或一年监禁' },
+  { label: 'Music Business Worldwide：Drake settles legal dispute with iHeartMedia over ‘Not Like Us’（2025-03-03）', url: 'https://www.musicbusinessworldwide.com/drake-reaches-settlement-with-iheartmedia-in-legal-dispute-over-kendrick-lamars-not-like-us1', note: '诉讼文件提及 UMG 涉嫌向电台支付未披露款项推广《Not Like Us》——“payola” 受《通信法》第 317 条禁止；显示流媒体时代 payola 争议仍会引爆舆论' },
+  { label: 'Forbes：Drake v. UMG — The Evolution Of Payola Practices（2025-09-11）', url: 'https://www.forbes.com/sites/legalentertainment/2025/09/11/drake-v-umg-the-evolution-of-payola-practices', note: '诉状声称 2024-11 纽约电台 DJ 流传的 pop 电台播放价目表达 $350,000；电台买播代价极高且曝光即丑闻' },
+  { label: 'Billboard：How Radio Charts Are Influenced by Record Labels（2023-05-18）', url: 'https://www.billboard.com/pro/radio-record-labels-payments-overnight-airplay', note: '独立 promoter 每 spin 收数百至 $1,500 的发票记录：付款周与指定电台播放增加高度吻合（30 例中 28 例），行业与监管争议不断' },
 ];
 
 /* ---------------------------------- 商战手段定义 ---------------------------------- */

@@ -36,7 +36,9 @@ import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
 import { pitchReleaseEditorial, toggleDiscoveryMode } from './streamingactions';
 import { applyMarketPlay } from './marketplays';
-import { scheduleUsRadioVisit, setRadioFermentPlan, type RadioVisitTier } from './radiopromo';
+import {
+  scheduleUsRadioVisit, setRadioFermentPlan, buyRadioPackage, buyRadioStations, type RadioVisitTier, type RadioBuyPackage, type RadioBuyResult,
+} from './radiopromo';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
 import { pressingOrder, clearanceStock, setPressingPlan } from './pressing';
 import { startDiscount, type StartDiscountOpts } from './discounts';
@@ -1369,6 +1371,22 @@ export function scheduleUsRadioVisitAction(d: GameState, releaseId: string, tier
 export function setRadioFermentPlanAction(d: GameState, releaseId: string, on: boolean): ActionResult {
   const res = setRadioFermentPlan(d, releaseId, on);
   return res.ok ? ok(res.message ?? '电台发酵计划已更新') : fail(res.error ?? '电台发酵计划操作失败');
+}
+
+/** r72：直接买电台（现金买播 / Payola）——买通单台或打包，巨款 + 极高曝光/口碑风险 */
+export function buyRadioStationsAction(d: GameState, releaseId: string, target: { packageId?: RadioBuyPackage; stationId?: string }): ActionResult {
+  try {
+    const rng = stateRng(d);
+    let res: RadioBuyResult;
+    if (target?.packageId) res = buyRadioPackage(d, rng, releaseId, target.packageId);
+    else if (target?.stationId) res = buyRadioStations(d, rng, releaseId, [target.stationId]);
+    else return fail('未选择要买通的电台或打包');
+    if (!res.ok) return fail(res.error ?? '买播失败');
+    if (res.caught) return fail(res.message ?? '买播被媒体曝光，丑闻已生效');
+    return ok(res.message ?? '买播已生效（灰色操作：花费巨大且随时可能反噬）');
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : '买播失败');
+  }
 }
 
 export function startIdolShowAction(d: GameState, budgetLevel: number): ActionResult {

@@ -12,7 +12,7 @@ import { Rng, clamp } from './rng';
 import { dollarScale } from './eras';
 import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
 import { roleStaff } from './roles';
-import { radioRepOf } from './artists';
+import { radioRepOf, bumpRadioRep } from './artists';
 import {
   calloutResearch, radioFermentStep, radioFermentEffects, spinTierOf, stationSpinCap, recurrentSpinsFor,
   shouldMoveToRecurrent, shouldDropRecurrent, FERMENT_MATURE_THRESHOLD, STATION_MAX_SPINS, fermentLevel, type CalloutResult, type FermentLevelDef,
@@ -63,6 +63,9 @@ export interface UsRadioStationPerf {
   downWeeks?: number; // 连续播放下滑周数
   recurrent?: boolean;
   recurrentAbsWeek?: number;
+  // r72：直接买播（现金买通：4 周强制 Power；灰色高危）
+  boughtUntilAbs?: number;
+  boughtAtAbs?: number;
 }
 
 export interface UsRadioItineraryItem {
@@ -171,6 +174,11 @@ export interface ReleaseUsRadio {
   fermentPeak?: number;
   fermentMilestone?: number;
   fermentPlan?: RadioFermentPlan | null;
+  // r72：直接买电台（现金买播 / Payola）：累计台次、总花费、调查热度、上次曝光周
+  buyCount?: number;
+  buySpent?: number;
+  buyHeat?: number;
+  buyScandalAbsWeek?: number;
 }
 
 export const RADIO_TIER_LABELS: Record<RadioStationTier, string> = {
@@ -370,6 +378,9 @@ export function ensureUsRadio(rel: Release): ReleaseUsRadio {
   if (!Number.isFinite(ur.totalAdds)) ur.totalAdds = 0;
   if (ur.fermentPlan === undefined) ur.fermentPlan = null;
   if (ur.ferment != null && !Number.isFinite(ur.ferment)) ur.ferment = 0;
+  if (!Number.isFinite(ur.buyCount)) ur.buyCount = 0;
+  if (!Number.isFinite(ur.buySpent)) ur.buySpent = 0;
+  if (!Number.isFinite(ur.buyHeat)) ur.buyHeat = 0;
   return ur;
 }
 
@@ -525,6 +536,281 @@ export function setRadioFermentPlan(d: GameState, releaseId: string, on: boolean
   };
 }
 
+/* ------------------------------- r72：直接买电台（现金买播 / Payola） ------------------------------- */
+
+export type RadioBuyPackage = 'regional' | 'major' | 'national';
+export const RADIO_BUY_WEEKS = 4;
+export const RADIO_BUY_FINE_RATE = 0.6;
+export const RADIO_BUY_LEAK_FINE_RATE = 0.35;
+
+export interface RadioBuyPackageDef {
+  id: RadioBuyPackage;
+  name: string;
+  icon: string;
+  desc: string;
+  tiers: RadioStationTier[];
+  count: number;
+}
+
+export const RADIO_BUY_PACKAGES: RadioBuyPackageDef[] = [
+  { id: 'regional', name: '买通区域 / 校园台', icon: '🕶️', tiers: ['regional', 'college', 'niche'], count: 6, desc: '买通 6 家区域 / 校园 / 小众台 4 周 Power 轮播：花费相对低，但同样有即时被查风险；适合中游歌硬推。' },
+  { id: 'major', name: '买通重点市场大台', icon: '💼', tiers: ['flagship', 'major'], count: 8, desc: '买通 8 家纽约 / 洛杉矶等大市场旗舰 / 主力台 4 周 Power：即时听众显著拉升，媒体与对手极易盯上。' },
+  { id: 'national', name: '全国集团级买播', icon: '🏦', tiers: ['flagship', 'major'], count: 14, desc: '买通 14 家旗舰 / 主力台全国 Power 轰炸：花费堪称豪赌，几乎必然招来调查与舆论反噬。' },
+];
+
+export const RADIO_BUY_PACKAGE_MAP: Record<RadioBuyPackage, RadioBuyPackageDef> = Object.fromEntries(RADIO_BUY_PACKAGES.map((p) => [p.id, p])) as Record<RadioBuyPackage, RadioBuyPackageDef>;
+
+/** 买播曝光权重：旗舰台目标最大、媒体/对手最关注 */
+export const RADIO_BUY_TIER_WEIGHT: Record<'flagship' | 'major' | 'regional' | 'college' | 'niche', number> = {
+  flagship: 2.4, major: 1.8, regional: 1.0, college: 0.65, niche: 0.55,
+};
+
+/** 每台 4 周 Power 买播基础价（2020 美元；再乘听众规模与 CPI） */
+export const RADIO_BUY_TIER_BASE: Record<'flagship' | 'major' | 'regional' | 'college' | 'niche', number> = {
+  flagship: 85000, major: 52000, regional: 26000, college: 12000, niche: 10000,
+};
+
+/** 年代风险系数：1959–60 国会听证后监管收紧；2005 Spitzer 买播调查（四大厂牌约 $30M 和解）；2020s 抖音/ATRL 舆论与 2025 FCC advisory 再度放大 */
+export function radioBuyEraRisk(year: number): number {
+  if (!Number.isFinite(year)) return 1;
+  if (year < 1960) return 0.85;
+  if (year <= 2004) return 1.0;
+  if (year <= 2012) return 1.25;
+  if (year <= 2020) return 1.1;
+  return 1.15;
+}
+
+/** 单台 4 周 Power 买播价格：按台档基础价 × 听众规模 × CPI；旗舰大台约 $9–12 万，小众台约 $1–2 万（2020 美元） */
+export function radioBuyStationCost(s: GameState, st: Pick<ResolvedRadioStation, 'tier' | 'audienceM'>): number {
+  const base = RADIO_BUY_TIER_BASE[st.tier as keyof typeof RADIO_BUY_TIER_BASE] ?? 26000;
+  const audF = 0.65 + clamp(Number.isFinite(st.audienceM) ? st.audienceM / 35 : 0.14, 0, 1.4);
+  return Math.max(1000, Math.round((base * audF * dollarScale(s.date.year)) / 100) * 100);
+}
+
+function releaseBuyStats(s: GameState, rel: Release): { quality: number; hook: number; score: number } {
+  const proj = s.projects.find((p) => p.id === rel.projectId);
+  let q = 65, h = 65;
+  if (proj && proj.tracks?.length) {
+    if (rel.kind === 'single') {
+      const t = proj.tracks.find((x) => x.id === rel.trackIds?.[0]) ?? proj.tracks[0];
+      q = t?.quality ?? 65; h = t?.hook ?? 65;
+    } else {
+      q = proj.tracks.reduce((t, x) => t + (x.quality ?? 65), 0) / proj.tracks.length;
+      h = proj.tracks.reduce((t, x) => t + (x.hook ?? 65), 0) / proj.tracks.length;
+    }
+  }
+  q = clamp(Number.isFinite(q) ? q : 65, 0, 100); h = clamp(Number.isFinite(h) ? h : 65, 0, 100);
+  return { quality: q, hook: h, score: Math.round((0.45 * q + 0.55 * h) * 10) / 10 };
+}
+
+function buyRiskCalc(s: GameState, rel: Release, artist: Artist | undefined, stations: Pick<ResolvedRadioStation, 'tier' | 'audienceM' | 'likes' | 'dislikes'>[]) {
+  const eraRisk = radioBuyEraRisk(s.date.year);
+  const weightSum = stations.reduce((t, st) => t + (RADIO_BUY_TIER_WEIGHT[st.tier as keyof typeof RADIO_BUY_TIER_WEIGHT] ?? 1) * (0.7 + clamp((Number.isFinite(st.audienceM) ? st.audienceM : 5) / 30, 0, 0.9)), 0);
+  const bu = rel.usRadio?.buyCount ?? 0;
+  const repeatPenalty = clamp(bu * 0.008, 0, 0.16);
+  const stats = releaseBuyStats(s, rel);
+  const weakRisk = clamp((66 - stats.score) / 100, 0, 0.16) + clamp((36 - (artist?.fame ?? 30)) / 120, 0, 0.08);
+  const offFit = stations.reduce((t, st) => t + ((st as ResolvedRadioStation).likes?.includes(rel.genre) ? 0 : (st as ResolvedRadioStation).dislikes?.includes(rel.genre) ? 1 : 0), 0) * 0.012;
+  const riskNow = clamp(0.08 + weightSum * 0.022 * eraRisk + repeatPenalty + weakRisk + offFit, 0.05, 0.92);
+  const heatAdd = clamp(weightSum * 4.2 * eraRisk + weakRisk * 30, 0, 100);
+  const heatAfter = clamp((rel.usRadio?.buyHeat ?? 0) + heatAdd, 0, 100);
+  const leakPerWeek = heatAfter > 0 ? clamp((heatAfter / 100) * 0.22 + 0.03, 0.01, 0.55) : 0;
+  return { eraRisk, weightSum, repeatPenalty, weakRisk, offFit, riskNow, heatAdd, heatAfter, leakPerWeek };
+}
+
+export interface RadioBuyQuote {
+  packageId: RadioBuyPackage;
+  name: string;
+  icon: string;
+  desc: string;
+  stations: ResolvedRadioStation[];
+  stationCount: number;
+  cost: number;
+  riskNow: number;
+  leakPerWeek: number;
+  heatAdd: number;
+  eraRisk: number;
+  repeatPenalty: number;
+  blocked?: string;
+}
+
+function buyQuoteBlocker(s: GameState, rel: Release, artist: Artist | undefined, cost: number, stations: ResolvedRadioStation[]): string | undefined {
+  if (rel.kind !== 'single') return '仅美国单曲可购买电台（专辑不走单曲电台打单）';
+  if (rel.soldCatalog) return '曲库已出售，无法再投放';
+  if (!rel.launched) return '单曲上线后才能买播';
+  if (!artist) return '找不到旗下艺人';
+  if ((artist.radioBanWeeks ?? 0) > 0) return `艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无人敢收钱`;
+  if (stations.length === 0) return '当前没有可买通的电台（均已处于买播期或格式未出现）';
+  if (s.label.cash < cost) return `现金不足：买播需 $${Math.round(cost).toLocaleString()}（当前 $${Math.round(s.label.cash).toLocaleString()}）`;
+  return undefined;
+}
+
+/** 打包买播报价：选取对歌曲最友好/听众最大的目标台（排除已买播期内台），计算总价与即时/每周曝光风险 */
+export function radioBuyQuote(s: GameState, rel: Release, pkgId: RadioBuyPackage): RadioBuyQuote {
+  const def = RADIO_BUY_PACKAGE_MAP[pkgId] ?? RADIO_BUY_PACKAGES[0];
+  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const abs = s.date.absWeek;
+  const universe = usRadioStationUniverse(s);
+  const free = universe.filter((st) => {
+    if (!def.tiers.includes(st.tier)) return false;
+    const p = rel.usRadio?.stations?.[st.id];
+    return !(p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs);
+  });
+  const scored = free.map((st) => {
+    const fit = stationFit(st, rel.genre);
+    return { st, score: (fit === 1 ? 45 : fit === -1 ? -25 : 0) + (RADIO_BUY_TIER_WEIGHT[st.tier as keyof typeof RADIO_BUY_TIER_WEIGHT] ?? 1) * 18 + st.audienceM };
+  }).sort((a, b) => b.score - a.score);
+  const stations = scored.slice(0, def.count).map((x) => x.st);
+  const cost = stations.reduce((t, st) => t + radioBuyStationCost(s, st), 0);
+  const rk = buyRiskCalc(s, rel, artist, stations);
+  return {
+    packageId: def.id, name: def.name, icon: def.icon, desc: def.desc, stations, stationCount: stations.length,
+    cost, riskNow: Math.round(rk.riskNow * 100) / 100, leakPerWeek: Math.round(rk.leakPerWeek * 100) / 100, heatAdd: Math.round(rk.heatAdd * 10) / 10,
+    eraRisk: rk.eraRisk, repeatPenalty: Math.round(rk.repeatPenalty * 100) / 100,
+    blocked: buyQuoteBlocker(s, rel, artist, cost, stations),
+  };
+}
+
+/** 单台报价（逐台表展开时显示按钮） */
+export function radioBuyStationQuote(s: GameState, rel: Release, stationId: string): RadioBuyQuote {
+  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const st = usRadioStationUniverse(s).find((x) => x.id === stationId);
+  const abs = s.date.absWeek;
+  if (!st) {
+    return { packageId: 'regional', name: '买通此台', icon: '💸', desc: '', stations: [], stationCount: 0, cost: 0, riskNow: 0, leakPerWeek: 0, heatAdd: 0, eraRisk: radioBuyEraRisk(s.date.year), repeatPenalty: 0, blocked: '找不到该电台（年代不可用）' };
+  }
+  const p = rel.usRadio?.stations?.[stationId];
+  const activeBought = !!(p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs);
+  const cost = radioBuyStationCost(s, st);
+  const rk = buyRiskCalc(s, rel, artist, [st]);
+  const baseBlock = buyQuoteBlocker(s, rel, artist, cost, [st]);
+  const blocked = baseBlock ?? (activeBought ? `该台已在买播期（至第 ${p!.boughtUntilAbs} 周）` : undefined);
+  return {
+    packageId: 'regional', name: `买通 ${st.brand}（${st.city}）`, icon: '💸', desc: `${st.format} · ${st.audienceM}M 听众 · 强制 Power 4 周`,
+    stations: [st], stationCount: 1, cost, riskNow: Math.round(rk.riskNow * 100) / 100, leakPerWeek: Math.round(rk.leakPerWeek * 100) / 100,
+    heatAdd: Math.round(rk.heatAdd * 10) / 10, eraRisk: rk.eraRisk, repeatPenalty: Math.round(rk.repeatPenalty * 100) / 100, blocked,
+  };
+}
+
+export interface RadioBuyResult {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  caught?: boolean;
+  cost?: number;
+  fine?: number;
+  riskNow?: number;
+  stationCount?: number;
+  stationIds?: string[];
+}
+
+function pushRadioNews(s: GameState, title: string, tone: 'good' | 'info' | 'bad', text: string, icon: string): void {
+  s.news.unshift({ id: `nw${s.seq++}`, absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, title, text, tone, icon, read: false, category: 'player' });
+  if (s.news.length > 160) s.news.length = 160;
+}
+
+/** 核心：直接买通指定电台 4 周 Power（立即扣巨款；即时曝光判定为第一次 RNG 调用；未曝光则写入买播状态与调查热度） */
+export function buyRadioStations(d: GameState, rng: Rng, releaseId: string, stationIds: string[]): RadioBuyResult {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到作品' };
+  const artist = d.artists.find((a) => a.id === rel.artistId);
+  if (rel.kind !== 'single') return { ok: false, error: '仅美国单曲可购买电台（专辑不走单曲电台打单）' };
+  if (rel.soldCatalog) return { ok: false, error: '曲库已出售，无法再投放' };
+  if (!rel.launched) return { ok: false, error: '单曲上线后才能买播' };
+  if (!artist) return { ok: false, error: '找不到旗下艺人' };
+  if ((artist.radioBanWeeks ?? 0) > 0) return { ok: false, error: `艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无人敢收钱` };
+  const abs = d.date.absWeek;
+  const universe = usRadioStationUniverse(d);
+  const map = new Map(universe.map((st) => [st.id, st]));
+  const ids = Array.from(new Set((stationIds ?? []).filter((id) => map.has(id))));
+  const available = ids.filter((id) => {
+    const p = rel.usRadio?.stations?.[id];
+    return !(p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs);
+  });
+  if (!available.length) return { ok: false, error: '所选电台不可用或已在买播期' };
+  const stations = available.map((id) => map.get(id)!);
+  const cost = stations.reduce((t, st) => t + radioBuyStationCost(d, st), 0);
+  if (d.label.cash < cost) return { ok: false, error: `现金不足：买播需 $${Math.round(cost).toLocaleString()}（当前 $${Math.round(d.label.cash).toLocaleString()}）` };
+  const stats = releaseBuyStats(d, rel);
+  const rk = buyRiskCalc(d, rel, artist, stations);
+  // 立即扣款（计入公司与作品成本，r64 会计入下一份周报）
+  d.label.cash -= cost;
+  d.label.totalCosts = (d.label.totalCosts ?? 0) + cost;
+  rel.totalCost = (rel.totalCost ?? 0) + cost;
+  const ur = ensureUsRadio(rel);
+  const n = stations.length;
+  ur.buyCount = (ur.buyCount ?? 0) + n;
+  ur.buySpent = (ur.buySpent ?? 0) + cost;
+  const caught = rng.chance(rk.riskNow);
+  if (caught) {
+    const fine = Math.round(cost * RADIO_BUY_FINE_RATE);
+    d.label.cash -= fine;
+    d.label.totalCosts = (d.label.totalCosts ?? 0) + fine;
+    rel.totalCost = (rel.totalCost ?? 0) + fine;
+    artist.publicRep = clamp((artist.publicRep ?? 55) - 10, 0, 100);
+    artist.fandomRep = clamp((artist.fandomRep ?? 55) - 6, 0, 100);
+    artist.buzz = clamp((artist.buzz ?? 25) - 5, 0, 100);
+    bumpRadioRep(artist, -15);
+    const banWeeks = n >= 10 ? 14 : n >= 5 ? 12 : 10;
+    artist.radioBanWeeks = Math.max(artist.radioBanWeeks ?? 0, banWeeks);
+    artist.radioBanReason = '买播丑闻';
+    rel.heat = clamp(rel.heat - 8, 0, 100);
+    rel.radioMomentum = clamp(rel.radioMomentum * 0.55, 0, 1.25);
+    d.label.fame = clamp((d.label.fame ?? 50) - 2, 0, 100);
+    for (const st of universe) {
+      const p = ur.stations[st.id];
+      if (!p) continue;
+      if (p.status === 2 || p.status === 3) { p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = abs; }
+      delete p.promoBoost;
+    }
+    ur.buyHeat = clamp((ur.buyHeat ?? 0) + 15, 0, 100);
+    ur.buyScandalAbsWeek = abs;
+    const text = `《${rel.title}》刚砸下 $${cost.toLocaleString()} 买通 ${n} 家电台 4 周 Power，就被调查记者与监管顺藤摸瓜曝光！公司再遭 $${fine.toLocaleString()} 罚款，${artist.name} 公众口碑 -10 / 粉圈口碑 -6 / 电台口碑 -15，并被主要电台集团封杀 ${banWeeks} 周、在播台全部撤播。参考 2005 Spitzer 调查与 2025 FCC 买播执法 advisory：买播属违法，花费越大越容易反噬。`;
+    pushRadioNews(d, `💸 买播丑闻曝光！${artist.name}《${rel.title}》遭电台封杀`, 'bad', text, '💸');
+    return { ok: true, caught: true, cost, fine, riskNow: rk.riskNow, stationCount: n, stationIds: available, message: `💸 买播被媒体/监管曝光：花费 $${cost.toLocaleString()} 打水漂、追加罚款 $${fine.toLocaleString()}；公众 -10 / 粉圈 -6 / 电台口碑 -15、封杀 ${banWeeks} 周，所有在播台撤播。` };
+  }
+  // 未即时曝光：仍会破坏口碑（圈内风声/粉丝质疑买榜），并强制 4 周 Power
+  artist.publicRep = clamp((artist.publicRep ?? 55) - clamp(0.3 + 0.06 * n, 0, 1.2), 0, 100);
+  artist.fandomRep = clamp((artist.fandomRep ?? 55) - clamp(0.7 + 0.12 * n, 0, 2.2), 0, 100);
+  bumpRadioRep(artist, -clamp(1.2 + 0.2 * n, 0, 4.5));
+  rel.radioMomentum = clamp(rel.radioMomentum + 0.09 + 0.01 * n, 0, 1.25);
+  rel.heat = clamp(rel.heat + 3 + n * 0.4, 0, 100);
+  for (const st of stations) {
+    let p = ur.stations[st.id];
+    if (!p) { p = blankStationPerf(); ur.stations[st.id] = p; }
+    if (!Number.isFinite(p.visits)) p.visits = 0;
+    if (!Number.isFinite(p.weeksOn)) p.weeksOn = 0;
+    if (!Number.isFinite(p.peakSpins)) p.peakSpins = 0;
+    p.status = 3;
+    p.boughtUntilAbs = Math.max(p.boughtUntilAbs ?? 0, abs + RADIO_BUY_WEEKS - 1);
+    p.boughtAtAbs = abs;
+    p.firstAddAbsWeek = p.firstAddAbsWeek ?? abs;
+    p.lastOutcome = 'heavy';
+    p.lastOutcomeWeek = abs;
+    // 买播强制 Power：若此前已转 Recurrent（低频轮换），买播期重新拉回 Power，4 周后再按正常规则衰减
+    if (p.recurrent) { p.recurrent = false; delete p.recurrentAbsWeek; p.downWeeks = 0; }
+    p.spinTier = 'power';
+  }
+  ur.buyHeat = clamp((ur.buyHeat ?? 0) + rk.heatAdd, 0, 100);
+  const weakNote = stats.score < 58 ? '歌本身口碑一般，买播更显突兀。' : '';
+  pushRadioNews(d, `💸 ${artist.name}《${rel.title}》现金买通 ${n} 家电台 4 周 Power`, 'info',
+    `灰色交易悄悄生效：${n} 家电台（${stations.slice(0, 3).map((x) => x.brand).join('、')}${n > 3 ? ' 等' : ''}）收钱后把《${rel.title}》直接塞进 Power 轮播 4 周，花费 $${cost.toLocaleString()}。即时被查概率 ${Math.round(rk.riskNow * 100)}%，当前调查热度 ${ur.buyHeat.toFixed(0)}/100——即使没被查，圈内也已传出“买榜”风声：公众口碑 / 粉圈口碑 / 电台口碑小幅下滑。${weakNote}`,
+    '💸');
+  return {
+    ok: true, caught: false, cost, riskNow: rk.riskNow, stationCount: n, stationIds: available,
+    message: `💸 已现金买通 ${n} 家电台 4 周 Power：花费 $${cost.toLocaleString()}；即时被查 ${Math.round(rk.riskNow * 100)}%、每周泄露风险约 ${Math.round(rk.leakPerWeek * 100)}%；口碑已小幅受损（圈内“买榜”风声），曝光即巨罚封杀。`,
+  };
+}
+
+export function buyRadioPackage(d: GameState, rng: Rng, releaseId: string, pkgId: RadioBuyPackage): RadioBuyResult {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到作品' };
+  const q = radioBuyQuote(d, rel, pkgId);
+  if (q.blocked) return { ok: false, error: q.blocked };
+  const res = buyRadioStations(d, rng, releaseId, q.stations.map((s) => s.id));
+  return { ...res, riskNow: q.riskNow };
+}
+
 /* ------------------------------- 每周推演：拍台行程 + 逐台表现 ------------------------------- */
 
 export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; report?: FinanceReport; calloutScore?: number; quality?: number; hook?: number; }
@@ -533,6 +819,7 @@ export interface UsRadioWeekResult {
   manualTrip?: UsRadioTrip;
   momentumBoost: number;
   fermentNews?: { title: string; text: string; tone: 'good' | 'info' | 'bad' };
+  buyScandal?: { title: string; text: string; tone: 'bad' };
 }
 
 function tierSpinMul(tier: RadioStationTier): number {
@@ -620,6 +907,23 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     p.addsWeek = false;
     if (p.status === 2 || p.status === 3) { p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; }
     p.spins = 0; p.audienceM = 0; p.share = 0; delete p.promoBoost;
+  }
+
+  // r72：直接买播台维护——4 周强制 Power；买播到期退回普通在播；封杀时不强制
+  const boughtActiveIds = new Set<string>();
+  for (const st of universe) {
+    const p = perfOf(st.id);
+    if (p.boughtUntilAbs != null && !Number.isFinite(p.boughtUntilAbs)) { delete p.boughtUntilAbs; delete p.boughtAtAbs; }
+    if (p.boughtUntilAbs != null && p.boughtUntilAbs < absWeek) {
+      delete p.boughtUntilAbs; delete p.boughtAtAbs;
+      if (p.status === 3) p.status = 2;
+    }
+    if (!banned && p.boughtUntilAbs != null && p.boughtUntilAbs >= absWeek) {
+      p.status = 3;
+      if (p.recurrent) { p.recurrent = false; delete p.recurrentAbsWeek; p.downWeeks = 0; }
+      if (p.firstAddAbsWeek == null) p.firstAddAbsWeek = absWeek;
+      boughtActiveIds.add(st.id);
+    }
   }
 
   // 处理本周预约（过期预约原路退款并清除；若艺人被封杀则退款并取消）
@@ -777,6 +1081,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   let organicDrops = 0;
   for (const st of universe) {
     const p = perfOf(st.id);
+    if (boughtActiveIds.has(st.id)) continue; // r72：买播期内强制 Power，不参与降温/Recurrent 判定
     if (p.addsWeek || visitedThisWeek.has(st.id)) continue;
     if (p.status === 3 && !banned && !p.recurrent && (release.radioMomentum < 0.18 || (callout66 != null && callout66 < 48) || burnNow >= 32)) {
       p.status = 2; // 重点轮播降档为普通加播（不算掉榜）
@@ -818,8 +1123,9 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   const activeStations = universe.map((st) => ({ st, p: perfOf(st.id) })).filter(({ p }) => p.status === 2 || p.status === 3);
   const weights = activeStations.map(({ st, p }) => {
     const fit = stationFit(st, genre);
-    const fitMul = fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9;
-    const w = st.audienceM * fitMul * (p.status === 3 ? 1.5 : 1) * (p.recurrent ? 0.42 : 1) * (p.promoBoost ?? 1) * (st.owned ? 1.2 : 1)
+    const bought = boughtActiveIds.has(st.id);
+    const fitMul = bought ? 1.12 : (fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9);
+    const w = st.audienceM * fitMul * (p.status === 3 ? 1.5 : 1) * (p.recurrent ? 0.42 : 1) * (bought ? 1.18 : 1) * (p.promoBoost ?? 1) * (st.owned ? 1.2 : 1)
       * (0.65 + 0.35 * clamp(release.radioMomentum / 0.9, 0, 1)) * rng.range(0.93, 1.07);
     return Number.isFinite(w) && w > 0 ? w : 0.01;
   });
@@ -828,11 +1134,12 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   for (let i = 0; i < activeStations.length; i++) {
     const { st, p } = activeStations[i];
     const fit = stationFit(st, genre);
-    const fitMul = fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9;
+    const boughtActive = boughtActiveIds.has(st.id);
+    const fitMul = boughtActive ? 1.08 : (fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9);
     const promoBoost = pendingBoostByStation.get(st.id) ?? p.promoBoost ?? 1;
     p.promoBoost = promoBoost;
-    const calloutSpin = callout66 != null ? clamp(0.84 + (callout66 - 55) * 0.005, 0.72, 1.12) : 1;
-    const burnSpin = clamp(1.06 - Math.max(0, burnNow - 18) * 0.009, 0.76, 1.06);
+    const calloutSpin = boughtActive ? 1 : (callout66 != null ? clamp(0.84 + (callout66 - 55) * 0.005, 0.72, 1.12) : 1);
+    const burnSpin = boughtActive ? 1 : clamp(1.06 - Math.max(0, burnNow - 18) * 0.009, 0.76, 1.06);
     // r71：按真实旋转档位校准播放次数（Power 约 60–90 次/周，Heavy/Medium/Light 依次递减），不再出现 150+ 次/周
     let spins: number;
     if (p.recurrent) {
@@ -858,7 +1165,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     p.share = share;
     p.audienceM = weekAirplay * share;
     // 口碑/热度够强时，口味对口的在播台自然升级为重点轮播（电台发酵提高升档机会）
-    if (p.status === 2 && !p.recurrent && fit === 1 && !banned && release.radioMomentum >= 0.5 && spins >= 58 && rng.chance(clamp(0.16 + fEff.upgradeBonus, 0.05, 0.5))) {
+    if (p.status === 2 && !p.recurrent && !boughtActive && fit === 1 && !banned && release.radioMomentum >= 0.5 && spins >= 58 && rng.chance(clamp(0.16 + fEff.upgradeBonus, 0.05, 0.5))) {
       p.status = 3;
       if (p.lastOutcomeWeek !== absWeek) { p.lastOutcome = 'heavy'; p.lastOutcomeWeek = absWeek; }
     }
@@ -867,6 +1174,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   // r71：在播 ≥20 周 + 连续 3 周下滑 + 跌破峰值 60% → 转 Recurrent 低频轮换（仍计入在播与听众）
   for (const st of universe) {
     const p = perfOf(st.id);
+    if (boughtActiveIds.has(st.id)) continue;
     if ((p.status !== 2 && p.status !== 3) || p.recurrent) continue;
     if (shouldMoveToRecurrent(p)) {
       p.recurrent = true; p.recurrentAbsWeek = absWeek; p.downWeeks = 0;
@@ -923,6 +1231,51 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     };
   }
 
+  // r72：买播调查——每周泄露曝光判定；曝光则重罚、口碑崩盘、电台封杀并撤播
+  let buyScandal: UsRadioWeekResult['buyScandal'];
+  {
+    const heat = clamp(ur.buyHeat ?? 0, 0, 100);
+    const anyBoughtActive = boughtActiveIds.size > 0;
+    if (heat > 0 && !banned) {
+      const leakChance = clamp((heat / 100) * 0.22 + (anyBoughtActive ? 0.03 : 0), 0.01, 0.55);
+      if (rng.chance(leakChance)) {
+        const spent = ur.buySpent ?? 0;
+        const fine = Math.round(spent * RADIO_BUY_LEAK_FINE_RATE);
+        if (fine > 0) {
+          if (ctx.report) { ctx.report.otherCosts += fine; ctx.report.costTotal += fine; ctx.report.divisions.label.costs += fine; }
+          else { s.label.cash -= fine; s.label.totalCosts = (s.label.totalCosts ?? 0) + fine; }
+          release.totalCost = (release.totalCost ?? 0) + fine;
+        }
+        for (const st of universe) {
+          const p = perfOf(st.id);
+          if (p.boughtUntilAbs != null || boughtActiveIds.has(st.id)) {
+            delete p.boughtUntilAbs; delete p.boughtAtAbs;
+            if (p.status === 2 || p.status === 3) { p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; }
+            delete p.promoBoost;
+          }
+        }
+        artist.publicRep = clamp((artist.publicRep ?? 55) - 8, 0, 100);
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) - 5, 0, 100);
+        artist.buzz = clamp((artist.buzz ?? 25) - 4, 0, 100);
+        bumpRadioRep(artist, -10);
+        artist.radioBanWeeks = Math.max(artist.radioBanWeeks ?? 0, 8);
+        artist.radioBanReason = '买播丑闻';
+        release.heat = clamp(release.heat - 6, 0, 100);
+        release.radioMomentum = clamp(release.radioMomentum * 0.65, 0, 1.25);
+        ur.buyHeat = 0;
+        ur.buyScandalAbsWeek = absWeek;
+        buyScandal = {
+          title: `💸 买播黑幕被揭发：${artist.name}《${release.title}》遭电台与媒体联合封杀`,
+          text: `调查报道与监管介入坐实《${release.title}》现金买播（累计买播花费 $${Math.round(spent).toLocaleString()}）：公司再被罚 $${fine.toLocaleString()}，公众口碑 -8 / 粉圈口碑 -5 / 电台口碑 -10，${artist.name} 被主要电台集团封杀 8 周，所有买播台立即撤播。花费巨大还坏口碑——这就是买播的代价。`,
+          tone: 'bad',
+        };
+      } else {
+        const nextHeat = Math.round(heat * (anyBoughtActive ? 0.93 : 0.8) * 10) / 10;
+        ur.buyHeat = nextHeat < 0.8 ? 0 : nextHeat;
+      }
+    }
+  }
+
   // 8) 记录本周日志 & 历史汇总（仅保留最近 16 周）；行程必定来自已付费预约（cost>0）
   const trips: UsRadioTrip[] = [];
   if (manualTrip) trips.push(manualTrip);
@@ -947,7 +1300,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   // r44：已付费拍台结算后保持活跃 4 周（结算周 + 后续 3 周跟进），让下周 momentum 加成、DJ 余温与新增播台真正兑现为后续数周电台表现；老歌重拍也会被重新激活
   if (manualTrip && plan && plan.cost > 0) ur.promotedUntilAbs = Math.max(ur.promotedUntilAbs ?? 0, absWeek + 3);
   if (plan) ur.plan = null;
-  return { log, manualTrip: manualTrip ?? undefined, momentumBoost, fermentNews };
+  return { log, manualTrip: manualTrip ?? undefined, momentumBoost, fermentNews, buyScandal };
 }
 
 /** r45：清理无法结算的孤儿拍台预约（艺人已离开公司/被解约，或曲库已售）并原路退款；在 advanceWeek 开始时调用 */
@@ -963,6 +1316,13 @@ export function refundOrphanRadioPlans(s: GameState, report?: FinanceReport): nu
     }
     // r71：艺人离队 / 曲库已售时停止电台发酵计划扣费
     if (r.usRadio?.fermentPlan && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) r.usRadio.fermentPlan = null;
+    // r72：艺人离队 / 曲库已售时清除残留的买播状态与调查热度（不再有在播台可撤，也不再发酵丑闻）
+    if (r.usRadio && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) {
+      if (r.usRadio.buyHeat) r.usRadio.buyHeat = 0;
+      for (const p of Object.values(r.usRadio.stations ?? {})) {
+        if (p.boughtUntilAbs != null) { delete p.boughtUntilAbs; delete p.boughtAtAbs; }
+      }
+    }
   }
   return count;
 }

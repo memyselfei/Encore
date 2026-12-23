@@ -2425,6 +2425,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if (radioRes?.fermentNews) {
       news(s, radioRes.fermentNews.title, radioRes.fermentNews.tone, radioRes.fermentNews.text, 'player', '🔥');
     }
+    if (radioRes?.buyScandal) {
+      news(s, radioRes.buyScandal.title, 'bad', radioRes.buyScandal.text, 'player', '💸');
+    }
     if (radioRes?.manualTrip) {
       const trip = radioRes.manualTrip;
       const log = radioRes.log;

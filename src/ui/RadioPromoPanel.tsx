@@ -5,10 +5,11 @@ import { useStore, reportResult } from '../store';
 import type { Release } from '../game/types';
 import {
   RADIO_VISIT_PACKAGES, RADIO_TIER_LABELS, STATION_STATUS_LABELS, TRIP_OUTCOME_LABELS,
-  radioPromoStatus, radioVisitPackageQuote, radioFermentStatus, RADIO_FERMENT_MAX_WEEKS, usRadioStationUniverse, stationFit, stationPerfOf, activeRadioStationCount,
-  type ResolvedRadioStation, type StationStatus, type RadioVisitTier,
+  radioPromoStatus, radioVisitPackageQuote, radioFermentStatus, RADIO_FERMENT_MAX_WEEKS, RADIO_BUY_PACKAGES, RADIO_BUY_WEEKS,
+  radioBuyQuote, radioBuyStationQuote, usRadioStationUniverse, stationFit, stationPerfOf, activeRadioStationCount,
+  type ResolvedRadioStation, type StationStatus, type RadioVisitTier, type RadioBuyPackage, type RadioBuyQuote,
 } from '../game/radiopromo';
-import { scheduleUsRadioVisitAction, setRadioFermentPlanAction } from '../game/actions';
+import { scheduleUsRadioVisitAction, setRadioFermentPlanAction, buyRadioStationsAction } from '../game/actions';
 import { SPIN_TIER_LABELS, SPIN_TIER_DESC } from '../game/radioferment';
 import { releaseFormatChartStatus } from '../game/radiocharts';
 import { campaignWeeklyCost } from '../game/releases';
@@ -107,6 +108,15 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
   const callout = ur?.callout;
   const recurrentActive = universe.filter((st) => { const p = stationPerfOf(rel, st.id); return !!p.recurrent && (p.status === 2 || p.status === 3); }).length;
   const toggleFerment = (on: boolean) => reportResult(perform((d) => setRadioFermentPlanAction(d, rel.id, on)));
+  // r72：直接买电台（现金买播）报价与操作
+  const buyQuotes: RadioBuyQuote[] = RADIO_BUY_PACKAGES.map((p) => radioBuyQuote(s, rel, p.id));
+  const buyHeatNow = Math.max(0, Math.min(100, ur?.buyHeat ?? 0));
+  const doBuy = (target: { packageId?: RadioBuyPackage; stationId?: string }) => reportResult(perform((d) => buyRadioStationsAction(d, rel.id, target)));
+  const askBuyPackage = (q: RadioBuyQuote) => {
+    if (q.blocked) return;
+    const ok = confirm(`💸 直接买通「${q.icon} ${q.name}」？\n\n花费 ${fmtMoney(q.cost, false)}（立即从现金扣款、不可退），买通 ${q.stationCount} 家电台 ${RADIO_BUY_WEEKS} 周强制 Power 轮播。\n⚠️ 即时被媒体 / 监管查处概率约 ${Math.round(q.riskNow * 100)}%；即使这次没被查，每周仍有约 ${Math.round(q.leakPerWeek * 100)}% 泄露风险。\n一旦曝光：追加罚款（买播总额 35%–60%）、公众 / 粉圈 / 电台口碑重挫、艺人电台封杀 8–14 周、所有在播台撤播。\n即使没曝光，圈内也会传出“买榜”风声并小幅掉口碑。\n\n确定要砸这笔钱吗？`);
+    if (ok) doBuy({ packageId: q.packageId });
+  };
 
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -120,6 +130,8 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           {artist && <span className="chip blue" title="电台口碑影响 momentum、拍台成功率、有机加播与电台播放量；电台节目/热门单曲提升，Payola/封杀/丑闻下降">📻 电台口碑 {Math.round(radioRepOf(artist))}</span>}
           {bannedWeeks > 0 && <span className="chip red">📵 电台封杀中（还剩 {bannedWeeks} 周）</span>}
           <span className={`chip ${fermentSt.ferment >= 55 ? 'gold' : fermentSt.ferment >= 30 ? 'green' : ''}`} title="电台发酵：连续加播、正 Callout 与 momentum 累积，驱动加播率 / 播放增速 / 升级 Power">🔥 电台发酵 {fermentSt.ferment.toFixed(0)} · {fermentSt.level.icon}{fermentSt.level.label}</span>
+          {buyHeatNow > 0 && <span className="chip red" title="买播调查热度：每周按热度概率被媒体/监管/对手揭发；曝光重罚封杀">💸 买播热度 {Math.round(buyHeatNow)}/100</span>}
+          {(ur?.buySpent ?? 0) > 0 && <span className="chip" title="现金买播累计花费（巨款且不可退）">💸 买播已花 {fmtMoney(ur!.buySpent ?? 0, false)}</span>}
           {callout && <span className="chip" title="Callout 听众测试：Positive − Negative">📊 Callout Net {callout.net >= 0 ? '+' : ''}{callout.net.toFixed(1)}（测试 {callout.testedWeeks} 周）</span>}
           {fmtRows.map((f) => <span key={f.chartId} className={`chip ${f.recurrent ? '' : 'gold'}`} title={`${f.name}：最高 #${f.peak} · 在榜 ${f.weeks} 周`}>{f.icon} {f.recurrent ? 'Recurrent' : `#${f.pos}`} {f.name.replace(' Airplay', '').replace(' 电台榜', '')}</span>)}
           {promoStaff && <span className="chip green">宣传主管 {promoStaff.name} ★{promoStaff.skill} 在岗：拍台 -{Math.round(Math.min(0.3, promoStaff.skill * 0.06) * 100)}% 费用、多跑 {Math.ceil(promoStaff.skill / 2)} 家</span>}
@@ -213,6 +225,45 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
         </div>
         <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
           🧪 <b>发酵玩法：</b>慢热歌不靠首周轰炸——持续数周累积电台加播（Add Date / Impact Week 后电台继续观察 6–12 周）、正 Callout 与流媒体二次传播后，发酵值上升并反过来提高加播 / 播放 / 升档；爆红单曲可首周直冲，中游好歌则可通过「电台发酵计划 + 流媒体发酵（收藏率 / 歌单 / 短视频）」养成 sleeper hit。逐台表中的旋转档位对应 Power / Heavy / Medium / Light / Recurrent。
+        </div>
+      </div>
+
+      {/* r72：直接买电台（现金买播 / Payola） */}
+      <div className="card" style={{ borderColor: 'rgba(181,68,44,.55)' }}>
+        <div className="card-title">💸 直接买电台（现金买播 / Payola） <span className="more">r72：违法灰色操作——花费巨大、即时被查风险高、极易坏口碑；4 周强制 Power，曝光即罚款 + 封杀 + 撤播</span></div>
+        <div className="notice small" style={{ marginBottom: 8, lineHeight: 1.65 }}>
+          ⚠️ <b>现实规则：</b>美国《通信法》第 317 / 507 条与 FCC 规则（47 CFR §73.1212）禁止未披露的付费换播（Payola）。1959–60 年国会听证、2005 年纽约总检察长 Spitzer 调查（Sony BMG 等四大厂牌约 $30M 和解并禁止礼物换播）、2023 年 Billboard 曝独立 promoter 每 spin 收数百至 $1,500、2024–25 年 Drake × UMG / iHeart 诉讼（传闻 $350,000 买 pop 电台播放清单）与 2025-02 FCC 执法 advisory DA-25-104（最高 $10,000 罚款 / 一年监禁）都说明：<b>电台确实可以直接买，但代价极其昂贵，而且丑闻极易毁掉艺人与厂牌口碑。</b>
+        </div>
+        <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+          <span className="chip">累计买播花费 {fmtMoney(ur?.buySpent ?? 0, false)}</span>
+          <span className="chip">累计买通 {ur?.buyCount ?? 0} 台次</span>
+          <span className={`chip ${buyHeatNow >= 55 ? 'red' : buyHeatNow >= 25 ? 'gold' : ''}`}>调查热度 {Math.round(buyHeatNow)}/100</span>
+          {ur?.buyScandalAbsWeek != null && <span className="chip red">上次曝光：第 {ur.buyScandalAbsWeek} 周（{Math.max(0, s.date.absWeek - ur.buyScandalAbsWeek)} 周前）</span>}
+          {buyHeatNow > 0 && <span className="chip">当前每周泄露风险约 {Math.round(Math.min(0.55, Math.max(0.01, (buyHeatNow / 100) * 0.22 + (activeCount > 0 ? 0.03 : 0))) * 100)}%</span>}
+        </div>
+        <div className="grid g3" style={{ gap: 10 }}>
+          {buyQuotes.map((q) => (
+            <div key={q.packageId} className="card flat" style={{ padding: 10, borderColor: q.blocked ? undefined : 'rgba(181,68,44,.45)' }}>
+              <div className="row between">
+                <b className="small">{q.icon} {q.name}</b>
+                <span className="mono b" style={{ color: 'var(--bad)' }}>{fmtMoney(q.cost, false)}</span>
+              </div>
+              <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>{q.desc}</div>
+              <div className="row wrap" style={{ gap: 5, marginTop: 6 }}>
+                <span className="chip">{q.stationCount} 家台 · {RADIO_BUY_WEEKS} 周 Power</span>
+                <span className={`chip ${q.riskNow >= 0.55 ? 'red' : q.riskNow >= 0.3 ? 'gold' : ''}`}>即时被查 {Math.round(q.riskNow * 100)}%</span>
+                <span className="chip">每周泄露 {Math.round(q.leakPerWeek * 100)}%</span>
+              </div>
+              <div className="tiny muted" style={{ marginTop: 4 }}>目标：{q.stations.slice(0, 3).map((st) => `${st.callSign} ${st.brand}`).join('、')}{q.stationCount > 3 ? ` 等 ${q.stationCount} 家` : ''}</div>
+              <div style={{ marginTop: 8 }}>
+                <button className="btn small" disabled={!!q.blocked} title={q.blocked ?? '立即扣款买通；曝光将重罚、封杀并全线撤播'} onClick={() => askBuyPackage(q)}>💸 直接买通（{fmtMoney(q.cost, false)}）</button>
+              </div>
+              {q.blocked && <div className="tiny muted" style={{ marginTop: 4 }}>✕ {q.blocked}</div>}
+            </div>
+          ))}
+        </div>
+        <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
+          🕶️ <b>怎么运作：</b>买播立即扣掉巨款（单台 4 周 Power 价按台档/听众/CPI：旗舰大台约 $9–12 万、重点台约 $5–7 万、区域台 $2–3 万、校园/小众 $1–2 万；2020 美元基准），跳过节目总监口味与 Callout 直接强制 Power 4 周；<b>即时被查概率</b>随买通台数/旗舰台/冷门歌/重复买播/年代监管（1959–60 后、2005 Spitzer、2021+ 社媒舆论）上升；即使当下没被查，调查热度会保留并每周按热度泄露，一旦曝光：追加 $买播总额 35%–60% 罚款、公众 −8~10 / 粉圈 −5~6 / 电台口碑 −10~15、封杀 8–14 周、全部在播台撤播并大幅掉热度；哪怕始终没曝光也会传出“买榜”风声、小幅掉口碑。也可点下方逐台表任意电台展开 →「💸 直接买通此台」（下表默认只显示已加播 / 已拍台的电台；若为空，先点上方「全部电台」再展开目标台）。
         </div>
       </div>
 
@@ -384,6 +435,8 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
                   const trend = perf.spins - perf.spinsPrev;
                   const open = expanded === st.id;
                   const lastVisit = perf.lastVisitAbsWeek != null ? Math.max(0, s.date.absWeek - perf.lastVisitAbsWeek) : null;
+                  const bq = open ? radioBuyStationQuote(s, rel, st.id) : null;
+                  const boughtRemain = perf.boughtUntilAbs != null && perf.boughtUntilAbs >= s.date.absWeek ? perf.boughtUntilAbs - s.date.absWeek + 1 : 0;
                   return (
                     <React.Fragment key={st.id}>
                       <tr onClick={() => setExpanded(open ? null : st.id)} style={{ cursor: 'pointer', background: open ? 'var(--card-2)' : undefined }}>
@@ -399,6 +452,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
                         </td>
                         <td>
                           <span className={`chip ${statusChipClass(perf.status)}`}>{STATION_STATUS_LABELS[perf.status]}</span>
+                          {boughtRemain > 0 && (perf.status === 2 || perf.status === 3) && <div style={{ marginTop: 3 }}><span className="chip red tiny" title="r72 现金买播：强制 Power 4 周；调查热度高时随时可能被曝光封杀">💸 买播中 · 剩 {boughtRemain} 周</span></div>}
                           {perf.recurrent && (perf.status === 2 || perf.status === 3) && <div style={{ marginTop: 3 }}><span className="chip tiny" title={SPIN_TIER_DESC.recurrent}>♻️ Recurrent{perf.recurrentAbsWeek != null ? ` · ${Math.max(0, (s.date.absWeek - 1) - perf.recurrentAbsWeek)} 周前转入` : ''}</span></div>}
                           {!perf.recurrent && perf.spinTier && perf.spinTier !== 'none' && (perf.status === 2 || perf.status === 3) && <div style={{ marginTop: 3 }}><span className={`chip tiny ${perf.spinTier === 'power' ? 'gold' : perf.spinTier === 'heavy' ? 'green' : ''}`} title={SPIN_TIER_DESC[perf.spinTier]}>{SPIN_TIER_LABELS[perf.spinTier]}</span></div>}
                           {perf.addsWeek && <div style={{ marginTop: 3 }}><span className="chip green tiny">🆕 本周加播</span></div>}
@@ -435,6 +489,18 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
                               {perf.status === 1 ? '：已收到宣传碟/完成会面但尚未加播，下周继续跟进或加码拍台。' : perf.status === 2 ? '：已进入本周播放列表，增加拍台/保持 momentum 可升格重点轮播。' : perf.status === 3 ? '：重点轮播（Power Rotation），是本曲电台听众与 Hot 100 电台分的主力来源。' : perf.status === 4 ? '：热度/momentum 下滑或封杀后已降温停播，重新拍台或 momentum 回升可再次加播。' : '：尚未接触。'}
                               {st.owned && ' 这是你收购的自有电台，对旗下作品更友好、加播率更高。'}
                             </div>
+                            {bq && (
+                              <div className="row wrap" style={{ gap: 6, marginTop: 8, alignItems: 'center' }}>
+                                <button className="btn tiny" disabled={!!bq.blocked} title={bq.blocked ?? `买通 ${st.brand} ${RADIO_BUY_WEEKS} 周强制 Power：花费 ${fmtMoney(bq.cost, false)}；即时被查 ${Math.round(bq.riskNow * 100)}%、每周泄露约 ${Math.round(bq.leakPerWeek * 100)}%；曝光重罚并封杀`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (bq.blocked) return;
+                                    if (confirm(`💸 直接买通 ${st.brand}（${st.city} · ${st.format}）${RADIO_BUY_WEEKS} 周强制 Power？\n\n花费 ${fmtMoney(bq.cost, false)}（立即扣款、不可退）；即时被查概率约 ${Math.round(bq.riskNow * 100)}%，之后每周仍有约 ${Math.round(bq.leakPerWeek * 100)}% 泄露风险。\n一旦曝光：重罚、口碑崩盘、艺人电台封杀 8–14 周，所有在播台撤播。`)) doBuy({ stationId: st.id });
+                                  }}>💸 直接买通此台 4 周 Power · {fmtMoney(bq.cost, false)} · 被查 {Math.round(bq.riskNow * 100)}%</button>
+                                {bq.blocked && <span className="tiny muted">✕ {bq.blocked}</span>}
+                                {!bq.blocked && <span className="tiny muted">灰色现金买播：即时被查 {Math.round(bq.riskNow * 100)}% · 每周泄露 {Math.round(bq.leakPerWeek * 100)}%；曝光即罚款封杀，没曝光也会坏口碑</span>}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       )}
@@ -446,7 +512,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           </div>
         )}
         <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
-          💡 电台玩法提示：① 乡村/ Americana 找 Country/Classic Country/Americana/Bluegrass 台，嘻哈/R&B 找 Urban/HipHop/R&B 台，摇滚找 Classic Rock/Active Rock/Alternative/Metal 台，流行找 Top 40/AC/Hot AC 台，拉丁找 Latin Pop/Regional Mexican/Tropical 台；② 口味不对口的台即使拍台也难加播；③ 收购电台集团后会作为「自有联播台」出现在列表里并自动获得更高加播与听众权重；④ 每张单曲在发行前可先走 radio_first 电台预热，用拍台把 momentum 与在播台数堆起来后再正式上架，上架首周拿「厚积薄发」销量加成；⑤ r71：电台旋转档位按现实校准（Power 60–90 次/周封顶、Heavy/Medium/Light 依次递减），在播满 20 周后连续 3 周下滑转 Recurrent（仍低频回放但权重降低）；Callout 的 Favorite / Burn 决定升档与掉档；新歌加播窗口集中在发行首 6 周，之后可开「🔥 电台发酵计划」用 6–12 周持续打点慢热养成（每周付费，发酵值提升加播率 / 播放增速 / 升档概率，≥70 破圈），并可与流媒体发酵联动。
+          💡 电台玩法提示：① 乡村/ Americana 找 Country/Classic Country/Americana/Bluegrass 台，嘻哈/R&B 找 Urban/HipHop/R&B 台，摇滚找 Classic Rock/Active Rock/Alternative/Metal 台，流行找 Top 40/AC/Hot AC 台，拉丁找 Latin Pop/Regional Mexican/Tropical 台；② 口味不对口的台即使拍台也难加播；③ 收购电台集团后会作为「自有联播台」出现在列表里并自动获得更高加播与听众权重；④ 每张单曲在发行前可先走 radio_first 电台预热，用拍台把 momentum 与在播台数堆起来后再正式上架，上架首周拿「厚积薄发」销量加成；⑤ r71：电台旋转档位按现实校准（Power 60–90 次/周封顶、Heavy/Medium/Light 依次递减），在播满 20 周后连续 3 周下滑转 Recurrent（仍低频回放但权重降低）；Callout 的 Favorite / Burn 决定升档与掉档；新歌加播窗口集中在发行首 6 周，之后可开「🔥 电台发酵计划」用 6–12 周持续打点慢热养成（每周付费，发酵值提升加播率 / 播放增速 / 升档概率，≥70 破圈），并可与流媒体发酵联动；⑥ r72 灰色手段「💸 直接买电台」可现金买通单台或打包 4 周强制 Power——花费巨大（旗舰台约 $9–12 万 / 4 周），即时被查与每周泄露风险高，曝光会追加 35%–60% 罚款、公众 / 粉圈 / 电台口碑暴跌、封杀 8–14 周并全线撤播；即使没曝光也会传出“买榜”风声并小幅掉口碑。
         </div>
       </div>
     </div>
