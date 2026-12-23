@@ -39,6 +39,7 @@ import {
   PUB_RATE, priceElasticityFactor, clampPriceToBand, distributionFeeFor, labelOverheadFor,
 } from './economics';
 export { PUB_RATE, priceElasticityFactor } from './economics';
+import { companyPubShareFor } from './publishing';
 import { japanBaiqiOf } from './regioncharts';
 import { generateAlbumReview, generateSingleReview, mediaLabel, userLabel } from './reviews';
 import { holidaySeasonStrengthFor } from './season';
@@ -2155,7 +2156,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     royaltyOwed -= applied;
   }
   pubPool = grossRecordRevenue * PUB_RATE;
-  const companyPubShare = pubPool * (artist.contract.publishingShare ?? 0);
+  const companyPubShare = companyPubShareFor(artist, pubPool); // r74：词曲份额售出后公司留存 0（词曲池归属买方）
   // 制作人/词曲分账：制作人版税点数（外援持续分走 / 内部艺人较低点数）+ 词曲池分成（未买断时）
   let creditCost = 0;
   const credit = project?.credit ?? (project ? ensureProjectCredit(s, project) : undefined);

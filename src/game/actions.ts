@@ -25,6 +25,7 @@ import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { acceptBooking, declineBooking } from './sim';
 import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, restockMerch, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
+import { sellPublishing } from './publishing';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
 import { refreshArtistStatuses } from './status';
 import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
@@ -801,6 +802,12 @@ export function declineSyncAction(d: GameState, offerId: string): void {
 export function sellCatalogAction(d: GameState, artistId: string): ActionResult {
   const res = sellCatalog(d, artistId);
   return res.ok ? ok(res.message) : fail(res.error ?? '无法出售曲库');
+}
+
+/** r74：出售公司持有的词曲份额（publishingShare）：一次性获得 NPS × 倍数现金，此后该艺人词曲池分成归买方（母带仍归公司） */
+export function sellPublishingAction(d: GameState, artistId: string): ActionResult {
+  const res = sellPublishing(d, artistId);
+  return res.ok ? ok(res.message ?? '词曲份额已售出') : fail(res.error ?? '无法出售词曲份额');
 }
 export function buyRadioGroupAction(d: GameState, offerId: string): ActionResult {
   const idx = d.radioMarket.offers.findIndex((o) => o.id === offerId);

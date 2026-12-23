@@ -9,7 +9,7 @@ import { roleTeamInfo } from '../../game/roles';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
   setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
-  sellCatalogAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction, takeLoanAction, repayLoanAction,
+  sellCatalogAction, sellPublishingAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction, takeLoanAction, repayLoanAction,
 } from '../../game/actions';
 import { LOAN_TERMS, loanApr, loanCreditLimit, loanMinAmount, quoteLoan, type LoanTerm } from '../../game/loans';
 import { acquisitionTargets } from '../../game/acquisition';
@@ -17,6 +17,7 @@ import { DiscountPanel } from '../DiscountPanel';
 import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyPlusPanels';
 import { FinancePanel } from '../FinancePanel';
 import { catalogValue, canSellCatalog } from '../../game/extras';
+import { publishingCatalogQuote } from '../../game/publishing';
 import { campaignWeeklyCost, companyLifetimeUnits } from '../../game/releases';
 import { forecastCashFlow } from '../../game/forecast';
 import { RADIO_FORMATS } from '../../game/names';
@@ -159,6 +160,7 @@ function OfficeTab() {
   const rep = s.finance.lastWeek;
   const fc = useMemo(() => forecastCashFlow(s, 8), [s]);
   const [confirmSell, setConfirmSell] = useState<string | null>(null);
+  const [confirmPubSell, setConfirmPubSell] = useState<string | null>(null);
   const branchCost = Object.values(s.regionOps ?? {}).filter((o) => o.mode === 'branch').length * 0;
   void branchCost;
 
@@ -282,6 +284,43 @@ function OfficeTab() {
             });
           })()}
           <div className="notice" style={{ marginTop: 8 }}>出售后一次性拿到巨额现金，但这些作品之后的销售收入全部归买方（公司收入归 0），且不再计入地区榜。适合现金吃紧或想套现转型时使用。<br />💡 全约 / 唱片约艺人的已发行作品母带与录音版权永远归公司：即使艺人离队，旧作仍继续产生收入，曲库也仍可在这里出售。</div>
+
+          {/* r74：词曲版权交易（Publishing Catalog Sale · NPS 倍数估值） */}
+          <div className="section-label" style={{ marginTop: 14 }}>🎼 词曲版权交易（Publishing Catalog · NPS 倍数估值）</div>
+          <div className="tiny muted" style={{ marginBottom: 6, lineHeight: 1.55 }}>
+            过去 52 周作品收入 × 词曲池 14% × 公司词曲份额 = 年化净出版收入（NPS）；按 8–30× 估值（2024 年 $20M+ 曲库交易平均约 16.1× NPS：常规约 15× / 经典 18–25× / 标志性 25–35×）。出售的是公司持有的词曲份额：一次性回笼现金，此后该艺人作品的词曲池分成归买方、公司不再入账；<b>录音母带仍归公司</b>，唱片曲库仍可另行出售。
+          </div>
+          {(() => {
+            const pubArtists = s.artists.filter((a) => (a.contract.publishingShare ?? 0) > 0 || a.publishingSoldAbsWeek != null);
+            if (pubArtists.length === 0) return <div className="empty small">当前没有持有词曲分成的艺人（唱片约 / 发行授权约 publishingShare = 0）。</div>;
+            return pubArtists.map((a) => {
+              const q = publishingCatalogQuote(s, a.id);
+              const sold = a.publishingSoldAbsWeek != null;
+              return (
+                <div key={a.id} className="list-row">
+                  <Avatar look={a.look} size={32} />
+                  <div className="grow">
+                    <b className="small">{a.name}</b>{' '}
+                    <span className="chip tiny">词曲份额 {Math.round((a.contract.publishingShare ?? 0) * 100)}%</span>{' '}
+                    {sold
+                      ? <span className="chip tiny gold">已售出 · 第 {a.publishingSoldAbsWeek} 周（{fmtMoney(a.publishingSoldValue ?? 0, false)}）</span>
+                      : <span className="chip tiny">年化 NPS {fmtMoney(q.annualNps, false)} × {q.multiple.toFixed(1)}×</span>}
+                    <div className="tiny muted">
+                      {sold ? '未来词曲池分成归买方，公司不再入账；母带与唱片曲库仍归公司。'
+                        : q.ok ? `出版商报价 ${fmtMoney(q.value, false)} · 估值区间 ${q.minMultiple.toFixed(1)}–${q.maxMultiple.toFixed(1)}×（过去 52 周流水 ${fmtMoney(q.trailingRevenue, false)}）`
+                          : q.reason}
+                    </div>
+                  </div>
+                  {!sold && (confirmPubSell === a.id ? (
+                    <div className="row" style={{ gap: 4 }}>
+                      <button className="btn tiny ghost" onClick={() => setConfirmPubSell(null)}>再想想</button>
+                      <button className="btn tiny primary" onClick={() => { const id = a.id; const r = perform((d) => sellPublishingAction(d, id)); setConfirmPubSell(null); reportResult(r); }}>确认出售（{fmtMoney(q.value, false)}）</button>
+                    </div>
+                  ) : <button className="btn small" disabled={!q.ok} onClick={() => setConfirmPubSell(a.id)}>出售词曲份额</button>)}
+                </div>
+              );
+            });
+          })()}
         </div>
 
         <div className="card">
