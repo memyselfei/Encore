@@ -13,6 +13,10 @@ import { dollarScale } from './eras';
 import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
 import { roleStaff } from './roles';
 import { radioRepOf } from './artists';
+import {
+  calloutResearch, radioFermentStep, radioFermentEffects, spinTierOf, stationSpinCap, recurrentSpinsFor,
+  shouldMoveToRecurrent, shouldDropRecurrent, FERMENT_MATURE_THRESHOLD, STATION_MAX_SPINS, fermentLevel, type CalloutResult, type FermentLevelDef,
+} from './radioferment';
 
 export type RadioStationTier = 'flagship' | 'major' | 'regional' | 'college' | 'niche';
 export type StationStatus = 0 | 1 | 2 | 3 | 4; // 未接触 / 已投递 / 已加播 / 重点轮播 / 已降温
@@ -54,6 +58,11 @@ export interface UsRadioStationPerf {
   share?: number; // 占本周全美电台听众比例 0-1
   lastOutcome?: TripOutcome | 'organic';
   lastOutcomeWeek?: number;
+  // r71：旋转档位与 Recurrent 规则
+  spinTier?: 'none' | 'light' | 'medium' | 'heavy' | 'power' | 'recurrent';
+  downWeeks?: number; // 连续播放下滑周数
+  recurrent?: boolean;
+  recurrentAbsWeek?: number;
 }
 
 export interface UsRadioItineraryItem {
@@ -108,6 +117,10 @@ export interface UsRadioWeekLog {
   momentumBoost?: number;
   planLabel?: string;
   cost?: number;
+  // r71：Radio Calls / 发酵 / 发酵计划
+  ferment?: number;
+  fermentCost?: number;
+  calloutNet?: number;
 }
 
 export interface UsRadioHistoryPoint {
@@ -122,6 +135,24 @@ export interface UsRadioHistoryPoint {
   activeStations: number;
   cost: number;
   planLabel?: string;
+  ferment?: number;
+  fermentCost?: number;
+  calloutNet?: number;
+}
+
+/** r71：Callout 听众测试四维报告（Favorite / Positive / Negative / Burn + Net） */
+export interface RadioCalloutReport extends CalloutResult {
+  absWeek: number;
+  year: number;
+  week: number;
+}
+
+/** r71：电台发酵计划（持续打点，按周扣费，最多 12 周） */
+export interface RadioFermentPlan {
+  startedAbsWeek: number;
+  weeksPaid: number;
+  maxWeeks: number;
+  weeklyCost: number;
 }
 
 export interface ReleaseUsRadio {
@@ -134,6 +165,12 @@ export interface ReleaseUsRadio {
   lastProcessedAbs?: number;
   /** r44：付费拍台行程结算后保持活跃到该周（含结算周 + 3 周跟进期），让 momentum 加成/DJ 余温与新增播台真正兑现为后续数周表现（老歌重新付费拍台也会被重新激活） */
   promotedUntilAbs?: number;
+  // r71：Callout 听众测试 / 电台发酵 / 发酵计划
+  callout?: RadioCalloutReport;
+  ferment?: number;
+  fermentPeak?: number;
+  fermentMilestone?: number;
+  fermentPlan?: RadioFermentPlan | null;
 }
 
 export const RADIO_TIER_LABELS: Record<RadioStationTier, string> = {
@@ -331,11 +368,13 @@ export function ensureUsRadio(rel: Release): ReleaseUsRadio {
   if (ur.currentWeek === undefined) ur.currentWeek = null;
   if (!Number.isFinite(ur.totalVisits)) ur.totalVisits = 0;
   if (!Number.isFinite(ur.totalAdds)) ur.totalAdds = 0;
+  if (ur.fermentPlan === undefined) ur.fermentPlan = null;
+  if (ur.ferment != null && !Number.isFinite(ur.ferment)) ur.ferment = 0;
   return ur;
 }
 
 function blankStationPerf(): UsRadioStationPerf {
-  return { status: 0, spins: 0, spinsPrev: 0, audienceM: 0, audiencePrev: 0, addsWeek: false, weeksOn: 0, visits: 0, peakSpins: 0 };
+  return { status: 0, spins: 0, spinsPrev: 0, audienceM: 0, audiencePrev: 0, addsWeek: false, weeksOn: 0, visits: 0, peakSpins: 0, downWeeks: 0 };
 }
 
 /** 拍台套餐报价：按年代通胀缩放；在岗宣传主管按星级打折（每星 -6%，上限 -30%）并多跑电台（每 2 星 +1 家）
@@ -416,13 +455,84 @@ export function scheduleUsRadioVisit(d: GameState, releaseId: string, pkgId: Rad
   };
 }
 
+/* ------------------------------- r71：电台发酵计划 ------------------------------- */
+
+export const RADIO_FERMENT_MAX_WEEKS = 12;
+/** 持续打点/独立电台推广的每周基础成本（2020 美元；现实独立 promoter 约 $1,500–3,000/月/区域，全国持续打点约 $6.5k+/周） */
+export const RADIO_FERMENT_WEEKLY_BASE = 6500;
+
+export function radioFermentWeeklyCost(s: GameState, rel: Release): number {
+  const year = s.date.year;
+  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const fameMult = 1 + clamp((artist?.fame ?? 50) / 250, 0.2, 0.4);
+  return Math.max(100, Math.round((RADIO_FERMENT_WEEKLY_BASE * dollarScale(year) * fameMult) / 100) * 100);
+}
+
+export interface RadioFermentStatus {
+  ok: boolean;
+  reason?: string;
+  active: boolean;
+  weeksPaid: number;
+  maxWeeks: number;
+  weeksLeft: number;
+  weeklyCost: number;
+  ferment: number;
+  level: FermentLevelDef;
+  effects: { spinMult: number; addMult: number; upgradeBonus: number };
+  totalPaid: number;
+}
+
+export function radioFermentStatus(s: GameState, rel: Release): RadioFermentStatus {
+  const cost = radioFermentWeeklyCost(s, rel);
+  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const plan = rel.usRadio?.fermentPlan ?? null;
+  const active = !!plan && plan.weeksPaid < plan.maxWeeks;
+  const ferment = clamp(Number.isFinite(rel.usRadio?.ferment) ? (rel.usRadio!.ferment as number) : 0, 0, 100);
+  const base: RadioFermentStatus = {
+    ok: false, active, weeksPaid: plan?.weeksPaid ?? 0, maxWeeks: plan?.maxWeeks ?? RADIO_FERMENT_MAX_WEEKS,
+    weeksLeft: plan ? Math.max(0, plan.maxWeeks - plan.weeksPaid) : RADIO_FERMENT_MAX_WEEKS, weeklyCost: cost,
+    ferment, level: fermentLevel(ferment), effects: radioFermentEffects(ferment, active), totalPaid: plan ? plan.weeklyCost * plan.weeksPaid : 0,
+  };
+  const fail = (reason: string): RadioFermentStatus => ({ ...base, ok: false, reason });
+  if (rel.kind !== 'single') return fail('仅美国单曲可开电台发酵计划（专辑不走单曲电台打单）');
+  if (rel.soldCatalog) return fail('曲库已出售，无法再投放');
+  if (!rel.launched) return fail('单曲上线后才能开始电台发酵（首周起安排持续打点）');
+  if (!artist) return fail('找不到旗下艺人');
+  if ((artist.radioBanWeeks ?? 0) > 0) return fail(`艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周）`);
+  if (active && base.weeksLeft <= 0) return fail('发酵计划已完成');
+  return { ...base, ok: true };
+}
+
+/** 开启 / 提前结束电台发酵计划（按周在推进周结算时扣宣传费；不预付整期） */
+export function setRadioFermentPlan(d: GameState, releaseId: string, on: boolean): { ok: boolean; error?: string; message?: string; status?: RadioFermentStatus } {
+  const rel = d.releases.find((r) => r.id === releaseId);
+  if (!rel) return { ok: false, error: '找不到作品' };
+  const st = radioFermentStatus(d, rel);
+  if (!on) {
+    if (!rel.usRadio?.fermentPlan) return { ok: true, message: '电台发酵计划当前未开启', status: radioFermentStatus(d, rel) };
+    rel.usRadio.fermentPlan = null;
+    return { ok: true, message: '已停止电台发酵计划（后续周不再扣费；已累积的发酵值会自然回落）', status: radioFermentStatus(d, rel) };
+  }
+  if (st.active) return { ok: true, message: `电台发酵计划进行中：已进行 ${st.weeksPaid}/${st.maxWeeks} 周，每周 ${Math.round(st.weeklyCost).toLocaleString()} 美元（下周继续从宣传费扣除）`, status: st };
+  if (!st.ok) return { ok: false, error: st.reason ?? '当前无法开启电台发酵计划' };
+  if (d.label.cash < st.weeklyCost * 2) return { ok: false, error: `现金不足：至少需预留 2 周发酵费（$${Math.round(st.weeklyCost * 2).toLocaleString()}）` };
+  const ur = ensureUsRadio(rel);
+  ur.fermentPlan = { startedAbsWeek: d.date.absWeek, weeksPaid: 0, maxWeeks: RADIO_FERMENT_MAX_WEEKS, weeklyCost: st.weeklyCost };
+  return {
+    ok: true,
+    message: `🔥 已开启电台发酵计划：每周 $${Math.round(st.weeklyCost).toLocaleString()}（推进周计入宣传费，最多 ${RADIO_FERMENT_MAX_WEEKS} 周）。持续打点带来每周加播/播放加成并加速发酵值累积——慢热长线，适合配合流媒体发酵。`,
+    status: radioFermentStatus(d, rel),
+  };
+}
+
 /* ------------------------------- 每周推演：拍台行程 + 逐台表现 ------------------------------- */
 
-export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; report?: FinanceReport; calloutScore?: number; }
+export interface UsRadioWeekCtx { absWeek: number; year: number; week: number; airplay: number; report?: FinanceReport; calloutScore?: number; quality?: number; hook?: number; }
 export interface UsRadioWeekResult {
   log: UsRadioWeekLog;
   manualTrip?: UsRadioTrip;
   momentumBoost: number;
+  fermentNews?: { title: string; text: string; tone: 'good' | 'info' | 'bad' };
 }
 
 function tierSpinMul(tier: RadioStationTier): number {
@@ -451,6 +561,33 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   const genre = release.genre;
   const weekAirplay = Number.isFinite(ctx.airplay) ? Math.max(0, ctx.airplay) : 0;
 
+  // r71：电台发酵状态 / 发酵计划（每周扣费）/ Callout 四维听众测试
+  const fermentPrev = clamp(Number.isFinite(ur.ferment) ? (ur.ferment as number) : 0, 0, 100);
+  const planActiveNow = !!ur.fermentPlan && ur.fermentPlan.weeksPaid < ur.fermentPlan.maxWeeks;
+  let fermentCostThisWeek = 0;
+  if (planActiveNow && ur.fermentPlan && !banned) {
+    const fp = ur.fermentPlan;
+    const cost = Math.max(0, Number.isFinite(fp.weeklyCost) ? fp.weeklyCost : 0);
+    if (cost > 0) {
+      fermentCostThisWeek = cost;
+      if (ctx.report) {
+        ctx.report.promotion += cost; ctx.report.costTotal += cost; ctx.report.divisions.label.costs += cost;
+      } else {
+        s.label.cash -= cost; s.label.totalCosts = (s.label.totalCosts ?? 0) + cost;
+      }
+      release.totalCost = (release.totalCost ?? 0) + cost;
+    }
+    fp.weeksPaid += 1;
+    if (fp.weeksPaid >= fp.maxWeeks) ur.fermentPlan = null;
+  }
+  const fEff = radioFermentEffects(fermentPrev, planActiveNow);
+  const calloutReport: RadioCalloutReport | undefined = ctx.quality != null && ctx.hook != null
+    ? { ...calloutResearch({ quality: ctx.quality, hook: ctx.hook, weeksSinceRelease: release.weeksSinceRelease, radioMomentum: release.radioMomentum, ferment: fermentPrev }), absWeek, year, week }
+    : undefined;
+  if (calloutReport) ur.callout = calloutReport;
+  const calloutNet = calloutReport?.net ?? null;
+  const burnNow = calloutReport?.burn ?? 0;
+
   const perfOf = (id: string): UsRadioStationPerf => {
     let p = ur.stations[id];
     if (!p) { p = blankStationPerf(); ur.stations[id] = p; }
@@ -461,6 +598,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     if (!Number.isFinite(p.weeksOn)) p.weeksOn = 0;
     if (!Number.isFinite(p.visits)) p.visits = 0;
     if (!Number.isFinite(p.peakSpins)) p.peakSpins = 0;
+    if (!Number.isFinite(p.downWeeks)) p.downWeeks = 0;
     return p;
   };
 
@@ -511,7 +649,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     let outcome: TripOutcome;
     let note = '';
     if (alreadyActive) {
-      const heavyChance = clamp(0.34 + (pkgId === 'national' ? 0.16 : 0) + (fit === 1 ? 0.12 : fit === -1 ? -0.16 : 0), 0.02, 0.85);
+      const heavyChance = clamp(0.34 + (pkgId === 'national' ? 0.16 : 0) + (fit === 1 ? 0.12 : fit === -1 ? -0.16 : 0) + fEff.upgradeBonus, 0.02, 0.9);
       if (perf.status === 2 && rng.chance(heavyChance)) {
         perf.status = 3; outcome = 'heavy';
         note = '节目总监把本曲升入重点轮播（Power Rotation），全天高频循环';
@@ -529,11 +667,13 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
       const base = pkgId === 'regional' ? 0.36 : pkgId === 'major' ? 0.52 : pkgId === 'national' ? 0.66 : 0.4;
       const fitBonus = fit === 1 ? 0.20 : fit === -1 ? -0.24 : 0.02;
       const callout = ctx.calloutScore;
+      const visitWindow = release.weeksSinceRelease <= 8 ? 1.08 : release.weeksSinceRelease <= 20 ? 0.96 : 0.82;
       const chance = clamp(
-        base + fitBonus + (artist.fame / 100) * 0.12 + release.radioMomentum * 0.18 + skill * 0.022
-        + (st.owned ? 0.16 : 0) + (release.campaign.levels.radio ?? 0) * 0.02 + (perf.status === 4 ? 0.10 : 0)
-        + (radioRepOf(artist) - 50) * 0.0032
-        + (callout != null ? (callout - 60) * 0.0012 : 0),
+        (base + fitBonus + (artist.fame / 100) * 0.12 + release.radioMomentum * 0.18 + skill * 0.022
+          + (st.owned ? 0.16 : 0) + (release.campaign.levels.radio ?? 0) * 0.02 + (perf.status === 4 ? 0.10 : 0)
+          + (radioRepOf(artist) - 50) * 0.0032
+          + (callout != null ? (callout - 60) * 0.0012 : 0)
+          + fEff.upgradeBonus) * visitWindow * (planActiveNow ? 1.08 : 1),
         0.03, 0.96,
       );
       if (rng.chance(chance)) {
@@ -604,6 +744,10 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
       if (p.status === 2 || p.status === 3) continue;
       const fit = stationFit(st, genre);
       const callout = ctx.calloutScore;
+      const ageW = release.weeksSinceRelease;
+      // r71：加播有明显窗口——发行首 2 周与打单期（Add Date / Impact Week）最易被电台主动发现，老歌自然加播概率衰减
+      const addWindow = ageW <= 2 ? 1.15 : ageW <= 6 ? 1.0 : ageW <= 12 ? 0.7 : ageW <= 20 ? 0.45 : ageW <= 34 ? 0.25 : 0.12;
+      const streamFermentBonus = clamp((release.discovery?.ferment ?? 0) / 100, 0, 1) * 0.02;
       let chance = (fit === 1 ? 0.085 : fit === 0 ? 0.02 : 0)
         + release.radioMomentum * 0.08 + (release.heat / 100) * 0.035
         + (release.djSupportWeeks ?? 0) * 0.025 + (st.owned ? 0.10 : 0)
@@ -613,7 +757,8 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
         + (callout != null ? (callout - 58) * 0.0011 : 0)
         + clamp((artist.buzz ?? 25) - 30, 0, 70) * 0.0006;
       if (p.status === 1) chance *= 1.15; else if (p.status === 4) chance *= 0.7;
-      chance = clamp(chance, 0, 0.5);
+      // r71：电台发酵（+0–85% 加播概率）/ 发酵计划持续打点（×1.28）/ 流媒体发酵反哺（+0–2pp）
+      chance = clamp(chance * addWindow * fEff.addMult * (planActiveNow ? 1.28 : 1) + streamFermentBonus, 0, 0.65);
       if (rng.chance(chance)) {
         p.status = 2;
         p.firstAddAbsWeek = p.firstAddAbsWeek ?? absWeek;
@@ -626,16 +771,23 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     }
   }
 
-  // 4) 降温/掉落：封杀立即停播；momentum 崩塌或 callout 差评时重点轮播降档、加播台转入已降温
+  // 4) 降温/掉落：封杀立即停播；momentum 崩塌 / Callout 差评 / Burn 过高（听腻）时重点轮播降档、加播台转入已降温
+  // r71：Callout Burn（听腻）与样本周数参与降档；Recurrent 台仅在 momentum 极低或 Callout 崩盘时停播
   const callout66 = ctx.calloutScore;
   let organicDrops = 0;
   for (const st of universe) {
     const p = perfOf(st.id);
     if (p.addsWeek || visitedThisWeek.has(st.id)) continue;
-    if (p.status === 3 && !banned && (release.radioMomentum < 0.18 || (callout66 != null && callout66 < 48))) {
+    if (p.status === 3 && !banned && !p.recurrent && (release.radioMomentum < 0.18 || (callout66 != null && callout66 < 48) || burnNow >= 32)) {
       p.status = 2; // 重点轮播降档为普通加播（不算掉榜）
     }
-    if ((p.status === 2 || p.status === 3) && !banned && (release.radioMomentum < 0.09 || (callout66 != null && callout66 < 45)) && release.weeksSinceRelease > 3) {
+    if (p.recurrent) {
+      if (!banned && (shouldDropRecurrent(release.radioMomentum, callout66 ?? 55) || (release.weeksSinceRelease > 52 && release.radioMomentum < 0.14))) {
+        p.status = 4; p.recurrent = false; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; organicDrops++;
+      }
+      continue;
+    }
+    if ((p.status === 2 || p.status === 3) && !banned && (release.radioMomentum < 0.09 || (callout66 != null && callout66 < 45) || burnNow >= 44) && release.weeksSinceRelease > 3) {
       p.status = 4; p.lastOutcome = 'dropped'; p.lastOutcomeWeek = absWeek; organicDrops++;
     }
   }
@@ -667,7 +819,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   const weights = activeStations.map(({ st, p }) => {
     const fit = stationFit(st, genre);
     const fitMul = fit === 1 ? 1.25 : fit === -1 ? 0.5 : 0.9;
-    const w = st.audienceM * fitMul * (p.status === 3 ? 1.5 : 1) * (p.promoBoost ?? 1) * (st.owned ? 1.2 : 1)
+    const w = st.audienceM * fitMul * (p.status === 3 ? 1.5 : 1) * (p.recurrent ? 0.42 : 1) * (p.promoBoost ?? 1) * (st.owned ? 1.2 : 1)
       * (0.65 + 0.35 * clamp(release.radioMomentum / 0.9, 0, 1)) * rng.range(0.93, 1.07);
     return Number.isFinite(w) && w > 0 ? w : 0.01;
   });
@@ -680,23 +832,46 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     const promoBoost = pendingBoostByStation.get(st.id) ?? p.promoBoost ?? 1;
     p.promoBoost = promoBoost;
     const calloutSpin = callout66 != null ? clamp(0.84 + (callout66 - 55) * 0.005, 0.72, 1.12) : 1;
-    let spins = Math.round(
-      (14 + clamp(artist.fame, 0, 100) * 0.12 + clamp(release.heat, 0, 100) * 0.16 + clamp(release.radioMomentum, 0, 1.25) * 34)
-      * tierSpinMul(st.tier) * fitMul * (p.status === 3 ? 1.75 : 1) * (st.owned ? 1.3 : 1) * promoBoost * calloutSpin * rng.range(0.9, 1.1),
-    );
+    const burnSpin = clamp(1.06 - Math.max(0, burnNow - 18) * 0.009, 0.76, 1.06);
+    // r71：按真实旋转档位校准播放次数（Power 约 60–90 次/周，Heavy/Medium/Light 依次递减），不再出现 150+ 次/周
+    let spins: number;
+    if (p.recurrent) {
+      spins = recurrentSpinsFor(st.tier as keyof typeof STATION_MAX_SPINS, rng.range(0, 1));
+    } else {
+      const rawSpins = Math.round(
+        (8 + clamp(artist.fame, 0, 100) * 0.085 + clamp(release.heat, 0, 100) * 0.11 + clamp(release.radioMomentum, 0, 1.25) * 24)
+        * tierSpinMul(st.tier) * fitMul * (p.status === 3 ? 1.6 : 1) * (st.owned ? 1.28 : 1) * promoBoost * calloutSpin * burnSpin * fEff.spinMult * rng.range(0.9, 1.1),
+      );
+      spins = Math.min(rawSpins, stationSpinCap(st.tier as keyof typeof STATION_MAX_SPINS, p.status));
+    }
     if (!Number.isFinite(spins) || spins < 1) spins = 1;
     p.spins = spins;
     p.weeksOn = (p.weeksOn ?? 0) + 1;
     p.peakSpins = Math.max(p.peakSpins ?? 0, spins);
+    // r71：连续下滑周数（用于 Recurrent 判定：在播 ≥20 周且连续 3 周下滑并跌破峰值 60%）
+    if (!p.recurrent) {
+      if (p.spinsPrev > 0 && spins < p.spinsPrev) p.downWeeks = (p.downWeeks ?? 0) + 1;
+      else p.downWeeks = 0;
+    }
+    p.spinTier = p.recurrent ? 'recurrent' : spinTierOf(spins);
     const share = totalW > 0 ? weights[i] / totalW : 0;
     p.share = share;
     p.audienceM = weekAirplay * share;
-    // 口碑/热度够强时，口味对口的在播台自然升级为重点轮播
-    if (p.status === 2 && fit === 1 && !banned && release.radioMomentum >= 0.5 && spins >= 58 && rng.chance(0.16)) {
+    // 口碑/热度够强时，口味对口的在播台自然升级为重点轮播（电台发酵提高升档机会）
+    if (p.status === 2 && !p.recurrent && fit === 1 && !banned && release.radioMomentum >= 0.5 && spins >= 58 && rng.chance(clamp(0.16 + fEff.upgradeBonus, 0.05, 0.5))) {
       p.status = 3;
       if (p.lastOutcomeWeek !== absWeek) { p.lastOutcome = 'heavy'; p.lastOutcomeWeek = absWeek; }
     }
     activeCount++; totalSpins += spins; totalAudience += p.audienceM;
+  }
+  // r71：在播 ≥20 周 + 连续 3 周下滑 + 跌破峰值 60% → 转 Recurrent 低频轮换（仍计入在播与听众）
+  for (const st of universe) {
+    const p = perfOf(st.id);
+    if ((p.status !== 2 && p.status !== 3) || p.recurrent) continue;
+    if (shouldMoveToRecurrent(p)) {
+      p.recurrent = true; p.recurrentAbsWeek = absWeek; p.downWeeks = 0;
+      if (p.status === 3) p.status = 2;
+    }
   }
   for (const st of universe) {
     const p = perfOf(st.id);
@@ -730,6 +905,24 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   }
   if (!banned && momentumBoost > 0) release.radioMomentum = clamp(release.radioMomentum + momentumBoost, 0, 1.25);
 
+  // r71：电台发酵每周演化（加播 / 在播覆盖 / Callout / momentum / 发酵计划）
+  const rf = radioFermentStep({
+    prev: fermentPrev, activeStations: activeCount, totalStations: universe.length,
+    addsThisWeek: (manualTrip?.adds ?? 0) + organicAdds, momentum: release.radioMomentum,
+    calloutNet: calloutNet ?? undefined, planActive: planActiveNow, weeksSinceRelease: release.weeksSinceRelease, banned,
+  });
+  ur.ferment = rf.value;
+  ur.fermentPeak = Math.max(ur.fermentPeak ?? 0, rf.value);
+  let fermentNews: UsRadioWeekResult['fermentNews'];
+  if (rf.matured && (ur.fermentMilestone ?? 0) < FERMENT_MATURE_THRESHOLD) {
+    ur.fermentMilestone = FERMENT_MATURE_THRESHOLD;
+    fermentNews = {
+      title: `🔥 ${artist.name}《${release.title}》电台发酵破圈（发酵值 ${rf.value.toFixed(0)}）`,
+      text: `《${release.title}》靠连续加播与正 Callout 持续发酵（${rf.level.icon} ${rf.level.label}）：${rf.factors.slice(0, 3).join('、')}。节目总监更愿意主动加播与升级重点轮播，长线势头成形。`,
+      tone: 'good',
+    };
+  }
+
   // 8) 记录本周日志 & 历史汇总（仅保留最近 16 周）；行程必定来自已付费预约（cost>0）
   const trips: UsRadioTrip[] = [];
   if (manualTrip) trips.push(manualTrip);
@@ -740,11 +933,13 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     spins: totalSpins, audienceM: totalAudience, activeStations: activeCount, totalStations: universe.length,
     momentumBoost: momentumBoost > 0 ? momentumBoost : undefined,
     planLabel: plan?.label, cost: plan?.cost ?? 0,
+    ferment: rf.value, fermentCost: fermentCostThisWeek || undefined, calloutNet: calloutNet ?? undefined,
   };
   ur.currentWeek = log;
   ur.history = [...(ur.history ?? []), {
     absWeek, year, week, visits: log.visits, adds: log.adds, organicAdds, spins: totalSpins, audienceM: totalAudience,
     activeStations: activeCount, cost: log.cost ?? 0, planLabel: log.planLabel,
+    ferment: rf.value, fermentCost: fermentCostThisWeek, calloutNet: calloutNet ?? undefined,
   }].slice(-16);
   ur.totalVisits = (ur.totalVisits ?? 0) + log.visits;
   ur.totalAdds = (ur.totalAdds ?? 0) + log.adds;
@@ -752,7 +947,7 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   // r44：已付费拍台结算后保持活跃 4 周（结算周 + 后续 3 周跟进），让下周 momentum 加成、DJ 余温与新增播台真正兑现为后续数周电台表现；老歌重拍也会被重新激活
   if (manualTrip && plan && plan.cost > 0) ur.promotedUntilAbs = Math.max(ur.promotedUntilAbs ?? 0, absWeek + 3);
   if (plan) ur.plan = null;
-  return { log, manualTrip: manualTrip ?? undefined, momentumBoost };
+  return { log, manualTrip: manualTrip ?? undefined, momentumBoost, fermentNews };
 }
 
 /** r45：清理无法结算的孤儿拍台预约（艺人已离开公司/被解约，或曲库已售）并原路退款；在 advanceWeek 开始时调用 */
@@ -760,12 +955,14 @@ export function refundOrphanRadioPlans(s: GameState, report?: FinanceReport): nu
   let count = 0;
   for (const r of s.releases) {
     const plan = r.usRadio?.plan;
-    if (!plan) continue;
-    if (!r.soldCatalog && s.artists.some((a) => a.id === r.artistId)) continue;
-    refundRadioPlan(s, r, plan, report);
-    r.usRadio!.plan = null;
-    if (r.usRadio) r.usRadio.promotedUntilAbs = 0;
-    count++;
+    if (plan && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) {
+      refundRadioPlan(s, r, plan, report);
+      r.usRadio!.plan = null;
+      if (r.usRadio) r.usRadio.promotedUntilAbs = 0;
+      count++;
+    }
+    // r71：艺人离队 / 曲库已售时停止电台发酵计划扣费
+    if (r.usRadio?.fermentPlan && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) r.usRadio.fermentPlan = null;
   }
   return count;
 }

@@ -23,7 +23,7 @@ export const WRITER_KINDS: { id: NonNullable<CreditDeal['writerKind']>; name: st
 ];
 
 export const WRITER_SOURCES: { id: CreditDeal['writerSource']; name: string; icon: string; desc: string }[] = [
-  { id: 'pool_share', name: '词曲池版权分成', icon: '📜', desc: '不付买断费：词曲作者持续从每笔唱片/流媒体收入中分走词曲版权池（PUB_RATE=10%）的约定份额；若词曲作者是公司内部艺人，钱留在公司体系内但归艺人。' },
+  { id: 'pool_share', name: '词曲池版权分成', icon: '📜', desc: '不付买断费：词曲作者持续从每笔唱片/流媒体收入中分走词曲版权池（PUB_RATE=14%）的约定份额；若词曲作者是公司内部艺人，钱留在公司体系内但归艺人。' },
   { id: 'buyout', name: '词曲买断', icon: '💼', desc: '一次性买断词曲版权：当下付一笔买断费，此后全部词曲版权池归公司，长期更省。仅适用于公司艺人供稿与外援词曲作者。' },
 ];
 

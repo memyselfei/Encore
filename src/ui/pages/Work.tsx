@@ -251,6 +251,8 @@ export function WorkPage() {
               {rel.isHoliday && <span className="chip red">🎄 节日作品</span>}
               {rel.discovery?.tier && rel.discovery.tier !== 'none' && <span className="chip gold">🎧 {rel.discovery.playlist ?? '编辑歌单'}</span>}
               {rel.discovery?.discoveryMode && <span className="chip purple">🤖 Discovery Mode</span>}
+              {(rel.discovery?.ferment ?? 0) > 0 && <span className={`chip ${(rel.discovery?.ferment ?? 0) >= 55 ? 'gold' : ''}`}>🧪 流媒体发酵 {Math.round(rel.discovery?.ferment ?? 0)}</span>}
+              {(rel.usRadio?.ferment ?? 0) > 0 && <span className={`chip ${(rel.usRadio?.ferment ?? 0) >= 55 ? 'gold' : ''}`}>🔥 电台发酵 {Math.round(rel.usRadio?.ferment ?? 0)}</span>}
               {rel.soldCatalog && <span className="chip dark">曲库已出售</span>}
               {rel.recurrent && <span className="chip">Recurrent · 长尾在榜</span>}
             </div>

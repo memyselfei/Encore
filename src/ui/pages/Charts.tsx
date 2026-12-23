@@ -13,8 +13,9 @@ import { marketFormulaText, marketSpec, type ChartMarketId } from '../../game/mu
 import { localSceneFeed, localTopArtists, SCENE_LANGUAGE, type SceneMarketId } from '../../game/localscene';
 import { listUSWeeks, getUSWeekByAbs, regionWeekList, getRegionWeekSnapshot, chartRetentionStats } from '../../game/chartarchive';
 import { REGIONS, REGION_MARKETING_LEVELS, regionScale } from '../../game/global';
+import { FormatAirplayCharts } from '../FormatAirplayCharts';
 
-type Tab = 'single' | 'album' | 'region' | 'live' | 'year' | 'decade' | 'alltime' | 'records';
+type Tab = 'single' | 'album' | 'region' | 'airplay' | 'live' | 'year' | 'decade' | 'alltime' | 'records';
 
 export function ChartsPage() {
   const { state, openModal } = useStore();
@@ -98,7 +99,7 @@ export function ChartsPage() {
       <div className="page-head">
         <div>
           <h2>🏆 榜单中心</h2>
-          <div className="sub">{era.singleChartName} · {era.albumChartName} · 周榜只保留美国 / 英国 / 欧洲 / 日本 Oricon + 全球巡演票房榜 · 韩/拉美/澳新保留销量与知名度但不设独立周榜 · 年榜归档</div>
+          <div className="sub">{era.singleChartName} · {era.albumChartName} · 周榜只保留美国 / 英国 / 欧洲 / 日本 Oricon + 全球巡演票房榜 · 韩/拉美/澳新保留销量与知名度但不设独立周榜 · 美国 9 张格式电台榜（r71） · 年榜归档</div>
         </div>
         <div className="grow" />
         <button className="btn small" onClick={() => setShowRules(true)}>📐 本周折算公式与规则</button>
@@ -107,7 +108,7 @@ export function ChartsPage() {
 
       <div className="tabs">
         {([
-          ['single', `🎵 ${era.singleChartName} 单曲`], ['album', `💿 ${era.albumChartName} 专辑`], ['region', '🌐 多市场榜单'],
+          ['single', `🎵 ${era.singleChartName} 单曲`], ['album', `💿 ${era.albumChartName} 专辑`], ['region', '🌐 多市场榜单'], ['airplay', '📻 格式电台榜'],
           ['live', '📊 实时年榜'], ['year', '📅 年榜'], ['decade', '🗓️ 十年榜'], ...(Object.keys(s.allTimeSingles ?? {}).length > 0 ? [['alltime', '🏛️ 历史总榜']] : []), ['records', '🏅 我的纪录'],
         ] as [Tab, string][]).map(([id, label]) => <button key={id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}
       </div>
@@ -243,6 +244,7 @@ export function ChartsPage() {
       )}
 
       {tab === 'region' && <RegionChartsView onOpenRelease={(id) => { const rel = s.releases.find((r) => r.id === id); if (rel) { openModal({ type: 'releaseDetail', releaseId: rel.id }); } }} />}
+      {tab === 'airplay' && <FormatAirplayCharts s={s} />}
       {tab === 'live' && <LiveYearCharts />}
       {tab === 'year' && <YearCharts />}
       {tab === 'decade' && <DecadeCharts />}

@@ -244,6 +244,7 @@ export interface DiscoveryWeekBoost {
   discoverWeekly: number;
   dailyMix: number;
   discoveryMode: number;
+  ferment: number; // r71：流媒体发酵加成（0–16%）
   upliftShare: number;
   total: number;
   saveRate: number;
@@ -251,10 +252,11 @@ export interface DiscoveryWeekBoost {
 
 export function weekDiscoveryBoost(i: DiscoveryWeekInput): DiscoveryWeekBoost {
   const saveRate = estimateSaveRate(i.quality, i.hook);
-  const out: DiscoveryWeekBoost = { editorial: 0, radar: 0, discoverWeekly: 0, dailyMix: 0, discoveryMode: 0, upliftShare: 0, total: 0, saveRate };
+  const out: DiscoveryWeekBoost = { editorial: 0, radar: 0, discoverWeekly: 0, dailyMix: 0, discoveryMode: 0, ferment: 0, upliftShare: 0, total: 0, saveRate };
   if (!i.streaming || i.year < 2013 || !Number.isFinite(i.wk) || i.wk < 0) return out;
   const d = i.discovery;
   const albumScale = i.kind === 'album' ? 0.7 : 1;
+  const fermentVal = clamp(Number.isFinite(d?.ferment) ? (d!.ferment as number) : 0, 0, 100);
   // 编辑歌单（2017+ 需投稿入选）
   if (i.year >= EDITORIAL_PITCH_FROM_YEAR && d && d.pitchedAbsWeek != null && d.tier && d.tier !== 'none') {
     out.editorial = editorialWeekBoost(d.tier, i.wk, d.strength) * albumScale;
@@ -266,19 +268,27 @@ export function weekDiscoveryBoost(i: DiscoveryWeekInput): DiscoveryWeekBoost {
     out.radar = (earlyPitch ? 0.09 : 0.035) * fanF * (1 - i.wk / 5) * albumScale;
   }
   // Discover Weekly（2015+）：第 2–9 周按收藏率 / 完播驱动；收藏率低于阈值不触发
-  if (i.year >= DISCOVER_WEEKLY_FROM_YEAR && i.wk >= 1 && i.wk <= 8 && saveRate >= SAVE_RATE_DISCOVER_THRESHOLD) {
-    out.discoverWeekly = saveRate * 0.34 * (1 - (i.wk - 1) / 9);
+  // r71：流媒体发酵 ≥40 延长至 12 周、≥70 延长至 16 周；发酵 ≥50 时收藏率门槛降至 10%
+  const discoverMaxWk = fermentVal >= 70 ? 16 : fermentVal >= 40 ? 12 : 8;
+  const discoverThreshold = fermentVal >= 50 ? 0.10 : SAVE_RATE_DISCOVER_THRESHOLD;
+  if (i.year >= DISCOVER_WEEKLY_FROM_YEAR && i.wk >= 1 && i.wk <= discoverMaxWk && saveRate >= discoverThreshold) {
+    out.discoverWeekly = saveRate * 0.34 * (1 - (i.wk - 1) / (discoverMaxWk + 1));
   }
-  // Daily Mix / Radio 长尾（2016+）：第 4–27 周缓慢释放
-  if (i.year >= RELEASE_RADAR_FROM_YEAR && i.wk >= 3 && i.wk <= 26) {
-    out.dailyMix = (0.012 + saveRate * 0.10) * (1 - (i.wk - 3) / 26) * albumScale;
+  // Daily Mix / Radio 长尾（2016+）：第 4–27 周缓慢释放；高发酵延长至 32/40 周
+  const dailyMaxWk = fermentVal >= 70 ? 40 : fermentVal >= 40 ? 32 : 26;
+  if (i.year >= RELEASE_RADAR_FROM_YEAR && i.wk >= 3 && i.wk <= dailyMaxWk) {
+    out.dailyMix = (0.012 + saveRate * 0.10) * (1 - (i.wk - 3) / dailyMaxWk) * albumScale;
   }
   // Discovery Mode（2021+，主动开启）：Radio / Autoplay / Mixes 推荐语境带来的额外播放
   if (i.year >= DISCOVERY_MODE_FROM_YEAR && d?.discoveryMode && i.wk <= 52 && i.launched !== false) {
-    out.upliftShare = clamp(0.05 + saveRate * 0.18, 0.05, 0.12) * albumScale;
+    out.upliftShare = clamp(0.05 + saveRate * 0.18 + (fermentVal / 100) * 0.02, 0.05, 0.12) * albumScale;
     out.discoveryMode = out.upliftShare;
   }
-  out.total = out.editorial + out.radar + out.discoverWeekly + out.dailyMix + out.discoveryMode;
+  // 流媒体发酵（r71）：收藏率 / 周环比 / 播放列表 / 短视频扩散累积出的算法长尾，额外 +0–16% 播放
+  if (i.year >= DISCOVER_WEEKLY_FROM_YEAR) {
+    out.ferment = (fermentVal / 100) * 0.16;
+  }
+  out.total = out.editorial + out.radar + out.discoverWeekly + out.dailyMix + out.discoveryMode + out.ferment;
   return out;
 }
 

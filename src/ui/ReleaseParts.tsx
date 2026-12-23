@@ -363,7 +363,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
               }); })()}
             </div>
             <div className="notice small" style={{ marginTop: 8 }}>
-              <b>定价预测师：</b>平均价格 / 建议价 {(advisor.avgPriceVsSuggested * 100).toFixed(0)}%，需求指数 ×{advisor.demandIdx.toFixed(2)}。{advisor.advice.join(' ')}
+              <b>定价预测师：</b>平均价格 / 建议价 {(advisor.avgPriceVsSuggested * 100).toFixed(0)}%，需求指数 ×{advisor.demandIdx.toFixed(2)}。{advisor.advice.join(' ')} <span className="muted">（r71 写实：需求弹性 −1.6，提价 20% 约掉量 25%；价格自动钳制在建议价 0.5×–2×，天价不会有人买；高端溢价仅建议配合官网 / 签名 / 限量版等收藏版本）</span>
             </div>
             <div className="section-label">发行渠道（取消勾选可走“只上流媒体/只卖实体”等差异化策略）</div>
             <div className="grid g3" style={{ gap: 8 }}>
@@ -1113,7 +1113,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             </table>
             {!rel.launched && (
               <>
-                <div className="notice" style={{ marginTop: 8 }}><b>定价预测师：</b>平均价格 / 建议价 {(advisor.avgPriceVsSuggested * 100).toFixed(0)}%，需求指数 ×{advisor.demandIdx.toFixed(2)}（价格越高需求越低，越低越走量但单张收入薄）。{advisor.advice.join(' ')}</div>
+                <div className="notice" style={{ marginTop: 8 }}><b>定价预测师：</b>平均价格 / 建议价 {(advisor.avgPriceVsSuggested * 100).toFixed(0)}%，需求指数 ×{advisor.demandIdx.toFixed(2)}（价格越高需求越低、越低越走量但单件利润薄；r71 弹性 −1.6：提价 20% 掉量约 25%，降价 16% 涨量约 32%；可填价格区间 0.5×–2× 建议价）。{advisor.advice.join(' ')}</div>
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="btn small" onClick={() => setPriceDraft({})}>恢复为建议价</button>
                   <button className="btn small primary" onClick={() => { const merged: Partial<Record<FormatId, number>> = { ...curPrices }; runPerform((d) => updateReleaseOptionsAction(d, rel.id, { prices: merged as any })); setPriceDraft({}); }}>应用定价与版本修改</button>

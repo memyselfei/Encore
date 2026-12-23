@@ -36,7 +36,7 @@ import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
 import { pitchReleaseEditorial, toggleDiscoveryMode } from './streamingactions';
 import { applyMarketPlay } from './marketplays';
-import { scheduleUsRadioVisit, type RadioVisitTier } from './radiopromo';
+import { scheduleUsRadioVisit, setRadioFermentPlan, type RadioVisitTier } from './radiopromo';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
 import { pressingOrder, clearanceStock, setPressingPlan } from './pressing';
 import { startDiscount, type StartDiscountOpts } from './discounts';
@@ -1363,6 +1363,12 @@ export function applyMarketPlayAction(d: GameState, releaseId: string, playId: s
 export function scheduleUsRadioVisitAction(d: GameState, releaseId: string, tier: RadioVisitTier): ActionResult {
   const res = scheduleUsRadioVisit(d, releaseId, tier);
   return res.ok ? ok(res.message ?? '拍台已预约：推进一周后结算拍台行程与逐台表现') : fail(res.error ?? '拍台预约失败');
+}
+
+/** r71：开启 / 停止电台发酵计划（持续打点，按周在推进周计入宣传成本） */
+export function setRadioFermentPlanAction(d: GameState, releaseId: string, on: boolean): ActionResult {
+  const res = setRadioFermentPlan(d, releaseId, on);
+  return res.ok ? ok(res.message ?? '电台发酵计划已更新') : fail(res.error ?? '电台发酵计划操作失败');
 }
 
 export function startIdolShowAction(d: GameState, budgetLevel: number): ActionResult {

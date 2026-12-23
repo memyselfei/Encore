@@ -5,10 +5,12 @@ import { useStore, reportResult } from '../store';
 import type { Release } from '../game/types';
 import {
   RADIO_VISIT_PACKAGES, RADIO_TIER_LABELS, STATION_STATUS_LABELS, TRIP_OUTCOME_LABELS,
-  radioPromoStatus, radioVisitPackageQuote, usRadioStationUniverse, stationFit, stationPerfOf, activeRadioStationCount,
+  radioPromoStatus, radioVisitPackageQuote, radioFermentStatus, RADIO_FERMENT_MAX_WEEKS, usRadioStationUniverse, stationFit, stationPerfOf, activeRadioStationCount,
   type ResolvedRadioStation, type StationStatus, type RadioVisitTier,
 } from '../game/radiopromo';
-import { scheduleUsRadioVisitAction } from '../game/actions';
+import { scheduleUsRadioVisitAction, setRadioFermentPlanAction } from '../game/actions';
+import { SPIN_TIER_LABELS, SPIN_TIER_DESC } from '../game/radioferment';
+import { releaseFormatChartStatus } from '../game/radiocharts';
 import { campaignWeeklyCost } from '../game/releases';
 import { Bar, fmtMoney, fmtNum } from './components';
 import { roleStaff } from '../game/roles';
@@ -99,18 +101,27 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
     reportResult(res);
   };
   const history = [...(ur?.history ?? [])].slice(-8).reverse();
+  // r71：电台发酵 / Callout 听众测试 / 格式榜 / Recurrent
+  const fermentSt = radioFermentStatus(s, rel);
+  const fmtRows = releaseFormatChartStatus(s, rel.id);
+  const callout = ur?.callout;
+  const recurrentActive = universe.filter((st) => { const p = stationPerfOf(rel, st.id); return !!p.recurrent && (p.status === 2 || p.status === 3); }).length;
+  const toggleFerment = (on: boolean) => reportResult(perform((d) => setRadioFermentPlanAction(d, rel.id, on)));
 
   return (
     <div className="col" style={{ gap: 14 }}>
       {/* 顶部：本周排名 + 电台总览 */}
       <div className="card">
-        <div className="card-title">📻 美国单曲拍台 &amp; 逐台表现 <span className="more">拍台 = 跑电台：节目总监会面 / DJ 访谈 / 直播清唱 / 送宣传碟，争取加播（Add）与重点轮播；逐台听众加总 = 单曲本周电台听众</span></div>
+        <div className="card-title">📻 美国单曲拍台 &amp; 逐台表现 <span className="more">r71 写实：拍台走访节目总监争取加播（Add）→ Light/Medium/Heavy/Power 旋转档位 → Callout 四维听众测试 → Recurrent 回放；逐台听众加总 = 单曲本周电台听众；加播窗口集中在发行首 6 周（行业周二 Add Date 惯例）</span></div>
         <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
           <RelRankChip rel={rel} chartLabel={chartLabel} />
           <span className="chip">结算周：{weekTag}</span>
           {artist && <span className="chip">🎤 {artist.name}</span>}
           {artist && <span className="chip blue" title="电台口碑影响 momentum、拍台成功率、有机加播与电台播放量；电台节目/热门单曲提升，Payola/封杀/丑闻下降">📻 电台口碑 {Math.round(radioRepOf(artist))}</span>}
           {bannedWeeks > 0 && <span className="chip red">📵 电台封杀中（还剩 {bannedWeeks} 周）</span>}
+          <span className={`chip ${fermentSt.ferment >= 55 ? 'gold' : fermentSt.ferment >= 30 ? 'green' : ''}`} title="电台发酵：连续加播、正 Callout 与 momentum 累积，驱动加播率 / 播放增速 / 升级 Power">🔥 电台发酵 {fermentSt.ferment.toFixed(0)} · {fermentSt.level.icon}{fermentSt.level.label}</span>
+          {callout && <span className="chip" title="Callout 听众测试：Positive − Negative">📊 Callout Net {callout.net >= 0 ? '+' : ''}{callout.net.toFixed(1)}（测试 {callout.testedWeeks} 周）</span>}
+          {fmtRows.map((f) => <span key={f.chartId} className={`chip ${f.recurrent ? '' : 'gold'}`} title={`${f.name}：最高 #${f.peak} · 在榜 ${f.weeks} 周`}>{f.icon} {f.recurrent ? 'Recurrent' : `#${f.pos}`} {f.name.replace(' Airplay', '').replace(' 电台榜', '')}</span>)}
           {promoStaff && <span className="chip green">宣传主管 {promoStaff.name} ★{promoStaff.skill} 在岗：拍台 -{Math.round(Math.min(0.3, promoStaff.skill * 0.06) * 100)}% 费用、多跑 {Math.ceil(promoStaff.skill / 2)} 家</span>}
         </div>
         <div className="grid g4" style={{ gap: 10 }}>
@@ -126,7 +137,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           <div className="kpi">
             <div className="k">本周电台听众</div>
             <div className="v" style={{ fontSize: 24 }}>{fmtAudience(m.airplay)} M</div>
-            <div className="s">全美 {universe.length} 家台口径合计 · 在播 {activeCount} 家 · 约合电台点数 {fmtNum(m.breakdown?.find((b) => b.key === 'airplay')?.points ?? 0)}</div>
+            <div className="s">全美 {universe.length} 家台口径合计 · 在播 {activeCount} 家{recurrentActive > 0 ? `（含 Recurrent ${recurrentActive} 家）` : ''} · 约合电台点数 {fmtNum(m.breakdown?.find((b) => b.key === 'airplay')?.points ?? 0)}</div>
           </div>
           <div className="kpi">
             <div className="k">本周付费拍台 / 加播</div>
@@ -142,6 +153,66 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
         <div style={{ marginTop: 8 }}><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /></div>
         <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.6 }}>
           📌 <b>怎么算：</b>电台听众与 momentum 来自真实单曲周结算（Hot 100 电台分）；「拍台」是另行付费的主动派台——预约立即从现金扣费并计入公司/作品成本，不付费就不派台，没有任何免费或自动附赠的扫台行程。付费拍台行程结算后，该单曲还会在拍台当周之后的 3 周继续保持活跃结算（连同当周共 4 周；沉睡老歌会被重新激活 4 周），让 momentum 加成、DJ 余温与新增播台真正兑现为后续数周电台表现。渠道投放同样是付费宣传：当前电台推广档位 {radioLevel} 档{weeklyPromoCost > 0 ? `，全部渠道投放每周宣传费 ${fmtMoney(weeklyPromoCost, false)}（按周从公司账户扣除）` : '，当前未开启任何付费渠道投放（每周宣传费 $0）'}，只影响电台 momentum 与有机加播概率。新歌也可在 <b>radio_first 电台预热期</b>先付费拍台蓄水，再择机上架冲榜。
+        </div>
+      </div>
+
+      {/* r71：Callout 听众测试 + 电台发酵 */}
+      <div className="card">
+        <div className="card-title">📊 Callout 听众测试 &amp; 🔥 电台发酵 <span className="more">r71 写实：Favorite / Positive / Negative / Burn（听腻）四维听众测试；发酵值由加播、覆盖、正 Callout 与 momentum 累积，慢热养成</span></div>
+        <div className="grid g2" style={{ gap: 14 }}>
+          <div>
+            <div className="row wrap" style={{ gap: 6, marginBottom: 6 }}>
+              <b className="small">📊 Callout 听众测试</b>
+              {callout ? (
+                <>
+                  <span className="chip">测试 {callout.testedWeeks} 周</span>
+                  <span className={`chip ${callout.net >= 8 ? 'green' : callout.net < 0 ? 'red' : 'gold'}`}>Net {callout.net >= 0 ? '+' : ''}{callout.net.toFixed(1)}</span>
+                  <span className="chip">Burn {callout.burn.toFixed(0)}%</span>
+                </>
+              ) : <span className="chip">待首周结算生成</span>}
+            </div>
+            {callout ? (
+              <>
+                {([['Favorite 最爱', callout.favorite, '#c08a2e'], ['Positive 喜欢', callout.positive, '#2f6f68'], ['Negative 不喜欢', callout.negative, '#b5442c'], ['Burn 听腻', callout.burn, '#7b3f2a']] as const).map(([label, val, color]) => (
+                  <div key={label} className="row" style={{ gap: 8, marginBottom: 4 }}>
+                    <span className="tiny" style={{ width: 104 }}>{label}</span>
+                    <div className="grow"><Bar value={val} max={70} color={color} /></div>
+                    <span className="tiny mono" style={{ width: 44, textAlign: 'right' }}>{val.toFixed(1)}%</span>
+                  </div>
+                ))}
+                <div className="tiny muted" style={{ marginTop: 5, lineHeight: 1.55 }}>{callout.note}。节目总监按 Callout 决定是否升 Power / 降档；Burn ≥32% 会降档、≥44% 会直接移出轮换（听腻比质量更致命）。</div>
+              </>
+            ) : <div className="tiny muted">单曲上线推进一周后，电台会对歌曲做 Callout 测试，生成 Favorite / Positive / Negative / Burn 与 Net Positive。</div>}
+            <div className="tiny muted" style={{ marginTop: 5, lineHeight: 1.55 }}>现实参照：Coleman Insights / Mediabase Callout Research —— Favorite（最爱）、Positive（喜欢）、Negative（不喜欢）、Burn（too much 听腻）；Net Positive = Positive − Negative；Burn 过高会缩短歌曲生命周期。</div>
+          </div>
+          <div>
+            <div className="row wrap" style={{ gap: 6, marginBottom: 6 }}>
+              <b className="small">🔥 电台发酵</b>
+              <span className={`chip ${fermentSt.active ? 'gold' : ''}`}>{fermentSt.level.icon} {fermentSt.level.label} {fermentSt.ferment.toFixed(0)}/100</span>
+              {ur?.fermentPeak != null && ur.fermentPeak > 0 && <span className="chip">峰值 {ur.fermentPeak.toFixed(0)}</span>}
+              {fermentSt.active && <span className="chip purple">发酵计划进行中 · 第 {fermentSt.weeksPaid}/{fermentSt.maxWeeks} 周</span>}
+            </div>
+            <div style={{ marginBottom: 6 }}><Bar value={fermentSt.ferment} color={fermentSt.ferment >= 55 ? '#c08a2e' : '#4f8a5b'} /></div>
+            <div className="small" style={{ lineHeight: 1.6 }}>
+              当前加成：播放增速 <b>×{fermentSt.effects.spinMult.toFixed(2)}</b> · 自然加播概率 <b>×{fermentSt.effects.addMult.toFixed(2)}</b> · 升 Power/Heavy 概率 <b>+{Math.round(fermentSt.effects.upgradeBonus * 100)}pp</b>
+              {fermentSt.active ? '（含发酵计划持续打点加成）' : ''}；发酵值 ≥70 触发「🔥 电台发酵破圈」新闻并继续正向循环，无新加播 / 低 momentum 时每周自然衰减约 16%。
+            </div>
+            <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.55 }}>
+              发酵来源：本周新增加播、在播电台覆盖（在播 / 全美台数）、正 Callout（Net）、momentum 与发酵计划。流媒体发酵 ≥50 还会反哺电台主动加播 +0–2pp（跨渠道出圈）。
+            </div>
+            <div className="row wrap" style={{ gap: 6, marginTop: 8, alignItems: 'center' }}>
+              {fermentSt.active ? (
+                <button className="btn small" onClick={() => toggleFerment(false)}>停止电台发酵计划（已付 {fmtMoney(fermentSt.totalPaid, false)}）</button>
+              ) : (
+                <button className="btn small primary" disabled={!fermentSt.ok} title={fermentSt.reason ?? `每周 ${fmtMoney(fermentSt.weeklyCost, false)}，最多 ${RADIO_FERMENT_MAX_WEEKS} 周，推进周计入宣传费`} onClick={() => toggleFerment(true)}>🔥 开启电台发酵计划（每周 {fmtMoney(fermentSt.weeklyCost, false)} · 最多 {RADIO_FERMENT_MAX_WEEKS} 周）</button>
+              )}
+              {!fermentSt.ok && <span className="tiny muted">✕ {fermentSt.reason}</span>}
+              {fermentSt.active && <span className="tiny muted">每周从宣传费扣除 {fmtMoney(fermentSt.weeklyCost, false)}，提前停止后不再扣费（发酵自然回落）。</span>}
+            </div>
+          </div>
+        </div>
+        <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
+          🧪 <b>发酵玩法：</b>慢热歌不靠首周轰炸——持续数周累积电台加播（Add Date / Impact Week 后电台继续观察 6–12 周）、正 Callout 与流媒体二次传播后，发酵值上升并反过来提高加播 / 播放 / 升档；爆红单曲可首周直冲，中游好歌则可通过「电台发酵计划 + 流媒体发酵（收藏率 / 歌单 / 短视频）」养成 sleeper hit。逐台表中的旋转档位对应 Power / Heavy / Medium / Light / Recurrent。
         </div>
       </div>
 
@@ -328,6 +399,8 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
                         </td>
                         <td>
                           <span className={`chip ${statusChipClass(perf.status)}`}>{STATION_STATUS_LABELS[perf.status]}</span>
+                          {perf.recurrent && (perf.status === 2 || perf.status === 3) && <div style={{ marginTop: 3 }}><span className="chip tiny" title={SPIN_TIER_DESC.recurrent}>♻️ Recurrent{perf.recurrentAbsWeek != null ? ` · ${Math.max(0, (s.date.absWeek - 1) - perf.recurrentAbsWeek)} 周前转入` : ''}</span></div>}
+                          {!perf.recurrent && perf.spinTier && perf.spinTier !== 'none' && (perf.status === 2 || perf.status === 3) && <div style={{ marginTop: 3 }}><span className={`chip tiny ${perf.spinTier === 'power' ? 'gold' : perf.spinTier === 'heavy' ? 'green' : ''}`} title={SPIN_TIER_DESC[perf.spinTier]}>{SPIN_TIER_LABELS[perf.spinTier]}</span></div>}
                           {perf.addsWeek && <div style={{ marginTop: 3 }}><span className="chip green tiny">🆕 本周加播</span></div>}
                         </td>
                         <td className="right mono">
@@ -358,7 +431,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
                               <div><div className="tiny muted">上周播放 / 上周听众</div><div className="small b">{fmtNum(perf.spinsPrev)} 次 / {fmtAudience(perf.audiencePrev)} M</div></div>
                             </div>
                             <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.55 }}>
-                              {st.format}（{RADIO_TIER_LABELS[st.tier]}）· 本台位于 {st.city}（{st.region}）· 本周节目表现：{STATION_STATUS_LABELS[perf.status]}
+                              {st.format}（{RADIO_TIER_LABELS[st.tier]}）· 本台位于 {st.city}（{st.region}）· 本周节目表现：{STATION_STATUS_LABELS[perf.status]}{perf.spinTier && perf.spinTier !== 'none' ? ` · 旋转档位：${SPIN_TIER_LABELS[perf.spinTier]}（${SPIN_TIER_DESC[perf.spinTier]}）` : ''}{!perf.recurrent && (perf.downWeeks ?? 0) > 0 ? ` · 已连续下滑 ${perf.downWeeks} 周（在播满 20 周且连续 3 周下滑、跌破峰值 60% 转 Recurrent）` : ''}
                               {perf.status === 1 ? '：已收到宣传碟/完成会面但尚未加播，下周继续跟进或加码拍台。' : perf.status === 2 ? '：已进入本周播放列表，增加拍台/保持 momentum 可升格重点轮播。' : perf.status === 3 ? '：重点轮播（Power Rotation），是本曲电台听众与 Hot 100 电台分的主力来源。' : perf.status === 4 ? '：热度/momentum 下滑或封杀后已降温停播，重新拍台或 momentum 回升可再次加播。' : '：尚未接触。'}
                               {st.owned && ' 这是你收购的自有电台，对旗下作品更友好、加播率更高。'}
                             </div>
@@ -373,7 +446,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
           </div>
         )}
         <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
-          💡 电台玩法提示：① 乡村/ Americana 找 Country/Classic Country/Americana/Bluegrass 台，嘻哈/R&B 找 Urban/HipHop/R&B 台，摇滚找 Classic Rock/Active Rock/Alternative/Metal 台，流行找 Top 40/AC/Hot AC 台，拉丁找 Latin Pop/Regional Mexican/Tropical 台；② 口味不对口的台即使拍台也难加播；③ 收购电台集团后会作为「自有联播台」出现在列表里并自动获得更高加播与听众权重；④ 每张单曲在发行前可先走 radio_first 电台预热，用拍台把 momentum 与在播台数堆起来后再正式上架，上架首周拿「厚积薄发」销量加成。
+          💡 电台玩法提示：① 乡村/ Americana 找 Country/Classic Country/Americana/Bluegrass 台，嘻哈/R&B 找 Urban/HipHop/R&B 台，摇滚找 Classic Rock/Active Rock/Alternative/Metal 台，流行找 Top 40/AC/Hot AC 台，拉丁找 Latin Pop/Regional Mexican/Tropical 台；② 口味不对口的台即使拍台也难加播；③ 收购电台集团后会作为「自有联播台」出现在列表里并自动获得更高加播与听众权重；④ 每张单曲在发行前可先走 radio_first 电台预热，用拍台把 momentum 与在播台数堆起来后再正式上架，上架首周拿「厚积薄发」销量加成；⑤ r71：电台旋转档位按现实校准（Power 60–90 次/周封顶、Heavy/Medium/Light 依次递减），在播满 20 周后连续 3 周下滑转 Recurrent（仍低频回放但权重降低）；Callout 的 Favorite / Burn 决定升档与掉档；新歌加播窗口集中在发行首 6 周，之后可开「🔥 电台发酵计划」用 6–12 周持续打点慢热养成（每周付费，发酵值提升加播率 / 播放增速 / 升档概率，≥70 破圈），并可与流媒体发酵联动。
         </div>
       </div>
     </div>

@@ -38,6 +38,7 @@ import { archiveCriticsYear } from './revieweco';
 import { archiveUSYear } from './chartarchive';
 import { processDiscounts } from './discounts';
 import { refundOrphanRadioPlans } from './radiopromo';
+import { buildFormatAirplayState } from './radiocharts';
 import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from './radioformats';
 import { processChartTools } from './charttools';
 import { processMarketPlays } from './marketplays';
@@ -71,7 +72,7 @@ function profMark(name: string, t0: number): void { if (t0) { const pr = (global
 export function emptyFinanceReport(year: number, week: number, absWeek: number, cashStart: number): FinanceReport {
   return {
     absWeek, year, week, revenueTotal: 0, salesRevenue: 0, streamingRevenue: 0, bookingRevenue: 0, radioAdRevenue: 0, sponsorRevenue: 0, costTotal: 0,
-    manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, loanPrincipal: 0, otherCosts: 0, net: 0,
+    manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, loanPrincipal: 0, otherCosts: 0, distributionCost: 0, overheadCost: 0, net: 0,
     cashStart, cashEnd: cashStart, channelCuts: 0, preWeekRevenue: 0, preWeekCosts: 0, byRelease: [], notes: [],
     divisions: { management: { revenue: 0, costs: 0, profit: 0 }, label: { revenue: 0, costs: 0, profit: 0 }, corporate: { revenue: 0, costs: 0, profit: 0 } },
   };
@@ -1367,6 +1368,8 @@ export function advanceWeek(state: GameState): GameState {
     }
   }
   computeWeeklyCharts(s, rng);
+  // r71：格式电台榜（Pop / Country / Rhythmic / Rock / Adult / Latin / Dance / Gospel / Jazz Airplay）
+  s.formatAirplay = buildFormatAirplayState(s, s.formatAirplay);
   profMark('4a_computeCharts', __t3);
   const __t2 = profStart();
   processRegionCharts(s, rng);

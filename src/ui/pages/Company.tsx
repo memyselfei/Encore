@@ -205,7 +205,7 @@ function OfficeTab() {
                 <div>
                   <div className="section-label" style={{ marginTop: 0 }}>成本明细</div>
                   {([
-                    ['制造/生产', (rep.manufacturing ?? 0) + (rep.production ?? 0)], ['版税', rep.royalties], ['宣传投放', rep.promotion], ['薪资', rep.salaries], ['租金', rep.rent], ['利息', rep.interest], ['其他', rep.otherCosts],
+                    ['制造/生产', (rep.manufacturing ?? 0) + (rep.production ?? 0)], ['发行/履约/代收', rep.distributionCost ?? 0], ['厂牌运营分摊', rep.overheadCost ?? 0], ['版税', rep.royalties], ['宣传投放', rep.promotion], ['薪资', rep.salaries], ['租金', rep.rent], ['利息', rep.interest], ['其他', rep.otherCosts],
                   ] as [string, number][]).map(([k, v]) => <div key={k} className="row between small" style={{ padding: '2px 0' }}><span className="muted">{k}</span><span className="mono">{fmtMoney(v as number)}</span></div>)}
                 </div>
               </div>

@@ -13,6 +13,7 @@ import {
 } from '../game/streaming';
 import { genreFit } from '../game/genres';
 import { clamp } from '../game/rng';
+import { fermentLevel, streamingFermentEffects, FERMENT_MATURE_THRESHOLD } from '../game/radioferment';
 import { fmtNum, fmtMoney, Bar, KPI } from './components';
 
 const pct1 = (x: number) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
@@ -39,6 +40,9 @@ export function StreamingPanel({ rel }: { rel: Release }) {
   };
   const boostNow = weekDiscoveryBoost({ ...kicker, wk: wkNow, launched: rel.launched });
   const boostPreview = weekDiscoveryBoost({ ...kicker, wk: 0, launched: true });
+  const fermentVal = clamp(Number.isFinite(disc.ferment) ? (disc.ferment as number) : 0, 0, 100);
+  const fermentLv = fermentLevel(fermentVal);
+  const fermentFx = streamingFermentEffects(fermentVal);
   const shownBoost = rel.launched ? boostNow : boostPreview;
   const tier = disc.tier ?? 'none';
   const tdef = editorialTierDef(tier);
@@ -91,8 +95,9 @@ export function StreamingPanel({ rel }: { rel: Release }) {
     { label: '编辑歌单', key: 'editorial', note: '2017+ 投稿入选；按档位 4–10 周衰减' },
     { label: 'Release Radar', key: 'radar', note: '2016+；发行前 ≥7 天投稿满额，未投稿仅自然关注者触达' },
     { label: 'Discover Weekly', key: 'discoverWeekly', note: '2015+；第 2–9 周，收藏率 ≥12% 才触发' },
-    { label: 'Daily Mix / Radio 长尾', key: 'dailyMix', note: '2016+；第 4–27 周缓慢释放' },
+    { label: 'Daily Mix / Radio 长尾', key: 'dailyMix', note: '2016+；第 4–27 周缓慢释放（高发酵延至 32/40 周）' },
     { label: 'Discovery Mode', key: 'discoveryMode', note: '2021+ 主动开启；Radio/Autoplay/Mixes 推荐语境额外播放' },
+    { label: '🧪 流媒体发酵', key: 'ferment', note: '2015+；收藏率/周环比/歌单/短视频累积出的算法长尾，额外 +0–16% 播放' },
   ];
 
   return (
@@ -107,6 +112,7 @@ export function StreamingPanel({ rel }: { rel: Release }) {
           {disc.pitchedAbsWeek != null && tier === 'none' && <span className="chip">编辑投稿未入选</span>}
           {disc.pitchedAbsWeek == null && year >= EDITORIAL_PITCH_FROM_YEAR && <span className="chip">尚未投稿编辑歌单</span>}
           {disc.discoveryMode && <span className="chip purple">🤖 Discovery Mode 开启中</span>}
+          {fermentVal > 0 && <span className={`chip ${fermentVal >= 55 ? 'gold' : fermentVal >= 30 ? 'green' : ''}`}>🧪 流媒体发酵 {fermentVal.toFixed(0)} · {fermentLv.icon}{fermentLv.label}</span>}
           <span className="chip">累计播放 {fmtNum(totalStreams)}</span>
           <span className={`chip ${shownBoost.total >= 0.2 ? 'green' : shownBoost.total >= 0.08 ? 'gold' : ''}`}>
             {rel.launched ? '本周发现加成' : '上线后首周预览'} {pct1(shownBoost.total)}
@@ -116,6 +122,33 @@ export function StreamingPanel({ rel }: { rel: Release }) {
           {year < 2013
             ? '⏳ 流媒体时代（2013+）之前没有歌单 / 算法推荐机制：2013 年流媒体计入 Hot 100，2015 年 Discover Weekly、2016 年 Release Radar、2017 年编辑歌单投稿才依次出现。'
             : `流媒体发现是 2013 年后单曲走红的主引擎：编辑歌单投稿（2017+ 免费、发行前 ≥${PITCH_MIN_DAYS} 天、每作一次）→ Release Radar（关注者）→ Discover Weekly（收藏率驱动）→ Daily Mix 长尾；2021 年起可用 Discovery Mode（30% 推荐语境佣金）；2024 年起 1,000 流年门槛生效。`}
+        </div>
+      </div>
+
+      {/* r71：流媒体发酵 */}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="card-title">🧪 流媒体发酵 <span className="more">r71 慢热养成：收藏率 / 周环比留存 / 编辑歌单 / Discovery Mode / 短视频网红扩散累积算法长尾</span></div>
+        <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+          <span className={`chip ${fermentVal >= 55 ? 'gold' : fermentVal >= 30 ? 'green' : ''}`}>{fermentLv.icon} {fermentLv.label} · {fermentVal.toFixed(1)}/100</span>
+          {disc.fermentPeak != null && disc.fermentPeak > 0 && <span className="chip">历史峰值 {disc.fermentPeak.toFixed(1)}</span>}
+          {(disc.fermentMilestone ?? 0) >= FERMENT_MATURE_THRESHOLD && <span className="chip gold">🚀 已触发发酵成熟播报</span>}
+          <span className="chip">本周收藏率预估 {pctInt(saveRate)}</span>
+          {rel.launched && <span className="chip">算法长尾加成 {pct1(shownBoost.ferment)}</span>}
+        </div>
+        <div style={{ marginBottom: 8 }}><Bar value={fermentVal} max={100} color={fermentVal >= 55 ? '#c08a2e' : '#4f8a5b'} /></div>
+        <div className="grid g4" style={{ gap: 8 }}>
+          <KPI k="额外流媒体" v={pct1(fermentFx.streamLift)} s="发酵长尾直接叠加到每周播放" />
+          <KPI k="Discover Weekly 最长周期" v={`${fermentFx.discoverMaxWeeks} 周`} s="基础 8 周；≥40 延至 12 周、≥70 延至 16 周" />
+          <KPI k="Discover 收藏率门槛" v={pctInt(fermentFx.saveRateThreshold)} s="基础 12%；≥50 发酵降至 10%" />
+          <KPI k="电台反哺加播" v={`+${(fermentFx.radioPickupBonus * 100).toFixed(1)}pp`} s="流媒体破圈后电台节目总监更愿主动加播" />
+        </div>
+        <div className="small" style={{ marginTop: 8, lineHeight: 1.65 }}>
+          <b>怎么发酵：</b>每推进一周按「收藏率高于 12% 的幅度 + 周播放环比增长（负增长扣分）+ 编辑歌单在榜 + Discovery Mode + TikTok/网红投放 + 作品口碑」计算增量，并扣除 14% 自然衰减：
+          收藏率高、周环比稳住或逆跌、歌单/短视频助推越强，发酵值越能滚大（10 萌芽 / 30 升温 / 55 破圈 / 75 爆款发酵）；歌红人不红的 sleeper hit 可靠连续 8–16 周发酵走长线，达到 70 时自动发布「流媒体发酵成熟」新闻并再 +5 热度。
+          {rel.launched && (shownBoost.saveRate < 0.12 ? ' ⚠️ 当前收藏率低于 Discover Weekly 触发线，算法接手偏弱。' : '')}
+        </div>
+        <div className="tiny muted" style={{ marginTop: 5, lineHeight: 1.6 }}>
+          现实参照：TikTok / Shorts 二次传播、Spotify 算法长尾与 sleeper hit（如 The Night We Met、Evergreen 等发行数年后靠流媒体/短视频持续发酵回榜）——流媒体发酵是「慢热好歌」在 2015 年后的主要翻红路径；与电台发酵（作品页「📻 电台拍台」）互相反哺。
         </div>
       </div>
 

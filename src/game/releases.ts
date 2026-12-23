@@ -33,14 +33,19 @@ import { roleStaff } from './roles';
 import { computeOverseas, growRegionPopFromSales, REGIONS } from './global';
 import { recordAlbumDelivery } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
-import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf } from './streaming';
+import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
+import { streamingFermentStep } from './radioferment';
+import {
+  PUB_RATE, priceElasticityFactor, clampPriceToBand, distributionFeeFor, labelOverheadFor,
+} from './economics';
+export { PUB_RATE, priceElasticityFactor } from './economics';
 import { japanBaiqiOf } from './regioncharts';
 import { generateAlbumReview, generateSingleReview, mediaLabel, userLabel } from './reviews';
 import { holidaySeasonStrengthFor } from './season';
 import { genAlbumTitle, genCreatorName, genSongTitle, NameLang } from './names';
 import { randomCover } from './avatar';
 
-export const PUB_RATE = 0.10; // 词曲版权池占唱片收入比例（机械+表演版税简化）
+// r71：词曲版权池 PUB_RATE 与价格弹性统一在 economics.ts（PUB_RATE=14% / 弹性 −1.6 / 价格带 0.5×–2×）
 export const SINGLE_BASE_PRICE_UNIT = 1;
 
 export type ChannelLevels = Partial<Record<ChannelId, 0 | 1 | 2 | 3>>;
@@ -178,18 +183,13 @@ export function unitCostFor(fmt: FormatId, year: number, certMult = 1): number {
   return base * mult;
 }
 
-/** 价格弹性：返回实际售价相对建议价带来的需求乘数（0.55–1.5） */
-export function priceElasticityFactor(actualPrice: number, suggestedPrice: number): number {
-  if (suggestedPrice <= 0 || actualPrice <= 0) return 1;
-  const ratio = suggestedPrice / actualPrice;
-  const elasticity = 0.9;
-  return clamp(Math.pow(ratio, elasticity), 0.5, 1.55);
-}
+/** r71：价格弹性 moved to economics.ts（−1.6）：提价 20% 需求约 −25%、打折 16% 需求约 +32%；极端高价需求崩塌。
+ * 详见 economics.ts priceElasticityFactor。 */
 
 export function formatUnitPrice(s: GameState, release: Release, fmt: FormatId, year: number): number {
+  const sug = suggestedUnitPrice(fmt, year, release.certMult ?? 1);
   const p = release.prices?.[fmt];
-  if (p && p > 0) return p;
-  return suggestedUnitPrice(fmt, year, release.certMult ?? 1);
+  return p && p > 0 ? clampPriceToBand(p, sug) : sug;
 }
 
 /* ------------------------------- 节日季系数（转发） ------------------------------- */
@@ -1242,10 +1242,10 @@ function fmtNum(n: number): string {
 }
 
 
-/** 价位助手：读取玩家自定价格 */
+/** 价位助手：读取玩家自定价格（r71：钳制在建议价 0.5×–2× 的合理区间内） */
 export function actualPrice(release: Release, fmt: FormatId, suggested: number): number {
   const p = (release.prices as Record<string, number> | undefined)?.[fmt];
-  return p && p > 0 ? p : suggested;
+  return p && p > 0 ? clampPriceToBand(p, suggested) : suggested;
 }
 
 /** 官网 D2C / 签名版 / 限量编号版对销量的乘数（依赖死忠盘与粉圈口碑；全部真实计入榜单与认证） */
@@ -1723,7 +1723,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // 电台 momentum 演化
     let target = 0.1 + 0.26 * fameIdx + 0.2 * (release.heat / 100) + cEff.radioPromo + 0.034 * ownedRadio
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0012 + (touringNow ? 0.03 : 0) + (statusRadio - 1) * 0.22 + (explicitLv === 'explicit' ? -0.03 : 0) + (fatigueVal > 60 ? -0.04 : 0)
-      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0) + (radioRepOf(artist) - 50) * 0.0022;
+      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0) + (radioRepOf(artist) - 50) * 0.0022
+      + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.05; // r71：电台发酵带动 momentum
     if ((release.djSupportWeeks ?? 0) > 0) target += 0.12;
     if (year >= 2010 && (release.heat > 78 || (release.viralBoost?.weeksLeft ?? 0) > 0)) target += 0.07;
     if (inCycle) target += 0.02;
@@ -1759,7 +1760,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         year, wk, kind: 'single', quality, hook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
         streaming: release.streaming, discovery: release.discovery, launched: true,
       });
-      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total));
+      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04));
       const alloc = allocateStreams(year, streamsTotal, release.distChannels, mix, streamCtxBase);
       streamsPaid = alloc.paid; streamsAd = alloc.ad; streamsProgrammed = alloc.programmed; streamsVideo = alloc.video;
       streamsTotal = alloc.total;
@@ -1822,7 +1823,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // 电台 momentum（专辑）
     let target = 0.1 + 0.2 * fameIdx + 0.16 * (release.heat / 100) + cEff.radioPromo + 0.03 * ownedRadio + (inCycle ? 0.03 : 0)
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0012 + (touringNow ? 0.02 : 0) + (statusRadio - 1) * 0.2 + (explicitLv === 'explicit' ? -0.03 : 0)
-      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0) + (radioRepOf(artist) - 50) * 0.0014;
+      + ownedRadioPref.momentumDelta + (teenIdol ? -0.07 : 0) + (countryFamily ? 0.02 : 0) + (radioRepOf(artist) - 50) * 0.0014
+      + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.03;
     if (banned) target = 0.02;
     target = clamp(target, 0.02, 1.15);
     const speed = target > release.radioMomentum ? 0.34 : 0.26;
@@ -1881,7 +1883,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         year, wk, kind: 'album', quality: albumQuality, hook: albumHook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
         streaming: release.streaming, discovery: release.discovery, launched: true,
       });
-      const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoostA.total));
+      const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoostA.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04));
       const alloc = allocateStreams(year, rawTotal, release.distChannels, mix, streamCtxBase);
       albumStreams = { paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed, total: alloc.total, weighted: weightedStreams({ paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed }, year) };
       // r70：平台分账（Discovery Mode 30% 佣金 × artist-centric × fan-powered × 1,000 流年门槛）
@@ -1904,6 +1906,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const __p2 = profStart();
   const metrics = emptyMetrics();
   let salesRevenue = 0, streamRevenue = 0, manufacturingCost = 0, royaltyPaid = 0, pubPool = 0;
+  let physSalesNet = 0, digSalesNet = 0; // r71：发行 / 履约 / 代收费用基数
   let storeCutCost = 0; // r64：零售店/数字平台/经销商抽成（从销售收入中扣除，不再把零售全价记成厂牌收入）
   let linkedTrackDigitalSales = 0;
   const linkedStreams = { paid: 0, ad: 0, video: 0, weighted: 0, total: 0 };
@@ -1957,6 +1960,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         storeCutCost += cutStore + distCut;
         const cost = u * unitCost;
         salesRevenue += rev;
+        if (phys) physSalesNet += rev; else digSalesNet += rev;
         manufacturingCost += cost;
         metrics.formats.push({ formatId: f, units: u, revenue: rev, cost });
         if (phys) physicalUnits += u; else digitalUnits += u;
@@ -1965,7 +1969,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // 实体库存上限：缺货部分转欠货/流失，等比缩减实体单位、收入与成本
     if (release.pressing) {
       const pr = pressingCap(release, metrics.formats, physicalUnits);
-      physicalUnits = pr.physicalUnits; salesRevenue += pr.salesDelta; manufacturingCost += pr.mfgDelta;
+      physicalUnits = pr.physicalUnits; salesRevenue += pr.salesDelta; physSalesNet += pr.salesDelta; manufacturingCost += pr.mfgDelta;
     }
     // 首次有实体销量的当周才建台账（修复 radio_first 延后上架单曲永不建库存台账/不限库存/不建补货的问题）
     if (physicalUnits > 0 && !release.pressing) initFirstPressing(s, release, physicalUnits);
@@ -1987,7 +1991,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const hkV = trk?.hook ?? 65; const qV = trk?.quality ?? 65;
       const appealV = clamp((0.55 * hkV + 0.45 * qV) / 72, 0.2, 1.7);
       const rt = calcRingtoneRevenue(artist, release, hkV, appealV, heatIdx, year, rng);
-      if (rt.units > 0) { metrics.ringtoneUnits = rt.units; salesRevenue += rt.revenue; }
+      if (rt.units > 0) { metrics.ringtoneUnits = rt.units; salesRevenue += rt.revenue; digSalesNet += rt.revenue; }
     }
 
     // 流媒体收入（按已选平台分配）
@@ -2038,6 +2042,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       storeCutCost += cutStore + distCut;
       const cost = u * unitCost;
       salesRevenue += rev;
+      if (phys) physSalesNet += rev; else digSalesNet += rev;
       manufacturingCost += cost;
       metrics.formats.push({ formatId: f, units: u, revenue: rev, cost });
       if (phys) physicalUnits += u; else digitalUnits += u;
@@ -2052,12 +2057,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const clubCost = clubUnits * avgCost * 1.05 * (1 - ctx.financeDisc) * world.tariffMult;
       const clubRev = clubUnits * avgCost * 1.22;
       salesRevenue += clubRev;
+      physSalesNet += clubRev;
       manufacturingCost += clubCost;
       metrics.clubUnits = clubUnits;
     }
     if (release.pressing) {
       const prA = pressingCap(release, metrics.formats, physicalUnits);
-      physicalUnits = prA.physicalUnits; salesRevenue += prA.salesDelta; manufacturingCost += prA.mfgDelta;
+      physicalUnits = prA.physicalUnits; salesRevenue += prA.salesDelta; physSalesNet += prA.salesDelta; manufacturingCost += prA.mfgDelta;
     }
     // 首次有实体销量的当周建台账 + 每批次只收一次开机排产费（与单曲同口径）
     if (physicalUnits > 0 && !release.pressing) initFirstPressing(s, release, physicalUnits);
@@ -2163,13 +2169,20 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
   // 宣传成本
   const promoCost = cEff.cost;
+  // r71：发行 / 履约 / 代收 与 厂牌运营分摊（真实行业费用；压低虚高利润率）
+  const distributionCost = distributionFeeFor({
+    physicalNetSales: physSalesNet, digitalNetSales: digSalesNet, streamingRevenue: streamRevenue, overseasSalesNet: Math.max(0, overseas.unitRevenue ?? 0),
+  });
+  const overheadCost = labelOverheadFor(salesRevenue + streamRevenue);
 
   metrics.revenue = salesRevenue + streamRevenue;
   metrics.storeCost = storeCutCost;
   metrics.manufacturingCost = manufacturingCost;
   metrics.promoCost = promoCost;
   metrics.royaltyCost = royaltyCost;
-  metrics.profit = metrics.revenue - manufacturingCost - promoCost - royaltyCost;
+  metrics.distributionCost = distributionCost;
+  metrics.overheadCost = overheadCost;
+  metrics.profit = metrics.revenue - manufacturingCost - promoCost - royaltyCost - distributionCost - overheadCost;
   metrics.streamsTotal = metrics.streamsTotal || 0;
 
   // 榜单点数 & 消费量
@@ -2215,6 +2228,37 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     metrics.certifiedUnits = certUnits;
   }
 
+  // r71：流媒体发酵（每周累积；收藏率、周环比留存、编辑歌单 / Discovery Mode / 短视频网红扩散推动；成熟时播报）
+  if (year >= 2015 && release.streaming && !release.soldCatalog) {
+    const prevHistRec = release.history.length ? release.history[release.history.length - 1] : undefined;
+    const discState = release.discovery ?? (release.discovery = {});
+    const dTier = discState.tier;
+    const dStrength = discState.strength ?? 0.7;
+    const editorialActiveNow = year >= 2017 && !!dTier && dTier !== 'none' && editorialWeekBoost(dTier, wk, dStrength) > 0;
+    const sf = streamingFermentStep({
+      prev: discState.ferment ?? 0,
+      weeksSinceRelease: wk,
+      weekStreams: metrics.streamsTotal ?? 0,
+      prevWeekStreams: prevHistRec?.streamsTotal,
+      saveRate: estimateSaveRate(calloutQuality, calloutHook),
+      quality: calloutQuality, hook: calloutHook,
+      editorialActive: editorialActiveNow, editorialTier: dTier,
+      discoveryMode: !!discState.discoveryMode,
+      viralActive: (release.viralBoost?.weeksLeft ?? 0) > 0,
+      tiktokOn: (release.campaign.levels.tiktok ?? 0) > 0,
+      creatorOn: (release.campaign.levels.creator ?? 0) > 0,
+    });
+    discState.ferment = sf.value;
+    discState.fermentPeak = Math.max(discState.fermentPeak ?? 0, sf.value);
+    if (sf.matured && (discState.fermentMilestone ?? 0) < 70) {
+      discState.fermentMilestone = 70;
+      release.heat = clamp(release.heat + 5, 0, 100);
+      news(s, `🧪 ${artist.name}《${release.title}》流媒体发酵成熟（${sf.level.label} ${sf.value.toFixed(0)}）`, 'good',
+        `《${release.title}》靠收藏率与听众留存持续发酵（发酵值 ${sf.value.toFixed(0)}/100）：${sf.factors.slice(0, 3).join('、')}。算法长尾延长——Discover Weekly 最高延至 16 周、额外流媒体约 +${Math.round(sf.value * 0.16)}%，并让电台节目总监更愿意主动加播。`,
+        'player', '🧪');
+    }
+  }
+
   // ---------- 写回累计数据 ----------
   profMark('rel_points', __p4);
   const __p5 = profStart();
@@ -2225,7 +2269,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   // r57：特别版本的累计销量 / 流媒体 / 认证并入原版（bookRel = 原版）；收入 / 成本 / 版税仍记在版本自身，避免重复计入
   const bookRel = mergeTarget ?? release;
   release.totalRevenue += metrics.revenue;
-  release.totalCost += metrics.manufacturingCost + metrics.promoCost;
+  release.totalCost += metrics.manufacturingCost + metrics.promoCost + (metrics.distributionCost ?? 0) + (metrics.overheadCost ?? 0);
   release.totalRoyalties += royaltyCost;
   bookRel.totalUnits = (Number.isFinite(bookRel.totalUnits) ? bookRel.totalUnits : 0) + metrics.units;
   // 公司历史累计销量（全球口径，用于制造网络升级 / 渠道合约门槛）：累加美国 + 海外本周销量；旧存档/NaN 安全
@@ -2328,20 +2372,22 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     report.salesRevenue += salesRevenue;
     report.streamingRevenue += streamRevenue;
     report.channelCuts = (report.channelCuts ?? 0) + storeCutCost;
-    report.costTotal += metrics.manufacturingCost + metrics.promoCost + royaltyCost;
+    report.costTotal += metrics.manufacturingCost + metrics.promoCost + royaltyCost + distributionCost + overheadCost;
     report.manufacturing += metrics.manufacturingCost;
     report.promotion += metrics.promoCost;
     report.royalties += royaltyCost;
+    report.distributionCost = (report.distributionCost ?? 0) + distributionCost;
+    report.overheadCost = (report.overheadCost ?? 0) + overheadCost;
     report.byRelease.push({
       releaseId: release.id, title: release.title, kind: release.kind, revenue: metrics.revenue,
-      manufacturing: metrics.manufacturingCost, royalties: royaltyCost, promo: metrics.promoCost, profit: metrics.profit, units: metrics.units,
+      manufacturing: metrics.manufacturingCost, royalties: royaltyCost, promo: metrics.promoCost, distribution: distributionCost, overhead: overheadCost, profit: metrics.profit, units: metrics.units,
     });
     report.divisions.label.revenue += metrics.revenue;
-    report.divisions.label.costs += metrics.manufacturingCost + metrics.promoCost + royaltyCost;
+    report.divisions.label.costs += metrics.manufacturingCost + metrics.promoCost + royaltyCost + distributionCost + overheadCost;
     artist.history.totalRevenue += metrics.revenue;
     artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + metrics.revenue;
   } else {
-    metrics.revenue = 0; metrics.manufacturingCost = 0; metrics.promoCost = 0; metrics.royaltyCost = 0; metrics.profit = 0;
+    metrics.revenue = 0; metrics.manufacturingCost = 0; metrics.promoCost = 0; metrics.royaltyCost = 0; metrics.distributionCost = 0; metrics.overheadCost = 0; metrics.profit = 0;
   }
   artist.history.totalUnits += metrics.units;
 
@@ -2375,7 +2421,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   // r42：美国单曲拍台 & 逐台表现（在 metrics/heat/周计数器之后处理；拍台会提高下周 radioMomentum 并写 DJ 余温）
   profMark('relw_counters', __pw); __pw = profStart();
   if (!isAlbum && !release.soldCatalog) {
-    const radioRes = processUsRadioWeek(s, release, artist, rng, { absWeek, year, week, airplay: metrics.airplay, report: ctx.report, calloutScore });
+    const radioRes = processUsRadioWeek(s, release, artist, rng, { absWeek, year, week, airplay: metrics.airplay, report: ctx.report, calloutScore, quality: calloutQuality, hook: calloutHook });
+    if (radioRes?.fermentNews) {
+      news(s, radioRes.fermentNews.title, radioRes.fermentNews.tone, radioRes.fermentNews.text, 'player', '🔥');
+    }
     if (radioRes?.manualTrip) {
       const trip = radioRes.manualTrip;
       const log = radioRes.log;

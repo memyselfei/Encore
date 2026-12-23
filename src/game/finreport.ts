@@ -15,6 +15,7 @@ export function weekLineFromReport(rep: FinanceReport): FinanceWeekLine {
   const otherRev = Math.round(rep.revenueTotal - sumKnown);
   return {
     sales, streaming, bookingFee, merch, tour, sponsor, radioAd, catalog, otherRev, channelCuts: Math.round(rep.channelCuts ?? 0),
+    distribution: Math.round(rep.distributionCost ?? 0), overhead: Math.round(rep.overheadCost ?? 0),
     manufacturing: Math.round(rep.manufacturing), royalties: Math.round(rep.royalties), promotion: Math.round(rep.promotion), production: Math.round(rep.production),
     salaries: Math.round(rep.salaries), rent: Math.round(rep.rent), interest: Math.round(rep.interest), otherCosts: Math.round(rep.otherCosts + (rep.loanPrincipal ?? 0)),
     mgmtRev: Math.round(rep.divisions.management.revenue), mgmtCost: Math.round(rep.divisions.management.costs),
@@ -24,7 +25,7 @@ export function weekLineFromReport(rep: FinanceReport): FinanceWeekLine {
 }
 
 export function emptyWeekLine(): FinanceWeekLine {
-  return { sales: 0, streaming: 0, bookingFee: 0, merch: 0, tour: 0, sponsor: 0, radioAd: 0, catalog: 0, otherRev: 0, channelCuts: 0, manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, otherCosts: 0, mgmtRev: 0, mgmtCost: 0, labelRev: 0, labelCost: 0, corpRev: 0, corpCost: 0 };
+  return { sales: 0, streaming: 0, bookingFee: 0, merch: 0, tour: 0, sponsor: 0, radioAd: 0, catalog: 0, otherRev: 0, channelCuts: 0, distribution: 0, overhead: 0, manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, otherCosts: 0, mgmtRev: 0, mgmtCost: 0, labelRev: 0, labelCost: 0, corpRev: 0, corpCost: 0 };
 }
 
 export function addWeekLine(a: FinanceWeekLine, b: FinanceWeekLine): FinanceWeekLine {
@@ -86,6 +87,8 @@ export function lineTotals(line: FinanceWeekLine): { revItems: { key: string; na
   ];
   const costItems = [
     { key: 'manufacturing', name: '制造 / 压片 / 印刷', value: line.manufacturing, icon: '🏭' },
+    { key: 'distribution', name: '发行 / 履约 / 版税代收（实体物流与数字分发）', value: line.distribution ?? 0, icon: '🚚' },
+    { key: 'overhead', name: '厂牌运营分摊（A&R / 宣发行政 / 法务版权）', value: line.overhead ?? 0, icon: '🏛️' },
     { key: 'production', name: '企划制作 / 录音 / 排练', value: line.production, icon: '🎛️' },
     { key: 'royalties', name: '艺人版税 / 词曲 / 制作分账', value: line.royalties, icon: '📜' },
     { key: 'promotion', name: '宣传投放 / 营销', value: line.promotion, icon: '📣' },

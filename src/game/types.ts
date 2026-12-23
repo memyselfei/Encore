@@ -756,6 +756,8 @@ export interface WeekMetrics {
   manufacturingCost: number;
   promoCost: number;
   royaltyCost: number;
+  distributionCost?: number; // r71：发行 / 履约 / 版税代收（实体物流 + 数字分发）
+  overheadCost?: number;     // r71：厂牌运营分摊（A&R / 宣发行政 / 法务版权）
   profit: number;
   formats: FormatWeek[];
   points: number;           // 榜单综合点数
@@ -952,6 +954,10 @@ export interface ReleaseDiscovery {
   discoveryModeOnAbsWeek?: number;
   editorialBanUntilAbsWeek?: number; // 人工刷流被平台处罚：编辑歌单封禁至该周
   fraudStrikes?: number;        // 人工刷流被查次数（2024 起计罚金与封禁）
+  // r71：流媒体发酵（慢热传播：收藏率 / 周环比 / 算法与短视频推动；持续累积后带来额外推荐与长尾）
+  ferment?: number;             // 0–100 发酵值
+  fermentPeak?: number;
+  fermentMilestone?: number;    // 已播报的发酵里程碑（70 = 破圈成熟）
 }
 
 export interface Release {
@@ -1506,6 +1512,8 @@ export interface ReleaseFinanceLine {
   manufacturing: number;
   royalties: number;
   promo: number;
+  distribution?: number; // r71：发行 / 履约 / 代收
+  overhead?: number;     // r71：厂牌运营分摊
   profit: number;
   units: number;
 }
@@ -1538,6 +1546,8 @@ export interface FinanceReport {
   cashStart: number;
   cashEnd: number;
   channelCuts?: number; // r64：已从销售收入中扣除的零售店/平台/经销商分成（仅信息展示，收入为净额）
+  distributionCost?: number; // r71：发行 / 履约 / 代收
+  overheadCost?: number;     // r71：厂牌运营分摊
   preWeekRevenue?: number; // r64：周推进前玩家一次性操作带来的收入（已计本期，不再重复累计）
   preWeekCosts?: number; // r64：周推进前玩家一次性操作带来的成本（已计本期）
   byRelease: ReleaseFinanceLine[];
@@ -1553,6 +1563,8 @@ export interface FinanceReport {
 export interface FinanceWeekLine {
   sales: number; streaming: number; bookingFee: number; merch: number; tour: number; sponsor: number; radioAd: number; catalog: number; otherRev: number;
   channelCuts?: number; // r64：已从销售净收入中扣除的渠道/零售分成（仅展示）
+  distribution?: number; // r71：发行 / 履约 / 代收
+  overhead?: number;     // r71：厂牌运营分摊
   manufacturing: number; royalties: number; promotion: number; production: number; salaries: number; rent: number; interest: number; otherCosts: number;
   mgmtRev: number; mgmtCost: number; labelRev: number; labelCost: number; corpRev: number; corpCost: number;
 }
@@ -1782,10 +1794,60 @@ export interface CommunityState {
   boomerangDodges?: number;
 }
 
+/* ------------------------------- 格式电台榜（r71） ------------------------------- */
+
+export type FormatChartId = 'pop' | 'country' | 'rhythmic' | 'rock' | 'adult' | 'latin' | 'dance' | 'gospel' | 'jazz';
+
+export interface FormatAirplayRow {
+  id: string;            // releaseId（玩家）或 rivalId（对手）
+  isPlayer: boolean;
+  releaseId?: string;
+  rivalId?: string;
+  title: string;
+  artist: string;
+  labelName: string;
+  genre: GenreId;
+  audienceM: number;     // 本周该格式电台听众（百万）
+  spins?: number;        // 玩家：逐台合计播放次数（对手仅估算听众）
+  pos: number;
+  lastPos: number | null;
+  peak: number;
+  weeks: number;
+  recurrent?: boolean;
+}
+
+export interface FormatAirplayChart {
+  id: FormatChartId;
+  name: string;
+  short: string;
+  icon: string;
+  desc: string;
+  recurrentNote: string;
+  rows: FormatAirplayRow[];
+  recurrent: FormatAirplayRow[];
+}
+
+export interface FormatAirplayStat {
+  weeks: number;
+  peak: number;
+  lastPos: number | null;
+  lastSeenAbs: number;
+  recurrent?: boolean;
+}
+
+export interface FormatAirplayState {
+  absWeek: number;
+  year: number;
+  week: number;
+  charts: FormatAirplayChart[];
+  stats: Record<string, FormatAirplayStat>;
+}
+
 export interface GameState {
   version: number;
   bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
   community?: CommunityState; // r59：乐迷社区（旧存档缺省时懒初始化）
+  formatAirplay?: FormatAirplayState; // r71：美国格式电台榜（Pop/Country/Rhythmic/Rock/Adult/Latin/Dance/Gospel/Jazz Airplay）
   lastTaxAuditAbsWeek?: number; // r64：上一次税务稽查触发的绝对周（52 周冷却；旧存档缺省安全）
   saveId: string;
   createdAt: number;
