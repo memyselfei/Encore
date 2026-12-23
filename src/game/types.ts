@@ -1862,7 +1862,7 @@ export interface GameState {
   summaries: YearSummary[];
   regionOps?: Record<string, RegionOp>; // 各地区当地合作 / 分公司
   regionCharts?: RegionChartSnapshot[]; // 日本 Oricon 与韩国销量榜的周榜历史（保留最近约 3 年）
-  regionChartsMeta?: Record<string, { lastPos: number; lastAbs: number; peak: number; weeks: number }>; // 地区榜在榜追踪
+  regionChartsMeta?: Record<string, { lastPos: number; lastAbs: number; peak: number; weeks: number; units?: number; ukDecline?: number; ukAcr?: boolean; ukFirstAbs?: number }>; // 地区榜在榜追踪（r68：units 存上周原始榜分、uk* 为 UK ACR 状态）
   regionSeason?: Record<string, Record<string, { t: string; a: string; u: number; w: number; p: number; pl?: 1; rid?: string; ai?: string; g?: number; at?: number }>>; // 地区榜年内累计（供年末年榜归档）
   regionChartsArchive?: Record<string, string>; // 7 市场 18 榜周榜年度归档（key: region:kind:year，LZ 压缩紧凑编码，永久留存）
   regionChartsWeeks?: Record<string, number[]>; // 各榜各年归档的周次 absWeek 索引（key: region:kind:year）

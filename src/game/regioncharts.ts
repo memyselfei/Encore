@@ -1,7 +1,7 @@
 /* 多市场榜单引擎（7 市场 17 榜 + 全球巡演票房榜）：
  * - 美国 3 榜：Hot 100 单曲 / Billboard 200 专辑（直接取自主榜结算结果）+ 音乐影像榜（1985 起）
  * - 日本 3 榜（Oricon 单曲/专辑/影像，纯实体实销，1984 起影像榜）
- * - 英国 3 榜（Official Charts 单曲/专辑/影像，不计电台，ACR 年代折算）
+ * - 英国 3 榜（Official Charts 单曲/专辑/影像，不计电台；r68：ACR + 主艺人 3 首上限 + 专辑 SEA-2 真实规则）
  * - 欧洲 3 榜（European Charts 单曲/专辑/影像）
  * - 韩国 1 榜（Circle 综合销量榜：单曲+EP+专辑合并，纯实体实销）
  * - 拉美 2 榜（单曲/专辑）、澳新 2 榜（单曲/专辑）
@@ -20,6 +20,10 @@ import { MARKET_CHARTS, marketSpec, chartTitleFor, type ChartMarketId } from './
 import { archiveRegionYearSnapshots } from './chartarchive';
 import { marketWindScore } from './marketwind';
 import {
+  ukSingleAcrFor, ukSingleArtistCapFor, ukSingleStreamShareFor, ukUpdateAcrState, ukAcrApply, ukApplyArtistCap,
+  ukAlbumStreamRuleFor, ukAlbumStreamShareFor, ukAlbumSea2AdjustedUnits,
+} from './ukcharts';
+import {
   ensureLocalScene, simulateLocalScene, localArtistsOf, localReleaseUnits, localUnitsBase, marketFlag, CHART_SCENE_MARKETS,
   type SceneMarketId, type LocalRelease, type LocalArtist,
 } from './localscene';
@@ -37,7 +41,7 @@ export interface RegionChartDef {
 
 export const REGION_CHART_DEFS: RegionChartDef[] = [
   { regionId: 'us', name: '美国', flag: '🇺🇸', chartName: '美国 Billboard', singleName: 'Hot 100 单曲榜', albumName: 'Billboard 200 专辑榜', dvdName: '音乐影像榜', note: '全球唯一计入电台的市场：Hot 100 按销量 + 电台 + 流媒体年代折算（2026 新规）；Billboard 200 按消费量（实销+TEA+SEA）。影像榜 1985 年起（VHS→DVD→蓝光→收藏礼盒）。' },
-  { regionId: 'uk', name: '英国', flag: '🇬🇧', chartName: '英国 Official Charts', singleName: 'Official 单曲榜', albumName: 'Official 专辑榜', dvdName: 'Official 音乐影像榜', note: '销量/下载 + 音频流媒体（2014 起），不计电台；在榜 10 周后连续下滑触发 ACR 流媒体折算减半；单曲 3-track 规则。影像榜 1985 起。' },
+  { regionId: 'uk', name: '英国', flag: '🇬🇧', chartName: '英国 Official Charts', singleName: 'Official 单曲榜', albumName: 'Official 专辑榜', dvdName: 'Official 音乐影像榜', note: '销量/下载 + 流媒体（2014-07 音频流；2018-07 视频流并分付费 100 / 广告 600 = 1），不计电台；2017-07 起同主艺人单周最多 3 首 + ACR（满 9 周后连续 3 周低于大盘下滑，付费 200 / 广告 1,200 = 1，流媒体贡献减半、销量照计）；专辑 SEA-2（2015 音频流 / 2023 视频流）：前 16 首前 2 首中和为其余均值，1,000 流=1 张。影像榜 1985 起。' },
   { regionId: 'europe', name: '欧洲大陆', flag: '🇪🇺', chartName: '欧洲大陆 European Charts', singleName: 'European 单曲榜', albumName: 'European 专辑榜', dvdName: 'European 音乐影像榜', note: '多语言市场：实体占比高，2012–2016 陆续并入流媒体（付费高权、广告折减、视频低权）；不计电台。影像榜 1986 起。' },
   { regionId: 'japan', name: '日本', flag: '🇯🇵', chartName: '日本 Oricon 公信榜', singleName: 'Oricon 单曲周榜', albumName: 'Oricon 专辑周榜', dvdName: 'Oricon 影像榜', note: '纯实体实销：单曲/专辑/影像分开排；数字下载、流媒体、电台均不计，须在当地发行实体版本（通常盘/初回/数量限定/CD+DVD）才上榜。日本听众格外爱精选集，但精选会透支「卖气」。影像榜 1984 起（VHS/LD）。' },
 ];
@@ -210,6 +214,13 @@ interface RawEntry {
   gross?: number;
   attendance?: number;
   genre?: GenreId;
+  ageWeeks?: number;
+  isHoliday?: boolean;
+  // r68：UK 单曲榜 ACR 状态（只在 UK 单曲结算中写入；meta 保留原始单位用于下周 WoW 比较）
+  ukRawUnits?: number;
+  ukDecline?: number;
+  ukAcr?: boolean;
+  ukFirstAbs?: number;
 }
 
 const PHYSICAL_FORMATS: FormatId[] = ['rpm78', 'vinyl45', 'cassingle', 'cdsingle', 'vinylSingle', 'vinylLP', 'cassetteAlbum', 'cdAlbum', 'cdvd'];
@@ -369,7 +380,7 @@ function localCandidates(ctx: ChartCtx, market: SceneMarketId, kind: 'single' | 
     for (let i = 0; i < list.length; i++) {
       const { a, r } = list[i];
       const units = localReleaseUnits(market, r, absWeek, year);
-      if (units >= 1) out.push({ id: r.id, title: r.title, artist: a.name, isPlayer: false, units, genre: r.genre });
+      if (units >= 1) out.push({ id: r.id, title: r.title, artist: a.name, artistId: a.id, isPlayer: false, units, genre: r.genre, ageWeeks: Math.max(0, absWeek - r.absWeek) });
     }
   }
   return out;
@@ -386,7 +397,7 @@ function marketCandidates(s: GameState, ctx: ChartCtx, market: SceneMarketId, ki
     if (units < 1) continue;
     const artist = ctx.artistOf.get(rel.artistId);
     if (!artist) continue;
-    raw.push({ id: rel.id, title: rel.title, artist: artist.name, artistId: artist.id, releaseId: rel.id, isPlayer: true, units, genre: releaseGenreForMarket(s, rel, market, year) });
+    raw.push({ id: rel.id, title: rel.title, artist: artist.name, artistId: artist.id, releaseId: rel.id, isPlayer: true, units, genre: releaseGenreForMarket(s, rel, market, year), ageWeeks: Math.max(0, absWeek - rel.releaseAbsWeek), isHoliday: !!rel.isHoliday });
   }
   return raw;
 }
@@ -490,6 +501,79 @@ function tourCandidates(s: GameState, ctx: ChartCtx, absWeek: number, year: numb
 function profStart(): number { return typeof (globalThis as any).__ENCORE_PROF__ === 'object' && (globalThis as any).__ENCORE_PROF__ !== null ? performance.now() : 0; }
 function profMark(name: string, t0: number): void { if (t0) { const pr = (globalThis as any).__ENCORE_PROF__; pr[name] = (pr[name] ?? 0) + (performance.now() - t0); } }
 
+type RegionChartMeta = NonNullable<GameState['regionChartsMeta']>;
+
+/** r68：UK 单曲榜 ACR + 主艺人 3 首上限（在排序取榜前对候选应用；meta 存原始单位供下周 WoW 比较） */
+function applyUkSinglesChartRules(meta: RegionChartMeta, chartKey: string, raw: RawEntry[], year: number, week: number, absWeek: number): void {
+  if (ukSingleAcrFor(year, week).enabled) {
+    let sumCur = 0, sumPrev = 0, cnt = 0;
+    for (const x of raw) {
+      const prev = meta[`${chartKey}:${x.id}`];
+      if (prev && prev.lastAbs === absWeek - 1 && typeof prev.units === 'number' && prev.units > 0) {
+        sumCur += x.units; sumPrev += prev.units; cnt += 1;
+      }
+    }
+    const marketWow = cnt > 0 && sumPrev > 0 ? sumCur / sumPrev - 1 : 0;
+    const share = ukSingleStreamShareFor(year);
+    for (const x of raw) {
+      const prev = meta[`${chartKey}:${x.id}`];
+      const continuing = !!prev && prev.lastAbs === absWeek - 1;
+      const weeksNow = continuing && prev ? prev.weeks + 1 : 1;
+      const prevUnits = continuing && prev && typeof prev.units === 'number' && prev.units > 0 ? prev.units : null;
+      const ageWeeks = x.ageWeeks != null ? x.ageWeeks : (prev?.ukFirstAbs != null ? absWeek - prev.ukFirstAbs : 0);
+      const decision = ukUpdateAcrState({
+        year, week, weeksOnChart: weeksNow, prevUnits, currentUnits: x.units, marketWow,
+        prevDeclineStreak: continuing ? (prev?.ukDecline ?? 0) : 0,
+        prevAcr: !!prev?.ukAcr,
+        ageWeeks, isHoliday: !!x.isHoliday,
+      });
+      x.ukRawUnits = x.units;
+      x.ukDecline = decision.declineStreak;
+      x.ukAcr = decision.acr;
+      x.ukFirstAbs = prev?.ukFirstAbs ?? absWeek;
+      if (decision.acr) x.units = ukAcrApply(x.units, share, true);
+    }
+  }
+  const cap = ukSingleArtistCapFor(year, week);
+  if (cap != null) {
+    raw.sort((a, b) => b.units - a.units);
+    const kept = ukApplyArtistCap(raw, cap);
+    raw.length = 0;
+    for (const x of kept) raw.push(x);
+  }
+}
+
+/** r68：UK 专辑榜 SEA-2（以同企划在榜单曲占专辑消费的集中度近似前两首热单；SEA-2 只作用于流媒体部分） */
+function applyUkAlbumsChartRules(ctx: ChartCtx, raw: RawEntry[], year: number, week: number, absWeek: number): void {
+  const rule = ukAlbumStreamRuleFor(year, week);
+  if (!rule.sea2) return;
+  const share = ukAlbumStreamShareFor(year);
+  for (const x of raw) {
+    let factor: number;
+    if (x.isPlayer && x.releaseId) {
+      const rel = ctx.releaseOf.get(x.releaseId);
+      let top2 = 0;
+      if (rel?.projectId) {
+        const linked: number[] = [];
+        for (const sr of ctx.playerSingles) {
+          if (sr.projectId !== rel.projectId) continue;
+          if (sr.regionWeekly?.absWeek !== absWeek) continue;
+          const u = sr.regionWeekly.units?.uk ?? 0;
+          if (u > 0) linked.push(u);
+        }
+        linked.sort((a, b) => b - a);
+        top2 = (linked[0] ?? 0) + (linked[1] ?? 0);
+      }
+      const dominance = top2 > 0 ? top2 / (top2 + Math.max(1, x.units)) : 0;
+      const base = 0.94 - 0.03 * hash01('uk-sea2-base:' + x.id);
+      factor = clamp(base - dominance * 0.45, 0.42, 0.98);
+    } else {
+      factor = 0.83 + 0.14 * hash01('uk-sea2:' + x.id);
+    }
+    x.units = ukAlbumSea2AdjustedUnits(x.units, year, factor);
+  }
+}
+
 export function processRegionCharts(s: GameState, rng: Rng): void {
   const absWeek = s.date.absWeek;
   const year = s.date.year;
@@ -531,6 +615,9 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
     else if (kind === 'dvd') raw = dvdCandidates(s, ctx, regionId as SceneMarketId, absWeek, year);
     else if (kind === 'combined') raw = combinedCandidates(s, ctx, regionId as SceneMarketId, absWeek, year);
     else raw = marketCandidates(s, ctx, regionId as SceneMarketId, kind === 'album' ? 'album' : 'single', absWeek, year);
+    // r68：UK Official Charts 真实规则（单曲 ACR + 主艺人 3 首上限；专辑 SEA-2 前两首流媒体热单中和）
+    if (regionId === 'uk' && kind === 'single') applyUkSinglesChartRules(meta, chartKey, raw, year, week, absWeek);
+    else if (regionId === 'uk' && kind === 'album') applyUkAlbumsChartRules(ctx, raw, year, week, absWeek);
 
     raw.sort((a, b) => b.units - a.units);
     const top = raw.slice(0, 20);
@@ -546,7 +633,11 @@ export function processRegionCharts(s: GameState, rng: Rng): void {
       const lastPos = prev ? (continuing ? prev.lastPos : prev.lastPos) : null;
       const weeks = continuing ? prev.weeks + 1 : 1;
       const peak = continuing ? Math.min(prev.peak, pos) : pos;
-      meta[mKey] = { lastPos: pos, lastAbs: absWeek, peak, weeks };
+      meta[mKey] = {
+        lastPos: pos, lastAbs: absWeek, peak, weeks,
+        units: x.ukRawUnits ?? x.units,
+        ...(x.ukAcr != null ? { ukDecline: x.ukDecline ?? 0, ukAcr: x.ukAcr, ukFirstAbs: x.ukFirstAbs ?? absWeek } : {}),
+      };
       return {
         pos, id: x.id, title: x.title, artist: x.artist, artistId: x.artistId, isPlayer: x.isPlayer, releaseId: x.releaseId,
         units: Math.round(x.units), lastPos: continuing || prev ? lastPos : null, peak, weeks,

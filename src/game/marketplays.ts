@@ -73,19 +73,19 @@ export const MARKET_RULES: MarketRuleProfile[] = [
   },
   {
     id: 'uk', name: '英国', flag: '🇬🇧', tagline: '第三大唱片市场：媒体战、单曲榜文化、英伦摇滚与圣诞冠军全民竞猜，是“事件化发行”的圣地。',
-    chart: 'Official Charts 单曲榜 = 销量/下载 + 音频流媒体（2014 起，不计电台）；在榜 10 周后连续下滑触发 ACR（加速折算，流媒体减半）；1995 年起最多 3 个实体格式计入单周销量（CD1/CD2/卡带或 7 寸）；1998 年起单曲最多 3 首曲目 / 20 分钟。专辑榜同样按销量+流媒体（2015 起合并流媒体）。',
-    formulas: '英国榜不计电台，所以媒体造势必须先转化为购买/流媒体；单曲榜有 ACR 机制，长红热单在榜 10 周后若非持续增长会被折算减半、名次骤降。实体多格式是 1990s 冲冠的合法“版本战”。专辑榜还会把一张专辑流媒体最高的前 2 首歌“中立化”到其后 14 首的平均水平（防止一首超级热单虚撑整张专辑）；2017 年起同一艺人单周最多 3 首单曲进单曲榜。',
+    chart: 'Official Charts 单曲榜 = 销量/下载 + 流媒体（音频流 2014-07-06 计入；2017-01 统一 150 流=1；2018-07-06 官方视频流计入并分付费 100 / 广告 600 流=1，不计电台）。2017-07-07 起同一主艺人单周最多 3 首进榜；满 9 周后连续 3 周低于流媒体大盘下滑进入 ACR（付费 200 / 广告 1,200 流=1，仅流媒体贡献减半、销量照计；最初第 10 周可触发，3 年内涨超大盘 25 个百分点可重置，超过 3 年自动 ACR）。1995-04-02 起最多 3 个实体计榜格式（1991 年 4 个）；1998 年起单曲最多 3 首曲目 / 20 分钟。专辑榜 2015-03 起音频流 SEA-2、2023-01 起视频流同权：取最高 16 首（至少 7 首），前 2 首中和为其余均值，总流 / 1,000 = 1 张 + 纯销量。',
+    formulas: '英国榜不计电台，所以媒体造势必须先转化为购买/流媒体。ACR 不是把总销量减半：在榜满 9 周（最早第 10 周）且连续 3 周周环比为负、并低于流媒体大盘变化时，付费 200 / 广告 1,200 流才折 1 单位（SCR 100 / 600 的两倍），只有流媒体贡献减半、销量照计；3 年内周涨幅超过大盘 25 个百分点可自动重置，超过 3 年的旧作自动 ACR（非圣诞旧作 3 年未进榜可重置），因此圣诞经典通常要两倍流媒体才能抵 1 单位。2017-07-07 起同一主艺人单周最多 3 首单曲进榜。专辑 SEA-2 把流媒体最高的前 2 首歌中和到其余曲目均值（取最高 16 首、至少 7 首，总流 / 1,000 = 1 张），防止一两首超级热单虚撑整张专辑；2023-01 起官方视频流同权计入。',
     buying: '英国是单曲文化大国：1952 起 NME 单曲榜、1969 起 Top of the Pops 电视打歌；1990s CD 单曲多格式（CD1/CD2/卡带/7 寸）成熟；2000s 下载与 CD 专辑；2010s 流媒体 + 彩胶复兴；2020s 流媒体主导但圣诞单曲与实体礼盒仍能冲冠。',
     taste: '摇滚、合成器流行、灵魂乐、电子与朋克的天堂；英伦摇滚（Britpop）与独立吉他乐队在 1990s 有极强媒体与榜单号召力；舞曲/俱乐部文化自 1980s 末持续影响单曲榜；流行偶像与电视选秀在 2000s 强势。',
     promo: '① 全国报纸/音乐周刊（NME、Melody Maker、Q）与 BBC Radio 1 首播；② Top of the Pops（1964–2006）与 Later… with Jools Holland 现场；③ 格拉斯顿伯里/雷丁/怀特岛音乐节压轴；④ 圣诞冠军竞猜与博彩公司赔率；⑤ 慈善单曲与群星合唱；⑥ 三格式实体单曲。',
     tactics: ['① 圣诞冠军冲刺（1970s 起每年 12 月全民事件；Band Aid 1984/2014、LadBaby 2018–2022 连续夺冠，慈善单曲 + 媒体大战）', '② 英伦媒体战：NME/Melody Maker/Radio 1 背书，吉他流派造势（1995 Blur《Country House》对 Oasis《Roll With It》同周发行，274k 对 216k，Blur 夺下首个英国冠军）', '③ 格拉斯顿伯里/音乐节压轴现场：电视直播 + 口碑长销', '④ 群星慈善单曲：公益口碑 + 全民购买（成本低、口碑高，但不宜频繁使用）', '⑤ 实体单曲三格式战：CD1/CD2/卡带/7 寸彩胶，合法利用 1995 三格式规则冲首周（2008 后式微）'],
-    pitfalls: ['🚫 英国榜不计电台：只买电台不配合媒体/现场/实体转化，榜单回报有限', '⚠️ ACR 折算：长红单曲在榜 10 周后若播放下滑会被大幅折算，名次可能断崖', '⚠️ 圣诞冠军竞争极端拥挤，需要提前 5–8 周布局，单周硬冲容易陪跑', '⚠️ 慈善单曲用多了会被批“道德绑架/蹭公益”，口碑反噬'],
+    pitfalls: ['🚫 英国榜不计电台：只买电台不配合媒体/现场/实体转化，榜单回报有限', '⚠️ ACR（2017-07 起）：长红单曲在榜满 9 周后连续 3 周低于大盘下滑，流媒体折算比例翻倍（流媒体贡献减半、销量照计），名次可能骤降；3 年内强力回涨超大盘 25 个百分点可重置', '⚠️ 同一主艺人单周最多 3 首进英国单曲榜（2017-07-07 起），专辑曲目扎堆上榜单曲榜会被截掉', '⚠️ 圣诞冠军竞争极端拥挤，且超过 3 年的圣诞经典自动 ACR（需要两倍流媒体），需提前 5–8 周布局，单周硬冲容易陪跑', '⚠️ 慈善单曲用多了会被批“道德绑架/蹭公益”，口碑反噬'],
     eras: [
       { label: '1950s–1960s', text: 'NME 单曲榜、Radio Luxembourg、披头士与 British Invasion；Top of the Pops 1964 开播。' },
       { label: '1970s–1980s', text: '华丽摇滚/朋克/新浪潮；1981 NOW 合辑；现场与音乐报刊；圣诞冠军成固定传统。' },
       { label: '1990s', text: 'Britpop 黄金期（Blur vs Oasis 1995）；CD1/CD2/卡带三格式冲榜；1995 三格式规则；1998 三曲目规则。' },
       { label: '2000s', text: '电视选秀（Pop Idol/X Factor）与下载崛起；单曲榜日益首周化；Top of the Pops 2006 停播。' },
-      { label: '2010s–2020s', text: '2014 音频流计入单曲榜、ACR 启用；彩胶复兴、Record Store Day；圣诞冠军成社交媒体年度事件（LadBaby 2018–2022 五连冠）。' },
+      { label: '2010s–2020s', text: '2014-07 音频流计入单曲榜（100 流=1）；2015-03 专辑 SEA-2 计入音频流；2017-01 单曲流媒体改 150:1，2017-07-07 启用 ACR 与主艺人 3 首上限；2018-07-06 视频流计入并分付费 100/广告 600 流=1；2023-01 专辑视频流同权；彩胶复兴、Record Store Day；圣诞冠军成社交媒体年度事件（LadBaby 2018–2022 五连冠，老圣诞经典自动 ACR）。' },
     ],
     community: 'ATRL Charts & Sales 的 UK Charts 周贴与 Base 讨论：数据党会逐周追踪“专辑榜前两首热单被中立化”如何影响专辑走势、ACR 触发后的名次骤降、以及圣诞冠军赔率；例如 Lady Gaga《MAYHEM》17 周离开英国专辑榜时，粉丝直接指出“UK 榜不计前两首热单，一首 Bruno 合作热单撑不起整张专辑”，另一帖则总结“One or two songs doing heavy lifting do not a successful album make”。Reddit r/popheads《Everything you need to know about the UK Charts》科普帖、r/LetsTalkMusic 圣诞冠军讨论、Official Charts 官方榜单战回顾（Blur vs Oasis 销售 559k vs 550k 累计）、whynow 对 1995 年战役的复盘。',
   },
@@ -247,6 +247,12 @@ export const MARKET_RESEARCH_SOURCES: { label: string; url: string; note: string
   { label: 'RIAA：Gold & Platinum Certification Criteria（认证门槛）', url: 'https://riaa.com/gold-platinum/about-awards', note: '金唱片 50 万、白金 100 万、多白金 200 万起每百万一档、钻石 1,000 万单位（认证销量与播放量按官方公式折算）' },
   { label: 'RIAA：RIAA Adds Digital Streams to Historic Gold & Platinum Awards（流媒体纳入认证）', url: 'https://www.riaa.com/riaa-adds-digital-streams-to-historic-gold-platinum-awards', note: '2013-05-09 起单曲认证计入点播流媒体（100 流=1 单位）；2016-02-01 起单曲 150 流=1 单位，专辑新增 TEA 10:1 + SEA 1,500 流=1' },
   { label: 'RIAA：Quick Submit Portal Facts（官方折算公式）', url: 'https://riaa.com/wp-content/uploads/2026/08/Quick-Submit-Portal-Facts.pdf', note: '单曲 1 单位 = 150 次点播音视频流或 1 首曲目下载；专辑 1 单位 = 10 首曲目下载或 1,500 次点播流；点播流不含程序化被动流' },
+  { label: 'Official Charts：New rules to be introduced to the Official Singles Chart from July 2017（ACR 与 3 首上限）', url: 'https://www.officialcharts.com/chart-news/new-rules-to-be-introduced-to-the-official-singles-chart-from-july-2017__19501/', note: '2017-07-07 起同一主艺人最多 3 首进 Top 100；ACR 在满 9 周后连续 3 周下滑触发（当时 150→300 流=1）' },
+  { label: 'Official Charts：Official UK Singles Chart Rules（2023-08 官方规则 PDF）', url: 'https://www.officialcharts.com/sites/default/files/2023-08/Official%20UK%20Singles%20Chart%20Rules%20August%202023.pdf', note: 'SCR 付费 100 / 广告 600 流=1；ACR 200 / 1,200 流=1（最早第 10 周、连续 3 周下滑低于大盘）；3 年内涨超大盘 25 个百分点重置、超过 3 年自动 ACR、圣诞旧作例外；3 主艺人上限；最多 3 实体格式+3 数字 bundle' },
+  { label: 'Official Charts：Video streams enter UK Singles Chart & weighted streams（2018-07-06）', url: 'https://www.officialcharts.com/chart-news/video-to-enter-uk-s-official-singles-chart-this-summer__23212', note: '2018-07-06 起官方视频流计入单曲榜，并按付费订阅 100 流 / 广告支持 600 流=1；ACR 200 / 1,200 流=1' },
+  { label: 'Official Charts：UK Albums Chart to include streaming data（2015-03 SEA-2）', url: 'https://www.officialcharts.com/chart-news/uk-s-official-albums-chart-to-include-streaming-data-for-first-time__8012/', note: '2015-03 起专辑榜计入流媒体：取播放最高 16 首中的前 2 首中和为其余均值，总流 / 1,000 = 1 张 + 纯销量' },
+  { label: 'Official Charts：Official UK Album Chart Rules（2023-08 SEA-2 官方规则 PDF）', url: 'https://www.officialcharts.com/sites/default/files/2023-08/Official%20UK%20Album%20Chart%20Rules%20August%202023.pdf', note: 'SEA-2：最高 16 首（至少 7 首可流媒体曲目；5–6 首专辑须全部曲目有播放），前 2 首中和为其余均值，/1,000 成专辑流媒体单位；2023-01 起视频流同权' },
+  { label: 'Music Week：UK albums chart to count video streams from 2023', url: 'https://www.musicweek.com/labels/read/uk-albums-chart-to-count-video-streams-from-2023/087134', note: '2023-01 起官方视频流纳入专辑 SEA-2；视频与音频同权，前 2 首热单仍中和' },
 ];
 
 /* ---------------------------------- 商战手段定义 ---------------------------------- */

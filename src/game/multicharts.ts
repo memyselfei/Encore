@@ -1,4 +1,5 @@
 /* 多市场榜单配置（r64：只保留美国 / 英国 / 欧洲大陆 / 日本 + 全球巡演榜；韩国/拉美/澳新仅保留出口销量与当地知名度，不再维护独立周榜） */
+import { ukChartRulesNote } from './ukcharts';
 export type ChartMarketId = 'us' | 'uk' | 'europe' | 'japan';
 /** 7 个销售/口味/营销市场仍保留（与榜单市场区分） */
 export type MarketId7 = ChartMarketId | 'korea' | 'latam' | 'anz';
@@ -17,7 +18,7 @@ export interface MarketChartSpec {
 
 export const MARKET_CHARTS: MarketChartSpec[] = [
   { market: 'us', name: '美国 Billboard', flag: '🇺🇸', charts: ['single', 'album', 'dvd'], hasRadio: true, videoStartYear: 1985, notes: 'Hot 100（销量+电台+流媒体，年代折算/2026 新规）+ Billboard 200（消费量含 TEA/SEA）+ 影像榜独立。全区唯一计电台。' },
-  { market: 'uk', name: '英国 Official Charts', flag: '🇬🇧', charts: ['single', 'album', 'dvd'], hasRadio: false, videoStartYear: 1985, notes: '销量/下载+流媒体（约 2004 起下载、2014 起音频流、在榜 10 周下滑触发 ACR 折算减半）；不计电台。' },
+  { market: 'uk', name: '英国 Official Charts', flag: '🇬🇧', charts: ['single', 'album', 'dvd'], hasRadio: false, videoStartYear: 1985, notes: '销量/下载+流媒体（2004 数字下载；2014-07 音频流；2018-07 视频流并分付费 100/广告 600 = 1；2017-07 ACR + 主艺人 3 首上限；专辑 SEA-2 前 2 首热单中和为其余均值，1,000 流=1 张）；不计电台。' },
   { market: 'europe', name: '欧洲大陆 European Charts', flag: '🇪🇺', charts: ['single', 'album', 'dvd'], hasRadio: false, videoStartYear: 1986, notes: '多语言市场：实体占比高，2012–2016 陆续并入流媒体（付费高权重、广告折减、视频低权）；不计电台。' },
   { market: 'japan', name: '日本 Oricon', flag: '🇯🇵', charts: ['single', 'album', 'dvd'], purePhysical: true, hasRadio: false, videoStartYear: 1984, notes: '纯实体实销：单曲/专辑/影像分开排；数字下载、流媒体、电台均不计。配信空前、卖气与当地发行运作。' },
 ];
@@ -41,7 +42,7 @@ export function chartTitleFor(market: ChartMarketId, kind: 'single' | 'album' | 
 export function marketFormulaText(market: ChartMarketId, year: number): string {
   if (market === 'us') return year < 1958 ? '畅销榜时代：按实体单曲销量与点唱机排。' : 'Hot 100：销量 + 电台 + 流媒体按年代折算（1999–2004 电台≈75%；2005 下载；2013 流媒体；2018 分档；2026 新规）；专辑榜按各年代消费量口径。';
   if (market === 'japan') return '纯实销口径：只计实体销量，数字下载/流媒体/电台均不计入；必须在当地发行实体版本才进榜。';
-  if (market === 'uk') return year < 2004 ? '纯实体销量（+ 后续下载）。无电台成分。' : year < 2014 ? '销量 + 数字下载（流媒体尚未并入）。无电台成分。' : '销量/下载 + 音频流媒体（付费流权重高、广告流折减、视频不计；在榜 10 周后连续下滑触发 ACR 流媒体折算减半）。无电台成分。';
+  if (market === 'uk') return ukChartRulesNote(year);
   return year < 2013 ? '实体/数字销量为主（实体占比高），无电台成分。' : '销量/下载 + 流媒体（付费高权重、广告折减、视频低权/不计），实体占比高于美国；无电台成分。';
 }
 

@@ -4,6 +4,7 @@ import { useStore } from '../../store';
 import type { AccumEntry, AllTimeEntry, ChartRow, RegionChartKind, Release, WeekMetrics } from '../../game/types';
 import { ERAS, eraForYear, formulaFor, formulaSummaryText, albumRuleNoteFor, allTimeCoeffLabel, allTimeCoefficient } from '../../game/eras';
 import { recurrentRuleFor } from '../../game/charts';
+import { ukChartRulesNote } from '../../game/ukcharts';
 import { GENRE_MAP } from '../../game/genres';
 import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtMoney, fmtStreams, StatusBadge } from '../components';
 import { TrendChart, SequenceLine } from '../TrendChart';
@@ -285,6 +286,11 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>Recurrent（旧作转出主榜）规则</div>
           <div className="small">{recurrentRuleFor(year).note}；节日主题单曲豁免（每年 11–12 月自动回归）。1999 年前未发售商业单曲的电台歌不具 Hot 100 上榜资格；Billboard 200 没有单曲式 Recurrent 规则，仅在 1991-05-25 至 2009-11-28 执行过目录专辑（catalog）规则。</div>
+        </div>
+        <div className="card flat" style={{ padding: 12 }}>
+          <div className="card-title" style={{ fontSize: 15 }}>🇬🇧 英国 Official Charts 规则（r68 按官方规则）</div>
+          <div className="small">{ukChartRulesNote(year)}</div>
+          <div className="tiny muted" style={{ marginTop: 4 }}>ACR 只把流媒体贡献减半，销量/下载部分照计；游戏以同企划在榜单曲集中度近似专辑 SEA-2 的前两首热单中和，以年代流媒体占比估算 ACR/SEA 的流媒体部分。</div>
         </div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>历史总榜</div>
