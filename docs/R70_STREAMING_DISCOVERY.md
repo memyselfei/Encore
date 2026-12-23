@@ -110,3 +110,9 @@
 - r70 UI 巡检 **12/12 PASS**、console error 0：页脚 r70；规则百科含 r70 流媒体发现 / 歌单 / 门槛规则块与 r64–r69 全部规则；新增作品页「🎧 歌单与发现」面板检查（投稿结果 New Music Friday 新歌速递 / 评估分 78.4 / 推荐力度 82% / 本周发现加成明细 / Discovery Mode 年份说明 / 1,000 流门槛 / Artist-Centric / Fan-Powered / 防刷卡 / 累计播放 1.20M / 概览歌单 chip / 0 NaN）；r69 向导与 r64–r68 检查全部通过。
 - iPad 适配巡检（触屏粗指针模拟）竖屏 744×1133 / 横屏 1133×744：11 个主页面全部打开、无横向溢出、独立窗口不超出视口、规则百科 / 创立子厂牌弹窗铺满视口且底部按钮可见、0 控制台错误。
 - exe CDP 冒烟 PASS：加载 `resources/dist/index.html` 的 `./assets/index-Bba3bI_V.js`；页脚「更新版 · 2026-12-23 · r70」；SW `encore-shell-v70`；r52–r70 全部文案存在于 bundle；推进一周后 Electron IPC `saveMeta`/`saveRead` 字符串存档正常（`auto.json` 约 1.2MB、周次一致、`community.rates` 存在、自动存档开启）。
+
+## 5. 提交、CI 与交付
+- 提交：`aeac604 r70: streaming discovery (editorial pitch, discovery mode, thresholds, fraud penalties)`（19 files，+1497/−23）→ 经 Git Data API 推送至远端 main `8e1276d2ea96720d0e469d1ef84859c0b67cc370`（tree `b46b183106203a7dee04d505c43d4266ddcef941`，与本地 HEAD tree 一致；parent tree 校验通过）。
+- CI：Pages run `51322625229` success；push 触发自动 iOS run `51322625506` 已取消；手动 `workflow_dispatch`（`runner=macos-15-intel`）run `51322697097` success。
+- 线上校验：https://memyselfei.github.io/Encore/ 的 `index-Bba3bI_V.js` / `index-C1eQz7zZ.css` 哈希与本地 dist 一致，SW 为 `encore-shell-v70`，r70 文案在线可读。
+- iOS IPA：`release/Encore-unsigned-ipa-r70/Encore-unsigned.ipa`（38,680,586 B；`1.70.0 (70)`、`com.encore.labelgame`、显示名「金曲年代」、iOS 16.0+、`index-Bba3bI_V.js`、SW v70、r70 + r69 文案齐备且 bundle 与本地 `ios/App/App/public` 一致）；`release/Encore-unsigned-ipa-r70.zip`（38,681,007 B）。
