@@ -993,10 +993,10 @@ export const SPECIALS: SpecialDef[] = [
     desc: '策划一段高调恋情、红毯话题或“意外”爆料来抢占头条：成功则话题度大涨、热度 +12、流媒体 ×1.2（2 周）且公众口碑小涨；但也有约 30% 概率被识破或引发反感——热度小涨、粉圈口碑与公众口碑下滑、艺人压力上升。各年代八卦生态不同，2000 年代小报时代与社交媒体时代最吃香。',
   },
   {
-    id: 'streaming_buy', name: '买下流媒体推荐位与歌单', icon: '💳', costBase: 150000, from: 2020, to: 2060, cooldown: 8,
+    id: 'streaming_buy', name: '流媒体官方展示广告大推（Marquee/Showcase 式）', icon: '💳', costBase: 150000, from: 2020, to: 2060, cooldown: 8,
     tag: '流媒体',
     strength: [[2020, 1.0], [2040, .95]],
-    desc: '直接向流媒体平台付费购买首页推荐位、算法助推与多个热门歌单收录。不用赌运气：未来 3 周流媒体稳定 ×1.65，立刻抬升热度并提高付费播放占比。',
+    desc: '向流媒体平台采买官方展示广告（Spotify Marquee / Showcase 式：按点击计费、单个活动预算约 $100–$10,000、投放约 14 天）与首页展示位：编辑歌单不能靠钱买（需免费投稿 Pitch，r70），但付费展示能稳定拉新。未来 3 周流媒体稳定 ×1.65，立刻抬升热度并提高付费播放占比。',
   },
   {
     id: 'itunes_takeover', name: '包下整个 iTunes 首页', icon: '🍎', costBase: 200000, from: 2008, to: 2016, cooldown: 12,

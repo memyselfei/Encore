@@ -34,6 +34,7 @@ import { upgradeManufacturing, startIdolShow, trainIdolGraduate, sendGraduateToS
 import { changePersona, doAppearance, personaName } from './artistplus';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
+import { pitchReleaseEditorial, toggleDiscoveryMode } from './streamingactions';
 import { applyMarketPlay } from './marketplays';
 import { scheduleUsRadioVisit, type RadioVisitTier } from './radiopromo';
 import { signChannelDeal, type ChannelKind } from './channeldeals';
@@ -1408,6 +1409,18 @@ export function brushScoreAction(d: GameState, releaseId: string): ActionResult 
 export function useChartToolAction(d: GameState, releaseId: string, toolId: ChartToolId): ActionResult {
   const res = useChartTool(d, stateRng(d), releaseId, toolId);
   return res.ok ? ok(res.message ?? '操作成功') : fail(res.error ?? '操作失败');
+}
+
+/* ------------------------------- 流媒体发现操作（r70） ------------------------------- */
+
+export function pitchReleaseEditorialAction(d: GameState, releaseId: string): ActionResult {
+  const res = pitchReleaseEditorial(d, stateRng(d), releaseId);
+  return res.ok ? ok(res.message ?? '编辑歌单投稿已提交') : fail(res.error ?? '投稿失败');
+}
+
+export function toggleDiscoveryModeAction(d: GameState, releaseId: string, on?: boolean): ActionResult {
+  const res = toggleDiscoveryMode(d, releaseId, on);
+  return res.ok ? ok(res.message ?? 'Discovery Mode 已更新') : fail(res.error ?? 'Discovery Mode 操作失败');
 }
 
 

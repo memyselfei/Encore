@@ -15,6 +15,7 @@ import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Mod
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel } from '../WorkExtras';
 import { RadioPromoPanel } from '../RadioPromoPanel';
+import { StreamingPanel } from '../StreamingPanel';
 import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radiopromo';
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
@@ -164,7 +165,7 @@ export function WorkPage() {
   const [coverEdit, setCoverEdit] = useState(false);
   const [trendN, setTrendN] = useState(26);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
-  const [tab, setTab] = useState<'overview' | 'charts' | 'media' | 'radio' | 'finance' | 'ops'>('overview');
+  const [tab, setTab] = useState<'overview' | 'charts' | 'media' | 'radio' | 'discovery' | 'finance' | 'ops'>('overview');
   if (!state) return null;
   const s = state;
   const rel = s.releases.find((r) => r.id === activeReleaseId);
@@ -231,6 +232,7 @@ export function WorkPage() {
         { id: 'charts', label: '📈 走势与数据' },
         { id: 'media', label: isSingle ? '📣 收听与媒体' : '📝 乐评与荣誉' },
         ...(isSingle ? [{ id: 'radio', label: '📻 电台拍台' }] : []),
+        { id: 'discovery', label: '🎧 歌单与发现' },
         { id: 'finance', label: '💰 财务与荣誉' },
         { id: 'ops', label: '🛠️ 发行与操作' },
       ]} />
@@ -247,6 +249,8 @@ export function WorkPage() {
               {rel.explicitLevel && rel.explicitLevel !== 'clean' && <span className="chip dark">{rel.explicitLevel === 'explicit' ? '脏标 Explicit' : '双版本 Clean+Explicit'}</span>}
               {rel.bundledRemixInfo && <span className="chip purple">🎛️ 含预录 Remix 版（{rel.bundledRemixInfo.style}）</span>}
               {rel.isHoliday && <span className="chip red">🎄 节日作品</span>}
+              {rel.discovery?.tier && rel.discovery.tier !== 'none' && <span className="chip gold">🎧 {rel.discovery.playlist ?? '编辑歌单'}</span>}
+              {rel.discovery?.discoveryMode && <span className="chip purple">🤖 Discovery Mode</span>}
               {rel.soldCatalog && <span className="chip dark">曲库已出售</span>}
               {rel.recurrent && <span className="chip">Recurrent · 长尾在榜</span>}
             </div>
@@ -637,6 +641,7 @@ export function WorkPage() {
         ))}
 
       {tab === 'radio' && isSingle && <RadioPromoPanel rel={rel} />}
+      {tab === 'discovery' && <StreamingPanel rel={rel} />}
 
       {tab === 'finance' && (
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>

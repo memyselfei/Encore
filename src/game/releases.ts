@@ -33,6 +33,7 @@ import { roleStaff } from './roles';
 import { computeOverseas, growRegionPopFromSales, REGIONS } from './global';
 import { recordAlbumDelivery } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
+import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf } from './streaming';
 import { japanBaiqiOf } from './regioncharts';
 import { generateAlbumReview, generateSingleReview, mediaLabel, userLabel } from './reviews';
 import { holidaySeasonStrengthFor } from './season';
@@ -1753,11 +1754,23 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         * decay * genreF * affIdx * imprintB * userLift * sSeason * world.streamsMult * chartBoost * (1 + cEff.streamMult) * (1 + 0.03 * ownedRadio) * (1 - (1 - condSales) * 0.5) * explicitStreamMult * fatigueMult
         * (countryFamily ? 0.86 : 1) * (rapFamily ? 1.06 : 1);
       const tail = refs.streamsRaw * 1e6 * 0.008 * Math.pow(fameIdx, 0.8) * Math.pow(fanIdx, 0.7) * appealIdx * sSeason * world.streamsMult * viralMult * explicitStreamMult;
-      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06));
+      // r70：流媒体发现加成（编辑歌单 / Release Radar / Discover Weekly / Daily Mix / Discovery Mode）
+      const discBoost = weekDiscoveryBoost({
+        year, wk, kind: 'single', quality, hook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
+        streaming: release.streaming, discovery: release.discovery, launched: true,
+      });
+      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total));
       const alloc = allocateStreams(year, streamsTotal, release.distChannels, mix, streamCtxBase);
       streamsPaid = alloc.paid; streamsAd = alloc.ad; streamsProgrammed = alloc.programmed; streamsVideo = alloc.video;
       streamsTotal = alloc.total;
-      streamRevenueFromPlatforms = alloc.revenue * world.streamPayoutMult * chM.streamRevMult;
+      // r70：平台分账（Discovery Mode 30% 佣金 × artist-centric × fan-powered × 1,000 流年门槛）
+      const adjRev = adjustStreamRevenue({
+        year, grossRevenue: alloc.revenue * world.streamPayoutMult * chM.streamRevMult, upliftShare: discBoost.discoveryMode,
+        trailingStreams: (release.totalStreams ?? 0) + streamsTotal,
+        monthlyStreams: streamsTotal * 4.333, monthlyListeners: estimateMonthlyListeners(artist.fans, artist.diehardFans),
+        activeEngagement: activeEngagementOf(artist), diehardRatio: retailCtx.diehardRatio,
+      });
+      streamRevenueFromPlatforms = adjRev.revenue;
       platformDiscovery = alloc.discovery;
       platformLines = alloc.lines;
     }
@@ -1863,10 +1876,22 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       const core = refs.streamsRaw * 1e6 * 0.3 * compression * Math.pow(compFameIdx, 1.0) * Math.pow(compFanIdx, 0.75) * qualityIdx * heatIdx * decay * funnelFactor * genreF
         * promoStreamMul * userLift * sSeason * world.streamsMult * chartBoost * (1 + cEff.streamMult) * edStream * (1 + 0.03 * ownedRadio) * (1 - (1 - condSales) * 0.5) * explicitStreamMult * fatigueMult;
       const tail = refs.streamsRaw * 1e6 * 0.007 * compression * Math.pow(compFameIdx, 0.8) * Math.pow(compFanIdx, 0.65) * qualityIdx * sSeason * world.streamsMult * viralMult * edStream * explicitStreamMult;
-      const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06));
+      // r70：专辑层面的流媒体发现加成（编辑歌单以主打曲投稿，收益 ×0.7）
+      const discBoostA = weekDiscoveryBoost({
+        year, wk, kind: 'album', quality: albumQuality, hook: albumHook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
+        streaming: release.streaming, discovery: release.discovery, launched: true,
+      });
+      const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoostA.total));
       const alloc = allocateStreams(year, rawTotal, release.distChannels, mix, streamCtxBase);
       albumStreams = { paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed, total: alloc.total, weighted: weightedStreams({ paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed }, year) };
-      streamRevenueFromPlatforms = alloc.revenue * world.streamPayoutMult * chM.streamRevMult;
+      // r70：平台分账（Discovery Mode 30% 佣金 × artist-centric × fan-powered × 1,000 流年门槛）
+      const adjRevA = adjustStreamRevenue({
+        year, grossRevenue: alloc.revenue * world.streamPayoutMult * chM.streamRevMult, upliftShare: discBoostA.discoveryMode,
+        trailingStreams: (release.totalStreams ?? 0) + albumStreams.total,
+        monthlyStreams: albumStreams.total * 4.333, monthlyListeners: estimateMonthlyListeners(artist.fans, artist.diehardFans),
+        activeEngagement: activeEngagementOf(artist), diehardRatio: retailCtx.diehardRatio,
+      });
+      streamRevenueFromPlatforms = adjRevA.revenue;
       platformDiscovery = alloc.discovery;
       platformLines = alloc.lines;
     }

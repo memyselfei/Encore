@@ -7,6 +7,7 @@ import { dollarScale } from './eras';
 import { news, findArtistById, applySalesBoost, applyStreamBoost } from './releases';
 import { japanBaiqiOf } from './regioncharts';
 import { bumpRadioRep } from './artists';
+import { fraudPolicyFor } from './streaming';
 
 export type ChartToolId = 'late_night_spin' | 'channel_stuffing' | 'fan_bulk' | 'digital_bundle' | 'yt_views' | 'stream_farm' | 'jp_tokuten' | 'kr_sajaegi';
 
@@ -20,7 +21,7 @@ export const CHART_TOOLS: ChartToolDef[] = [
   { id: 'fan_bulk', name: '粉丝团购', icon: '🛒', fromYear: 1960, costBase: 2500, cooldown: 2, risk: 0.06, desc: '粉丝站组织集中下单：按粉圈口碑与死忠盘给销量 ×1.10~1.24（1 周）。死忠少时效果差；用多了会被嘲“集资冲榜”（风险递增）。' },
   { id: 'digital_bundle', name: '数字多版本', icon: '💽', fromYear: 2005, costBase: 4000, cooldown: 2, risk: 0.05, desc: '同一首歌上线多个数字版本/混音 EP 捆绑：销量 ×1.15~1.22（1 周）。2005+ 有效；2018 年后平台限流，加成减半且风险上升。' },
   { id: 'yt_views', name: 'YouTube 买播放', icon: '▶️', fromYear: 2012, costBase: 12000, cooldown: 3, risk: 0.2, desc: '给 MV 买量：视频播放与流媒体权重短期 ×1.08~1.14（1–2 周），累计 MV 点击大涨。被 YouTube 清理虚假播放则播放清零、不痛不痒掉点口碑。' },
-  { id: 'stream_farm', name: '流媒体套利', icon: '🤖', fromYear: 2013, costBase: 15000, cooldown: 4, risk: 0.3, desc: '用机器人农场/歌单农场刷播放：流媒体 ×1.16~1.24（2 周）。平台审计一旦识别，当周流媒体清空、公众口碑 -2.5、粉圈口碑 -1.5。' },
+  { id: 'stream_farm', name: '流媒体套利', icon: '🤖', fromYear: 2013, costBase: 15000, cooldown: 4, risk: 0.3, desc: '用机器人农场/歌单农场刷播放：流媒体 ×1.16~1.24（2 周）。平台审计一旦识别，当周流媒体清空、公众口碑 -2.5、粉圈口碑 -1.5；r70：2024-04 起再罚 €10/首/月（约 $10）、编辑歌单封禁 26 周，2025+ AI 清库时代检测再 +10pp。' },
   { id: 'jp_tokuten', name: '日本特典商法·复数购入', icon: '🎌', fromYear: 1985, costBase: 6000, cooldown: 2, risk: 0.08, desc: '初回特典/店头限定/抽选券（无握手券）：日本实销 ×1.35（2 周）、卖气 +2.5。被批“商法过度”时掉点口碑，但日本市场照买不误。' },
   { id: 'kr_sajaegi', name: '韩国 사재기（囤货刷榜）', icon: '🇰🇷', fromYear: 2000, costBase: 20000, cooldown: 5, risk: 0.32, desc: '通过渠道大量囤货制造 Circle 榜高位假象：韩国实销 ×1.65（2 周）。一旦被韩国媒体/歌迷会扒出 사재기，公众口碑 -4、粉圈口碑 -3，加成立即失效并上新闻。' },
 ];
@@ -65,7 +66,8 @@ export function useChartTool(d: GameState, rng: Rng, releaseId: string, toolId: 
   d.label.cash -= cost; d.label.totalCosts += cost; rel.totalCost += cost;
   rel.stuntsUsed = { ...(rel.stuntsUsed ?? {}), [`ct:${toolId}`]: d.date.absWeek };
   (d.chartToolsUsed ??= {})[key] = used + 1;
-  const pCaught = clamp(def.risk + used * def.risk * 0.85 + ((artist.manufactured ?? 0) / 550) + ((artist.mediaPenaltyWeeks ?? 0) > 0 ? 0.06 : 0), 0.02, 0.85);
+  const fraudPol = fraudPolicyFor(year);
+  const pCaught = clamp(def.risk + used * def.risk * 0.85 + ((artist.manufactured ?? 0) / 550) + ((artist.mediaPenaltyWeeks ?? 0) > 0 ? 0.06 : 0) + (toolId === 'stream_farm' ? fraudPol.detectBonus : 0), 0.02, 0.9);
   const caught = rng.chance(pCaught);
   const r01 = rng.range(0, 1);
   let msg = '';
@@ -124,7 +126,24 @@ export function useChartTool(d: GameState, rng: Rng, releaseId: string, toolId: 
       msg = `YouTube 买播放成功：新增约 ${views.toLocaleString()} 点击，流媒体 2 周小幅加成。`; break;
     }
     case 'stream_farm': {
-      if (caught) { artist.publicRep = clamp((artist.publicRep ?? 55) - 2.5, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) - 1.5, 0, 100); rel.heat = clamp(rel.heat - 4, 0, 100); news(d, `🤖 平台审计曝光 ${artist.name}《${rel.title}》流媒体异常`, 'bad', `Spotify/Apple 等平台在周度审计中发现大量来自同一 IP 段的循环播放并予以剔除（$${cost.toLocaleString()} 打水漂）：公众口碑 -2.5、粉圈口碑 -1.5、热度 -4。`, 'player', '🤖'); msg = '流媒体套利被平台审计清算：加成失效，公众口碑 -2.5、粉圈口碑 -1.5。'; break; }
+      if (caught) {
+        artist.publicRep = clamp((artist.publicRep ?? 55) - 2.5, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) - 1.5, 0, 100); rel.heat = clamp(rel.heat - 4, 0, 100);
+        let extra = '';
+        if (fraudPol.active) {
+          // r70：2024-04 起人工刷流固定 €10/首/月罚金 + 编辑歌单封禁 26 周（2025+ AI 清库时代检测加严）
+          const fine = Math.round(fraudPol.feeUsd * scale);
+          d.label.cash -= fine; d.label.totalCosts += fine; rel.totalCost += fine;
+          const disc = rel.discovery ?? (rel.discovery = {});
+          disc.fraudStrikes = (disc.fraudStrikes ?? 0) + 1;
+          disc.editorialBanUntilAbsWeek = Math.max(disc.editorialBanUntilAbsWeek ?? 0, d.date.absWeek + fraudPol.banWeeks);
+          disc.discoveryMode = false;
+          delete disc.discoveryModeOnAbsWeek;
+          extra = ` 平台按${year >= 2025 ? ' 2025 年起 AI 清库加严后的新规' : ' 2024-04 新规'}另罚 €10/首/月（约 $${fine.toLocaleString()}），并暂停编辑歌单投稿 / 入选 ${fraudPol.banWeeks} 周、自动关闭 Discovery Mode（累计第 ${disc.fraudStrikes} 次被抓）。`;
+        }
+        news(d, `🤖 平台审计曝光 ${artist.name}《${rel.title}》流媒体异常`, 'bad', `Spotify/Apple 等平台在周度审计中发现大量来自同一 IP 段的循环播放并予以剔除（$${cost.toLocaleString()} 打水漂）：公众口碑 -2.5、粉圈口碑 -1.5、热度 -4。${extra}`, 'player', '🤖');
+        msg = `流媒体套利被平台审计清算：加成失效，公众口碑 -2.5、粉圈口碑 -1.5。${fraudPol.active ? `另罚 $${Math.round(fraudPol.feeUsd * scale).toLocaleString()} 并封禁编辑歌单 ${fraudPol.banWeeks} 周。` : ''}`;
+        break;
+      }
       applyStreamBoost(rel, { weeks: 2, mult: 1.16 + r01 * 0.08, heatBoost: 1.0, label: '流媒体套利' });
       news(d, `🤖 ${artist.name}《${rel.title}》播放列表“莫名”多了一堆听众`, 'info', `流媒体农场悄悄开工（$${cost.toLocaleString()}）：流媒体 2 周 ×1.16~1.24、热度 +1。希望平台没发现。`, 'player', '🤖');
       msg = `流媒体套利生效：2 周流媒体 ×1.16~1.24。`; break;

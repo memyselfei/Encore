@@ -939,6 +939,21 @@ export interface TourSponsor {
   desc: string;
 }
 
+export type EditorialTier = 'none' | 'mood' | 'genre' | 'new_music_friday' | 'flagship';
+/** r70：流媒体发现状态（可选；旧存档缺省 = 未投稿编辑歌单、未开启 Discovery Mode） */
+export interface ReleaseDiscovery {
+  pitchedAbsWeek?: number;      // 投稿编辑歌单的 absWeek（每张作品仅一次，且须在发行前 ≥7 天）
+  pitchEarly?: boolean;         // 是否满足 ≥7 天提前投稿（按时投稿即锁定粉丝 Release Radar）
+  tier?: EditorialTier;         // 编辑歌单结果：none=未入选
+  playlist?: string;            // 入选歌单名（New Music Friday / 流派旗舰 / 场景歌单）
+  strength?: number;            // 编辑推荐力度 0.45–1
+  pitchScore?: number;          // 投稿时综合评估分 0–100
+  discoveryMode?: boolean;      // 是否开启 Discovery Mode（30% 佣金换 Radio/Autoplay/Mixes 算法加权）
+  discoveryModeOnAbsWeek?: number;
+  editorialBanUntilAbsWeek?: number; // 人工刷流被平台处罚：编辑歌单封禁至该周
+  fraudStrikes?: number;        // 人工刷流被查次数（2024 起计罚金与封禁）
+}
+
 export interface Release {
   id: string;
   kind: 'single' | 'album';
@@ -1009,6 +1024,7 @@ export interface Release {
   radioDealWeeks?: number; // 电台首周强推合约后的“听天由命”周数（衰减加速）
   usRadio?: ReleaseUsRadio; // r42：美国单曲拍台情况 & 逐台表现（51 家电台 + 自有联播台，逐周演化）
   stuntsUsed?: Record<string, number>; // 营销活动使用记录（冷却用）
+  discovery?: ReleaseDiscovery; // r70：流媒体发现（编辑歌单投稿 / 算法推荐 / Discovery Mode / 刷流处罚）
   awardsPushYear?: number; // 格莱美/奖项公关年份（当年学院分加成）
   regionMarketing?: Record<string, { level: number; weeksLeft: number }>; // 海外各地区营销投放状态
   versions?: { absWeek: number; year: number; week: number; type: string; label: string; cost: number; note: string }[]; // 并入原版的版本记录（返工/Remaster/纪念版）

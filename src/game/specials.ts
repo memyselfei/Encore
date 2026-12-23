@@ -289,11 +289,11 @@ export function applySpecial(s: GameState, releaseId: string, spId: SpecialId, o
     }
     case 'streaming_buy': {
       const f = clamp(mult, 0.9, 1.05);
-      applyStreamBoost(release, { weeks: 3, mult: 1.62 * f, heatBoost: 1, label: '买下推荐位与歌单' });
+      applyStreamBoost(release, { weeks: 3, mult: 1.62 * f, heatBoost: 1, label: '官方展示广告与推荐位' });
       release.heat = clamp(release.heat + 10, 0, 100);
       rep(0, 0, 2);
-      toast = `推荐位与歌单上线！未来 3 周流媒体稳定 ×${(1.62 * f).toFixed(2)}`;
-      outcome = `《${release.title}》买下了流媒体平台首页 Banner、算法助推位以及 12 个热门歌单的靠前位置（未来 3 周流媒体稳定 ×${(1.62 * f).toFixed(2)}，付费播放占比提升）。不用赌运气，效果立竿见影。`;
+      toast = `官方展示广告上线！未来 3 周流媒体稳定 ×${(1.62 * f).toFixed(2)}`;
+      outcome = `《${release.title}》买下流媒体官方展示广告（Marquee / Showcase 式按点击计费的 14 天展示活动）与首页 Banner 展示位——注意这是付费广告采买，不是编辑歌单（编辑歌单只能靠免费 Pitch，见作品页「歌单与发现」）：未来 3 周流媒体稳定 ×${(1.62 * f).toFixed(2)}，付费播放占比提升。`;
       break;
     }
     case 'itunes_takeover': {
