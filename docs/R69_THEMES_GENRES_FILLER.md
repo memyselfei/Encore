@@ -81,4 +81,11 @@
 - 新增 `scripts/r69test.ts`：**28 项断言全过**——主题规范化/旧兼容/节日/偏好；流派规范化（年代过滤）/权重/加权亲和度/制作人匹配/商业与硬核加权/融合加成/整体性代价；单主题旧公式一致、多主题收益、无契合多主题、节日识别；`projectBaseStats` 双/三流派收益、多主题收益、脏标/双版本预览；`createProject → finalizeProject → createSingleRelease` 集成（字段落库、曲目继承、项目曲风集合、单曲发行流派与节日、旧调用兼容）；filler gem 概率范围、确定性、400 次掷骰分布（gem 平均质/抓耳显著高于普通，最高可破旧 72 上限）、批量生成继承主题/混搭与 gem 标记、`fillerRatio` 排除 gem；混搭说明文案；旧曲库字段兼容。
 - 全套快测：**55 个测试全部 PASS**（54 个既有 + `r69test`）。
 - 3 个长测全部 PASS / 异常 0（`longtest 1990 40 390`、`longtest 1958 35 389 partial`、`autolong 1995 15 395`）。
-- `tsc --noEmit` 通过；构建 / 打包 / UI 巡检 / iPad 适配 / exe CDP 冒烟结果见打包后补充。
+- `tsc --noEmit` 通过；`vite build`：`assets/index-CtfrAgg6.js`（2,473,952 B）+ `assets/index-C1eQz7zZ.css`（78,278 B）；同步 `ios/App/App/public`；Win 打包 `release/Encore-win32-x64`：209 个文件 ≈ 2,098.4 MB。
+- r69 UI 巡检 **11/11 PASS**、console error 0：页脚 r69；规则百科含 r69 规则块（主题多选 / 流派混搭 / filler gem）与 r64–r68 全部规则；新增制作企划向导 r69 检查（主题多选 3 个并显示 3/3、流派混搭主 + 嘻哈 25% / 摇滚 15%、混搭摘要与 0 NaN）；其余 r64 巡检项全部通过。
+- iPad 适配巡检（触屏粗指针模拟）竖屏 744×1133 / 横屏 1133×744：11 个主页面全部打开、无横向溢出、独立窗口不超出视口、规则百科 / 创立子厂牌弹窗铺满视口且底部按钮可见、0 控制台错误。
+- exe CDP 冒烟 PASS：加载 `resources/dist/index.html` 的 `./assets/index-CtfrAgg6.js`；页脚「更新版 · 2026-12-23 · r69」；SW `encore-shell-v69`；r52–r69 全部文案存在于 bundle；推进一周后 Electron IPC `saveMeta`/`saveRead` 字符串存档正常（`auto.json` 约 1.2MB、周次一致、`community.rates` 存在、自动存档开启）。
+- 提交与远端：`9886185 r69: multi-theme, genre mix, filler gems`（20 files，+1054/−189）→ 经 Git Data API 推送至 main `bf107b76d91f787dc5ff04a2638a68487edd7902`（parent tree 校验通过）。
+- CI：Pages run `51299003681` success；push 触发的自动 iOS run `51299003655` 已取消，手动 `workflow_dispatch`（`runner=macos-15-intel`）run `51299046885` success。
+- 线上校验：https://memyselfei.github.io/Encore/ 的 `index-CtfrAgg6.js` / `index-C1eQz7zZ.css` 哈希与本地 dist 一致，SW 为 `encore-shell-v69`，r69 文案在线可读。
+- iOS IPA：`release/Encore-unsigned-ipa-r69/Encore-unsigned.ipa`（38,664,735 B；`1.69.0 (69)`、`com.encore.labelgame`、显示名「金曲年代」、iOS 16.0+、`index-CtfrAgg6.js`、SW v69、r69 文案齐备且 bundle 与本地 `ios/App/App/public` 一致）；`release/Encore-unsigned-ipa-r69.zip`（38,665,098 B）。
