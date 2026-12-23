@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store';
 import type { AccumEntry, AllTimeEntry, ChartRow, RegionChartKind, Release, WeekMetrics } from '../../game/types';
 import { ERAS, eraForYear, formulaFor, formulaSummaryText, albumRuleNoteFor, allTimeCoeffLabel, allTimeCoefficient } from '../../game/eras';
+import { recurrentRuleFor } from '../../game/charts';
 import { GENRE_MAP } from '../../game/genres';
 import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtMoney, fmtStreams, StatusBadge } from '../components';
 import { TrendChart, SequenceLine } from '../TrendChart';
@@ -279,11 +280,11 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>专辑榜（{era.albumChartName}）</div>
           <div className="small">{albumRuleNoteFor(year)}</div>
-          <div className="small muted" style={{ marginTop: 6 }}>2014–2017：消费量 = 纯销 + TEA（10 首数字单曲 = 1 张）+ SEA（点播音频 1500 次 = 1 张）；2018–2023：付费音频 1250 次 / 广告音频 3750 次 = 1 张；2024–2025 官方视频流按广告档计入；2026 新规：付费音频或视频 1000 次 = 1 张、广告支持音频或视频 2500 次 = 1 张、10 首数字单曲 = 1 张，被动流与 UGC 不计入。</div>
+          <div className="small muted" style={{ marginTop: 6 }}>历年 SEA / TEA 口径：2014–2017 点播音频 1500 次 = 1 张；2018–2023 付费音频 1250 / 广告音频 3750 = 1 张；2024–2025 官方视频流按广告档计入（3750）；2026 付费 1000 / 广告音频 2500 = 1 张（YouTube 暂停报送，视频不计）；2027 付费 1100 / 广告与视频 1650 = 1 张（YouTube 恢复报送）；TEA 始终 10 首数字单曲 = 1 张；程序化被动播放与 UGC 不计入。目录专辑规则：1991-05-25 至 2009-11-28 期间，发行超过 18 个月（&gt;78 周）、跌出前 100 且无在播/在榜单曲的老专辑退出主榜；2009-12-05 起取消，Billboard 200 无 Recurrent 强制转出，旧专辑可凭实际消费量回榜长卖。</div>
         </div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>Recurrent（旧作转出主榜）规则</div>
-          <div className="small">1950 年代：在榜满 15 周且排名低于 #40，或满 25 周强制转出；1960–70 年代：满 20 周且低于 #50，或满 30 周强制；1980 年代至今：满 20 周且低于 #50，或满 52 周且低于 #25。节日主题单曲/专辑永久豁免，每年 11–12 月自动回归暴涨。1999 年前未发售商业单曲的电台歌不具 Hot 100 上榜资格。</div>
+          <div className="small">{recurrentRuleFor(year).note}；节日主题单曲豁免（每年 11–12 月自动回归）。1999 年前未发售商业单曲的电台歌不具 Hot 100 上榜资格；Billboard 200 没有单曲式 Recurrent 规则，仅在 1991-05-25 至 2009-11-28 执行过目录专辑（catalog）规则。</div>
         </div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>历史总榜</div>

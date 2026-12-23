@@ -224,16 +224,17 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
 
 
 /* 名次序列文本：如 走势 2-6-3-OUT-3-OUT；单曲不省略，专辑超过 100 周时由调用方传入 collapseOver=100 只显示前 20 周与后 20 周 */
-export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, head = 20, tail = 20 }: {
+export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, head = 20, tail = 20, rank = true }: {
   tokens: (number | string | null | undefined)[];
   label?: string;
   collapseOver?: number;
   head?: number;
   tail?: number;
+  rank?: boolean;
 }) {
   type SeqTok = { text: string; out: boolean; ellipsis: boolean; count?: number };
-  // r66：连续「未上榜 / OUT」合并成一个 OUT×N token，不再逐周重复 OUT
-  const norm: SeqTok[] = collapseRankTokens(tokens).map((tk) => ({ text: tk.text, out: tk.out, ellipsis: false, count: tk.count }));
+  // r66：连续「未上榜 / OUT」合并成一个 OUT×N token，不再逐周重复 OUT；r67：非名次序列缺失显示 — 不折叠
+  const norm: SeqTok[] = collapseRankTokens(tokens, undefined, rank).map((tk) => ({ text: tk.text, out: tk.out, ellipsis: false, count: tk.count }));
   let parts: SeqTok[] = norm;
   if (norm.length > collapseOver) {
     const omitted = norm.length - head - tail;

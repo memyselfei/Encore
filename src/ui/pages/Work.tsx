@@ -10,6 +10,7 @@ import { updateReleaseMetaAction, reworkFillerAction } from '../../game/actions'
 import { randomCover } from '../../game/avatar';
 import { makeRng } from '../../game/rng';
 import { eraForYear } from '../../game/eras';
+import { riaaCertRuleFor } from '../../game/riaa';
 import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtStreams } from '../components';
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel } from '../WorkExtras';
@@ -271,6 +272,7 @@ export function WorkPage() {
               <div className="notice small" style={{ padding: '8px 10px' }}>
                 <b>🏅 认证：{cert.label}</b>
                 <div className="tiny muted">认证单位 {fmtNum(cert.units)}（销量 + 官方流媒体/折算{cert.units > 0 ? '' : ''}）</div>
+                <div className="tiny muted" style={{ marginTop: 2 }}>{riaaCertRuleFor(s.date.year, isSingle ? 'single' : 'album').note}</div>
                 <div style={{ margin: '4px 0' }}><Bar value={cert.progress * 100} color="#c08a2e" /></div>
                 <div className="tiny muted">{cert.gap > 0 ? `距「${cert.nextLabel}」还差 ${fmtNum(cert.gap)} 单位` : '已达最高认证档'}</div>
               </div>

@@ -122,6 +122,55 @@ export function recurrentRuleFor(year: number): RecurrentRule {
   };
 }
 
+export interface Billboard200CatalogRule {
+  restricted: boolean;
+  ageWeeks: number;
+  belowPos: number;
+  note: string;
+}
+
+/** r67：Billboard 200 目录专辑（catalog）规则——历史写实补完。
+ *  - 1991-05-25 起 Billboard 200 / Top Pop Catalog Albums 划界：发行超过 18 个月的老专辑若跌出前 100，
+ *    且没有仍在电台榜在播的单曲，将被移出 Billboard 200（只能进目录专辑榜）；
+ *  - 2009-12-05 榜期起该限制取消（Billboard 2026 榜单图例明确 Billboard 200 无 recurrent rule），
+ *    老专辑可以凭实际消费量回榜/长卖（如 Dark Side of the Moon 千周、Journey Greatest Hits 500 周）。
+ * 游戏以年内第 21 周近似 1991-05-25、第 49 周近似 2009-12-05（与 35 年长测用第 N 周近似日历一致）。 */
+export function billboard200CatalogRuleFor(year: number, week = 26): Billboard200CatalogRule {
+  const restricted = (year > 1991 || (year === 1991 && week >= 21)) && (year < 2009 || (year === 2009 && week < 49));
+  const note = restricted
+    ? '目录专辑规则（1991-05-25 至 2009-11-28）：发行超过 18 个月的专辑跌出前 100 且无在播单曲时退出 Billboard 200'
+    : year < 1991
+      ? '1991-05-25 前 Billboard 200 无目录专辑 18 个月限制：老专辑凭实际销量可长期在榜'
+      : '2009-12-05 起目录专辑限制取消：Billboard 200 无 Recurrent 强制转出，旧专辑凭实际消费量可回榜并长卖';
+  return { restricted, ageWeeks: 78, belowPos: 100, note };
+}
+
+/** r67：某张专辑本周是否因 1991–2009 目录专辑规则被移出 Billboard 200。
+ *  - ageWeeks > 78（发行超过 18 个月）；pos > 100（跌出前 100）；无同企划在播/在榜单曲（电台豁免）。 */
+export function billboard200CatalogExcluded(
+  rule: Billboard200CatalogRule,
+  opts: { ageWeeks: number; pos: number; hasCurrentRadioSingle?: boolean },
+): boolean {
+  if (!rule.restricted) return false;
+  if (opts.ageWeeks <= rule.ageWeeks) return false;
+  if (opts.pos <= rule.belowPos) return false;
+  return !opts.hasCurrentRadioSingle;
+}
+
+/** r67：专辑是否有同企划单曲仍在榜 / 电台在播（1991–2009 目录专辑规则豁免） */
+function albumHasCurrentRadioSingle(s: GameState, album: Release): boolean {
+  if (!album.projectId) return false;
+  return s.releases.some((r) =>
+    r.kind === 'single' && r.launched && !r.editionType && !r.soldCatalog && r.projectId === album.projectId
+    && (r.lastSinglePos != null || (r.metrics?.airplay ?? 0) >= 1),
+  );
+}
+
+/** r67：对手同名艺人的单曲是否仍在榜（对手无专辑-单曲外键，用同艺人近似） */
+function rivalHasCurrentRadioSingle(s: GameState, artistId: string): boolean {
+  return s.rivals.activeSingles.some((r) => !r.ended && r.artistId === artistId && r.lastPos != null);
+}
+
 /** 周榜结算：合并玩家作品与对手作品，返回本周完整榜单 */
 export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow[]; albums: ChartRow[] } {
   const year = s.date.year;
@@ -228,7 +277,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   singles = fillChartRows(s, singles, 'single', SINGLE_ROWS, prevSinglesRows);
 
   // ---------- 专辑榜 ----------
-  const albumCands: Cand[] = [];
+  const albumCands: (Cand & { ageWeeks: number; hasRadioSingle: boolean })[] = [];
   for (const rel of s.releases) {
     if (rel.kind !== 'album' || !rel.launched || rel.lastMetricsAbsWeek !== absWeek) continue;
     if (rel.category === 'dvd') { rel.lastAlbumPos = null; continue; } // 独立影像作品不进专辑榜，只进影像榜
@@ -243,6 +292,8 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         cover: rel.cover, releaseId: rel.id, artistLook: artist?.look,
       },
       lastPos: rel.lastAlbumPos, peak: rel.peakAlbum ?? 999, weeks: rel.weeksOnChart, prevPoints: rel.chartPoints,
+      ageWeeks: Math.max(0, absWeek - rel.releaseAbsWeek),
+      hasRadioSingle: albumHasCurrentRadioSingle(s, rel),
     });
   }
   for (const r of s.rivals.activeAlbums) {
@@ -255,10 +306,36 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         genre: r.genre, isPlayer: false, points: r.points, metrics: metricsForRivalAlbum(r, year), cover: r.cover, rivalId: r.id, artistLook: artist?.look,
       },
       lastPos: r.lastPos, peak: r.peak ?? 999, weeks: r.weeksOnChart, prevPoints: r.points,
+      ageWeeks: Math.max(0, r.age ?? 0),
+      hasRadioSingle: rivalHasCurrentRadioSingle(s, r.artistId),
     });
   }
   albumCands.sort((a, b) => b.row.points - a.row.points);
-  let albums: ChartRow[] = albumCands.slice(0, ALBUM_ROWS).map((c, i) => {
+  // r67：1991-05-25 至 2009-11-28 的 Billboard 200 目录专辑规则（超过 18 个月 + 跌出前 100 + 无在播单曲 → 退出主榜）；
+  // 其余年代无 recurrent rule，保持原快速路径。
+  const albumCatalogRule = billboard200CatalogRuleFor(year, week);
+  let activeAlbumCands = albumCands;
+  const removedAlbumRivalIds = new Set<string>();
+  if (albumCatalogRule.restricted) {
+    for (let pass = 0; pass < 8; pass++) {
+      activeAlbumCands.sort((a, b) => b.row.points - a.row.points);
+      const ranked = activeAlbumCands.slice(0, ALBUM_ROWS);
+      const remove = new Set<number>();
+      ranked.forEach((c, i) => {
+        const pos = i + 1;
+        if (billboard200CatalogExcluded(albumCatalogRule, { ageWeeks: c.ageWeeks, pos, hasCurrentRadioSingle: c.hasRadioSingle })) remove.add(i);
+      });
+      if (remove.size === 0) break;
+      activeAlbumCands = activeAlbumCands.filter((c, idx) => {
+        if (idx < ALBUM_ROWS && remove.has(idx)) {
+          if (c.row.rivalId) removedAlbumRivalIds.add(c.row.rivalId);
+          return false;
+        }
+        return true;
+      });
+    }
+  }
+  let albums: ChartRow[] = activeAlbumCands.slice(0, ALBUM_ROWS).map((c, i) => {
     const pos = i + 1;
     return {
       ...c.row, pos,
@@ -266,6 +343,9 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       peak: Math.min(c.peak, pos), weeks: c.weeks + 1,
     };
   });
+  if (removedAlbumRivalIds.size) {
+    for (const r of s.rivals.activeAlbums) if (removedAlbumRivalIds.has(r.id)) r.lastPos = null;
+  }
   // Billboard 200 必须满 200 张：不足时用虚构低位专辑补齐
   albums = fillChartRows(s, albums, 'album', ALBUM_ROWS, prevAlbumsRows);
 

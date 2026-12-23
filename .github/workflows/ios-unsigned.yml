@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'macOS runner label (macos-26 / macos-15 / macos-14 fallback)'
+        description: 'macOS runner label (macos-26 default; macos-15-intel fallback when capacity queues)'
         required: false
         default: 'macos-26'
         type: string

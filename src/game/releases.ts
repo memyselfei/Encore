@@ -5,11 +5,12 @@ import {
 } from './types';
 import { Rng, clamp, evalCurve, round, sum } from './rng';
 import {
-  CHANNELS, CHANNEL_MAP, CH_LEVEL_FRAC, EDITION_LABEL, FORMAT_MAP, PRICE_TIER_LABEL, allTimeCoefficient, albumModeFor,
+  CHANNELS, CHANNEL_MAP, CH_LEVEL_FRAC, EDITION_LABEL, FORMAT_MAP, PRICE_TIER_LABEL, allTimeCoefficient, albumModeFor, albumSeaUnits,
   availableChannels, availableFormats, buildPointsBreakdown, channelAvailable, channelCost, channelDesc, channelName,
   channelStrength, conversionRows, dollarScale, formatAvailable, formatCost, formatDemand, formatPrice, formulaFor,
   genreFitLabel, refsFor, refPointScale, specialAvailable, streamMixFor, streamRates, suggestFormats, weightedStreams,
 } from './eras';
+import { riaaCertUnitsFor } from './riaa';
 import { GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
@@ -2152,8 +2153,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     metrics.breakdown = breakdown;
     metrics.equivalentUnits = points * chartAgeMult; // 单曲折算单位（点数口径）
     release.chartEligible = eligible;
-    // 认证折算销量（RIAA：150 次官方流媒体 = 1 首单曲销量；仅 2013+ 流媒体计入）
-    const certUnits = metrics.units + (year >= 2013 ? metrics.streamsTotal / 150 : 0);
+    // 认证折算销量（r67 RIAA 时间线：2013-05-09 起单曲计入点播流，2013–2015 为 100 流 = 1，2016 起 150 流 = 1；程序化被动流不计）
+    const onDemandStreams = Math.max(0, (metrics.streamsPaid ?? 0) + (metrics.streamsAd ?? 0) + (metrics.streamsVideo ?? 0));
+    const certUnits = riaaCertUnitsFor(year, 'single', { units: metrics.units, onDemandStreams });
     metrics.certifiedUnits = certUnits;
   } else {
     // Billboard 200 口径：唱片俱乐部（邮购/会员直邮）销量不计入榜单消费量（SoundScan 不统计俱乐部销量）；仅认证与累计销量计入
@@ -2169,10 +2171,17 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     metrics.equivalentUnits = chartUnits * albumAgeMult;
     metrics.breakdown = buildAlbumBreakdown(year, metrics, release.certMult ?? 1);
     release.chartEligible = true;
-    // 认证：专辑销量（含俱乐部邮购销量——RIAA 认证计入唱片俱乐部销量）× 多碟倍数 + TEA(10:1) + 全部关联流媒体/1500
+    // 认证：r67 按 RIAA 真实时间线——专辑销量（含俱乐部邮购，多碟 ×mult）+ 2016-02 起的 TEA（10 首曲目下载 = 1）与 SEA（1500 次点播流 = 1）；
+    // 2016 前专辑认证不计曲目下载与流媒体；点播流 = 付费 + 广告 + 官方视频，不含程序化被动流。
     const mult = release.certMult ?? 1;
-    const certUnits = (metrics.units + linkedTrackDigitalSales / 10 + (linkedStreams.total + albumStreams.total) / 1500 * 0) * mult + linkedTrackDigitalSales / 10 * 0 + (albumStreams.total + linkedStreams.total) / 1500;
-    // 注：双碟认证按实体/纯销量 ×mult 计，TEA 与 SEA 不重复乘倍
+    const albumOnDemand = Math.max(0, (albumStreams.paid ?? 0) + (albumStreams.ad ?? 0) + (albumStreams.video ?? 0));
+    const linkedOnDemand = Math.max(0, (linkedStreams.paid ?? 0) + (linkedStreams.ad ?? 0) + (linkedStreams.video ?? 0));
+    const certUnits = riaaCertUnitsFor(year, 'album', {
+      units: metrics.units,
+      onDemandStreams: albumOnDemand + linkedOnDemand,
+      trackSales: linkedTrackDigitalSales,
+      discMult: mult,
+    });
     metrics.certifiedUnits = certUnits;
   }
 
@@ -2205,8 +2214,16 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const extra = (bookRel.certMult ?? 1) > 1 ? `（多碟认证 ×${bookRel.certMult}）` : '';
     const edNote = mergeTarget ? '（含豪华版 / 现场版 / 纪念版等特别版本销量）' : '';
     news(s, `🏆 《${bookRel.title}》获得「${label}」认证${extra}！`, 'good', `${artist.name} 的《${bookRel.title}》累计认证销量达到 ${fmtNum(bookRel.totalCertUnits)} 单位${edNote}，获得「${label}」唱片认证。`, 'player', '💿');
-    artist.fame = clamp(artist.fame + 0.6, 0, 100);
+    // r67：认证喜报带来小脉冲——知名度、话题度与粉丝盘/死忠转化（单周聚合不重复复利；按认证档位递增）
+    artist.fame = clamp(artist.fame + (lv >= 11 ? 1.2 : lv >= 2 ? 0.8 : 0.45), 0, 100);
+    artist.buzz = clamp((artist.buzz ?? 25) + (lv >= 11 ? 5 : lv >= 2 ? 2 : 1.2), 0, 100);
     artist.happiness = clamp(artist.happiness + 3, 0, 100);
+    queueFans(
+      artist,
+      1 + (lv >= 11 ? 0.006 : lv >= 2 ? 0.003 : 0.0012),
+      lv >= 11 ? 0.006 : lv >= 2 ? 0.0025 : 0.001,
+      lv >= 2 ? 0.0007 : 0.0003,
+    );
   }
   // r57：把特别版本本周的销量 / 流媒体 / 榜单点数 / 海外地区销量并入原版（Billboard 200 与地区榜只保留原版一个条目）
   if (mergeTarget) mergeEditionWeekIntoOriginal(mergeTarget, release, metrics, year, absWeek);
@@ -2362,23 +2379,13 @@ export function computeAlbumChart(
   const mode = albumModeFor(year);
   if (mode === 'pure') return { chartUnits: pureUnits, tea: 0, sea: 0 };
   const tea = digitalSingleSales / 10;
-  const paid = linked.paid + albumOwn.paid;
-  const ad = linked.ad + albumOwn.ad;
-  const video = linked.video + albumOwn.video;
-  let sea = 0;
-  if (year <= 2017) {
-    // 2014–2017：点播音频流（付费+广告）1500 次 = 1 张；视频与程序化被动播放不计
-    sea = (paid + ad) / 1500;
-  } else if (year <= 2023) {
-    // 2018–2023：付费音频 1250 / 广告音频 3750；视频与被动播放不计
-    sea = paid / 1250 + ad / 3750;
-  } else if (year <= 2025) {
-    // 2024–2025：官方视频流计入（按广告支持档）
-    sea = paid / 1250 + (ad + video) / 3750;
-  } else {
-    // 2026 新规（Luminate）：付费音频或视频 1000 = 1 张；广告支持音频或视频 2500 = 1 张；被动播放不计
-    sea = paid / 1000 + (ad + video) / 2500;
-  }
+  // r67：统一走 eras.albumSeaUnits（单一事实来源）——2027 年按 Billboard 2027 修正比例（付费 1100 / 广告与视频 1650）。
+  // 此前此处 2026+ 全部沿用 1000/2500，与 albumSeaUnits 和规则说明不一致（2027 年 YouTube 回归后视频也应按 2027 规则计）。
+  const sea = albumSeaUnits(year, {
+    paid: linked.paid + albumOwn.paid,
+    ad: linked.ad + albumOwn.ad,
+    video: linked.video + albumOwn.video,
+  });
   return { chartUnits: pureUnits + tea + sea, tea, sea };
 }
 
