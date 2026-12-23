@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../store';
 import { Modal, fmtMoney, fmtNum } from './components';
-import { fillerBatchPreview } from '../game/projects';
+import { FILLER_HOOK_CAP, FILLER_QUALITY_CAP, fillerBatchPreview } from '../game/projects';
 import { batchProduceFillerAction } from '../game/actions';
 
 export function FillerBatchModal({ projectId, onClose }: { projectId: string; onClose: () => void }) {
@@ -46,9 +46,8 @@ export function FillerBatchModal({ projectId, onClose }: { projectId: string; on
     >
       <div className="col" style={{ gap: 12 }}>
         <div className="notice small">
-          🎼 <b>量产 filler 是什么：</b>把非主打曲目外包给写歌营按模板批量补录——<b>立刻完成、不占录制队列、不需要艺人进棚</b>，单价远低于正式录一首歌（约 1/4–1/3）。代价是：
-          <b>质量 / 抓耳明显偏低（封顶 {preview.estQualityMax} / {preview.estHookMax}）、没有火花</b>，会拉低专辑均质、深曲均分与整体性，并在专辑乐评里按「filler 占比」扣分；
-          <b>filler 不能作为单曲（先行曲 / 后续打单曲）发行</b>；批量补录还会让艺人觉得在凑数（每首快乐 -0.25）。<b>主打与冲榜曲请务必留给正式录制的歌曲。</b>
+          🎼 <b>量产 filler 是什么：</b>把非主打曲目外包给写歌营按模板批量补录——<b>立刻完成、不占录制队列、不需要艺人进棚</b>，单价远低于正式录一首歌（约 1/4–1/3）。普通产出仍偏低（中心约团队正常水准的 85% / 82%，拉低均质、深曲均分与整体性，并按 filler 占比扣乐评），但 <b>r69 起不再把上限焊死在 72/68</b>：每首有 <b>{preview.gemChance}% 概率出彩（gem）</b>，质量 / 抓耳大幅拔高（最高 {FILLER_QUALITY_CAP} / {FILLER_HOOK_CAP}，常见 80+）——<b>意外成好歌的 filler 不计入 fillerRatio 凑数曲，也更容易被粉丝翻红</b>。
+          未扶正前仍<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>；批量补录每首让艺人觉得在凑数（快乐 -0.25）。<b>主打与冲榜曲请留给正式录制的歌曲，但低成本加厚专辑时也可能捡到宝。</b>
         </div>
 
         <div className="card flat" style={{ padding: 12 }}>
@@ -79,21 +78,22 @@ export function FillerBatchModal({ projectId, onClose }: { projectId: string; on
               <span className="k">专辑均质</span><span className="v">{preview.avgQualityNow || '—'} → <b>{preview.avgQualityAfter}</b></span>
               <span className="k">平均抓耳</span><span className="v">{preview.avgHookNow || '—'} → <b>{preview.avgHookAfter}</b></span>
               <span className="k">整体性</span><span className="v">{preview.cohesionNow} → <b>{preview.cohesionAfter}</b></span>
-              <span className="k">filler 占比</span><span className="v">{preview.fillersAfter} 首 / {tracksNow + count} 首（{Math.round(preview.fillerRatioAfter * 100)}%，乐评 fillerRatio 惩罚项）</span>
+              <span className="k">filler 占比</span><span className="v">{preview.fillersAfter} 首 / {tracksNow + count} 首（{Math.round(preview.fillerRatioAfter * 100)}%，普通/未扶正 filler 扣乐评；gem 好歌免计）</span>
               <span className="k">艺人快乐</span><span className="v">-{Math.round(0.25 * count * 100) / 100}（凑数感）</span>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 15 }}>🎚️ 单首 filler 预估</div>
             <div className="kv small">
-              <span className="k">质量</span><span className="v">约 <b>{preview.estQuality}</b>（实际 {preview.estQualityMin}–{preview.estQualityMax}，封顶 {72}）</span>
-              <span className="k">抓耳度</span><span className="v">约 <b>{preview.estHook}</b>（实际 {preview.estHookMin}–{preview.estHookMax}，封顶 {68}）</span>
-              <span className="k">火花</span><span className="v">无（流水线补曲不触发火花）</span>
+              <span className="k">质量</span><span className="v">普通约 <b>{preview.estQuality}</b>（{preview.estQualityMin}–{preview.estQualityMax}；上限 {FILLER_QUALITY_CAP}）</span>
+              <span className="k">抓耳度</span><span className="v">普通约 <b>{preview.estHook}</b>（{preview.estHookMin}–{preview.estHookMax}；上限 {FILLER_HOOK_CAP}）</span>
+              <span className="k">出彩 gem</span><span className="v"><b>{preview.gemChance}%</b> 每首 · 质 / 钩最高 {preview.estGemQuality}+ / {FILLER_HOOK_CAP}（免计 fillerRatio，更容易翻红）</span>
+              <span className="k">火花</span><span className="v">无（流水线补曲，但 gem 自带记忆点）</span>
               <span className="k">单价</span><span className="v">{fmtMoney(preview.unitCostFirst)} 起（随已有曲目数每首 +4%，按年代物价折算）</span>
-              <span className="k">打单</span><span className="v">不可作为单曲 / 先行曲 / 后续打单曲发行</span>
+              <span className="k">打单</span><span className="v">未扶正前不可作为单曲；翻红 / 回炉后可打单</span>
             </div>
             <div className="tiny muted" style={{ marginTop: 6 }}>
-              适用：① 已有 4–7 首正式歌曲时，补到 8 首把 EP 升格为完整专辑；② 给 8–12 首的专辑加厚后半张、凑多碟时长；③ 快速铺一张低成本专辑。若追求乐评与长尾，宁可少补或让 filler 占比保持在 15% 以内。
+              适用：① 已有 4–7 首正式歌曲时，补到 8 首把 EP 升格为完整专辑；② 给 8–12 首的专辑加厚后半张、凑多碟时长；③ 低成本铺专辑顺手抽 gem（每首约 {preview.gemChance}%）。gem 不扣 fillerRatio，但仍是 filler，需翻红或回炉才能打单；普通 filler 占比建议控制在 15% 以内。
             </div>
           </div>
         </div>

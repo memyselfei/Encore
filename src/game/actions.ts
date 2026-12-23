@@ -346,14 +346,16 @@ export function createProjectAction(d: GameState, params: CreateProjectParams & 
     }
   }
   const kindLabel = p.variant === 'remix' ? '混音专辑' : p.type === 'single' ? '单曲' : p.type === 'ep' ? 'EP' : '专辑';
-  const themeNote = p.variant === 'remix' ? `合作 DJ ${(p.djIds ?? []).length} 位` : `「${p.theme}」主题`;
+  const themeLabel = (p.themes && p.themes.length ? p.themes : [p.theme]).join(' × ');
+  const genreLabel = (p.genreMix && p.genreMix.length ? p.genreMix : [p.genre]).map((g) => GENRE_MAP[g]?.name ?? g).join(' × ');
+  const themeNote = p.variant === 'remix' ? `合作 DJ ${(p.djIds ?? []).length} 位` : `「${themeLabel}」主题${p.themes && p.themes.length > 1 ? `（${p.themes.length} 主题）` : ''}`;
   const qi = projectQueueInfo(d, p.id);
   if (!qi.active) {
     // r57：同一艺人可同时排多个企划，按顺序逐个录制——新企划排在队尾，前一个完成后自动开录
     news(d, `⏳ ${artist.name} 新企划《${p.title}》排入录制队列`, 'info', `${kindLabel}企划《${p.title}》已排入 ${artist.name} 的录制队列（第 ${qi.position}/${qi.total} 位）：等《${qi.prevTitle ?? qi.activeTitle ?? '前一个企划'}》录完后自动开始，排队期间不产生周成本、不消耗体力。${creditNote}`, 'player', '⏳');
     return { ok: true, message: `《${p.title}》已排入录制队列（第 ${qi.position} 位）：等前面 ${qi.aheadCount} 个企划录完后自动开始。${creditNote}`, projectId: p.id };
   }
-  news(d, `🎵 ${artist.name} 启动新企划《${p.title}》`, 'info', `${kindLabel}企划《${p.title}》开始录制：${GENRE_MAP[p.genre].name} · ${themeNote}，${p.openEnded ? `开放式录制（不预设曲目数，开工已录 ${p.tracks.length} 首，录到满意随时可完成；每周基础成本约 $${p.weeklyCost.toLocaleString()}，曲目越多越高）` : `预计 ${p.weeksTotal} 周完成，每周成本约 $${p.weeklyCost.toLocaleString()}`}${p.producerIds && p.producerIds.length > 1 ? `，合作制作人 ${p.producerIds.length} 位` : ''}${p.makeRemix ? '，并同时录制 Remix 版' : ''}。。${creditNote}`, 'player', '🎵');
+  news(d, `🎵 ${artist.name} 启动新企划《${p.title}》`, 'info', `${kindLabel}企划《${p.title}》开始录制：${genreLabel}${p.genreMix && p.genreMix.length > 1 ? '（流派混搭）' : ''} · ${themeNote}，${p.openEnded ? `开放式录制（不预设曲目数，开工已录 ${p.tracks.length} 首，录到满意随时可完成；每周基础成本约 $${p.weeklyCost.toLocaleString()}，曲目越多越高）` : `预计 ${p.weeksTotal} 周完成，每周成本约 $${p.weeklyCost.toLocaleString()}`}${p.producerIds && p.producerIds.length > 1 ? `，合作制作人 ${p.producerIds.length} 位` : ''}${p.makeRemix ? '，并同时录制 Remix 版' : ''}。。${creditNote}`, 'player', '🎵');
   return { ok: true, message: `《${p.title}》企划已启动！${creditNote}`, projectId: p.id };
 }
 

@@ -2,6 +2,7 @@
 import type { GameState, GenreId, Project, Release, Track } from './types';
 import { marketWindScore, type MarketId } from './marketwind';
 import { regionTasteInfo } from './regionspalate';
+import { projectGenreMixOf, trackGenreMixOf } from './songmix';
 
 export function trackGenreOf(project: Project | undefined, track: Track | undefined, fallback?: GenreId): GenreId {
   return track?.genre ?? project?.genre ?? fallback ?? (track ? ('pop' as GenreId) : fallback ?? ('pop' as GenreId));
@@ -11,8 +12,12 @@ export function trackGenreOf(project: Project | undefined, track: Track | undefi
 export function projectGenres(project: Project | undefined, fallback?: GenreId): GenreId[] {
   if (!project) return fallback ? [fallback] : [];
   const set = new Set<GenreId>();
-  for (const t of project.tracks) set.add(t.genre ?? project.genre);
-  if (set.size === 0) set.add(project.genre);
+  // r69：流派混搭——曲目/企划的 genreMix 全部计入（一个混合流派作品可同时被多个市场口味识别）
+  for (const t of project.tracks) {
+    const mix = trackGenreMixOf(project, t);
+    for (const g of mix) set.add(g);
+  }
+  if (set.size === 0) for (const g of projectGenreMixOf(project)) set.add(g);
   return [...set];
 }
 
@@ -41,11 +46,14 @@ export function releaseTrackGenres(s: GameState, rel: Release): GenreId[] {
   let genres: GenreId[];
   if (rel.kind === 'single') {
     const tr = project?.tracks.find((t) => t.id === rel.trackIds[0]);
-    genres = [tr?.genre ?? rel.genre];
+    const mix = project && tr ? trackGenreMixOf(project, tr) : (tr?.genreMix ?? []);
+    genres = mix.length > 0 ? [...mix] : [tr?.genre ?? rel.genre];
   } else if (project && project.tracks.length > 0) {
     const set = new Set<GenreId>();
     for (const t of project.tracks) {
-      if (rel.trackIds.length === 0 || rel.trackIds.includes(t.id)) set.add(t.genre ?? project.genre);
+      if (rel.trackIds.length === 0 || rel.trackIds.includes(t.id)) {
+        for (const g of trackGenreMixOf(project, t)) set.add(g);
+      }
     }
     genres = set.size > 0 ? [...set] : [rel.genre];
   } else {

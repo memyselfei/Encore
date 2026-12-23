@@ -17,7 +17,8 @@ import { effectiveStats, hasCondition, conditionMods, addCondition } from './con
 import { FAN_CAP, queueFans, hasTrait, isTeenIdol, radioRepOf, bumpRadioRep, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek } from './radiopromo';
-import { ALBUM_MIN_TRACKS, FILLER_MAX_PROMOTED_PER_ALBUM, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
+import { ALBUM_MIN_TRACKS, FILLER_HOOK_CAP, FILLER_MAX_PROMOTED_PER_ALBUM, FILLER_QUALITY_CAP, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
+import { isHolidayProject } from './songmix';
 import { ensureProjectCredit } from './credits';
 import { applyPlannedMvsOnLaunch, officialMvBlockerForTrack } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
@@ -643,7 +644,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const certMult = 1;
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const cover = cfg.cover ?? { ...project.cover, palette: (project.cover.palette + (singleRole === 'pre' ? 3 : 7)) % 16 };
-  const isHoliday = !!THEME_MAP[project.theme]?.holiday;
+  const isHoliday = isHolidayProject(project);
   const singlePlanned = normalizePlannedMvs(s, { ...project, tracks: [track] } as Project, cfg);
   const singleMvCost = plannedMvsCost(s, singlePlanned);
   if (singleMvCost > 0 && s.label.cash < singleMvCost) return { ok: false, error: `现金不足：预拍 MV 需要 $${singleMvCost.toLocaleString()}` };
@@ -709,7 +710,7 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   const rel = baseRelease(s, 'album', {
     artistId: artist.id, projectId: project.id, trackIds: project.tracks.map((t) => t.id), title: project.title, genre: project.genre,
     formats, prices, streaming, onSale: true, salesPlan: 'wide', cover: cfg.cover ?? project.cover,
-    isHoliday: project.variant ? false : !!THEME_MAP[project.theme]?.holiday, certMult,
+    isHoliday: project.variant ? false : isHolidayProject(project), certMult,
     category: project.variant === 'remix' ? 'remix' : project.variant === 'live' ? 'live' : undefined,
     explicitLevel: cfg.explicitLevel ?? project.explicitPlan ?? 'clean',
     distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
@@ -1436,19 +1437,23 @@ export function rollFillerBreakout(s: GameState, release: Release, project: Proj
   const momentum = 0.26 * heatF + 0.22 * salesF + 0.22 * streamF + 0.16 * fanF + 0.14 * acclaimF;
   // 每周每首 raw filler 的翻红概率：冷门专辑约 1.5%–3%，热门专辑 8%–15%
   const chance = clamp(0.015 + 0.14 * momentum, 0.015, 0.15);
+  // r69：逐曲按质量/抓耳加权（gem 好歌更容易被粉丝翻出成为 deep cut），而不是所有 filler 等概率
   for (const t of raw) {
-    if (!rng.chance(chance)) continue;
+    const appeal = clamp((t.quality * 0.45 + t.hook * 0.55) / 100, 0, 1);
+    const perTrackChance = clamp(chance * (0.45 + 1.15 * appeal) * (t.fillerGem ? 1.15 : 1), 0.005, 0.24);
+    if (!rng.chance(perTrackChance)) continue;
     const dq = rng.int(7, 12), dh = rng.int(7, 12);
-    t.quality = clamp(t.quality + dq, 10, 86);
-    t.hook = clamp(t.hook + dh, 10, 86);
+    const baseQ = t.quality, baseH = t.hook;
+    t.quality = clamp(baseQ + dq, 10, FILLER_QUALITY_CAP);
+    t.hook = clamp(baseH + dh, 10, FILLER_HOOK_CAP);
     t.fillerUnlocked = true;
     t.fillerBreakoutAbsWeek = s.date.absWeek;
-    t.note = `${t.note ? t.note + ' ' : ''}🔥 专辑发行第 ${wk} 周翻红：被粉丝二创与流媒体捧成 deep cut（质 +${dq} / 钩 +${dh}），已解锁单曲发行资格。`;
+    t.note = `${t.note ? t.note + ' ' : ''}🔥 专辑发行第 ${wk} 周翻红：被粉丝二创与流媒体捧成 deep cut（质 +${t.quality - baseQ} / 钩 +${t.hook - baseH}），已解锁单曲发行资格。`;
     project.cohesion = clamp(Math.round((project.cohesion ?? 75) + 1), 35, 97);
     release.heat = clamp(release.heat + 3, 0, 100);
     if (art) art.buzz = clamp((art.buzz ?? 20) + 2, 0, 100);
     news(s, `🔥 filler 翻红：《${t.title}》从专辑 deep cut 变粉丝心头好`, 'good',
-      `《${release.title}》发行第 ${wk} 周，原本只是量产 filler 的《${t.title}》因专辑热度、粉丝二创与流媒体传播意外翻红：质量 +${dq} / 抓耳 +${dh}（上限 86），已解锁单曲发行资格——现在可以在专辑页把 TA 作为后续单曲推出（本专已扶正 ${fillerPromotedCount(project)}/${FILLER_MAX_PROMOTED_PER_ALBUM} 首）。`, 'player', '🔥');
+      `《${release.title}》发行第 ${wk} 周，原本只是量产 filler 的《${t.title}》因专辑热度、粉丝二创与流媒体传播意外翻红：质量 +${t.quality - baseQ} / 抓耳 +${t.hook - baseH}（上限 ${FILLER_QUALITY_CAP}/${FILLER_HOOK_CAP}），已解锁单曲发行资格——现在可以在专辑页把 TA 作为后续单曲推出（本专已扶正 ${fillerPromotedCount(project)}/${FILLER_MAX_PROMOTED_PER_ALBUM} 首）。`, 'player', '🔥');
     return t;
   }
   return null;

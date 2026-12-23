@@ -16,6 +16,7 @@ import {
   collectReleasedSingleCost, collectedSingleAlbum, releasedSingleCollectBlocker, projectCancelInfo, projectQueueInfo, recordingQueueOf, RECORDING_QUEUE_MAX,
 } from '../../game/projects';
 import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
+import { projectThemesOf, projectGenreMixOf, trackGenreMixOf, trackThemesOf, themeMixEffect, vaultTrackGenreMix, vaultTrackThemes } from '../../game/songmix';
 import { contractRecordingBlocker } from '../../game/contracts';
 import { dollarScale, FORMAT_MAP } from '../../game/eras';
 import { actualPrice, suggestedUnitPrice } from '../../game/releases';
@@ -178,7 +179,7 @@ export function StudioPage() {
               {p.collection ? <span className="chip purple">🎼 {projTypeLabel(p)}合集</span> : <span className="chip red">{projTypeLabel(p)}</span>}
               {(!p.collection || p.tracks.length > 0) && projectGenres(p).map((g) => <span key={g} className={`chip ${g !== p.genre ? 'blue' : ''}`}>{GENRE_MAP[g]?.name}</span>)}
               {(!p.collection || p.tracks.length > 0) && projectGenres(p).length > 1 && <span className="chip purple">多曲风 ×{projectGenres(p).length}</span>}
-              {p.variant !== 'remix' && !p.collection && p.theme && <span className="chip">{p.theme}主题{THEME_MAP[p.theme]?.holiday ? ' 🎄' : ''}</span>}
+              {p.variant !== 'remix' && !p.collection && p.theme && <span className="chip">{(p.themes?.length ? p.themes : [p.theme]).join(' × ')}主题{projectThemesOf(p).some((t) => THEME_MAP[t]?.holiday) ? ' 🎄' : ''}{p.themes && p.themes.length > 1 ? ` ×${p.themes.length}` : ''}</span>}
               {p.variant === 'remix' && <span className="chip">🎛️ 合作 DJ {p.djIds?.length ?? 0} 位 · 不设主题</span>}
               <span className={`chip ${p.status === 'recording' ? (queued ? 'gold' : 'blue') : done ? 'gold' : p.status === 'finished' ? 'green' : ''}`}>{statusLabel}</span>
               {p.mastered && <span className="chip gold">✨ 已精修母带</span>}
@@ -243,7 +244,7 @@ export function StudioPage() {
                 <button className="btn tiny teal" onClick={() => setCollectId(p.id)} title="旧式专辑企划：新录一首或把已发行的独立单曲收进专辑（新流程请用「🎙️ 录一首新歌」+「📀 收进专辑」）">🎼 收歌/加录（{p.tracks.length} 首）</button>
               )}
               {p.type !== 'single' && !p.variant && p.status === 'finished' && !p.releaseId && p.tracks.length < COLLECTION_ALBUM_MAX_TRACKS && (
-                <button className="btn tiny" onClick={() => setFillerId(p.id)} title="r61：量产 filler——外包写歌营批量补录非主打曲目，立刻完成、便宜但质量偏低、不能打单；适合补足到 8 首升格专辑或加厚曲目">🎼 量产 filler</button>
+                <button className="btn tiny" onClick={() => setFillerId(p.id)} title="r69：量产 filler——外包写歌营批量补录非主打曲目，立刻完成、便宜；普通产出偏低但不能打单，每首有概率出彩成 gem 好歌（免计 fillerRatio、更容易翻红）">🎼 量产 filler</button>
               )}
               {p.collection && p.status === 'finished' && !p.releaseId && (
                 <>
@@ -412,13 +413,12 @@ export function StudioPage() {
             <div className="small muted" style={{ lineHeight: 1.7 }}>
               <div>• <b>全品类企划化（r50）</b>：所有独立发行作品——单曲 / 专辑 / EP、精选集、厂牌合辑、特别版本、影像作品（MV 合集 / 现场精选 / 纪录片）、巡演现场 DVD、豪华版混音单曲——都是「企划」：先在企划里确定内容与「发行方案」（格式 / 定价 / 版本配置 / 渠道 / 发行地区 / MV 预拍预算），提交后定档并在「已定档待上线企划」里统一管理，上线前还能调整方案或取消定档；<b>正式上线后定价与版本配置锁定，不可再调价</b>（促销用特别企划里的打折与营销活动）。</div>
               <div>• <b>单曲先行（r49）</b>：每首歌在「🎙️ 录一首新歌」里单独录制；录完在「✅ 待发行」逐首决定：💿 发单曲、📀 收进专辑/EP 企划，或 🗄️ 不需要就放入曲库。已发行的独立单曲也能在已发行卡片点「📀 收进专辑…」或在专辑里「📼 旧作新收」（付母带重制与排期费，原单曲与榜单保留）。专辑合集/标准专辑至少 {ALBUM_MIN_TRACKS} 首，不足 {ALBUM_MIN_TRACKS} 首自动按 EP 判定；未发行的企划都能在卡片或制作日志里「🗑️ 取消企划」（合集取消时未发行歌曲退回待发行池）。</div>
-              <div>• <b>亲和度</b>：艺人唱自己主攻流派的亲和度最高；转型后可解锁新流派。</div>
-              <div>• <b>主题契合</b>：✨ 标记的主题与流派搭配得更好；TA 喜欢的主题质量 +3 且涨快乐。</div>
+              <div>• <b>流派混搭 & 主题多选（r69）</b>：制作企划时可把最多 3 个流派混搭（主流派权重 72% / 三流派 60/25/15，综合艺人亲和度、制作人匹配、主题契合与市场口味；融合创意 质 +1.2/钩 +0.6，三流派 +1.7/+0.9；每个额外流派整体性 -1.2），也可多选最多 3 个主题（任一主题与混搭流派契合即可触发契合 +4 质/+2 钩；每个额外契合主题再 +0.8/+0.4，不契合仅 +0.1 质；每个额外主题整体性 -0.8）。混搭流派会进入多市场选曲口味，旧存档单主题/单流派自动兼容。</div>
+              <div>• <b>量产 filler（r61 / r69 可出好歌）</b>：未发行的专辑 / EP 卡片上有「🎼 量产 filler」——外包写歌营立刻批量补录非主打曲目（单次最多 8 首、上限 24 首，单价约 $2,400 起随曲目数递增）；普通产出仍偏低（中心约团队正常水准 85% / 82%），拉低均质与整体性；但 <b>r69 起不再把上限焊死在 72 / 68</b>——每首有 <b>{'8%–24%'}</b> 概率意外出彩成 gem 好歌（质量/抓耳 +4–12，最高 96 / 94，常见 80+），gem 不计入 fillerRatio 且更容易自然翻红。未扶正前<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>；翻红或回炉后可解锁打单。适合补到 {ALBUM_MIN_TRACKS} 首升格专辑、加厚后半张或低成本抽 gem。</div>
               <div>• <b>制作方式</b>：稳扎稳打最稳；精细打磨 +6 质量、多 1 周；赶工省时省钱但质量 -8；实验突破波动大、成则口碑神作。</div>
               <div>• <b>枪手代写</b>：质量与抓耳大涨，但艺人掉快乐并累积包装依赖度，太高会被媒体爆料露馅。</div>
               <div>• <b>母带精修</b>：完成后花小钱让全部曲目 +4 质量、整体性 +3，性价比极高（专辑收完歌后再精修更划算）。</div>
               <div>• <b>专辑合集</b>：歌收进专辑后仍可在「筹备专辑发行」里先挑一首作为先行单曲，或直接整体发行；收满 {ALBUM_MIN_TRACKS} 首自动升为专辑、不足 {ALBUM_MIN_TRACKS} 首自动按 EP 判定；旧式专辑企划的回归企划（先行曲/后续单曲/宣传节点）仍可在旧存档里继续用。</div>
-              <div>• <b>量产 filler（r61）</b>：未发行的专辑 / EP 卡片上有「🎼 量产 filler」——外包写歌营立刻批量补录非主打曲目（单次最多 8 首、上限 24 首，单价约 $2,400 起随曲目数递增）；便宜快速，但质量 / 抓耳封顶 72 / 68、没有火花、拉低均质与整体性、按 filler 占比扣乐评分，并且未扶正前<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>。适合补到 {ALBUM_MIN_TRACKS} 首升格专辑或加厚后半张，主打务必留给正式录制的歌曲。<b>filler 的后续机会（r62）</b>：专辑发行后它们可能随专辑热度自然「翻红」（每周按热度 / 销量 / 流媒体 / 口碑判定，质量 / 抓耳 +7–12 并解锁打单），也可以在专辑作品页付费「🎛️ 回炉重制」（约 $8.5K–$14K、艺人能量 -5、质量 / 抓耳 +7–13）扶正；每张专辑最多扶正 3 首。</div>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12 }}>
@@ -458,7 +458,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
   const featTrack = featTrackId ? project.tracks.find((t) => t.id === featTrackId) ?? null : null;
   const subParts = project.collection
     ? [artist?.name ?? '', `${projTypeLabel(project)}合集（每首歌单独录制后收入）`, `已收 ${project.tracks.length}/${COLLECTION_ALBUM_MAX_TRACKS} 首`]
-    : [artist?.name ?? '', projTypeLabel(project), GENRE_MAP[project.genre]?.name ?? '', project.variant === 'remix' ? `合作 DJ ${(project.djIds ?? []).length} 位 · 不设主题` : `${project.theme}主题`, `制作人 ${projectProducersLabel(s, project)}`];
+    : [artist?.name ?? '', projTypeLabel(project), projectGenreMixOf(project).map((g) => GENRE_MAP[g]?.name ?? g).join(' × '), project.variant === 'remix' ? `合作 DJ ${(project.djIds ?? []).length} 位 · 不设主题` : `${projectThemesOf(project).join(' × ') || project.theme}主题`, `制作人 ${projectProducersLabel(s, project)}`];
   return (
     <>
     <Modal title={`📖 《${project.title}》制作日志与曲目`} sub={subParts.filter(Boolean).join(' · ')} icon="📖" size="xwide" onClose={onClose}
@@ -505,6 +505,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
               <tbody>
                 {project.tracks.map((t) => {
                   const tg = trackGenreOf(project, t);
+                  const tMix = trackGenreMixOf(project, t);
                   const outRel = trackSingleRelease(s, project, t);
                   const isSingleOut = isTrackSingled(s, project, t);
                   return (
@@ -513,9 +514,9 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
                       <td>
                         <b>{t.title}</b>
                         {t.feat && <span className="chip purple" style={{ marginLeft: 4, fontSize: 10 }}>🤝 Feat. {t.feat.name}</span>}
-                        {t.filler ? (t.fillerUnlocked ? <span className="chip gold" style={{ marginLeft: 4 }} title="r62：已通过翻红 / 回炉重制解锁单曲发行资格；不再计入 fillerRatio">🔥 {t.fillerReworked ? '已回炉' : '翻红'} · 可打单</span> : <span className="chip" style={{ marginLeft: 4 }} title="r61 量产 filler：外包批量补录的非主打曲目；发行后可能自然翻红，或付费回炉重制解锁单曲资格">🎼 filler · 不可打单</span>) : t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : isSingleOut ? <span className={`chip ${outRel?.launched ? 'red' : 'gold'}`} style={{ marginLeft: 4 }}>{outRel && !outRel.launched ? '单曲已定档 · 待上线' : '已打单'}</span> : null}
+                        {t.filler ? (t.fillerUnlocked ? <span className="chip gold" style={{ marginLeft: 4 }} title="r62：已通过翻红 / 回炉重制解锁单曲发行资格；不再计入 fillerRatio">🔥 {t.fillerReworked ? '已回炉' : '翻红'} · 可打单</span> : (t.fillerGem ? <span className="chip gold" style={{ marginLeft: 4 }} title="r69 量产 filler 的 gem 好歌：意外有记忆点，不计入 fillerRatio，更容易自然翻红；未扶正前仍不可打单">✨ filler gem · 不可打单</span> : <span className="chip" style={{ marginLeft: 4 }} title="r61/r69 量产 filler：外包批量补录的非主打曲目；发行后可能自然翻红，或付费回炉重制解锁单曲资格">🎼 filler · 不可打单</span>)) : t.fromReleaseId ? <span className="chip gold" style={{ marginLeft: 4 }}>📼 旧作新收（已发单曲）</span> : isSingleOut ? <span className={`chip ${outRel?.launched ? 'red' : 'gold'}`} style={{ marginLeft: 4 }}>{outRel && !outRel.launched ? '单曲已定档 · 待上线' : '已打单'}</span> : null}
                       </td>
-                      <td className="tiny"><span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span><div className="muted" style={{ marginTop: 2 }}>{t.producerName ?? s.producers.find((x) => x.id === (t.producerId ?? project.producerId))?.name ?? '—'}</div></td>
+                      <td className="tiny"><span className={`chip ${tg !== project.genre ? 'blue' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={tMix.length > 1 ? `流派混搭：${tMix.map((g) => GENRE_MAP[g]?.name ?? g).join(' × ')}` : undefined}>{tMix.map((g) => GENRE_MAP[g]?.name ?? g).join(' × ')}</span><div className="muted" style={{ marginTop: 2 }}>{t.producerName ?? s.producers.find((x) => x.id === (t.producerId ?? project.producerId))?.name ?? '—'}</div></td>
                       <td className="right mono">{t.quality} / {t.hook}<div className="tiny muted" style={{ fontWeight: 400 }}>{Math.floor(t.durationSec / 60)}:{String(t.durationSec % 60).padStart(2, '0')}</div></td>
                       <td>{t.spark ? <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : t.sparkTier === 1 ? 'green' : ''}`} style={{ fontSize: 10 }}>{sparkIcon(t.sparkTier)} {t.spark}</span> : <span className="tiny muted">—</span>}</td>
                       <td className="tiny muted" style={{ minWidth: 150, maxWidth: 260 }}>{t.note}</td>
@@ -630,7 +631,7 @@ function CollectSongsModal({ project, onClose }: { project: Project; onClose: ()
                   );
                 })}
               </div>
-              <div className="tiny muted" style={{ marginTop: 6 }}>艺人亲和度 {Math.round(artist.affinity[genre] ?? 50)} · 主题契合 {(THEME_MAP[project.theme]?.synergy ?? []).includes(genre) ? '✨ 是' : '—'}{project.tracks.length > 0 && !existingGenres.has(genre) ? ' · 新曲风（跨流派火花机会）' : ''}</div>
+              <div className="tiny muted" style={{ marginTop: 6 }}>艺人亲和度 {Math.round(artist.affinity[genre] ?? 50)} · 主题契合 {projectThemesOf(project).some((name) => (THEME_MAP[name]?.synergy ?? []).includes(genre)) ? '✨ 是' : '—'}{project.tracks.length > 0 && !existingGenres.has(genre) ? ' · 新曲风（跨流派火花机会）' : ''}</div>
               <div className="section-label">制作人（擅长该曲风才有好火花；换制作人可能碰撞出新东西）</div>
               <div className="grid g2" style={{ gap: 6, maxHeight: 190, overflowY: 'auto' }}>
                 {producers.map((p) => {
@@ -870,11 +871,13 @@ function ShelfPickerModal({ project, onClose }: { project: Project; onClose: () 
             <div className="col" style={{ gap: 6, maxHeight: 430, overflowY: 'auto' }}>
               {songs.map((song) => {
                 const t = song.tracks[0];
+                const songThemes = trackThemesOf(song, t);
+                const songMix = trackGenreMixOf(song, t);
                 return (
                   <div key={song.id} className="card flat" style={{ padding: '8px 10px' }}>
                     <div className="row between wrap" style={{ gap: 8 }}>
                       <div className="grow" style={{ minWidth: 0 }}>
-                        <div className="row wrap" style={{ gap: 5 }}><b className="small">《{song.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{GENRE_MAP[t?.genre ?? song.genre]?.name}</span><span className="chip" style={{ fontSize: 10 }}>{song.theme ? `${song.theme}主题` : '无主题'}</span><span className="tiny muted">质 {t?.quality ?? '—'} / 钩 {t?.hook ?? '—'} · 总投入 {fmtMoney(song.totalCost)}</span></div>
+                        <div className="row wrap" style={{ gap: 5 }}><b className="small">《{song.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{songMix.map((g) => GENRE_MAP[g]?.name ?? g).join(' × ')}</span><span className="chip" style={{ fontSize: 10 }}>{songThemes.length ? `${songThemes.join(' × ')}主题` : '无主题'}</span><span className="tiny muted">质 {t?.quality ?? '—'} / 钩 {t?.hook ?? '—'} · 总投入 {fmtMoney(song.totalCost)}</span></div>
                         <div className="tiny muted" style={{ marginTop: 2 }}>制作人 {t?.producerName ?? projectProducersLabel(s, song)} · {song.createdYear} 年录制{t?.spark ? ` · ${sparkIcon(t.sparkTier)} ${t.spark}` : ''}</div>
                       </div>
                       <button className="btn tiny teal" disabled={full} title={full ? `专辑已收满 ${COLLECTION_ALBUM_MAX_TRACKS} 首` : '把这首歌收进这张专辑（免费；保留歌曲自己的曲风/主题/制作人/质量）'} onClick={() => addSong(song.id)}>📀 收进《{project.title}》</button>
@@ -916,7 +919,7 @@ function ShelfPickerModal({ project, onClose }: { project: Project; onClose: () 
                 <div key={v.id} className="card flat" style={{ padding: '8px 10px' }}>
                   <div className="row between wrap" style={{ gap: 8 }}>
                     <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="row wrap" style={{ gap: 5 }}><b className="small">《{v.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{GENRE_MAP[v.genre]?.name}</span><span className="tiny muted">质 {v.quality} / 钩 {v.hook} · {v.fromProjectTitle ? `来自《${v.fromProjectTitle}》` : '曲库素材'}{v.theme ? ` · ${v.theme}主题` : ''}</span></div>
+                      <div className="row wrap" style={{ gap: 5 }}><b className="small">《{v.title}》</b><span className="chip blue" style={{ fontSize: 10 }}>{vaultTrackGenreMix(v).map((g) => GENRE_MAP[g]?.name ?? g).join(' × ')}</span><span className="tiny muted">质 {v.quality} / 钩 {v.hook} · {v.fromProjectTitle ? `来自《${v.fromProjectTitle}》` : '曲库素材'}{(vaultTrackThemes(v).length > 0) ? ` · ${vaultTrackThemes(v).join(' × ')}主题` : ''}</span></div>
                       <div className="tiny muted" style={{ marginTop: 2 }}>制作人 {v.producerName ?? '—'}{v.spark ? ` · ${sparkIcon(v.sparkTier)} ${v.spark}` : ''} · {v.year} 年入库</div>
                     </div>
                     <button className="btn tiny teal" disabled={full || s.label.cash < vaultCost} title={full ? `专辑已收满 ${COLLECTION_ALBUM_MAX_TRACKS} 首` : s.label.cash < vaultCost ? '现金不足' : `重制母带并收进这张专辑（${fmtMoney(vaultCost)}）`} onClick={() => addVault(v.id)}>🗄️ 从曲库收进（{fmtMoney(vaultCost)}）</button>

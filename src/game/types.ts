@@ -532,6 +532,9 @@ export interface Track {
   isRemixVersion?: boolean; // 预录 Remix 版（随单曲发行或作为混音专辑素材）
   remixStyle?: string;
   theme?: string; // r49：独立录制的歌曲收进合集专辑时保留自己的主题（取消专辑退回待发行时还原）
+  themes?: string[]; // r69：主题可多选（最多 3 个，[0] 为主主题；缺省回退 theme / 企划主题）
+  genreMix?: GenreId[]; // r69：流派混搭（最多 3 个，[0] 为主流派；缺省回退 genre / 企划流派）
+  fillerGem?: boolean; // r69：量产 filler 中意外产出的好歌（gem；质量/抓耳明显拔高，不计入 fillerRatio）
 }
 
 export interface ProjectNote {
@@ -562,6 +565,8 @@ export interface VaultTrack {
   vaultAbsWeek: number;
   year: number;
   theme?: string; // r48：独立录制的歌曲入曲库时保留主题
+  themes?: string[]; // r69：多主题
+  genreMix?: GenreId[]; // r69：流派混搭
 }
 
 export type DiscountScope = 'release' | 'catalog' | 'merch' | 'd2c' | 'bundle' | 'tour';
@@ -605,6 +610,8 @@ export interface Project {
   variant?: 'live' | 'remix'; // 专辑变体：现场专辑 / 混音专辑（type 仍为 album，录制/发行走进阶专辑流程）
   genre: GenreId;
   theme: string;
+  themes?: string[]; // r69：主题可多选（最多 3 个，[0] = theme 主主题）
+  genreMix?: GenreId[]; // r69：流派混搭（最多 3 个，[0] = genre 主流派）
   cover: CoverArt;
   status: 'recording' | 'finished' | 'released' | 'abandoned';
   createdAbsWeek: number;

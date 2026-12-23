@@ -840,7 +840,9 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
                   {t.fromReleaseId && <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="原为已发行的独立单曲，后来收进这张专辑；原单曲发行与榜单保留">📼 旧作新收（已发单曲）</span>}
                   {t.filler && (t.fillerUnlocked
                     ? <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="r62：已通过翻红 / 回炉重制扶正，解锁单曲发行资格；不再计入 fillerRatio">🔥 {t.fillerReworked ? '已回炉' : '翻红'} · 可打单</span>
-                    : <span className="chip" style={{ fontSize: 10, padding: '0 5px' }} title="r61 量产 filler：未扶正前不可作为单曲发行；专辑发行后可能自然翻红，或付费回炉重制解锁打单">🎼 filler · 未扶正</span>)}
+                    : t.fillerGem
+                      ? <span className="chip gold" style={{ fontSize: 10, padding: '0 5px' }} title="r69 量产 filler 的 gem 好歌：意外有记忆点，不计入 fillerRatio、更容易自然翻红；未扶正前仍不可打单">✨ filler gem · 未扶正</span>
+                      : <span className="chip" style={{ fontSize: 10, padding: '0 5px' }} title="r61/r69 量产 filler：未扶正前不可作为单曲发行；专辑发行后可能自然翻红，或付费回炉重制解锁打单">🎼 filler · 未扶正</span>)}
                   {singleTag && <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>{singleTag}</span>}
                   {tg !== rel.genre && <span className="chip blue" style={{ fontSize: 10, padding: '0 5px' }}>{GENRE_MAP[tg]?.name}</span>}
                   {t.spark && <span className={`chip ${t.sparkTier && t.sparkTier >= 2 ? 'gold' : t.sparkTier === -1 ? 'red' : ''}`} style={{ fontSize: 10, padding: '0 5px' }} title={t.sparkNote}>{sparkIcon(t.sparkTier)} {t.spark}</span>}
