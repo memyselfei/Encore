@@ -1,8 +1,9 @@
 /* 巡演与周边页：现实场馆巡演筹办/预测/进行中/历史 + 周边产品上架与销量 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
-import type { Tour, TourParams, TourPurpose, TourTier, TourVocalMode } from '../../game/types';
+import type { Tour, TourParams, TourPricingMode, TourPurpose, TourTier, TourVocalMode } from '../../game/types';
 import { TOUR_TIERS, PRODUCTION_LEVELS, tourTierAvailable, canCompanyTour, suggestedTicketPrice, forecastTour, defaultTourParams, prodLevelDef, VOCAL_MODES, VOCAL_MODE_LIST, TOUR_PURPOSES, tourSponsorsForYear, tourPurposeDef } from '../../game/tours';
+import { ticketingFanFeeRate, ticketingSettlementRate, ticketingMerchCutRate, dynamicPricingUnlock, faceResaleUnlock, fanPresaleUnlock, ticketingAllInForced, DYNAMIC_CAPS, VERIFIED_FAN_FROM, ALL_IN_MANDATORY_FROM, DEFAULT_DYNAMIC_CAP } from '../../game/ticketing';
 import { getVenuePool } from '../../game/venues';
 import { REGIONS, regionPopOf } from '../../game/global';
 import { GENRE_MAP } from '../../game/genres';
@@ -93,9 +94,20 @@ function TourHistoryItem({ tour }: { tour: Tour }) {
           <div className="row wrap" style={{ gap: 6 }}><b>{tour.name}</b><span className="chip">{TOUR_TIERS[tour.tier].name}</span><span className="chip">{tour.createdYear} 年</span><span className={`chip ${tour.status === 'completed' ? 'green' : 'red'}`}>{tour.status === 'completed' ? '圆满收官' : '已取消'}</span>{tour.regions?.length > 0 && <span className="chip blue">{tour.regions.map((r) => REGIONS.find((x) => x.id === r)?.name ?? r).join('、')}</span>}</div>
           <div className="tiny muted">共 {tour.totalDates} 场（取消 {tour.cancelledShows} 场）· 观众 {fmtNum(tour.totalAttendance)} 人次 · 平均评分 {tour.avgRating.toFixed(0)} · 总票房 {fmtMoney(tour.totalGross)} · 公司净利 {fmtMoney(tour.companyProfit)} · 舞美 {prodLevelDef(tour.productionLevel).name}</div>
           {tour.venues && tour.venues.length > 0 && <div className="tiny muted">代表场馆：{Array.from(new Set(tour.venues)).slice(0, 5).join('、')}{new Set(tour.venues).size > 5 ? ' 等' : ''}</div>}
+          {tour.ticketingVersion === 1 && (
+            <div className="tiny muted" style={{ marginTop: 3 }}>
+              🎫 票务：{tour.pricingMode === 'dynamic' ? `动态票价（均价 ×${(tour.avgDynamicMult ?? 1).toFixed(2)}，上限 ×${tour.dynamicCap ?? DEFAULT_DYNAMIC_CAP}）` : '固定票面价'}
+              {tour.fanPresale ? ` · ${tour.createdYear >= VERIFIED_FAN_FROM ? 'Verified Fan 预售' : '粉丝预售'}` : ''}{tour.faceResale ? ' · 官方原价转售' : ''}{tour.allInPricing ? ' · 全包透明价' : ''}
+              {' '}· 粉丝费用 {fmtMoney(tour.fanFeesTotal ?? 0)} · 平台/主办/场馆结算 {fmtMoney(tour.settlementFeesTotal ?? 0)} · 周边抽成 {fmtMoney(tour.merchCommissionTotal ?? 0)} · 黄牛漏损 {tour.totalAttendance > 0 ? (((tour.scalpLeakTickets ?? 0) / tour.totalAttendance) * 100).toFixed(1) : '0.0'}%（溢价 ×{(tour.scalpMarkupAvg ?? 1).toFixed(2)}）· 口碑代价 粉圈 −{(tour.backlashFandomLoss ?? 0).toFixed(1)} / 公众 −{(tour.backlashPublicLoss ?? 0).toFixed(1)}
+            </div>
+          )}
           <div className="row wrap" style={{ gap: 6, marginTop: 5, alignItems: 'center' }}>
             <span className="chip">实时口碑 {Math.round(tour.liveRep ?? 0)}</span>
             <span className="chip">{tourPurposeDef(tour.purpose).icon} {tourPurposeDef(tour.purpose).name}</span>
+            {tour.ticketingVersion === 1 && tour.pricingMode === 'dynamic' && <span className="chip gold">📈 动态票价 ×{(tour.avgDynamicMult ?? 1).toFixed(2)}</span>}
+            {tour.fanPresale && <span className="chip green">粉丝预售</span>}
+            {tour.faceResale && <span className="chip green">官方原价转售</span>}
+            {tour.allInPricing && <span className="chip blue">全包透明价</span>}
             {tour.recorded && <span className="chip gold">🎥 录制场：第 {(tour.recordedShowIndex ?? 0) + 1} 场 · {tour.venues?.[tour.recordedShowIndex ?? 0] ?? '—'}</span>}
             <button className="btn tiny" onClick={() => setOpen((v) => !v)}>{open ? '收起' : '查看'}每场详情（{logs.length} 场 · 上座率 / 评分 / 口碑 / 备注）</button>
             <TourLiveAlbumButton tour={tour} />
@@ -121,7 +133,7 @@ function TourLogsDetail({ tour }: { tour: Tour }) {
       <div className="section-label" style={{ marginTop: 4 }}>📅 每周结算明细（{weekly.length} 周）</div>
       {weekly.length === 0 ? <div className="empty">暂无每周结算记录。</div> : (
         <table className="plain">
-          <thead><tr><th>周</th><th>场馆</th><th className="right">场次</th><th className="right">观众</th><th className="right">上座率</th><th className="right">评分</th><th className="right">总票房</th><th className="right">公司净利</th></tr></thead>
+          <thead><tr><th>周</th><th>场馆</th><th className="right">场次</th><th className="right">观众</th><th className="right">上座率</th><th className="right">评分</th><th className="right">总票房</th><th className="right">票务</th><th className="right">公司净利</th></tr></thead>
           <tbody>
             {weekly.slice().reverse().map((w, i) => (
               <tr key={i}>
@@ -132,6 +144,14 @@ function TourLogsDetail({ tour }: { tour: Tour }) {
                 <td className="right mono">{(w.capacityFill * 100).toFixed(0)}%</td>
                 <td className="right mono">{w.avgRating}</td>
                 <td className="right mono">{fmtMoney(w.gross)}</td>
+                <td className="right small mono">
+                  {w.avgPrice != null ? (
+                    <span title={`粉丝全包价 ${fmtMoney(w.allInPrice ?? 0, false)}（含 ${Math.round(((w.fanFees ?? 0) / Math.max(1, (w.avgPrice ?? 1) * w.attendance)) * 100)}% 费用）；结算扣费 ${fmtMoney(w.settlementFee ?? 0)}；周边抽成 ${fmtMoney(w.merchCommission ?? 0)}`}>
+                      {(w.dynamicMult ?? 1) > 1.001 ? `×${(w.dynamicMult ?? 1).toFixed(2)} ` : ''}{fmtMoney(w.avgPrice, false)}/{fmtMoney(w.allInPrice ?? w.avgPrice ?? 0, false)}
+                      {(w.scalperRate ?? 0) > 0.004 ? ` · 黄${Math.round((w.scalperRate ?? 0) * 100)}%` : ''}
+                    </span>
+                  ) : '—'}
+                </td>
                 <td className="right mono" style={{ color: w.companyProfit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(w.companyProfit)}</td>
               </tr>
             ))}
@@ -185,6 +205,10 @@ function ActiveTourCard({ tour }: { tour: Tour }) {
             <span className="chip">{tour.regions?.length ? `美国 + ${tour.regions.map((r) => REGIONS.find((x) => x.id === r)?.name ?? r).join('、')}` : '美国本土'}</span>
             <span className="chip">舞美 {tour.productionLevel}/10 · {prodLevelDef(tour.productionLevel).name}</span>
             <span className="chip">{tourPurposeDef(tour.purpose).icon} {tourPurposeDef(tour.purpose).name}</span>
+            {tour.ticketingVersion === 1 && <span className={`chip ${tour.pricingMode === 'dynamic' ? 'gold' : ''}`}>🎫 {tour.pricingMode === 'dynamic' ? `动态票价 ×${(tour.avgDynamicMult ?? 1).toFixed(2)}（上限 ×${tour.dynamicCap ?? DEFAULT_DYNAMIC_CAP}）` : '固定票面价'}</span>}
+            {tour.fanPresale && <span className="chip green">{tour.createdYear >= VERIFIED_FAN_FROM ? 'Verified Fan 预售' : '粉丝预售'}</span>}
+            {tour.faceResale && <span className="chip green">官方原价转售</span>}
+            {tour.allInPricing && <span className="chip blue">全包透明价</span>}
             <span className={`chip ${tour.liveRep != null && tour.liveRep < 60 ? 'red' : tour.liveRep != null && tour.liveRep >= 75 ? 'green' : ''}`}>🎙️ 实时口碑 {tour.liveRep != null ? Math.round(tour.liveRep) : '—'}</span>
             <span className="chip">{VOCAL_MODES[tour.vocalMode ?? 'live'].icon} {VOCAL_MODES[tour.vocalMode ?? 'live'].name}</span>
             {tour.sponsor && <span className="chip gold">{tour.sponsor.icon} 赞助：{tour.sponsor.name}</span>}
@@ -199,6 +223,11 @@ function ActiveTourCard({ tour }: { tour: Tour }) {
             <span className={`chip ${tour.companyProfit >= 0 ? 'green' : 'red'}`}>公司净利 {fmtMoney(tour.companyProfit)}</span>
             {tour.cancelledShows > 0 && <span className="chip red">取消 {tour.cancelledShows} 场</span>}
           </div>
+          {tour.ticketingVersion === 1 && (
+            <div className="tiny muted" style={{ marginTop: 4 }}>
+              🎫 票务台账：粉丝费用 {fmtMoney(tour.fanFeesTotal ?? 0)} · 平台/主办/场馆结算 {fmtMoney(tour.settlementFeesTotal ?? 0)} · 周边抽成 {fmtMoney(tour.merchCommissionTotal ?? 0)} · 黄牛漏损 {tour.totalAttendance > 0 ? (((tour.scalpLeakTickets ?? 0) / tour.totalAttendance) * 100).toFixed(1) : '0.0'}%（二级溢价 ×{(tour.scalpMarkupAvg ?? 1).toFixed(2)}）· 口碑代价 粉圈 −{(tour.backlashFandomLoss ?? 0).toFixed(1)} / 公众 −{(tour.backlashPublicLoss ?? 0).toFixed(1)}
+            </div>
+          )}
           <div style={{ marginTop: 8 }}><Bar value={pctDone} color="#b5442c" /><div className="tiny muted" style={{ marginTop: 2 }}>已完成 {tour.datesDone}/{tour.totalDates} 场（{pctDone.toFixed(0)}%）</div></div>
           {tour.status !== 'rehearsal' || s.date.absWeek >= tour.startAbsWeek ? (
             <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
@@ -290,10 +319,10 @@ function TourLiveControls({ tour }: { tour: Tour }) {
         <span className="tiny muted">{vm.desc}</span>
       </div>
       <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
-        <span className="small b">动态票价</span>
+        <span className="small b">票价调整（基础票面价）</span>
         <div className="stepper"><button onClick={() => setPriceInput(Math.max(1, Math.round(priceInput * 0.92)))}>−</button><span>{fmtMoney(priceInput, false)}</span><button onClick={() => setPriceInput(Math.round(priceInput * 1.08))}>＋</button></div>
         <button className="btn tiny primary" disabled={priceInput === tour.ticketPrice} onClick={() => { const np = priceInput; act((d) => tourAdjustPriceAction(d, tour.id, np)); }}>确认调价</button>
-        <span className="tiny muted">建议价 {fmtMoney(tour.suggestedPrice, false)} · 已调价 {(tour.ticketHistory?.length ?? 1) - 1} 次（涨价 &gt;15% 伤粉圈口碑，降价 &gt;15% 拉话题与上座）</span>
+        <span className="tiny muted">建议价 {fmtMoney(tour.suggestedPrice, false)} · 已调价 {(tour.ticketHistory?.length ?? 1) - 1} 次（静态涨价 &gt;15% 伤粉圈口碑；r73 动态票价由需求自动溢价，上限见巡演卡片）</span>
       </div>
       <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
         <span className="small b">赞助商</span>
@@ -374,6 +403,11 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
   const [recordedShowIdx, setRecordedShowIdx] = useState<number | null>(null);
   const [dvdTier, setDvdTier] = useState<number>(2);
   const [ticketPrice, setTicketPrice] = useState(30);
+  const [pricingMode, setPricingMode] = useState<TourPricingMode>('standard');
+  const [dynamicCap, setDynamicCap] = useState<number>(DEFAULT_DYNAMIC_CAP);
+  const [fanPresale, setFanPresale] = useState(false);
+  const [faceResale, setFaceResale] = useState(false);
+  const [allInPricing, setAllInPricing] = useState(false);
   const [productionLevel, setProductionLevel] = useState(4);
   const [supportAct, setSupportAct] = useState<'none' | 'label' | 'star'>('none');
   const [rehearsalWeeks, setRehearsalWeeks] = useState(1);
@@ -393,6 +427,19 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
   const regions = useMemo(() => Array.from(new Set(venuePlan.filter((p) => p.regionId !== 'us').map((p) => p.regionId))), [venuePlan]);
   const scheduleOk = totalDates >= def.minDates && totalDates <= def.maxDates;
   const recIdx = recordedShowIdx != null && recordedShowIdx >= 0 && recordedShowIdx < flatVenues.length ? recordedShowIdx : undefined;
+  // r73：票务策略可用性与归一化（与 forecastTour / createTour 同一套纯函数）
+  const yearNow = s.date.year;
+  const dynLock = dynamicPricingUnlock(yearNow);
+  const faceLock = faceResaleUnlock(yearNow);
+  const presaleLock = fanPresaleUnlock(artist);
+  const allInForced = ticketingAllInForced(yearNow);
+  const effPricingMode: TourPricingMode = pricingMode === 'dynamic' && dynLock.ok ? 'dynamic' : 'standard';
+  const effFanPresale = fanPresale && presaleLock.ok;
+  const effFaceResale = faceResale && faceLock.ok;
+  const effAllIn = allInPricing || allInForced;
+  const feeRateNow = ticketingFanFeeRate(yearNow);
+  const settleRateNow = ticketingSettlementRate(yearNow);
+  const merchCutNow = ticketingMerchCutRate(tier);
 
   const params: TourParams | null = useMemo(() => {
     if (!artist) return null;
@@ -400,8 +447,9 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
       artistId: artist.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions,
       venuePlan, name: name || undefined, purpose, vocalMode, sponsor: sponsorId ? ({ id: sponsorId } as any) : null,
       recordedShowIndex: recIdx, dvdTier: recIdx != null ? dvdTier : undefined,
+      pricingMode: effPricingMode, dynamicCap, fanPresale: effFanPresale, faceResale: effFaceResale, allInPricing: effAllIn,
     };
-  }, [artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, venuePlan, name, purpose, vocalMode, sponsorId, recIdx, dvdTier]);
+  }, [artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, venuePlan, name, purpose, vocalMode, sponsorId, recIdx, dvdTier, effPricingMode, dynamicCap, effFanPresale, effFaceResale, effAllIn]);
   const fc = useMemo(() => artist && params && scheduleOk ? forecastTour(s, artist, params) : null, [s, artist?.id, params, scheduleOk]);
 
   if (!artist) return <Modal title="筹办新巡演" onClose={onClose}><div className="empty">还没有可筹办巡演的艺人。请先签约艺人（唱片约/发行授权约艺人巡演由艺人自理，公司无经营权）。</div></Modal>;
@@ -579,6 +627,33 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
           </div>
 
           <div>
+            <div className="section-label">🎫 票务策略（r73 写实：动态票价 / 粉丝预售 / 官方原价转售 / 全包透明价）</div>
+            <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+              <span className="small muted">定价：</span>
+              <button className={`opt-btn ${effPricingMode === 'standard' ? 'sel' : ''}`} onClick={() => setPricingMode('standard')}>固定票面价</button>
+              <button className={`opt-btn ${effPricingMode === 'dynamic' ? 'sel' : ''}`} disabled={!dynLock.ok} title={dynLock.ok ? '需求热度超过 78% 上座潜力时自动溢价（上限倍数可选）；会招致“官方黄牛”口碑反噬，全包透明价可减轻' : dynLock.reason} onClick={() => setPricingMode('dynamic')}>📈 动态票价（2012+）</button>
+              {effPricingMode === 'dynamic' && (<>
+                <span className="small muted" style={{ marginLeft: 4 }}>上限：</span>
+                {DYNAMIC_CAPS.map((cap) => (
+                  <button key={cap} className={`opt-btn ${dynamicCap === cap ? 'sel' : ''}`} title={`动态票价最高 ×${cap}（2022 Springsteen / 2024 Oasis 约 ×2.5–数倍）`} onClick={() => setDynamicCap(cap)}>×{cap}</button>
+                ))}
+              </>)}
+            </div>
+            <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+              <button className={`opt-btn ${effFanPresale ? 'sel' : ''}`} disabled={!presaleLock.ok} title={presaleLock.ok ? `提前向死忠/注册粉丝开票（${yearNow >= VERIFIED_FAN_FROM ? '2017+ 为 Verified Fan 实名防黄牛' : '粉丝俱乐部预售'}）：上座 +${yearNow >= VERIFIED_FAN_FROM ? '3.5' : '2.5'}%、黄牛漏损大幅下降、粉丝好感更高` : presaleLock.reason} onClick={() => setFanPresale((v) => !v)}>{yearNow >= VERIFIED_FAN_FROM ? '🛡️ Verified Fan 实名预售' : '🎟️ 粉丝预售'}</button>
+              <button className={`opt-btn ${effFaceResale ? 'sel' : ''}`} disabled={!faceLock.ok} title={faceLock.ok ? '官方 Face Value Exchange：只能按原价在官方平台转票，回流票再售给粉丝——压缩黄牛套利、上座 +2%、口碑更好' : faceLock.reason} onClick={() => setFaceResale((v) => !v)}>🔁 官方原价转售（2019+）</button>
+              <button className={`opt-btn ${effAllIn ? 'sel' : ''}`} disabled={allInForced} title={allInForced ? '2025-05-12 起美国 FTC 垃圾费用规则强制：现场演出票必须前置展示含全部费用的全包总价（已自动启用）' : '下单即显示票面 + 服务费/设施费/手续费总价，避免结账时“被刺”；2025-05-12 起美国 FTC 强制全包'} onClick={() => setAllInPricing((v) => !v)}>🏷️ 全包透明价{allInForced ? '（强制）' : ''}</button>
+            </div>
+            <div className="notice small" style={{ marginTop: 6, lineHeight: 1.55 }}>
+              <b>{yearNow} 年结算规则：</b>粉丝另付服务费/设施费/手续费约 <b>{Math.round(feeRateNow * 100)}%</b>（不进艺人分成）；平台/支付/主办/场馆从票面票房扣费约 <b>{Math.round(settleRateNow * 100)}%</b>，{def.icon} {def.name}场馆周边抽成约 <b>{Math.round(merchCutNow * 100)}%</b>——公司分成基数改为「票面+周边净结算」。
+              {effPricingMode === 'dynamic' ? ` 动态票价（上限 ×${dynamicCap}）会在热门场次自动溢价，可能被粉丝骂“官方黄牛”，全包透明价可减轻反噬。` : ' 固定票面价不随需求临时涨价。'}
+              {!effFanPresale && !effFaceResale ? ' 未设粉丝预售/官方原价转售时，热门场次的票源可能被黄牛与抢票机器人截走。' : ''}
+              {allInForced ? ' 2025-05-12 起美国 FTC 垃圾费用规则生效，全包透明价已强制启用。' : ''}
+              {!dynLock.ok && yearNow < 2012 ? ` 动态票价${dynLock.reason}。` : ''}
+            </div>
+          </div>
+
+          <div>
             <div className="section-label">巡演性质：Era 巡演 / 独立巡演 / 隐退 Farewell 巡演</div>
             <div className="row wrap" style={{ gap: 6 }}>
               {TOUR_PURPOSES.map((pp) => {
@@ -622,10 +697,17 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
                 <div className="grid g2" style={{ gap: 8 }}>
                   <div className="kpi"><div className="k">平均上座率</div><div className="v" style={{ color: fc.fillAvg < 0.45 ? 'var(--bad)' : fc.fillAvg > 0.9 ? 'var(--good)' : undefined }}>{(fc.fillAvg * 100).toFixed(0)}%</div><div className="s">场馆容量 {fmtNum(fc.capacity)} 人次</div></div>
                   <div className="kpi"><div className="k">预计观众</div><div className="v">{fmtNum(fc.attendance)}</div><div className="s">{fc.dates} 场 · 约 {fc.weeksTotal} 周</div></div>
-                  <div className="kpi"><div className="k">总票房（含周边）</div><div className="v">{fmtMoney(fc.gross)}</div><div className="s">公司分成 {(fc.bookingShare * 100).toFixed(0)}% → {fmtMoney(fc.companyRevenue)}</div></div>
+                  <div className="kpi"><div className="k">总票房（含周边，未扣费用）</div><div className="v">{fmtMoney(fc.gross)}</div><div className="s">可分成净额 {fmtMoney(fc.ticketingNet ?? fc.gross)} × 公司分成 {(fc.bookingShare * 100).toFixed(0)}% → {fmtMoney(fc.companyRevenue)}</div></div>
                   <div className="kpi"><div className="k">公司净利（分成 − 成本）</div><div className="v" style={{ color: fc.companyProfit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(fc.companyProfit)}</div><div className="s">公司承担成本 {fmtMoney(fc.costs)}（约 30% 制作 + 排练 + 海外站差旅）</div></div>
                   <div className="kpi"><div className="k">预计现场评分</div><div className="v">{fc.avgRating} <Stars n={fc.avgRating / 20} size={11} /></div><div className="s">影响口碑、粉丝转化与后续上座</div></div>
                   <div className="kpi"><div className="k">死忠转化预估</div><div className="v">+{fc.diehardGainPct.toFixed(0)}%</div><div className="s">俱乐部/剧院转化最高</div></div>
+                </div>
+                <div className="notice small" style={{ marginTop: 8, lineHeight: 1.55 }}>
+                  🎫 <b>票务结算预测：</b>票面均价 {fmtMoney(fc.avgTicketPrice ?? 0, false)}
+                  {(fc.avgDynamicMult ?? 1) > 1.001 ? `（动态 ×${(fc.avgDynamicMult ?? 1).toFixed(2)}，上限 ×${fc.dynamicCap ?? DEFAULT_DYNAMIC_CAP}）` : '（固定票面价）'}
+                  {' '}→ 粉丝全包均价 {fmtMoney(fc.avgFanPrice ?? 0, false)}（费用率 {Math.round((fc.fanFeeRate ?? 0) * 100)}%）· 粉丝费用合计 {fmtMoney(fc.fanFees ?? 0)} · 平台/主办/场馆结算扣费 {fmtMoney(fc.settlementFees ?? 0)} + 周边抽成 {fmtMoney(fc.merchCommission ?? 0)} → 可分成净额 {fmtMoney(fc.ticketingNet ?? 0)}。
+                  {(fc.scalpLeakPct ?? 0) > 0.05 ? ` 黄牛漏损约 ${(fc.scalpLeakPct ?? 0).toFixed(1)}%（泄露票源均价 ×${(fc.scalperMarkup ?? 1).toFixed(2)}）。` : ' 黄牛漏损极低。'}
+                  {((fc.backlashFandom ?? 0) > 0.05 || (fc.backlashPublic ?? 0) > 0.05) ? ` 预计票务口碑代价：粉圈 −${(fc.backlashFandom ?? 0).toFixed(1)} / 公众 −${(fc.backlashPublic ?? 0).toFixed(1)}。` : ''}
                 </div>
                 {liveStaff ? <div className="notice small" style={{ marginTop: 8 }}>🎫 巡演与周边总监 {liveStaff.name}（★{liveStaff.skill}）在岗：预计上座 +{liveStaff.skill * 2}%、巡演周边销量 +{liveStaff.skill * 4}%（已计入预测）。</div> : <div className="tiny muted" style={{ marginTop: 8 }}>🎫 尚未雇佣「巡演与周边总监」：当前由老板亲自筹办，无上座/周边加成；雇佣后可让 TA 自动排巡演并加成票房。</div>}
                 {fc.warnings.length > 0 && <div className="col" style={{ gap: 4, marginTop: 8 }}>{fc.warnings.map((w, i) => <div key={i} className="notice warn small" style={{ padding: '5px 8px' }}>{w}</div>)}</div>}

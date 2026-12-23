@@ -362,12 +362,17 @@ export interface ArtistCareer {
 }
 
 export type TourTier = 'club' | 'theater' | 'arena' | 'stadium' | 'residency';
+export type TourPricingMode = 'standard' | 'dynamic';
 export type TourStatus = 'rehearsal' | 'active' | 'completed' | 'cancelled';
 
 export interface TourWeekLog {
   absWeek: number; year: number; week: number; dates: number; attendance: number; capacityFill: number;
   gross: number; cost: number; companyRevenue: number; companyProfit: number; avgRating: number; cancelled: number;
   venues?: string[];
+  // r73：票务写实（可选，旧存档日志缺省按 0）
+  avgPrice?: number; allInPrice?: number; dynamicMult?: number;
+  fanFees?: number; settlementFee?: number; merchCommission?: number;
+  scalperRate?: number; scalperMarkup?: number;
 }
 
 export interface Tour {
@@ -422,6 +427,27 @@ export interface Tour {
   dvdReleased?: boolean; // 是否已衍生发行现场影像作品
   liveAlbumProjectId?: string; // 已从本轮录制场制作的现场专辑企划 id
   rehearsalCostPaid?: number; // 已支付的排练成本（取消巡演时作为违约金基数）
+  // r73：票务与现场经济写实（可选；旧存档巡演缺省 ticketingVersion → 按旧规则结算，不追溯扣费）
+  ticketingVersion?: number; // 1 = r73 票务规则（粉丝费用 / 结算扣费 / 动态票价 / 防黄牛）
+  pricingMode?: TourPricingMode; // standard=固定票面价；dynamic=动态票价（2012+）
+  dynamicCap?: number; // 动态票价上限倍数（1.8 / 2.5 / 4）
+  fanPresale?: boolean; // 粉丝预售 / 2017+ Verified Fan 实名防黄牛
+  faceResale?: boolean; // 官方原价转售（Face Value Exchange，2019+）
+  allInPricing?: boolean; // 全包透明价（费用前置；2025+ 美国 FTC 强制）
+  ticketFaceGross?: number; // 累计票面票房（含动态溢价、折扣前净额）
+  fanFeesTotal?: number; // 粉丝支付的票务服务/设施/手续费合计（不进艺人收入）
+  settlementFeesTotal?: number; // 票务平台 / 支付 / 主办与场馆结算扣费
+  merchCommissionTotal?: number; // 场馆周边抽成
+  dynamicWeeks?: number; // 触发动态溢价（>1.0×）的场次数
+  dynamicExtraRevenue?: number; // 动态溢价带来的额外票面收入
+  avgDynamicMult?: number; // 累计平均动态倍数
+  scalpLeakTickets?: number; // 估算流入二级市场的票数
+  scalpMarkupWeighted?: number; // 二级溢价加权累计（用于平均）
+  scalpMarkupAvg?: number; // 黄牛二级平均溢价倍数
+  backlashFandomLoss?: number; // 票务争议累计粉圈口碑损失
+  backlashPublicLoss?: number; // 票务争议累计公众口碑损失
+  pricingNewsSent?: boolean; // 是否已发过动态票价争议新闻
+  scalpNewsSent?: boolean; // 是否已发过黄牛抢票新闻
 }
 
 export interface MerchLine {
@@ -478,6 +504,12 @@ export interface TourParams {
   purpose?: TourPurpose; // 巡演性质（默认 era）
   recordedShowIndex?: number; // 预定录制场次
   dvdTier?: number; // 影像制作档位 1-3
+  // r73：票务策略（可选；缺省 = 固定票面价、无粉丝预售/原价转售；2025+ 美国全包价自动强制）
+  pricingMode?: TourPricingMode;
+  dynamicCap?: number;
+  fanPresale?: boolean;
+  faceResale?: boolean;
+  allInPricing?: boolean;
 }
 
 export interface ScoutCandidate {
@@ -928,6 +960,8 @@ export interface TourShowLog {
   repDelta: number;
   incident?: 'half_exposed' | 'lipsync_caught' | 'slack_viral';
   note?: string;
+  allInPrice?: number; // r73：粉丝全包价（票面 + 服务/设施/手续费）
+  dynamicMult?: number; // r73：当场动态加价倍数
 }
 
 export interface TourSponsor {

@@ -1,6 +1,10 @@
 /* 巡演系统：俱乐部 / 剧院 / 体育馆 / 体育场 / 驻场，每周结算票房、现场口碑与粉丝转化 */
-import { Artist, FinanceReport, GameState, GenreId, Tour, TourParams, TourPurpose, TourShowLog, TourSponsor, TourTier, TourVocalMode, TourWeekLog } from './types';
+import { Artist, FinanceReport, GameState, GenreId, Tour, TourParams, TourPricingMode, TourPurpose, TourShowLog, TourSponsor, TourTier, TourVocalMode, TourWeekLog } from './types';
 import { Rng, clamp, evalCurve, round } from './rng';
+import {
+  planTicketingWeek, resolveTicketingConfig, settleTourWeek, ticketingFanFeeRate, ticketingSettlementRate,
+  DEFAULT_DYNAMIC_CAP, ALL_IN_MANDATORY_FROM, DYNAMIC_PRICING_FROM, FACE_RESALE_FROM, VERIFIED_FAN_FROM,
+} from './ticketing';
 import { dollarScale, genreFitLabel, formulaFor } from './eras';
 import { CONDITION_MAP, conditionMods, effectiveStats, hasCondition } from './conditions';
 import { queueFans, hasTrait } from './artists';
@@ -181,7 +185,13 @@ export function defaultTourParams(s: GameState, artist: Artist, tier: TourTier):
   return {
     artistId: artist.id, tier, totalDates: dates, ticketPrice: suggestedTicketPrice(tier, s.date.year, artist, 2),
     productionLevel: 2, supportAct: 'none', rehearsalWeeks: 1, startDelayWeeks: 0,
+    pricingMode: 'standard', dynamicCap: DEFAULT_DYNAMIC_CAP, fanPresale: false, faceResale: false,
+    allInPricing: ticketingAllInForcedDefault(s.date.year),
   };
+}
+
+function ticketingAllInForcedDefault(year: number): boolean {
+  return Number.isFinite(year) && year >= ALL_IN_MANDATORY_FROM;
 }
 
 export interface TourForecast {
@@ -205,6 +215,25 @@ export interface TourForecast {
   ok: boolean;
   error?: string;
   bookingShare: number;
+  // r73：票务写实预测（粉丝费用 / 平台·主办·场馆结算 / 动态票价 / 防黄牛 / 口碑反噬）
+  pricingMode?: TourPricingMode;
+  dynamicCap?: number;
+  fanPresale?: boolean;
+  faceResale?: boolean;
+  allInPricing?: boolean;
+  fanFees?: number;
+  settlementFees?: number;
+  merchCommission?: number;
+  ticketingNet?: number;
+  fanFeeRate?: number;
+  settlementRate?: number;
+  avgTicketPrice?: number;
+  avgFanPrice?: number;
+  avgDynamicMult?: number;
+  scalpLeakPct?: number;
+  scalperMarkup?: number;
+  backlashFandom?: number;
+  backlashPublic?: number;
 }
 
 /** r54：巡演周口碑掷骰改为按「艺人 + 巡演周」确定性哈希，替代此前的 Math.random() —— 同一存档任何时候预测/结算结果一致，长测与复现也完全确定 */
@@ -213,6 +242,11 @@ function detTourRoll(artistId: string, weekKey: number): number {
   for (let i = 0; i < artistId.length; i++) { h ^= artistId.charCodeAt(i); h = Math.imul(h, 16777619); }
   h ^= h >>> 13; h = Math.imul(h, 1274126177); h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+/** r73：金额显示小助手（预测提示文本用） */
+function fmtMoneyPlain(n: number): string {
+  return '$' + Math.round(Number.isFinite(n) ? n : 0).toLocaleString();
 }
 
 /** 巡演预测（职业经理人/预测师）：在筹办前预估上座率、票房、成本与利润 */
@@ -233,6 +267,9 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   if (!avail.ok) { fa.error = avail.reason; return fa; }
   if (!canCompanyTour(artist)) { fa.error = '该艺人签的是唱片约/发行授权约，巡演由艺人自理，公司没有巡演经营权与分成'; return fa; }
   if (artist.tourId) { fa.error = '该艺人已在巡演中或已排定巡演'; return fa; }
+  const tcfgRes = resolveTicketingConfig(params, artist, year);
+  if (!tcfgRes.ok) { fa.error = tcfgRes.error; return fa; }
+  const tcfg = tcfgRes.cfg;
   const abs = s.date.absWeek + (params.startDelayWeeks ?? 0) + params.rehearsalWeeks;
   const base = computeTourDemand(s, artist);
   const stageStats = effectiveStats(artist);
@@ -275,6 +312,10 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   let ratingEst = stageStats.stage * 0.34 + stageStats.vocal * 0.22 + prodRatingMod(params.productionLevel) + params.rehearsalWeeks * 3 + ((artist.chemistry ?? 82) - 70) * 0.15 + 10 + 22 + vmF.ratingMod;
   ratingEst = clamp(ratingEst, 25, 96);
   let fillSum = 0, attTotal = 0, grossT = 0, ticketT = 0, merchT = 0, costT = 0;
+  // r73：票务写实累计（与实际结算共用 planTicketingWeek / settleTourWeek）
+  let fanFeesT = 0, settleFeeT = 0, merchCutT = 0, netSettleT = 0;
+  let dynWeighted = 0, effPriceWeighted = 0, showDatesTotal = 0;
+  let scalpLeakTickets = 0, scalpMarkupWeighted = 0, backlashF = 0, backlashP = 0;
   let ratingRoll = ratingEst;
   // 模拟每周
   let energy = artist.energy;
@@ -288,18 +329,30 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
     void wk; void yearOffset;
     const momentum = 1 + (w === 0 ? 0 : (ratingRoll - 68) / 100 * 0.55) + (clamp(artist.buzz ?? 25, 0, 100) - 30) / 650;
     const priceF = clamp(Math.pow(suggested / price, 0.7) * (1 - w * 0.008 * (price > suggested ? 0.6 : 1)), 0.3, 1.5);
-    const fill = clamp(base * def.tierFit * priceF * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * tourWorldMult * oversatBase * purposeFillF * (1 - 0.028 * w) * clamp(1 + overseasTourFactor * 0.5, 0.85, 2.4) * liveFillMult, 0.03, 1.05);
+    const rawFill = base * def.tierFit * priceF * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * tourWorldMult * oversatBase * purposeFillF * (1 - 0.028 * w) * clamp(1 + overseasTourFactor * 0.5, 0.85, 2.4) * liveFillMult;
+    const tPlan = planTicketingWeek({
+      year, regions: regionList, tier: params.tier, pricingMode: tcfg.pricingMode, dynamicCap: tcfg.dynamicCap,
+      fanPresale: tcfg.fanPresale, faceResale: tcfg.faceResale, allInPricing: tcfg.allInPricing,
+      basePrice: price, suggestedPrice: suggested, rawFill,
+    });
+    const fill = clamp(rawFill * tPlan.fillMult, 0.03, 1.05);
     fillSum += fill;
     const cancelled = (energy < 16 && w > 0) ? (dThis >= 2 ? 1 : 0) : 0;
     const showDates = dThis - cancelled;
     const att = def.capacity * fill * showDates;
     attTotal += att;
     const merchPerHead = 14 * scale * (1 + 0.25 * (params.productionLevel - 1)) * (params.tier === 'club' || params.tier === 'theater' ? 1.2 : 0.95);
-    const ticketRev = att * price;
+    const ticketRev = att * tPlan.effectivePrice;
     const merchRev = att * merchPerHead * 0.45 * liveMerchMult;
+    const settled = settleTourWeek({ ticketFaceGross: ticketRev, merchGross: merchRev, year, tier: params.tier });
     const fullCost = dThis * def.prodCostBase * prodCostMult(params.productionLevel) * scale + dThis * 2500 * scale + (params.supportAct === 'star' ? dThis * 12000 * scale : 0);
     const cost = fullCost * 0.3; // 公司仅承担约 30% 的制作与营销支持，其余成本由巡演票房列支
     ticketT += ticketRev; merchT += merchRev; grossT += ticketRev + merchRev; costT += cost;
+    fanFeesT += settled.fanFees; settleFeeT += settled.settlementFee; merchCutT += settled.merchCut; netSettleT += settled.netSettlement;
+    dynWeighted += tPlan.dynamicMult * showDates; effPriceWeighted += tPlan.effectivePrice * showDates; showDatesTotal += showDates;
+    scalpLeakTickets += att * tPlan.scalpLeakRate;
+    scalpMarkupWeighted += tPlan.scalpMarkup * att * tPlan.scalpLeakRate;
+    backlashF += tPlan.backlashFandom; backlashP += tPlan.backlashPublic;
     ratingRoll = clamp(ratingEst - w * 0.5 + (energy < 35 ? -6 : 0) + (detTourRoll(artist.id, abs + w) - 0.5) * 8, 25, 99);
     energy -= showDates * 3.6;
   }
@@ -312,11 +365,42 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   fa.fillAvg = fillSum / Math.max(1, totalWeeksReal);
   fa.attendance = attTotal;
   fa.ticketRevenue = ticketT; fa.merchRevenue = merchT; fa.gross = gross;
-  fa.companyRevenue = gross * share;
+  // r73：公司分成基数改为「票务+周边净结算」（已扣平台/支付/主办/场馆费用与周边抽成）
+  fa.companyRevenue = netSettleT * share;
   fa.costs = costs;
   fa.companyProfit = fa.companyRevenue - costs;
   fa.avgRating = clamp(round(ratingEst - 1.5, 0), 25, 96);
   fa.diehardGainPct = (attTotal / Math.max(1000, artist.diehardFans)) * def.fanConvert * 0.35 * 100;
+  fa.pricingMode = tcfg.pricingMode; fa.dynamicCap = tcfg.dynamicCap;
+  fa.fanPresale = tcfg.fanPresale; fa.faceResale = tcfg.faceResale; fa.allInPricing = tcfg.allInPricing;
+  fa.fanFees = fanFeesT; fa.settlementFees = settleFeeT; fa.merchCommission = merchCutT; fa.ticketingNet = netSettleT;
+  fa.fanFeeRate = ticketingFanFeeRate(year); fa.settlementRate = ticketingSettlementRate(year);
+  fa.avgTicketPrice = showDatesTotal > 0 ? Math.round((effPriceWeighted / showDatesTotal) * 100) / 100 : price;
+  fa.avgFanPrice = Math.round(fa.avgTicketPrice * (1 + (fa.fanFeeRate ?? 0)) * 100) / 100;
+  fa.avgDynamicMult = showDatesTotal > 0 ? Math.round((dynWeighted / showDatesTotal) * 100) / 100 : 1;
+  fa.scalpLeakPct = attTotal > 0 ? Math.round((scalpLeakTickets / attTotal) * 1000) / 10 : 0;
+  fa.scalperMarkup = scalpLeakTickets > 0.0001 ? Math.round((scalpMarkupWeighted / scalpLeakTickets) * 100) / 100 : 1;
+  fa.backlashFandom = Math.round(backlashF * 10) / 10;
+  fa.backlashPublic = Math.round(backlashP * 10) / 10;
+  // r73：票务策略提示与风险警告
+  warnings.unshift(...tcfgRes.notes);
+  if (tcfg.pricingMode === 'dynamic') {
+    if ((fa.avgDynamicMult ?? 1) > 1.01) {
+      warnings.push(`动态票价（上限 ×${tcfg.dynamicCap}）：当前热度下预计票面均价上浮至 ×${(fa.avgDynamicMult ?? 1).toFixed(2)}（票面 ${fmtMoneyPlain(fa.avgTicketPrice ?? price)}、粉丝全包均价 ${fmtMoneyPlain(fa.avgFanPrice ?? price)}）；但会招致“官方黄牛”反感，全程预计粉圈口碑 −${(fa.backlashFandom ?? 0).toFixed(1)} / 公众口碑 −${(fa.backlashPublic ?? 0).toFixed(1)}（全包透明价可减轻）。`);
+    } else {
+      warnings.push(`动态票价（上限 ×${tcfg.dynamicCap}）：仅在原始上座潜力 >78% 的热门场次自动溢价；当前需求下预计不触发溢价（均价 ×${(fa.avgDynamicMult ?? 1).toFixed(2)}）。`);
+    }
+  }
+  if (!tcfg.allInPricing && (fa.fanFeeRate ?? 0) >= 0.18) {
+    warnings.push(`隐藏费用（junk fees）风险：粉丝结账时才看到约 ${Math.round((fa.fanFeeRate ?? 0) * 100)}% 的服务费/设施费/手续费——每周会额外损失粉圈与公众口碑；建议启用「全包透明价」（2025-05-12 起美国 FTC 规则强制）。`);
+  } else if (tcfg.allInPricing) {
+    warnings.push(`全包透明价：粉丝下单即见含全部费用的总价（票面均价 ${fmtMoneyPlain(fa.avgTicketPrice ?? price)} → 实付均价约 ${fmtMoneyPlain(fa.avgFanPrice ?? price)}，费用率 ${Math.round((fa.fanFeeRate ?? 0) * 100)}%）；避免隐藏费用反感。`);
+  }
+  if (tcfg.fanPresale) warnings.push(`${year >= VERIFIED_FAN_FROM ? 'Verified Fan 实名预售' : '粉丝俱乐部预售'}：上座 +${year >= VERIFIED_FAN_FROM ? '3.5' : '2.5'}%，黄牛保护力度提升，粉丝好感更高（需持续维护死忠盘）。`);
+  if (tcfg.faceResale) warnings.push('官方原价转售（Face-Value Exchange）：粉丝可按原价转票，回流票再售 → 上座 +2%、黄牛漏损与二级溢价大幅下降、公众/粉圈口碑更好。');
+  if ((fa.scalpLeakPct ?? 0) >= 3) {
+    warnings.push(`黄牛/抢票机器人风险：预计约 ${Math.round(fa.scalpLeakPct ?? 0)}% 票源流入二级市场（泄露票源均价约 ×${(fa.scalperMarkup ?? 1).toFixed(2)}），全程预计粉圈口碑 −${(fa.backlashFandom ?? 0).toFixed(1)}；加入粉丝预售 / 官方原价转售 / 动态票价可压缩套利空间。`);
+  }
   if (tooDear) warnings.push(`票价高于建议价 ${Math.round((price / suggested - 1) * 100)}%：上座率会下降，粉丝可能抱怨“吃相难看”（粉圈口碑下降）。`);
   if (tooCheap) warnings.push('票价远低于建议价：容易售罄、赚得少，但现场气氛与死忠转化更好。');
   if (fa.fillAvg < 0.4) warnings.push('预估上座率偏低，可能亏钱：考虑降低票价、减少场次、换小一档场馆，或先积累死忠粉与热单。');
@@ -357,6 +441,10 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
   }
   const fc = forecastTour(s, artist, params);
   if (!fc.ok) return { ok: false, error: fc.error };
+  const year = s.date.year;
+  const tcfgRes = resolveTicketingConfig(params, artist, year);
+  if (!tcfgRes.ok) return { ok: false, error: tcfgRes.error };
+  const tcfg = tcfgRes.cfg;
   const dates = customVenuePlan.length > 0 ? planDates : clamp(Math.round(params.totalDates), def.minDates, def.maxDates);
   const totalWeeks = Math.ceil(dates / def.showsPerWeek);
   // 选择同厂牌暖场新人
@@ -368,7 +456,6 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
     const pick = params.supportArtistId ? openers.find((a) => a.id === params.supportArtistId) ?? openers[0] : openers[0];
     supportArtistId = pick.id; supportName = pick.name;
   }
-  const year = s.date.year;
   // 现实场馆：有自选场馆排期时严格按玩家排期（同场馆可多场）；否则沿用自动挑选（自动排期也遵循不连续重复，长巡演才会循环场馆）
   const venues: string[] = [];
   if (customVenuePlan.length > 0) {
@@ -410,6 +497,13 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
     recorded: params.recordedShowIndex != null,
     recordedShowIndex: params.recordedShowIndex != null ? clamp(Math.round(params.recordedShowIndex), 0, dates - 1) : undefined,
     dvdTier: params.recordedShowIndex != null ? clamp(Math.round(params.dvdTier ?? 2), 1, 3) : (params.dvdTier ?? 2),
+    // r73：票务策略与累计台账（createTour 起全部按新票务规则结算）
+    ticketingVersion: 1,
+    pricingMode: tcfg.pricingMode, dynamicCap: tcfg.dynamicCap, fanPresale: tcfg.fanPresale, faceResale: tcfg.faceResale, allInPricing: tcfg.allInPricing,
+    ticketFaceGross: 0, fanFeesTotal: 0, settlementFeesTotal: 0, merchCommissionTotal: 0,
+    dynamicWeeks: 0, dynamicExtraRevenue: 0, avgDynamicMult: 1,
+    scalpLeakTickets: 0, scalpMarkupWeighted: 0, scalpMarkupAvg: 1,
+    backlashFandomLoss: 0, backlashPublicLoss: 0, pricingNewsSent: false, scalpNewsSent: false,
   };
   if (tour.sponsor) {
     s.label.cash += tour.sponsor.upfront; s.label.totalRevenue += tour.sponsor.upfront; tour.companyRevenue += tour.sponsor.upfront; tour.companyProfit += tour.sponsor.upfront;
@@ -419,8 +513,12 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
   // 若 0 周排练，立即开跑（状态在首周结算时切换）
   if (tour.rehearsalLeft <= 0) tour.status = 'active';
   const regionNames = (tour.regions ?? []).map((id) => regionDef(id)?.name ?? id);
+  const tixTags = [tcfg.pricingMode === 'dynamic' ? `动态票价（上限 ×${tcfg.dynamicCap}）` : '固定票面价', tcfg.fanPresale ? (year >= VERIFIED_FAN_FROM ? 'Verified Fan 实名预售' : '粉丝预售') : null, tcfg.faceResale ? '官方原价转售' : null, tcfg.allInPricing ? '全包透明价' : '未全包价'].filter(Boolean).join(' / ');
+  if (tcfgRes.notes.length) {
+    news(s, `🎫 票务新规：美国 FTC 全包透明价强制生效`, 'info', tcfgRes.notes.join(' '), 'player', '🎫');
+  }
   news(s, `🎤 ${artist.name} 宣布「${tour.name}」${(params.startDelayWeeks ?? 0) > 0 ? `（${params.startDelayWeeks} 周后启动）` : ''}`, 'info',
-    `共 ${dates} 场，覆盖 ${cities.slice(0, 4).join('、')}${cities.length > 4 ? ' 等城市' : ''}${regionNames.length ? `，并增设海外站：${regionNames.join('、')}` : ''}；首站 ${venues[0]}；票价 $${tour.ticketPrice}，预计 ${totalWeeks} 周。${supportName ? `同厂牌新人 ${supportName} 将担任暖场嘉宾。` : ''}${tour.purpose === 'farewell' ? '这将是 TA 的告别巡演——收官后正式隐退。' : tour.purpose === 'independent' ? '独立巡演：小成本、低压、低关注。' : ''}演出姿态：${VOCAL_MODES[tour.vocalMode ?? 'live'].name}。${tour.recorded ? `已预定第 ${(tour.recordedShowIndex ?? 0) + 1} 场（${venues[tour.recordedShowIndex ?? 0]}）为现场录像 / 现场专辑录制场。` : ''}${tour.sponsor ? `赞助商「${tour.sponsor.name}」签约，预付 $${tour.sponsor.upfront.toLocaleString()}。` : ''}`, 'player', '🎫');
+    `共 ${dates} 场，覆盖 ${cities.slice(0, 4).join('、')}${cities.length > 4 ? ' 等城市' : ''}${regionNames.length ? `，并增设海外站：${regionNames.join('、')}` : ''}；首站 ${venues[0]}；票价 $${tour.ticketPrice}（${tixTags}），预计 ${totalWeeks} 周。${supportName ? `同厂牌新人 ${supportName} 将担任暖场嘉宾。` : ''}${tour.purpose === 'farewell' ? '这将是 TA 的告别巡演——收官后正式隐退。' : tour.purpose === 'independent' ? '独立巡演：小成本、低压、低关注。' : ''}演出姿态：${VOCAL_MODES[tour.vocalMode ?? 'live'].name}。${tour.recorded ? `已预定第 ${(tour.recordedShowIndex ?? 0) + 1} 场（${venues[tour.recordedShowIndex ?? 0]}）为现场录像 / 现场专辑录制场。` : ''}${tour.sponsor ? `赞助商「${tour.sponsor.name}」签约，预付 $${tour.sponsor.upfront.toLocaleString()}。` : ''}`, 'player', '🎫');
   void rng;
   return { ok: true, tour };
 }
@@ -496,11 +594,26 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const liveFillMult = (1 + liveSkill * 0.02) * (hasTrait(artist, 'liveking') ? 1.25 : 1);
     const liveMerchMult = 1 + liveSkill * 0.04;
     const momentum = 1 + (repNow - 68) / 100 * 0.55 + (clamp(artist.buzz ?? 25, 0, 100) - 30) / 650;
-    const fill = clamp(tour.demandBase * def.tierFit * priceFactor * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * worldTour * purposeFill * (1 + (tourDiscPct / 100) * 1.6) * (1 - 0.028 * w) * clamp(1 + overseasTourFactor2 * 0.5, 0.85, 2.4) * liveFillMult, 0.03, 1.05);
+    const legacyTicketing = tour.ticketingVersion !== 1;
+    const rawFill = tour.demandBase * def.tierFit * priceFactor * prodDemand * rehearsalFactor * supportFactor * momentum * seasonMult * worldTour * purposeFill * (1 + (tourDiscPct / 100) * 1.6) * (1 - 0.028 * w) * clamp(1 + overseasTourFactor2 * 0.5, 0.85, 2.4) * liveFillMult;
+    // r73：票务计划（动态票价 / 粉丝预售 / 官方原价转售 / 全包透明价 / 黄牛漏损）；旧存档巡演 ticketingVersion 缺省走旧规则
+    const tPlan = legacyTicketing ? null : planTicketingWeek({
+      year, regions: regionsTour, tier: tour.tier,
+      pricingMode: tour.pricingMode === 'dynamic' && year >= DYNAMIC_PRICING_FROM ? 'dynamic' : 'standard',
+      dynamicCap: tour.dynamicCap ?? DEFAULT_DYNAMIC_CAP,
+      fanPresale: !!tour.fanPresale,
+      faceResale: !!tour.faceResale && year >= FACE_RESALE_FROM,
+      allInPricing: tour.allInPricing ?? (year >= ALL_IN_MANDATORY_FROM),
+      basePrice: price, suggestedPrice: suggested, rawFill,
+    });
+    const fill = clamp(rawFill * (tPlan ? tPlan.fillMult : 1), 0.03, 1.05);
     const attendance = def.capacity * fill * showDates;
     const merchPerHead = 14 * scale * (1 + 0.25 * (tour.productionLevel - 1)) * (tour.tier === 'club' || tour.tier === 'theater' ? 1.2 : 0.95);
-    const ticketRev = attendance * price * (1 - tourDiscPct / 100);
+    const effFacePrice = tPlan ? Math.round(tPlan.effectivePrice * (1 - tourDiscPct / 100) * 100) / 100 : price;
+    const allInPrice = tPlan ? Math.round(effFacePrice * (1 + tPlan.fanFeeRate) * 100) / 100 : effFacePrice;
+    const ticketRev = attendance * (tPlan ? tPlan.effectivePrice : price) * (1 - tourDiscPct / 100);
     const merchRev = attendance * merchPerHead * 0.45 * liveMerchMult;
+    const settled = tPlan ? settleTourWeek({ ticketFaceGross: ticketRev, merchGross: merchRev, year, tier: tour.tier }) : null;
     const gross = ticketRev + merchRev;
 
     // 现场评分
@@ -529,7 +642,8 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
       const venue = tour.venues?.[dateIndex];
       const log: TourShowLog = {
         absWeek, year, week, dateIndex, venue, attendance: Math.round(perShowAttendance), capacityFill: Math.round(fill * 100) / 100,
-        ticketPrice: price, rating: Math.round(showRating), vocalMode: tour.vocalMode ?? 'live', repDelta: Math.round(repDelta * 10) / 10, incident,
+        ticketPrice: tPlan ? effFacePrice : price, rating: Math.round(showRating), vocalMode: tour.vocalMode ?? 'live', repDelta: Math.round(repDelta * 10) / 10, incident,
+        ...(tPlan ? { allInPrice, dynamicMult: tPlan.dynamicMult } : {}),
         note: incident === 'half_exposed' ? '半开麦被现场观众识破，片段在社交平台流传'
           : incident === 'lipsync_caught' ? '假唱被抓包！现场视频疯传，口碑重创'
           : incident === 'slack_viral' ? '划水片段被拍下做成鬼畜疯传：有话题但挨骂'
@@ -546,7 +660,7 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const prodCost = datesThisWeek * def.prodCostBase * prodCostMult(tour.productionLevel) * scale * (1 - 0.1 * 0) + datesThisWeek * 2500 * scale + (tour.supportAct === 'star' ? datesThisWeek * 12000 * scale : 0);
     const cost = Math.round((prodCost + (cancelled > 0 ? cancelled * def.prodCostBase * 0.25 * scale : 0)) * 0.3 * purposeCost * (1 + 0.22 * regionsTour.length));
     const bookingShare = artist.contract.bookingShare ?? 0;
-    const companyRevenue = gross * bookingShare;
+    const companyRevenue = (settled ? settled.netSettlement : gross) * bookingShare;
     // 赞助商：每场固定赞助费 + 口碑达标奖励（按实际演出场次）
     let sponsorAmt = 0;
     if (tour.sponsor) {
@@ -561,6 +675,7 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     if (sponsorAmt > 0) { report.sponsorRevenue += sponsorAmt; report.revenueTotal += sponsorAmt; report.divisions.management.revenue += sponsorAmt; tour.companyRevenue += sponsorAmt; tour.companyProfit += sponsorAmt; }
     artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRevenue;
 
+    const prevDatesDone = tour.datesDone;
     tour.totalAttendance += attendance;
     tour.totalGross += gross;
     tour.totalCost += cost;
@@ -571,11 +686,34 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     tour.avgRating = tour.ratingSum / Math.max(1, tour.ratingCount);
     tour.lastRating = rating;
     tour.cancelledShows += cancelled;
+    // r73：票务累计台账（供 UI / 收官新闻 / 测试）
+    if (tPlan && settled) {
+      tour.ticketFaceGross = (tour.ticketFaceGross ?? 0) + ticketRev;
+      tour.fanFeesTotal = (tour.fanFeesTotal ?? 0) + settled.fanFees;
+      tour.settlementFeesTotal = (tour.settlementFeesTotal ?? 0) + settled.settlementFee;
+      tour.merchCommissionTotal = (tour.merchCommissionTotal ?? 0) + settled.merchCut;
+      if (tPlan.dynamicMult > 1.001) {
+        tour.dynamicWeeks = (tour.dynamicWeeks ?? 0) + datesThisWeek;
+        tour.dynamicExtraRevenue = (tour.dynamicExtraRevenue ?? 0) + attendance * (1 - tourDiscPct / 100) * Math.max(0, tPlan.effectivePrice - price);
+      }
+      tour.avgDynamicMult = Math.round((((tour.avgDynamicMult ?? 1) * prevDatesDone + tPlan.dynamicMult * datesThisWeek) / Math.max(1, prevDatesDone + datesThisWeek)) * 100) / 100;
+      const leaked = attendance * tPlan.scalpLeakRate;
+      tour.scalpLeakTickets = (tour.scalpLeakTickets ?? 0) + leaked;
+      tour.scalpMarkupWeighted = (tour.scalpMarkupWeighted ?? 0) + leaked * tPlan.scalpMarkup;
+      tour.scalpMarkupAvg = (tour.scalpLeakTickets ?? 0) > 0.0001 ? Math.round(((tour.scalpMarkupWeighted ?? 0) / (tour.scalpLeakTickets ?? 1)) * 100) / 100 : 1;
+      tour.backlashFandomLoss = Math.round(((tour.backlashFandomLoss ?? 0) + tPlan.backlashFandom) * 1000) / 1000;
+      tour.backlashPublicLoss = Math.round(((tour.backlashPublicLoss ?? 0) + tPlan.backlashPublic) * 1000) / 1000;
+    }
     tour.datesDone += datesThisWeek;
     tour.weeksDone += 1;
     const log: TourWeekLog = {
       absWeek, year, week, dates: datesThisWeek, attendance, capacityFill: fill, gross, cost, companyRevenue, companyProfit,
       avgRating: Math.round(rating), cancelled, venues: weekVenues,
+      ...(tPlan && settled ? {
+        avgPrice: effFacePrice, allInPrice, dynamicMult: tPlan.dynamicMult,
+        fanFees: Math.round(settled.fanFees), settlementFee: Math.round(settled.settlementFee), merchCommission: Math.round(settled.merchCut),
+        scalperRate: tPlan.scalpLeakRate, scalperMarkup: tPlan.scalpMarkup,
+      } : {}),
     };
     tour.weeklyLog.push(log);
     if (tour.weeklyLog.length > 60) tour.weeklyLog.shift();
@@ -595,6 +733,21 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     artist.fandomRep = clamp((artist.fandomRep ?? 55) + ((tour.avgRating - 66) / 100) * 0.45 * Math.max(1, showDates) * (tour.tier === 'club' || tour.tier === 'residency' ? 1.25 : 1) + (cancelled > 0 ? -1.4 : 0), 0, 100);
     artist.buzz = clamp((artist.buzz ?? 25) + showDates * def.buzzPerShow * qf * purposeBuzz + (cancelled > 0 ? 0.8 : 0), 0, 100);
     if (price > suggested * 1.45) artist.fandomRep = clamp((artist.fandomRep ?? 55) - 0.25 * datesThisWeek, 0, 100);
+    // r73：票务争议口碑反噬与一次性新闻（动态票价 / 隐藏费用 / 黄牛漏损）
+    if (tPlan) {
+      if (tPlan.backlashFandom > 0) artist.fandomRep = clamp((artist.fandomRep ?? 55) - tPlan.backlashFandom, 0, 100);
+      if (tPlan.backlashPublic > 0) artist.publicRep = clamp((artist.publicRep ?? 55) - tPlan.backlashPublic, 0, 100);
+      if (tPlan.dynamicMult > 1.15 && !tour.pricingNewsSent) {
+        tour.pricingNewsSent = true;
+        news(s, `🎫 ${artist.name}「${tour.name}」动态票价引发争议`, 'bad',
+          `热门场次票价被票务系统自动上调至票面 ×${tPlan.dynamicMult.toFixed(2)}（上限 ×${tour.dynamicCap ?? DEFAULT_DYNAMIC_CAP}），粉丝吐槽“官方黄牛 / 吃相难看”（粉圈口碑与公众口碑受损）。全包透明价、提前披露与粉丝预售可缓和反弹。`, 'player', '🎫');
+      }
+      if (tPlan.scalpLeakRate > 0.08 && !tour.scalpNewsSent) {
+        tour.scalpNewsSent = true;
+        news(s, `🎫 ${artist.name}「${tour.name}」黄牛 / 抢票机器人猖獗`, 'bad',
+          `约 ${Math.round(tPlan.scalpLeakRate * 100)}% 票源流入二级市场，泄露票源平均被炒到 ×${tPlan.scalpMarkup.toFixed(2)}；粉丝把矛头指向主办与艺人团队。启用粉丝预售（Verified Fan）或官方原价转售可压缩黄牛空间。`, 'player', '🎫');
+      }
+    }
     // 演出姿态事发：口碑惩罚、新闻与赞助撤资索赔
     for (const inc of incidentsThisWeek) {
       if (inc === 'half_exposed') {
@@ -686,7 +839,7 @@ function finishTour(s: GameState, tour: Tour, artist: Artist): void {
   const stars = '★'.repeat(clamp(Math.round(tour.avgRating / 20), 1, 5));
   const canceledNote = tour.cancelledShows > 0 ? `，取消 ${tour.cancelledShows} 场` : '';
   news(s, `🎉 ${artist.name}「${tour.name}」圆满收官！`, tour.companyProfit >= 0 ? 'good' : 'info',
-    `共完成 ${tour.totalDates - tour.cancelledShows}/${tour.totalDates} 场${canceledNote}，累计观众 ${Math.round(tour.totalAttendance).toLocaleString()} 人次，平均现场评分 ${tour.avgRating.toFixed(0)} ${stars}；总票房约 $${Math.round(tour.totalGross).toLocaleString()}，实时巡演口碑 ${Math.round(tour.liveRep ?? 0)}，公司分成净利 $${Math.round(tour.companyProfit).toLocaleString()}。`, 'player', '🏟️');
+    `共完成 ${tour.totalDates - tour.cancelledShows}/${tour.totalDates} 场${canceledNote}，累计观众 ${Math.round(tour.totalAttendance).toLocaleString()} 人次，平均现场评分 ${tour.avgRating.toFixed(0)} ${stars}；总票房约 $${Math.round(tour.totalGross).toLocaleString()}，实时巡演口碑 ${Math.round(tour.liveRep ?? 0)}，公司分成净利 $${Math.round(tour.companyProfit).toLocaleString()}。${tour.ticketingVersion === 1 ? `票务：${tour.pricingMode === 'dynamic' ? `动态票价均价 ×${(tour.avgDynamicMult ?? 1).toFixed(2)}` : '固定票面价'}${tour.fanPresale ? ' · 粉丝预售' : ''}${tour.faceResale ? ' · 官方原价转售' : ''}${tour.allInPricing ? ' · 全包透明价' : ''}；粉丝支付费用约 $${Math.round(tour.fanFeesTotal ?? 0).toLocaleString()}、平台/主办/场馆结算扣费约 $${Math.round(tour.settlementFeesTotal ?? 0).toLocaleString()} + 周边抽成 $${Math.round(tour.merchCommissionTotal ?? 0).toLocaleString()}；黄牛漏损约 ${tour.totalAttendance > 0 ? Math.round(((tour.scalpLeakTickets ?? 0) / tour.totalAttendance) * 100) : 0}%。` : ''}`, 'player', '🏟️');
   // 隐退 Farewell 巡演：收官后艺人正式隐退（仍欠合约专辑时不能借隐退离队，需先履行/续签/谈判豁免）
   if (tour.purpose === 'farewell') {
     const exitBlock = contractExitBlocker(artist, s.date.absWeek);

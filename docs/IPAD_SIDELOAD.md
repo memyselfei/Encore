@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.0MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r72**（💸 直接买电台（现金买播 / Payola）版：作品页「📻 电台拍台」新增 3 档打包（区域 6 台 / 重点 8 台 / 全国 14 台）或逐台「💸 直接买通此台」——2020 旗舰台约 $9–12 万/4 周、全国 14 台约 $96 万，立即扣款不可退；买通 4 周强制 Power（绕过口味 / Callout / 降档 / Recurrent）；即时被查 5%–92%、每周泄露最高 55%，曝光追加 35%–60% 罚款、公众/粉圈/电台口碑重挫、封杀 8–14 周并全线撤播，没曝光也会因“买榜”风声掉口碑；保留 r71 电台/流媒体发酵、Callout、格式电台榜与价格/利润率写实、r70 流媒体发现、r69 主题多选/流派混搭/filler gem、UK ACR/SEA-2、RIAA、Billboard 规则）。
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.72.0 (72)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r73**（🎫 巡演票务写实版：筹办巡演新增票务策略——📈 动态票价（2012+，×1.8/×2.5/×4 上限，热门场次自动溢价但招致“官方黄牛”口碑反噬）、🛡️ 粉丝预售 / Verified Fan 实名防黄牛（2017+）、🔁 官方原价转售（2019+）、🏷️ 全包透明价（2025+ 美国 FTC 强制）；粉丝另付服务费/设施费/手续费 4%→29%；平台/支付/主办/场馆从票面扣费 4%→12%；场馆周边抽成 10%→28%；黄牛/抢票机器人漏损与二级溢价；预测/逐周/逐场/历史台账全同步；保留 r72 直接买电台 Payola、r71 电台/流媒体发酵与价格利润率、r70 流媒体发现、r69 主题多选/流派混搭/filler gem、UK ACR/SEA-2、RIAA、Billboard 规则）。
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.73.0 (73)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9）编译「未签名 .ipa」，不需要自己有 Mac。若 macos-26 托管容量不足长时间排队，可在 Actions 页手动 **Run workflow** 并把 `runner` 填为 **`macos-15-intel`**（r66/r67 实测约 5–8 分钟成功；`macos-14` 不支持 Capacitor 9 的 Xcode 版本）。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -13,7 +13,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r72）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r73）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 
