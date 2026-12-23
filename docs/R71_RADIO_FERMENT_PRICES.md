@@ -84,3 +84,9 @@
 - r71 UI 巡检 **14/14 PASS**、console error 0：页脚 r71；规则百科含 r71 电台/发酵/价格/利润率规则块与 r64–r70 全部规则；作品页「🎧 歌单与发现」r70+r71（流媒体发酵卡：额外流媒体 / Discover 最长周期 / 门槛 / 电台反哺 + 概览发酵 chip）；作品页「📻 电台拍台」r71（Callout 四维听众测试、电台发酵卡与发酵计划按钮、Power/Recurrent/Add Date 文案）；榜单中心「📻 格式电台榜」页签（9 张榜 / 口径 / Recurrent）；公司与财务含新增成本行「版税代收 / 厂牌运营分摊」；r69 向导与 r64–r68 检查全部通过。
 - iPad 适配巡检（触屏粗指针模拟）竖屏 744×1133 / 横屏 1133×744：11 个主页面全部打开、无横向溢出、独立窗口不超出视口、规则百科 / 创立子厂牌弹窗铺满视口且底部按钮可见、0 控制台错误。
 - exe CDP 冒烟 PASS：加载 `resources/dist/index.html` 的 `./assets/index-DvOB3Gul.js`；页脚「更新版 · 2026-12-23 · r71」；SW `encore-shell-v71`；r52–r71 全部文案存在于 bundle；推进一周后 Electron IPC 字符串存档正常（`auto.json` 约 1.3MB、周次一致、`community.rates` 存在、自动存档开启）。
+
+## 5. 提交、CI 与交付
+- 提交：`628a469 r71: radio realism, radio and streaming fermentation, realistic prices and margins`（29 files，+1746/−100）→ 经 Git Data API 推送至远端 main `bc329ae9dfa78b86332cdfb50783fba53299ce58`（tree `995d00a3b884832583fb1807389a4c015ab661ae`，与本地 HEAD tree 一致；parent tree 校验通过）。
+- CI：Pages run `51341601077` success；push 触发的自动 iOS run `51341601167` 已取消；手动 `workflow_dispatch`（`runner=macos-15-intel`）run `51341676731` success。
+- 线上校验：https://memyselfei.github.io/Encore/ 的 `index-DvOB3Gul.js` / `index-C1eQz7zZ.css` 哈希与本地 dist 一致，SW 为 `encore-shell-v71`，r71 文案在线可读。
+- iOS IPA：`release/Encore-unsigned-ipa-r71/Encore-unsigned.ipa`（38,698,208 B；`1.71.0 (71)`、`com.encore.labelgame`、显示名「金曲年代」、iOS 16.0+、`index-DvOB3Gul.js`、SW v71、r71 + r70 文案齐备且 bundle 与本地 `ios/App/App/public` 一致）；`release/Encore-unsigned-ipa-r71.zip`（38,698,579 B）。
