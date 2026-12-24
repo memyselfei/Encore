@@ -35,6 +35,10 @@ import {
 } from './aimusic';
 import { randomCover } from './avatar';
 import { genSongTitle } from './names';
+import {
+  changeFanClubPlan, closeFanClub, launchFanClub, offerFanExperience, publishFanContent, runFanDrop, startFanCampaign,
+  type FanCampaignGoalTier,
+} from './superfans';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
 import { refreshArtistStatuses } from './status';
 import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
@@ -1749,4 +1753,48 @@ export function resolveAiLawsuitAction(d: GameState, caseId: string, choice: 'se
   news(d, `⚖️ AI 音乐侵权案败诉：赔偿 $${out.damages.toLocaleString()}，未授权路线禁 52 周`, 'bad',
     `法院认定 ${rec.claims} 件作品侵权：按法定赔偿上限 $${rec.maxStatutory.toLocaleString()} 的 22% 判赔 $${out.damages.toLocaleString()}；${removedNow} 首未授权 AI 作品被禁令下架，52 周内不得再发行未授权模型 / 声线克隆作品。参考 GEMA v Suno（2026-07-31 德国禁令 + 损害赔偿待算）与 Elvis Presley Enterprises v Suno（2026-11）。`, 'player', '⚖️');
   return { ok: true, win: false, paid: out.damages, message: `应诉败诉：赔偿 $${out.damages.toLocaleString()}，${removedNow} 首未授权作品下架，未授权路线禁 52 周。` };
+}
+
+/* =============================== r80：超级粉丝经济操作 =============================== */
+
+/** r80：为艺人开通付费会员俱乐部（档位 × 渠道；全约 / 经纪约专属） */
+export function launchFanClubAction(d: GameState, artistId: string, tierId: string, channelId: string): ActionResult & { setupFee?: number } {
+  const res = launchFanClub(d, artistId, tierId, channelId);
+  return res.ok ? { ok: true, message: res.message, setupFee: res.setupFee } : fail(res.error ?? '开通会员俱乐部失败');
+}
+
+/** r80：切换会员档位 / 渠道（价格弹性留存、渠道迁移成本、8 周冷却） */
+export function changeFanClubPlanAction(d: GameState, artistId: string, tierId: string, channelId: string): ActionResult {
+  const res = changeFanClubPlan(d, artistId, tierId, channelId);
+  return res.ok ? { ok: true, message: res.message } : fail(res.error ?? '切换会员方案失败');
+}
+
+/** r80：关闭会员俱乐部（会员流失、粉圈口碑轻微受损） */
+export function closeFanClubAction(d: GameState, artistId: string): ActionResult {
+  const res = closeFanClub(d, artistId);
+  return res.ok ? { ok: true, message: res.message } : fail(res.error ?? '关闭会员俱乐部失败');
+}
+
+/** r80：发布会员专属内容（幕后 Vlog / Demo / Q&A / 会员直播 / 投票） */
+export function publishFanContentAction(d: GameState, artistId: string, contentId: string): ActionResult & { cost?: number; engagement?: number } {
+  const res = publishFanContent(d, artistId, contentId);
+  return res.ok ? { ok: true, message: res.message, cost: res.cost, engagement: res.engagement } : fail(res.error ?? '发布会员内容失败');
+}
+
+/** r80：执行一次性 D2C 粉丝限定掉落（拍立得 / 小卡 / 典藏礼盒 / 数字包 / Zine） */
+export function runFanDropAction(d: GameState, artistId: string, dropId: string, qty: number): ActionResult & { sold?: number; companyRevenue?: number; profit?: number } {
+  const res = runFanDrop(d, artistId, dropId, qty, stateRng(d));
+  return res.ok ? { ok: true, message: res.message, sold: res.sold, companyRevenue: res.companyRevenue, profit: res.profit } : fail(res.error ?? '执行粉丝掉落失败');
+}
+
+/** r80：举办 VIP 粉丝体验（线上视频 / 群聊 / Soundcheck / Meet & Greet / 签售握手会） */
+export function offerFanExperienceAction(d: GameState, artistId: string, expId: string, packageId: string): ActionResult {
+  const res = offerFanExperience(d, artistId, expId, packageId, stateRng(d));
+  return res.ok ? { ok: true, message: res.message } : fail(res.error ?? '举办粉丝体验失败');
+}
+
+/** r80：发起粉丝众筹 / 预购（全有或全无，4 周；达标才确认收入） */
+export function startFanCampaignAction(d: GameState, artistId: string, templateId: string, goalTier: FanCampaignGoalTier = 'standard'): ActionResult {
+  const res = startFanCampaign(d, artistId, templateId, goalTier);
+  return res.ok ? { ok: true, message: res.message } : fail(res.error ?? '发起粉丝众筹失败');
 }

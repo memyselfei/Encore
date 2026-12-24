@@ -5,16 +5,17 @@ import type { FinanceReport, FinanceWeekLine, FinanceYearLedger, GameState } fro
 export function weekLineFromReport(rep: FinanceReport): FinanceWeekLine {
   const merch = Math.round(rep.merchRevenue ?? 0);
   const tour = Math.round(rep.tourRevenue ?? 0);
-  const bookingFee = Math.round(rep.bookingFeeRevenue ?? Math.max(0, rep.bookingRevenue - merch - tour));
+  const fan = Math.round(rep.fanRevenue ?? 0);
+  const bookingFee = Math.round(rep.bookingFeeRevenue ?? Math.max(0, rep.bookingRevenue - merch - tour - fan));
   const catalog = Math.round(rep.catalogIncome ?? 0);
   const sales = Math.round(rep.salesRevenue - catalog);
   const streaming = Math.round(rep.streamingRevenue);
   const sponsor = Math.round(rep.sponsorRevenue ?? 0);
   const radioAd = Math.round(rep.radioAdRevenue);
-  const sumKnown = sales + catalog + streaming + bookingFee + merch + tour + sponsor + radioAd + Math.round(rep.bookingRevenue - bookingFee - merch - tour);
+  const sumKnown = sales + catalog + streaming + bookingFee + merch + tour + fan + sponsor + radioAd + Math.round(rep.bookingRevenue - bookingFee - merch - tour - fan);
   const otherRev = Math.round(rep.revenueTotal - sumKnown);
   return {
-    sales, streaming, bookingFee, merch, tour, sponsor, radioAd, catalog, otherRev, channelCuts: Math.round(rep.channelCuts ?? 0),
+    sales, streaming, bookingFee, merch, tour, fan, sponsor, radioAd, catalog, otherRev, channelCuts: Math.round(rep.channelCuts ?? 0),
     distribution: Math.round(rep.distributionCost ?? 0), overhead: Math.round(rep.overheadCost ?? 0),
     manufacturing: Math.round(rep.manufacturing), royalties: Math.round(rep.royalties), promotion: Math.round(rep.promotion), production: Math.round(rep.production),
     salaries: Math.round(rep.salaries), rent: Math.round(rep.rent), interest: Math.round(rep.interest), otherCosts: Math.round(rep.otherCosts + (rep.loanPrincipal ?? 0)),
@@ -25,7 +26,7 @@ export function weekLineFromReport(rep: FinanceReport): FinanceWeekLine {
 }
 
 export function emptyWeekLine(): FinanceWeekLine {
-  return { sales: 0, streaming: 0, bookingFee: 0, merch: 0, tour: 0, sponsor: 0, radioAd: 0, catalog: 0, otherRev: 0, channelCuts: 0, distribution: 0, overhead: 0, manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, otherCosts: 0, mgmtRev: 0, mgmtCost: 0, labelRev: 0, labelCost: 0, corpRev: 0, corpCost: 0 };
+  return { sales: 0, streaming: 0, bookingFee: 0, merch: 0, tour: 0, fan: 0, sponsor: 0, radioAd: 0, catalog: 0, otherRev: 0, channelCuts: 0, distribution: 0, overhead: 0, manufacturing: 0, royalties: 0, promotion: 0, production: 0, salaries: 0, rent: 0, interest: 0, otherCosts: 0, mgmtRev: 0, mgmtCost: 0, labelRev: 0, labelCost: 0, corpRev: 0, corpCost: 0 };
 }
 
 export function addWeekLine(a: FinanceWeekLine, b: FinanceWeekLine): FinanceWeekLine {
@@ -79,6 +80,7 @@ export function lineTotals(line: FinanceWeekLine): { revItems: { key: string; na
     { key: 'streaming', name: '流媒体收入', value: line.streaming, icon: '🎧' },
     { key: 'bookingFee', name: '商务通告 / 代言分成', value: line.bookingFee, icon: '🤵' },
     { key: 'merch', name: '周边商品分成', value: line.merch, icon: '🧢' },
+    { key: 'fan', name: '超级粉丝 / 粉丝众筹分成', value: line.fan ?? 0, icon: '💎' },
     { key: 'tour', name: '巡演票房分成', value: line.tour, icon: '🎫' },
     { key: 'sponsor', name: '巡演 / 项目赞助', value: line.sponsor, icon: '🤝' },
     { key: 'radioAd', name: '自有电台广告', value: line.radioAd, icon: '📡' },

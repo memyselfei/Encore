@@ -1,9 +1,9 @@
 # 金曲年代 ENCORE — iPad 侧载版（Capacitor + 未签名 IPA）
 
-> 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.2MB JS），离线运行、不发热。
+> 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.8MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r78**（🤖 AI 音乐与流媒体治理写实版：「公司与财务 → AI 与合规 → AI 实验室与治理」新增 AI 制作辅助（2018+ AI 混音/母带、2023+ 生成式共创）、生成式 AI 单曲（2023+ Suno / 2024+ Udio / 2026+ 授权模型；每年 12 首）、AI 翻唱与声音克隆（本司声纹 / 授权声库 / 未授权克隆；每年 8 首）、2025+ 训练曲库授权交易、2023–2027+ 平台检测/补标/下架/罚款与 AI 洪流版税池稀释、未授权风险点诉讼与和解/应诉；全 AI 自 2026 不进官方主榜、不具格莱美资格，AI 辅助仍可进榜评奖；旧存档兼容。保留 r77 音乐节、r76 演唱会直播/影院电影、r75 收藏版本限定发售、r74 音乐出版/词曲版权交易与 NPS 估值、r73 巡演票务策略、r72 直接买电台 Payola、r71 电台/流媒体发酵与价格利润率、UK ACR/SEA-2、RIAA、Billboard 规则）。
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.78.0 (78)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r80**（💎 超级粉丝经济与 D2C 直营写实版：「公司与财务 → 粉丝经济 → 超级粉丝与直营」新增付费会员俱乐部（支持者 / 超级粉丝 / VIP × 官方年费 FC / 自建 D2C / 第三方订阅平台）、会员专属内容、D2C 粉丝限定掉落（拍立得 / 小卡 / 典藏礼盒 / 数字包 / Zine）、VIP 粉丝体验（线上 1v1、群聊、Soundcheck、Meet & Greet、签售握手会）与全有或全无粉丝众筹；会员收入周结进入 `fanRevenue`，旧存档兼容。保留 r78 AI 音乐治理、r77 音乐节、r76 演唱会直播/影院电影、r75 收藏版本限定发售、r74 音乐出版/词曲版权交易与 NPS 估值、r73 巡演票务策略、r72 直接买电台 Payola、r71 电台/流媒体发酵与价格利润率、UK ACR/SEA-2、RIAA、Billboard 规则）。
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.80.0 (80)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9）编译「未签名 .ipa」，不需要自己有 Mac。若 macos-26 托管容量不足长时间排队，可在 Actions 页手动 **Run workflow** 并把 `runner` 填为 **`macos-15-intel`**（r66/r67 实测约 5–8 分钟成功；`macos-14` 不支持 Capacitor 9 的 Xcode 版本）。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -13,7 +13,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r78）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r80）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 

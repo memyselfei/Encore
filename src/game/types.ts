@@ -341,6 +341,8 @@ export interface Artist {
   // r77：音乐节（已登台记录 + 竞业半径条款截止周；旧存档缺省安全）
   festivalGigs?: FestivalGigRecord[];
   festivalRadiusUntilAbsWeek?: number;
+  // r80：超级粉丝经济（会员订阅 / 专属内容 / D2C 掉落 / VIP 体验 / 粉丝众筹；旧存档缺省安全）
+  superfan?: ArtistSuperfanState;
   gender?: 'm' | 'f'; // 性别：男 / 女（自创艺人可选，随机艺人自动生成）
   trend?: { w: number; f: number; d: number; b: number; fm: number; pr: number; fr: number }[]; // 艺人周走势（粉丝/死忠/话题/知名度/公众口碑/粉圈口碑，最近 52 周）
   persona?: string; // 外形人设（清纯邻家/性感魅惑/酷飒冷艳…）
@@ -1633,6 +1635,7 @@ export interface FinanceReport {
   merchRevenue?: number; // 周边商品分成（已含在 bookingRevenue 内）
   tourRevenue?: number; // 巡演票房分成（已含在 bookingRevenue 内）
   bookingFeeRevenue?: number; // 商务通告/代言分成（已含在 bookingRevenue 内）
+  fanRevenue?: number; // r80：超级粉丝会员 / 粉丝众筹分成（已含在 bookingRevenue 内）
   catalogIncome?: number; // 并购继承曲库版权收入（已含在 salesRevenue 内）
   costTotal: number;
   manufacturing: number;
@@ -1664,6 +1667,7 @@ export interface FinanceReport {
 /** 周财报细项行（用于详细财报 / 利润表 / 多年趋势） */
 export interface FinanceWeekLine {
   sales: number; streaming: number; bookingFee: number; merch: number; tour: number; sponsor: number; radioAd: number; catalog: number; otherRev: number;
+  fan?: number; // r80：超级粉丝 / 直营（会员订阅 + 粉丝众筹；旧存档缺省 0）
   channelCuts?: number; // r64：已从销售净收入中扣除的渠道/零售分成（仅展示）
   distribution?: number; // r71：发行 / 履约 / 代收
   overhead?: number;     // r71：厂牌运营分摊
@@ -2034,6 +2038,115 @@ export interface AiMusicState {
   legalShieldUntilAbsWeek?: number; // 和解后的授权框架保护期（风险点减半）
   unlicensedBanUntilAbsWeek?: number; // 败诉禁令期（禁止再发行未授权 AI 作品）
   totalAiReleases?: number;
+}
+
+/* --------------------------------- r80：超级粉丝经济（会员订阅 / D2C 掉落 / VIP 体验 / 粉丝众筹） --------------------------------- */
+
+export type FanClubTierId = 'supporter' | 'superfan' | 'vip';
+export type FanClubChannelId = 'official' | 'platform' | 'd2c';
+
+export interface FanClubWeeklyLog {
+  absWeek: number; year: number; week: number;
+  members: number; added: number; churned: number; gross: number; net: number; engagement: number;
+}
+
+/** 艺人会员俱乐部（按月费/年费折算的周结算；旧存档缺省 = 未开通） */
+export interface FanClubMembershipState {
+  active: boolean;
+  tierId: FanClubTierId;
+  channelId: FanClubChannelId;
+  price: number;              // 当前月费等价（当年美元，保留 .99 心理定价）
+  members: number;            // 付费会员数
+  startedAbsWeek: number;
+  engagement: number;         // 0–100 专属内容/互动新鲜度
+  lastContentAbsWeek?: number;
+  lastReleaseBoostAbsWeek?: number; // 最近一次因新作自动加 engagement 的 releaseAbsWeek（避免重复）
+  lastPlanChangeAbsWeek?: number;
+  lastGross?: number;
+  lastRevenue?: number;
+  lastChurn?: number;
+  lastAdded?: number;
+  totalGross?: number;
+  totalRevenue?: number;
+  totalChurned?: number;
+  weeklyLog?: FanClubWeeklyLog[];
+}
+
+/** 一次性 D2C 粉丝限定掉落记录 */
+export interface FanDropRecord {
+  id: string;
+  dropId: string;
+  name: string;
+  icon: string;
+  absWeek: number;
+  year: number;
+  qty: number;
+  sold: number;
+  unitPrice: number;
+  unitCost: number;
+  gross: number;
+  net: number;          // 扣除平台/支付/履约后的分成前净额
+  companyRevenue: number;
+  profit: number;       // companyRevenue − 制作成本
+  soldOut: boolean;
+  backlash: boolean;
+}
+
+/** 一次性 VIP 粉丝体验记录 */
+export interface FanExperienceRecord {
+  id: string;
+  experienceId: string;
+  name: string;
+  icon: string;
+  absWeek: number;
+  year: number;
+  slots: number;
+  sold: number;
+  price: number;
+  gross: number;
+  cost: number;
+  companyRevenue: number;
+  profit: number;
+  energyCost: number;
+  fillRate: number;
+}
+
+/** 粉丝众筹 / 预购活动（全有或全无） */
+export interface FanCampaignRecord {
+  id: string;
+  templateId: string;
+  name: string;
+  icon: string;
+  absWeek: number;
+  year: number;
+  startAbsWeek: number;
+  endAbsWeek: number;
+  weeksLeft: number;
+  goal: number;
+  pledged: number;
+  backers: number;
+  weeklyPledge?: number;
+  status: 'active' | 'funded' | 'failed';
+  resolvedAbsWeek?: number;
+  setupCost: number;
+  platformFee: number;
+  fulfillmentRate: number;
+  resultNote?: string;
+  expectedTotal?: number;
+  avgPledge?: number;
+  durationWeeks?: number;
+}
+
+/** 艺人级超级粉丝状态（懒初始化；旧存档缺省安全） */
+export interface ArtistSuperfanState {
+  membership?: FanClubMembershipState | null;
+  drops?: FanDropRecord[];
+  experiences?: FanExperienceRecord[];
+  campaigns?: FanCampaignRecord[];
+  cooldowns?: Record<string, number>;
+  dropWeeks?: number[];
+  totalRevenue?: number;   // 公司实收累计（会员 + 掉落 + 体验 + 众筹）
+  totalGross?: number;     // 粉丝端流水累计
 }
 
 export interface GameState {
