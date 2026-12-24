@@ -154,7 +154,8 @@ export function releaseFullyLoadedPL(s, rel): ReleaseFullPL
 - iPad 适配 `audit-r81-adapt.cjs`：竖屏 744×1133 / 横屏 1133×744 全部页面与独立弹窗 **ERRORS: 0**。
 - Windows 打包：`release/Encore-win32-x64/` **209 文件 / 2,200,751,193 B（2,098.8 MB）**。
 - exe CDP 冒烟：**PASS**——加载 `assets/index-BhgHVknR.js`、页脚 `r81`、SW `encore-shell-v81`、`hasR81Copy: true`（r81 + r80 + r78 + r77..r52 历史文案全部 true、r59 旧文案已移除）、IPC 字符串自动存档 1,293 KB 且 meta/save 周次匹配。
-- CI / Pages / iOS IPA / 线上校验：待推送后回填。
+- **CI / 产物**：本地提交 `8787650`（远端主体 `390732e`）；Pages run [`51577595760`](https://github.com/memyselfei/Encore/actions/runs/51577595760) **success**；自动 iOS run `51577595706` 已取消；手动 iOS run [`51577654164`](https://github.com/memyselfei/Encore/actions/runs/51577654164)（`macos-15-intel`）**success**。IPA：`release/Encore-unsigned-ipa-r81/Encore-unsigned.ipa` **38,800,729 B**，SHA256 `455795AC20C7FA814C24A18559E2F321D02D25D6775DEC5BB9C6CC99B0904C1E`；下载 zip **38,801,093 B**，SHA256 `31C7A7BD19B940C41BEBE2D524D9B43710E4EEF9D2ED051D423D3CCBDC4A9946`。解包校验：`CFBundleIdentifier=com.encore.labelgame`、`CFBundleDisplayName=金曲年代`、`CFBundleShortVersionString=1.81.0`、`CFBundleVersion=81`、`MinimumOSVersion=16.0`；`index.html` 引用 `assets/index-BhgHVknR.js` + CSS，SW `encore-shell-v81`；r81 / r80 / r78 / r77 / r72 等 20/20 文案 true；IPA 内 bundle 与本地 `dist`、`ios/App/App/public/` SHA256 完全一致。
+- **线上校验**（https://memyselfei.github.io/Encore/ ）：首页引用 `assets/index-BhgHVknR.js` + `assets/index-C1eQz7zZ.css`；`sw.js` 含 `encore-shell-v81` 且旧 `encore-shell-v80` 已替换；线上 JS 2,862,981 B / CSS 78,278 B 的 SHA256 与本地 `dist` 完全一致；r81 全成本 P&L、UMG FY2025 16.0%、WMG FY2026 15.8%、Sony FY2026 21.1%、DiMA 2025 $43.28 及 r80 / r78 / r77 / r76 / r72 等文案 **23/23 true**。
 
 ---
 
