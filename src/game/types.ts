@@ -378,6 +378,24 @@ export interface TourWeekLog {
   scalperRate?: number; scalperMarkup?: number;
 }
 
+/* r76：演唱会直播 / 影院演唱会电影（Livestream & Concert Film） */
+export type LivestreamDealType = 'free_stream' | 'ticketed_stream' | 'cinema_film';
+export interface LivestreamRecord {
+  dealType: LivestreamDealType;
+  name: string;
+  icon: string;
+  absWeek: number;
+  year: number;
+  showRating: number;
+  viewers: number;
+  tickets: number;
+  grossRevenue: number;
+  companyRevenue: number;
+  prodCost: number;
+  profit: number;
+  note?: string;
+}
+
 export interface Tour {
   id: string;
   artistId: string;
@@ -451,6 +469,7 @@ export interface Tour {
   backlashPublicLoss?: number; // 票务争议累计公众口碑损失
   pricingNewsSent?: boolean; // 是否已发过动态票价争议新闻
   scalpNewsSent?: boolean; // 是否已发过黄牛抢票新闻
+  livestream?: LivestreamRecord; // r76：已售出的演唱会直播 / 影院演唱会电影（每轮巡演限一次）
 }
 
 export interface MerchLine {

@@ -304,6 +304,11 @@ export const MARKET_RESEARCH_SOURCES: { label: string; url: string; note: string
   { label: 'Wausau Pilot & Review：Record Store Day celebrates indie retail music sellers as they ride vinyl\'s popularity wave（2024-04-20）', url: 'https://wausaupilotandreview.com/2024/04/20/record-store-day-celebrates-indie-retail-music-sellers-as-they-ride-vinyls-popularity-wave/', note: '美国黑胶唱片收入 2023 年增长约 10% 至 $1.4B，连续 17 年增长，约占实体唱片收入 71%——收藏版与独立店是黑胶复兴主力' },
   { label: 'Best Rock News：What a Seven-Month Vinyl Pressing Queue Does to a Record', url: 'https://bestrock.news/what-a-seven-month-vinyl-pressing-queue-does-to-a-record', note: '2020–2022 黑胶需求爆发使压盘排队拉长到约 7 个月甚至更久（RSD 与限定变体进一步挤占工厂产能）：限定版必须提前数月排产，错过窗口就砸在仓库里' },
   { label: 'AxioBench：Vinyl Record Sales Statistics（彩胶变体占比）', url: 'https://axiobench.com/vinyl-record-sales-statistics', note: '2024 年约 24% 的黑胶发行推出彩色变体（colored vinyl variants）：收藏者会为不同配色重复购买，是首周实体销量与二级溢价的重要来源' },
+  { label: 'Variety：Dua Lipa’s ‘Studio 2054’ Livestream Draws 5 Million-Plus Views（2020-12）', url: 'https://variety.com/2020/digital/news/dua-lipa-studio-2054-livestream-5-million-views-1234842345/', note: 'Dua Lipa 2020-11-30 付费直播演唱会 Studio 2054 吸引 500 万+观看；疫情让付费直播从边缘变成主流' },
+  { label: 'The Independent：Dua Lipa Studio 2054 livestream concert breaks records（2020-12-01）', url: 'https://www.independent.co.uk/arts-entertainment/music/news/dua-lipa-studio-2054-live-watch-b1764429.html', note: 'Studio 2054 官方数据：售出 263,264 张虚拟门票、500 万+观看（含中国 190 万独立登录）；票价约 £8.99–13.99 / $10–15' },
+  { label: 'Billboard：Choosing A Livestream Platform — A Guide for Artists and Managers', url: 'https://www.billboard.com/pro/livestream-platforms-guide-artists-managers', note: '付费直播虚拟门票通常约 $15/场；有的平台抽成/处理费，有的平台把票务收入 100% 给艺人；免费直播依赖广告、打赏与赞助' },
+  { label: 'Billboard：US Livestreams Earned $610M in 2020 — MusicWatch Study', url: 'https://www.billboard.com/pro/livestreaming-revenue-2020-musicwatch-research/', note: '2020 年美国直播演出收入约 $610M、超过 1.15 亿粉丝观看：疫情封锁把直播从补充变成主要演出形态之一' },
+  { label: 'Box Office Mojo：Taylor Swift: The Eras Tour (2023)', url: 'https://www.boxofficemojo.com/release/rl4054352641/', note: 'Eras Tour 影院演唱会电影全球票房约 $261.6M、北美首周末约 $93.2M、制作预算约 $15M：发行方承担 P&A，艺人/厂牌拿授权与分成，演唱会电影成为独立大片级生意' },
 ];
 
 /* ---------------------------------- 商战手段定义 ---------------------------------- */

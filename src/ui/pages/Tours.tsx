@@ -4,10 +4,11 @@ import { useStore, reportResult } from '../../store';
 import type { Tour, TourParams, TourPricingMode, TourPurpose, TourTier, TourVocalMode } from '../../game/types';
 import { TOUR_TIERS, PRODUCTION_LEVELS, tourTierAvailable, canCompanyTour, suggestedTicketPrice, forecastTour, defaultTourParams, prodLevelDef, VOCAL_MODES, VOCAL_MODE_LIST, TOUR_PURPOSES, tourSponsorsForYear, tourPurposeDef } from '../../game/tours';
 import { ticketingFanFeeRate, ticketingSettlementRate, ticketingMerchCutRate, dynamicPricingUnlock, faceResaleUnlock, fanPresaleUnlock, ticketingAllInForced, DYNAMIC_CAPS, VERIFIED_FAN_FROM, ALL_IN_MANDATORY_FROM, DEFAULT_DYNAMIC_CAP } from '../../game/ticketing';
+import { LIVESTREAM_DEAL_LIST, livestreamQuote } from '../../game/livestream';
 import { getVenuePool } from '../../game/venues';
 import { REGIONS, regionPopOf } from '../../game/global';
 import { GENRE_MAP } from '../../game/genres';
-import { startTourAction, cancelTourAction, startMerchAction, restockMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction, createLiveAlbumFromTourAction } from '../../game/actions';
+import { startTourAction, cancelTourAction, startMerchAction, restockMerchAction, tourAdjustPriceAction, tourSetVocalModeAction, tourSignSponsorAction, tourRecordShowAction, createLiveAlbumFromTourAction, sellLivestreamAction } from '../../game/actions';
 import { liveAlbumEligible, liveAlbumCost } from '../../game/livealbum';
 import { MERCH_PRODUCTS, MERCH_MAP, canRunMerch, suggestedMerchPrice, suggestedMerchStock, merchUnitCost, merchShareFor } from '../../game/extras';
 import { dollarScale } from '../../game/eras';
@@ -112,6 +113,7 @@ function TourHistoryItem({ tour }: { tour: Tour }) {
             <button className="btn tiny" onClick={() => setOpen((v) => !v)}>{open ? '收起' : '查看'}每场详情（{logs.length} 场 · 上座率 / 评分 / 口碑 / 备注）</button>
             <TourLiveAlbumButton tour={tour} />
             <TourDvdButton tour={tour} />
+            <TourLivestreamButtons tour={tour} />
           </div>
         </div>
       </div>
@@ -121,6 +123,31 @@ function TourHistoryItem({ tour }: { tour: Tour }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** r76：已收官+已录制场巡演 → 出售演唱会直播 / 影院演唱会电影（每轮限一次） */
+function TourLivestreamButtons({ tour }: { tour: Tour }) {
+  const { state, perform } = useStore();
+  const s = state!;
+  if (!tour.recorded) return null;
+  if (tour.livestream) {
+    const lv = tour.livestream;
+    return <span className="chip green" title={`第 ${(tour.recordedShowIndex ?? 0) + 1} 场（评分 ${lv.showRating}）· 观看 ${fmtNum(lv.viewers)}${lv.tickets > 0 ? ` · 售票 ${fmtNum(lv.tickets)}` : ''} · 制作费 ${fmtMoney(lv.prodCost)} · 公司分成 ${fmtMoney(lv.companyRevenue)} · 净收益 ${fmtMoney(lv.profit)}`}>📡 {lv.icon} {lv.name} · 分成 {fmtMoney(lv.companyRevenue, false)} · 净利 {fmtMoney(lv.profit, false)}</span>;
+  }
+  if (tour.status !== 'completed') return null;
+  const avail = LIVESTREAM_DEAL_LIST.map((d) => livestreamQuote(s, tour, d)).filter((q) => q.ok);
+  if (avail.length === 0) return null;
+  return (
+    <>
+      {avail.map((q) => (
+        <button key={q.dealType} className="btn tiny" title={`${q.name}：${q.prodCost > 0 ? `制作费 ${fmtMoney(q.prodCost, false)}、` : '发行方承担制作/P&A、'}预估观看 ${fmtNum(q.viewers)}${q.tickets > 0 ? `、售票 ${fmtNum(q.tickets)} 张（$${q.ticketPrice.toFixed(2)}）` : ''}；公司分成 ${fmtMoney(q.companyRevenue, false)}、净收益 ${fmtMoney(q.profit, false)}；热度 +${q.buzzGain}、名气 +${q.fameGain}、粉圈 +${q.fandomDelta} / 公众 +${q.publicDelta}`}
+          onClick={() => {
+            const msg = `📡 出售「${q.name}」？（本轮巡演仅限一次；方案确定后不可更改）\n\n录制场第 ${(tour.recordedShowIndex ?? 0) + 1} 场（评分 ${q.showRating}）；预估观看 ${fmtNum(q.viewers)} 人${q.tickets > 0 ? `、售票 ${fmtNum(q.tickets)} 张 × $${q.ticketPrice.toFixed(2)}` : ''}。\n${q.prodCost > 0 ? `公司承担制作费 ${fmtMoney(q.prodCost, false)}、` : '发行方承担制作与 P&A、'}公司分成 ${fmtMoney(q.companyRevenue, false)}、净收益 ${fmtMoney(q.profit, false)}。\n热度 +${q.buzzGain}、名气 +${q.fameGain}、粉圈口碑 +${q.fandomDelta} / 公众口碑 +${q.publicDelta}。`;
+            if (confirm(msg)) reportResult(perform((d) => sellLivestreamAction(d, tour.id, q.dealType)));
+          }}>{q.icon} {q.short}：分成 {fmtMoney(q.companyRevenue, false)}{q.prodCost > 0 ? ` − 成本 ${fmtMoney(q.prodCost, false)}` : ''} · 净利 {fmtMoney(q.profit, false)}</button>
+      ))}
+    </>
   );
 }
 
