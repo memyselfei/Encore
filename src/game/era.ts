@@ -3,6 +3,7 @@ import type { AccumEntry, AllTimeEntry, Artist, GameState, Project, Release } fr
 import { clamp } from './rng';
 import { certLabelFromLevel, certLevelFromUnits, nextCertAt } from './releases';
 import { isTrackSingled } from './projects';
+import { chartYearLiveMeta, yearEndAvailableYears, yearEndView } from './yearend';
 
 export type EraCycle = 'idle' | 'standalone' | 'burst' | 'burning' | 'aging' | 'spiral' | 'recover' | 'steady';
 
@@ -179,7 +180,7 @@ export function computeEraState(s: GameState, artist: Artist): EraStateInfo {
 /* ------------------------------- 作品荣誉聚合 ------------------------------- */
 
 export interface WorkHonors {
-  yearRanks: { year: number; kind: 'single' | 'album'; pos: number; total: number; entries: number; points?: number }[];
+  yearRanks: { year: number; kind: 'single' | 'album'; pos: number; total: number; entries: number; points?: number; status?: 'archived' | 'pending' | 'live' | 'none'; periodLabel?: string }[];
   decadeRanks: { decade: number; kind: 'single' | 'album'; pos: number; entries: number }[];
   allTime?: { rank: number; total: number; entry: AllTimeEntry };
   awards: { year: number; body: string; category: string; detail: string }[];
@@ -216,17 +217,18 @@ export function workHonors(s: GameState, rel: Release): WorkHonors {
     seenAward.add(key);
     awards.push({ year, body, category, detail });
   };
-  const addYearArchive = (year: number, singles: AccumEntry[] | undefined, albums: AccumEntry[] | undefined) => {
-    const single = rel.kind === 'single' ? findInAccum(singles, rel) : null;
-    const album = rel.kind === 'album' ? findInAccum(albums, rel) : null;
-    if (single) yearRanks.push({ year, kind: 'single', pos: single.pos, total: singles?.length ?? 0, entries: single.entry.points, points: single.entry.points });
-    if (album) yearRanks.push({ year, kind: 'album', pos: album.pos, total: albums?.length ?? 0, entries: album.entry.points, points: album.entry.points });
-  };
-  for (const y of Object.values(s.charts.years)) addYearArchive(y.year, y.singles, y.albums);
-  // 进行中的今年：用 live accumulator 临时排名
-  const curAcc = rel.kind === 'single' ? s.accumulators.singles : s.accumulators.albums;
-  const curLive = Object.values(curAcc).sort((a, b) => b.points - a.points);
-  addYearArchive(s.date.year, rel.kind === 'single' ? curLive : undefined, rel.kind === 'album' ? curLive : undefined);
+  // r83：遍历全部已归档年份 + 已封存待公布榜期 + 当前实时榜期；每一年只按该榜期独立累计，101 名（单曲）/201 名（专辑）及以后不显示
+  const liveMeta = chartYearLiveMeta(s);
+  for (const y of yearEndAvailableYears(s)) {
+    const view = yearEndView(s, y, rel.kind);
+    const idx = view.entries.findIndex((e) => e.releaseId === rel.id);
+    if (idx < 0) continue;
+    const ent = view.entries[idx];
+    yearRanks.push({
+      year: y, kind: rel.kind, pos: idx + 1, total: view.entries.length, entries: ent.points, points: ent.points,
+      status: view.status, periodLabel: view.period?.label ?? (view.status === 'live' ? liveMeta.periodLabel : undefined),
+    });
+  }
   yearRanks.sort((a, b) => a.year - b.year);
 
   for (const d of Object.values(s.charts.decades)) {

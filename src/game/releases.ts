@@ -1000,6 +1000,13 @@ export function vaultTracksForArtist(s: GameState, artistId: string): Compilatio
   }));
 }
 
+/** r83：可发行精选集的艺人——现役非经纪约艺人 + 离队但母带仍归公司的艺人（旧版 UI 漏列 alumni 导致离队后发不了精选） */
+export function greatestHitsEligibleArtists(s: GameState): Artist[] {
+  const current = s.artists.filter((a) => a.contract.type !== 'management');
+  const alumni = (s.alumni ?? []).filter((a) => a.leftAbsWeek != null && a.mastersWithCompany);
+  return [...current, ...alumni];
+}
+
 export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boolean; reason?: string; cost?: number; tracks?: CompilationTrackChoice[] } {
   // r57：离队艺人的已发行作品母带若仍归公司（全约 / 唱片约），公司照常可以制作精选集；母带归艺人的离队艺人则不行
   const artist = findArtistById(s, artistId);

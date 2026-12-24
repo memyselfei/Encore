@@ -637,8 +637,8 @@ export function WorkPage() {
             <div className="card">
               <div className="card-title">🏅 专辑荣誉</div>
               <div className="row wrap" style={{ gap: 6 }}>
-                {honors.yearRanks.length === 0 && honors.decadeRanks.length === 0 && <span className="tiny muted">尚未进入已归档年榜 / 十年榜（年末总结后自动归档）。</span>}
-                {honors.yearRanks.map((y, i) => <span key={i} className="chip gold">{y.year} 年{eraForYear(y.year).albumChartName}年榜 #{y.pos}</span>)}
+                {honors.yearRanks.length === 0 && honors.decadeRanks.length === 0 && <span className="tiny muted">尚未进入年榜 Top 100（单曲）/ Top 200（专辑）或十年榜；每个跨年榜期独立累计并永久保留。</span>}
+                {honors.yearRanks.map((y, i) => <span key={i} className="chip gold" title={y.periodLabel ? `榜期：${y.periodLabel}` : undefined}>{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}{y.status === 'live' ? '（进行中）' : y.status === 'pending' ? '（已截榜）' : ''}</span>)}
                 {honors.decadeRanks.map((d, i) => <span key={i} className="chip purple">{d.decade}s 十年榜 #{d.pos}</span>)}
               </div>
             </div>
@@ -682,8 +682,8 @@ export function WorkPage() {
           )}
           <div className="section-label">年榜</div>
           <div className="row wrap" style={{ gap: 5 }}>
-            {honors.yearRanks.length === 0 && <span className="tiny muted">尚未进入已归档年榜（年末总结后自动归档）。</span>}
-            {honors.yearRanks.map((y, i) => <span key={i} className="chip gold">{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}（{fmtNum(y.points ?? 0)} 点）</span>)}
+            {honors.yearRanks.length === 0 && <span className="tiny muted">尚未进入年榜 Top 100（单曲）/ Top 200（专辑）。Billboard 式榜期按上年 45–52 周 + 本年 1–44 周累计，跨年热单会连续出现在多个年份的年榜；第 101 名（单曲）/ 第 201 名（专辑）及以后不显示；已归档年份永久保留。</span>}
+            {honors.yearRanks.map((y, i) => <span key={i} className="chip gold" title={y.periodLabel ? `榜期：${y.periodLabel}` : undefined}>{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}{y.status === 'live' ? '（进行中）' : y.status === 'pending' ? '（已截榜）' : ''}（{fmtNum(y.points ?? 0)} 点）</span>)}
           </div>
           <div className="section-label">十年榜</div>
           <div className="row wrap" style={{ gap: 5 }}>

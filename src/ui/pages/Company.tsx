@@ -440,7 +440,8 @@ function StaffTab() {
             <button className="btn small primary" onClick={() => reportResult(perform((d) => refreshStaffCandidatesAction(d, focus || undefined)))}>🔄 刷新人才市场（${Math.round(1500 * dollarScale(year)).toLocaleString()}）</button>
           </div>
         </div>
-        <div className="tiny muted" style={{ marginTop: 6 }}>每个岗位可雇佣多位员工：经纪人每人最多带 3 组艺人，厂牌主理人分别管理子厂牌；其余岗位由星级最高者主责，其他在岗同岗员工提供<b>团队协作加成</b>（每星 +0.16，合计最多 +2.5 星，等效星级决定该岗位加成强度）。娱乐帝国最多可容纳 80 名员工、48 组旗下艺人。</div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>每次刷新 4 位候选人：厂牌数未满 5 个时<b>保底至少 1 位「厂牌主理人」候选人</b>（也可在左侧选择「重点寻找：厂牌主理人」）；主理人可用于创立子厂牌，或替换现有子厂牌主理人。</div>
+        <div className="tiny">每个岗位可雇佣多位员工：经纪人每人最多带 3 组艺人，厂牌主理人分别管理子厂牌；其余岗位由星级最高者主责，其他在岗同岗员工提供<b>团队协作加成</b>（每星 +0.16，合计最多 +2.5 星，等效星级决定该岗位加成强度）。娱乐帝国最多可容纳 80 名员工、48 组旗下艺人。</div>
         <div className="grid g4" style={{ gap: 9, marginTop: 10 }}>
           {ROLES.map((r) => {
             const st = roleState(r.id);

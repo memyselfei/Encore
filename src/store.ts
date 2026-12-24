@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { GameState } from './game/types';
 import { advanceWeek, advanceWeeksAuto, healStuckProjects, newGame, type NewGameOptions } from './game/sim';
 import { saveToSlot, loadSlot, listSaveMetas, deleteSlot, SLOT_LABELS, type SaveMeta } from './save';
+import { ensureYearEndSystem } from './game/charts';
 
 export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'community' | 'artistEra' | 'work';
 export type PrimaryPageId = Exclude<PageId, 'work' | 'artistEra'>;
@@ -156,6 +157,7 @@ export const useStore = create<Store>((set, get) => ({
     const res = await loadSlot('auto');
     if (res.ok && res.file) {
       healStuckProjects(res.file.state);
+      ensureYearEndSystem(res.file.state); // r83：旧存档年榜迁移 / 重建（若有已归档周榜）
       set({ state: res.file.state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
       return true;
     }
@@ -167,6 +169,7 @@ export const useStore = create<Store>((set, get) => ({
     const res = await loadSlot(slot);
     if (res.ok && res.file) {
       healStuckProjects(res.file.state);
+      ensureYearEndSystem(res.file.state);
       set({ state: res.file.state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
       if (slot !== 'auto') void saveToSlot('auto', res.file.state);
       get().toast(`已读取「${SLOT_LABELS[slot] ?? slot}」`, 'good');
@@ -194,6 +197,7 @@ export const useStore = create<Store>((set, get) => ({
   saveImported: (state, slot = 'slot1') => {
     cancelPendingAutosave();
     healStuckProjects(state);
+    ensureYearEndSystem(state);
     set({ state, screen: 'game', page: 'dashboard', stack: [], modal: null, activeArtistId: null, activeReleaseId: null });
     void saveToSlot(slot, state).then(() => get().refreshSaves());
     get().toast('存档导入成功！', 'good');

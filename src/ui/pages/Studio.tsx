@@ -19,7 +19,7 @@ import { projectGenres, sparkIcon, trackGenreOf } from '../../game/trackmeta';
 import { projectThemesOf, projectGenreMixOf, trackGenreMixOf, trackThemesOf, themeMixEffect, vaultTrackGenreMix, vaultTrackThemes } from '../../game/songmix';
 import { contractRecordingBlocker } from '../../game/contracts';
 import { dollarScale, FORMAT_MAP } from '../../game/eras';
-import { actualPrice, suggestedUnitPrice } from '../../game/releases';
+import { actualPrice, greatestHitsEligibleArtists, suggestedUnitPrice } from '../../game/releases';
 import { Avatar, CoverArt, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, fmtPrice } from '../components';
 import { EraPlanModal, ProjectWizardModal } from '../wizards';
 import { FillerBatchModal } from '../FillerBatchModal';
@@ -66,6 +66,7 @@ export function StudioPage() {
   const scale = dollarScale(s.date.year);
   const recordable = s.artists.filter((a) => !contractRecordingBlocker(a, s.date.absWeek));
   const anyRecordable = recordable.length > 0;
+  const ghArtists = greatestHitsEligibleArtists(s);
   const recordBlockTitle = !anyRecordable && s.artists.length > 0
     ? (() => {
       const names = s.artists.slice(0, 3).map((a) => `${a.name}：${contractRecordingBlocker(a, s.date.absWeek) ?? '不可开启录音企划'}`).join('；');
@@ -312,7 +313,7 @@ export function StudioPage() {
         </div>
         <div className="grow" />
         <div className="row wrap studio-actions" style={{ gap: 6, alignItems: 'center' }}>
-          <button className="btn pa-sec" disabled={s.artists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })} title="精选集企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气）">📀 发精选集</button>
+          <button className="btn pa-sec" disabled={ghArtists.length === 0} onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: ghArtists[0]?.id })} title="精选集企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 8 首、距上张专辑 5 年；日本热卖但伤卖气；离队但母带归公司的艺人也可发）">📀 发精选集</button>
           <button className="btn pa-sec" disabled={s.artists.length < 2} onClick={() => openModal({ type: 'compilation', kind: 'label' })} title="厂牌合辑企划：选曲 → 发行方案（定价/格式/版本/地区）→ 定档（至少 2 位艺人、6–24 首，每两年一张）">🏢 发合辑</button>
           <button className="btn pa-album" disabled={s.artists.length === 0 || !anyRecordable} onClick={() => setAlbumPicker({ songId: null })} title={!anyRecordable && s.artists.length > 0 ? `⛔ ${recordBlockTitle}` : '新建空专辑 / EP 合集企划：把已单独录好的歌曲、已发行的独立单曲（旧作新收）或曲库歌曲收进来；专辑至少 8 首，不足 8 首自动按 EP 判定（不自动录歌、无录制周成本、不收费）'}>📀 新建专辑 / EP</button>
           <button className="btn primary big pa-primary" disabled={s.artists.length === 0 || !anyRecordable} onClick={() => setWizardArtist(recordable[0]?.id)} title={s.artists.length === 0 ? '请先签约艺人' : !anyRecordable ? `⛔ ${recordBlockTitle}` : '每首歌单独录制：选流派、主题、制作人、录音棚、脏标与封面，录完再决定发单曲 / 收进专辑 / 放入曲库'}>🎙️ 录一首新歌</button>
@@ -360,7 +361,7 @@ export function StudioPage() {
             <div className="card-title" style={{ fontSize: 14 }}>🧩 企划工坊 <span className="more">所有作品都是企划 · 发行前定价</span></div>
             <div className="tiny muted" style={{ marginBottom: 8 }}>不只是单曲和专辑——精选集、厂牌合辑、特别版本、影像作品（MV 合集 / 现场精选 / 纪录片）、巡演现场 DVD、豪华版混音单曲都是独立企划：先定内容与制作档位，再定发行定价 / 格式 / 版本 / 地区，提交后定档并统一显示在「待发行 → 已定档待上线企划」里。正式上线后定价与版本配置锁定。</div>
             <div className="grid g2" style={{ gap: 6 }}>
-              <button className="btn tiny" disabled={s.artists.length === 0} title="艺人精选集企划：选曲 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: s.artists[0]?.id })}>📀 艺人精选集</button>
+              <button className="btn tiny" disabled={ghArtists.length === 0} title="艺人精选集企划：选曲 → 发行定价方案 → 定档（含离队但母带归公司的艺人）" onClick={() => openModal({ type: 'compilation', kind: 'greatest', artistId: ghArtists[0]?.id })}>📀 艺人精选集</button>
               <button className="btn tiny" disabled={s.artists.length < 2} title="厂牌合辑企划：汇集旗下多位艺人已发行曲目 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'compilation', kind: 'label' })}>🏢 厂牌合辑</button>
               <button className="btn tiny" title="豪华版 / 现场版 / 周年纪念版企划：选原专辑与版本 → 发行定价方案 → 定档" onClick={() => openModal({ type: 'edition' })}>✨ 特别版本企划</button>
               <button className="btn tiny" disabled={s.artists.length === 0} title="影像作品企划：MV 合集 / 现场精选 / 纪录片 → 制作档位与发行定价方案 → 定档" onClick={() => openModal({ type: 'videoWork', artistId: s.artists[0]?.id })}>📼 影像作品企划</button>

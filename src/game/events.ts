@@ -306,11 +306,29 @@ function buildBuyout(s: GameState, rng: Rng, artist: Artist, price: number, albu
   ], { artistId: artist.id });
 }
 
+/** 是否由歌手本人完整包办词曲署名（非枪手代写、非外援/公司其他艺人供稿）；旧存档无 credit 时按默认署名（歌手本人）处理 */
+function isArtistSelfWritten(p: NonNullable<ReturnType<typeof findProjectById>>): boolean {
+  if (p.ghostWriter) return false;
+  const c = p.credit;
+  if (!c) return true;
+  const wk = c.writerKind ?? (c.writerSource === 'buyout' ? 'external_writer' : 'artist');
+  return wk === 'artist';
+}
+
+/** 可被艺人“重录旧作”的旧专辑：该艺人已发行的原创录音室专辑，且确有本人完整词曲署名（枪手代写/外援供稿的旧作不算“本人重录夺权”） */
+export function artistRerecordableAlbums(s: GameState, artistId: string): Release[] {
+  return s.releases.filter((r) => r.kind === 'album' && r.artistId === artistId && r.launched && !r.editionType && !r.compilation
+    && r.category !== 'dvd' && r.category !== 'live' && r.category !== 'remix'
+    && (() => { const p = findProjectById(s, r.projectId); return !!p && p.type === 'album' && isArtistSelfWritten(p); })());
+}
+
 function buildRerecord(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   const scale = dollarScale(s.date.year);
   const legal = Math.round(25000 * scale);
-  const hasHits = s.releases.some((r) => r.artistId === artist.id && r.kind === 'album' && r.peakAlbum != null && r.peakAlbum <= 10);
-  return mk(s, 'rerecord_album', 'opportunity', `🎙️ ${artist.name.replace(/^The /, '')} 宣布重录旧专辑！`, `离开公司后，${artist.name} 宣布将重新录制在公司时期发行的旧专辑（“${artist.name}'s Version”式操作），用全新母带夺回版权话语权。你手里的原版录音仍是公司资产，但粉丝已经开始讨论“支持正版还是支持原唱本人”。${hasHits ? '其中包括几张冠军专辑，影响不容小觑。' : ''}`, [
+  const albums = artistRerecordableAlbums(s, artist.id);
+  const hasHits = albums.some((r) => r.peakAlbum != null && r.peakAlbum <= 10);
+  const titles = albums.slice().sort((a, b) => (a.peakAlbum ?? 999) - (b.peakAlbum ?? 999) || a.releaseAbsWeek - b.releaseAbsWeek).slice(0, 2).map((r) => `《${r.title}》`).join('、');
+  return mk(s, 'rerecord_album', 'opportunity', `🎙️ ${artist.name.replace(/^The /, '')} 宣布重录旧专辑！`, `离开公司后，${artist.name} 宣布将重新录制在公司时期发行、由本人完整包办词曲的旧专辑${titles ? `（${titles}等）` : ''}（“${artist.name}'s Version”式操作），用全新母带夺回版权话语权。你手里的原版录音仍是公司资产，但粉丝已经开始讨论“支持正版还是支持原唱本人”。${hasHits ? '其中包括几张冠军专辑，影响不容小觑。' : ''}`, [
     { id: 'a', label: '发律师函强硬维权', hint: `${cashLabel(-legal)} · 原版旧作销量/流媒体大幅下滑（约 -55%），但保住版权立场`, outcomeText: '律师函没能阻止重录，双方关系彻底破裂；原版旧作的数据明显被新版本分流。', effects: [{ kind: 'cash', amount: -legal }, { kind: 'rerecord', artistId: artist.id, damage: 0.55 }, { kind: 'news', text: `${artist.name} 的重录专辑引发热议，原版旧作播放量被明显分流。`, tone: 'drama' as NewsTone }] },
     { id: 'b', label: '谈判：抽取重录版分成并授权', hint: '原版旧作下滑约 -35%，但获得一笔授权和解金', outcomeText: '双方达成和解：你承认重录的合法性，换取新版本的部分分成与署名授权。', effects: [{ kind: 'rerecord', artistId: artist.id, damage: 0.35, labelCash: Math.round(20000 * scale) }, { kind: 'news', text: `公司与 ${artist.name} 就重录专辑达成授权和解。`, tone: 'info' as NewsTone }] },
     { id: 'c', label: '体面祝福，公开支持艺人', hint: '原版旧作仅下滑约 -15%，公司声望 +1、话题度 +6', recommended: true, outcomeText: '大气表态赢得业界与歌迷好评，原版旧作虽然被分流，但公司口碑加分不少。', effects: [{ kind: 'rerecord', artistId: artist.id, damage: 0.15 }, { kind: 'news', text: `${s.label.name} 公开祝福 ${artist.name} 重录旧作，业界称赞“体面”。`, tone: 'good' as NewsTone }] },
@@ -683,10 +701,11 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
   }
   if (event) s.pendingEvents.push(event);
 
-  // 4) 前艺人重录旧作
+  // 4) 前艺人重录旧作（r83：除名气/创作能力外，还必须有“本人完整词曲署名”的旧专辑——枪手代写/外援供稿的旧作无权重录夺权）
   for (const al of s.alumni) {
     if (!al.mastersWithCompany || al.rerecordedAbsWeek) continue;
     if ((al.fame >= 48) && (al.stats.writing >= 58 || al.traits.includes('genius')) && al.leftAbsWeek != null && absWeek - al.leftAbsWeek >= 26 && absWeek - al.leftAbsWeek <= 180) {
+      if (artistRerecordableAlbums(s, al.id).length === 0) continue;
       if (rng.chance(0.05) && !s.pendingEvents.some((e) => e.defId === 'rerecord_album' && e.artistId === al.id)) {
         s.pendingEvents.push(buildRerecord(s, rng, al));
       }

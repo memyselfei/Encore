@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store';
 import { GENRE_MAP } from '../../game/genres';
 import { eraForYear } from '../../game/eras';
+import { greatestHitsEligibleArtists } from '../../game/releases';
 import { Avatar, CoverArt, fmtMoney, fmtNum, fmtFans } from '../components';
 
 export function ReleasesPage() {
@@ -26,7 +27,7 @@ export function ReleasesPage() {
   const pendingEditions = all.filter((r) => !r.launched && ((r.scheduledLaunchAbsWeek != null && r.scheduledLaunchAbsWeek >= s.date.absWeek) || r.releaseAbsWeek > s.date.absWeek));
   const totalRev = all.reduce((t, r) => t + r.totalRevenue, 0);
   const top = [...all].sort((a, b) => b.totalRevenue - a.totalRevenue).slice(0, 5);
-  const myArtists = s.artists;
+  const myArtists = greatestHitsEligibleArtists(s);
 
   return (
     <div>

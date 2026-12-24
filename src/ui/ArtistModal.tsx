@@ -596,7 +596,7 @@ function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeo
     <Modal title={<span className="row" style={{ gap: 8 }}><Avatar look={a.look} size={40} /><span>{a.name}</span><span className="chip gold">已离队</span></span>}
       sub={`${a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · ${GENRE_MAP[a.genre]?.name} · 原合约 ${CONTRACT_LABEL[a.contract.type]}${leftYear ? ` · ${leftYear} 年离队` : ''} · 只读档案`}
       icon="" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约期间发行的作品母带与录音版权仍归公司所有。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div><button className="btn ghost" onClick={onClose}>关闭</button></>}>
+      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约期间发行的作品母带与录音版权仍归公司所有。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div>{owns && <button className="btn" onClick={() => { onClose(); openModal({ type: 'compilation', kind: 'greatest', artistId: a.id }); }}>📀 发行精选集</button>}<button className="btn ghost" onClick={onClose}>关闭</button></>}>
       <div className="col">
         <div className={`notice ${owns ? 'good' : ''}`}>
           {owns

@@ -12,6 +12,7 @@ import { REGION_CHART_DEFS, TOUR_CHART_DEF, regionChartHistory, japanBaiqiOf, ba
 import { marketFormulaText, marketSpec, type ChartMarketId } from '../../game/multicharts';
 import { localSceneFeed, localTopArtists, SCENE_LANGUAGE, type SceneMarketId } from '../../game/localscene';
 import { listUSWeeks, getUSWeekByAbs, regionWeekList, getRegionWeekSnapshot, chartRetentionStats } from '../../game/chartarchive';
+import { chartYearLiveMeta, yearEndAvailableYears, yearEndView } from '../../game/yearend';
 import { REGIONS, REGION_MARKETING_LEVELS, regionScale } from '../../game/global';
 import { FormatAirplayCharts } from '../FormatAirplayCharts';
 
@@ -699,7 +700,11 @@ function JapanBaiqiPanel() {
 function LiveYearCharts() {
   const s = useStore((st) => st.state)!;
   const year = s.date.year;
-  const weeksDone = Math.max(1, Math.min(52, s.date.week));
+  const meta = chartYearLiveMeta(s);
+  const usYear = meta.year;
+  const weeksDone = meta.weeksDone;
+  const totalWeeks = Math.max(1, meta.totalWeeks);
+  const calWeeksDone = Math.max(1, Math.min(52, s.date.week));
   const [kind, setKind] = useState<'single' | 'album'>('single');
   const [market, setMarket] = useState<ChartMarketId>('uk');
   const spec = marketSpec(market);
@@ -712,37 +717,38 @@ function LiveYearCharts() {
     const ks = (sp?.charts ?? ['single', 'album']) as RegionChartKind[];
     setMarketKind(ks.includes('single') ? 'single' : ks[0]);
   };
-  const liveUS = useMemo(() => {
-    const src = kind === 'single' ? s.accumulators.singles : s.accumulators.albums;
-    return Object.values(src).slice().sort((a, b) => b.points - a.points).map((e, i) => ({ ...e, pos: i + 1 } as any));
-  }, [s, kind]);
-  const usList = liveUS.slice(0, 100);
+  // r83：美国实时年榜按 Billboard 式跨年榜期累计（Top 100 单曲 / Top 200 专辑），第 101 / 201 名起不显示
+  const usView = useMemo(() => yearEndView(s, usYear, kind), [s, kind, usYear]);
+  const usList = usView.entries.map((e, i) => ({ ...e, pos: i + 1 }));
+  const usTotal = Object.keys(kind === 'single' ? s.accumulators.singles : s.accumulators.albums).length;
+  const usLimit = usView.limit;
   const regionList = regionLiveYearChart(s, market, curKind);
   const rDef = regionMarketDef(market);
+  const usDone = weeksDone >= totalWeeks;
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="card" style={{ padding: '12px 14px' }}>
         <div className="row wrap between" style={{ gap: 8 }}>
           <div>
-            <b>📊 {year} 年实时年榜</b>
-            <span className="chip blue" style={{ marginLeft: 8 }}>已进行 {weeksDone} / 52 周</span>
+            <b>📊 {usYear} 年美国实时年榜 · {year} 年各地区实时年榜</b>
+            <span className="chip blue" style={{ marginLeft: 8 }}>美国榜期 {weeksDone} / {totalWeeks} 周</span>
             <span className="chip green" style={{ marginLeft: 6 }}>随每周结算实时更新</span>
           </div>
           <div className="row wrap" style={{ gap: 6 }}>
-            <span className="tiny muted">年末自动冻结为正式年榜并永久归档</span>
-            {s.date.week >= 45 && <span className="chip gold">🏁 年榜进入最后冲刺（剩 {53 - weeksDone} 周）</span>}
+            <span className="tiny muted">美国：Billboard 式跨年榜期（上年 45–52 周 + 本年 1–44 周）；榜期结束自动冻结并永久归档</span>
+            {usDone && <span className="chip gold">🏁 本榜期已累计 {totalWeeks} 周，年末总结公布正式年榜</span>}
           </div>
         </div>
-        <div style={{ margin: '8px 0 2px' }}><Bar value={(weeksDone / 52) * 100} color="#2f6f68" /></div>
-        <div className="tiny muted">美国年榜按 {eraForYear(year).singleChartName} / {eraForYear(year).albumChartName} 每周点数累计；各地区年榜按当地周榜的周销量/点数独立累计（与归档年榜口径一致）。</div>
+        <div style={{ margin: '8px 0 2px' }}><Bar value={(weeksDone / totalWeeks) * 100} color="#2f6f68" /></div>
+        <div className="tiny muted">美国榜期：<b>{meta.periodLabel}</b>。年度 Hot 100 年榜取该榜期累计 <b>Top 100</b>，年度 Billboard 200 年榜取 <b>Top 200</b>；第 101 名（单曲）/ 第 201 名（专辑）及以后不显示。跨年热单按每个榜期分别累计，会连续出现在多年年榜。各地区年榜仍按当地自然年独立累计。</div>
       </div>
 
       <div className="card">
         <div className="row wrap between" style={{ marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>🇺🇸 美国 {year} 年实时{kind === 'single' ? '单曲' : '专辑'}年榜 <span className="more">Top 100 · 共 {liveUS.length} 首在累计</span></div>
-          <div className="seg"><button className={kind === 'single' ? 'on' : ''} onClick={() => setKind('single')}>单曲年榜</button><button className={kind === 'album' ? 'on' : ''} onClick={() => setKind('album')}>专辑年榜</button></div>
+          <div className="card-title" style={{ margin: 0 }}>🇺🇸 美国 {usYear} 年实时{kind === 'single' ? '单曲' : '专辑'}年榜 <span className="more">Top {usLimit}（{kind === 'single' ? 'Hot 100 Songs' : 'Billboard 200 Albums'}）· 共 {usTotal} 首在累计，第 {usLimit + 1} 名及以后不显示</span></div>
+          <div className="seg"><button className={kind === 'single' ? 'on' : ''} onClick={() => setKind('single')}>年度单曲榜</button><button className={kind === 'album' ? 'on' : ''} onClick={() => setKind('album')}>年度专辑榜</button></div>
         </div>
-        {usList.length ? <AccumTable list={usList} /> : <div className="empty">本年度尚无累计数据，推进一周后这里会出现实时年榜。</div>}
+        {usList.length ? <AccumTable list={usList as any} /> : <div className="empty">本榜期尚无累计数据，推进一周后这里会出现实时年榜。</div>}
       </div>
 
       <div className="card">
@@ -760,7 +766,7 @@ function LiveYearCharts() {
               </button>
             ))}
           </div>
-          <span className="chip">{rDef.flag} {rDef.name} · 已进行 {weeksDone}/52 周</span>
+          <span className="chip">{rDef.flag} {rDef.name} · 已进行 {calWeeksDone}/52 周</span>
         </div>
         {regionList.length ? (
           <table className="chart-table">
@@ -810,31 +816,49 @@ function AccumTable({ list, showYear }: { list: any[]; showYear?: boolean }) {
 function YearCharts() {
   const s = useStore((st) => st.state)!;
   const [kind, setKind] = useState<'single' | 'album'>('single');
-  const years = useMemo(() => Array.from(new Set([...Object.keys(s.charts.years).map(Number), s.date.year])).sort((a, b) => b - a), [s]);
-  const [year, setYear] = useState<number>(s.date.year);
-  const archived = s.charts.years[String(year)];
-  const live = Array.from(Object.values(kind === 'single' ? s.accumulators.singles : s.accumulators.albums)).map((e, _i, arr) => ({ ...e })).sort((a, b) => b.points - a.points).map((e, i) => ({ ...e, pos: i + 1 } as any));
-  const list: any[] = archived ? (kind === 'single' ? archived.singles : archived.albums) : (year === s.date.year ? live : []);
+  const liveMeta = chartYearLiveMeta(s);
+  const years = useMemo(() => yearEndAvailableYears(s), [s]);
+  const defaultYear = useMemo(() => {
+    const pending = Object.values(s.charts.yearEndSnapshots ?? {}).map((x) => x.year).sort((a, b) => b - a)[0];
+    return pending ?? liveMeta.year;
+  }, [s.charts.yearEndSnapshots, liveMeta.year]);
+  const [year, setYear] = useState<number>(defaultYear);
+  const selectedYear = years.includes(year) ? year : defaultYear;
+  const view = yearEndView(s, selectedYear, kind);
+  const list = view.entries.map((e, i) => ({ ...e, pos: i + 1 }));
+  const archived = view.archive;
+  const limit = view.limit;
+  const statusChip = view.status === 'archived' ? '已归档 · 永久保留' : view.status === 'pending' ? '已截榜 · 年末公布并归档' : view.status === 'live' ? '进行中 · 实时累计' : '暂无数据';
+  const periodLabel = view.period?.label ?? (view.status === 'live' ? liveMeta.periodLabel : null);
   return (
     <div className="col" style={{ gap: 12 }}>
       <div className="row wrap">
         <div className="seg"><button className={kind === 'single' ? 'on' : ''} onClick={() => setKind('single')}>年度单曲榜</button><button className={kind === 'album' ? 'on' : ''} onClick={() => setKind('album')}>年度专辑榜</button></div>
-        <select className="input" value={year} onChange={(e) => setYear(Number(e.target.value))}>{years.map((y) => <option key={y} value={y}>{y} 年{y === s.date.year ? '（今年·实时）' : ''}</option>)}</select>
+        <select className="input" value={selectedYear} onChange={(e) => setYear(Number(e.target.value))}>{years.map((y) => {
+          const v = yearEndView(s, y, kind);
+          return <option key={y} value={y}>{y} 年{v.status === 'archived' ? '（已归档）' : v.status === 'pending' ? '（已截榜）' : '（实时）'}</option>;
+        })}</select>
         {archived && archived.awards && (
           <span className="chip gold">年度歌曲《{archived.awards.songOfYear?.title}》· {archived.awards.songOfYear?.artist}</span>
         )}
-        {year === s.date.year && <span className="chip blue">今年尚未结束，展示实时累计；年末自动冻结归档。</span>}
+        <span className={`chip ${view.status === 'live' ? 'blue' : view.status === 'pending' ? 'gold' : 'green'}`}>{statusChip}</span>
+      </div>
+      <div className="notice small" style={{ lineHeight: 1.65 }}>
+        🏆 <b>Billboard 式年榜：</b>每年榜期按 <b>上年 45–52 周 + 本年 1–44 周（52 周）</b> 的周榜表现累计，不是按发行年份或自然年 1–12 月。因此 1989 年发行、在榜到 1991 年的热单会按 1989 / 1990 / 1991 三个榜期分别累计，进入三年的年榜。年度单曲榜（{eraForYear(selectedYear).singleChartName}）取 <b>Top 100</b>，年度专辑榜（{eraForYear(selectedYear).albumChartName}）取 <b>Top 200</b>；第 101 名（单曲）/ 第 201 名（专辑）及以后不显示。每年年榜永久归档，可随时回看。
+        {periodLabel && <span> 当前榜期：<b>{periodLabel}</b>。</span>}
+        {view.legacy && <span> ⚠️ 旧存档此年归档仅保留旧版 Top 40（缺少周榜，无法重建）。</span>}
       </div>
       <div className="card">
-        <div className="card-title">📅 {year} 年{kind === 'single' ? '年度单曲榜' : '年度专辑榜'} <span className="more">{archived ? '已归档' : '实时累计'}</span></div>
-        {list.length ? <AccumTable list={list as any} /> : <div className="empty">这一年还没有累计数据。</div>}
+        <div className="card-title">📅 {selectedYear} 年{kind === 'single' ? '年度单曲榜' : '年度专辑榜'} <span className="more">Top {limit} · {statusChip}{periodLabel ? ` · ${periodLabel}` : ''}</span></div>
+        {list.length ? <AccumTable list={list as any} /> : <div className="empty">{view.status === 'live' ? '本榜期尚无累计数据，推进一周后这里会出现实时年榜。' : '这一年还没有可显示的年榜记录。'}</div>}
       </div>
+      <div className="tiny muted" style={{ lineHeight: 1.6 }}>口径：年度单曲榜汇总该榜期每周 Hot 100 点数，取前 100 首（Billboard Year-End Hot 100 Songs）；年度专辑榜汇总该榜期每周 Billboard 200 点数，取前 200 张（Year-End Billboard 200 Albums）。年榜奖励全年持续表现，而不是只看单周最高名次；单周冠军但全年在榜较少的作品可能低于长红作品。榜期结束后的 <b>第 44 周末快照</b>冻结排名，年末总结公布并永久归档；旧年榜不会被新一年的累计覆盖。</div>
       {(() => {
-        const poll = s.criticsPolls?.[String(year)];
+        const poll = s.criticsPolls?.[String(selectedYear)];
         if (!poll) return null;
         return (
           <div className="card">
-            <div className="card-title">📝 {year} 年度乐评榜（年评榜）<span className="more">只看媒体口碑，不随销量走 · 年末自动归档</span></div>
+            <div className="card-title">📝 {selectedYear} 年度乐评榜（年评榜）<span className="more">只看媒体口碑，不随销量走 · 年末自动归档</span></div>
             <div className="grid g2" style={{ gap: 12 }}>
               {([['年度最佳专辑', poll.albums], ['年度最佳单曲', poll.singles]] as const).map(([label, list]) => (
                 <div key={label}>
@@ -857,9 +881,9 @@ function YearCharts() {
       })()}
       {archived?.awards && (
         <div className="card">
-          <div className="card-title">🎖️ {year} 年度大奖亮点</div>
+          <div className="card-title">🎖️ {selectedYear} 年度大奖亮点</div>
           <div className="grid g2">
-            <div className="kv"><span className="k">年度歌曲</span><span className="v">{archived.awards.songOfYear?.title} — {archived.awards.songOfYear?.artist}</span><span className="k">年度专辑</span><span className="v">{archived.awards.albumOfYear?.title} — {archived.awards.albumOfYear?.artist}</span><span className="k">年度艺人</span><span className="v">{archived.awards.artistOfYear?.artist}</span><span className="k">最佳新人</span><span className="v">{archived.awards.bestNewArtist?.artist}</span></div>
+            <div className="kv"><span className="k">年度歌曲</span><span className="v">{archived.awards.songOfYear?.title} — {archived.awards.songOfYear?.artist}</span><span className="k">年度专辑</span><span className="v">{archived.awards.albumOfYear?.title} — {archived.awards.albumOfYear?.artist}</span><span className="k">年度艺人</span><span className="v">{archived.awards.artistOfYear?.artist}（{archived.awards.artistOfYear?.labelName}）</span><span className="k">最佳新人</span><span className="v">{archived.awards.bestNewArtist?.artist}</span></div>
             <div>
               {(archived.awards.shows ?? []).map((sh: any) => (
                 <div key={sh.id} className="card flat" style={{ padding: '7px 9px', marginBottom: 6 }}>
@@ -911,23 +935,44 @@ function DecadeCharts() {
 function AllTimeCharts() {
   const s = useStore((st) => st.state)!;
   const list = useMemo(() => {
-    const arr = Object.values(s.allTimeSingles).map((e, i) => ({ ...e, pos: 0 })).sort((a, b) => b.totalPoints - a.totalPoints).map((e, i) => ({ ...e, pos: i + 1 }));
+    const arr = Object.values(s.allTimeSingles).map((e) => ({ ...e, pos: 0 })).sort((a, b) => b.totalPoints - a.totalPoints).map((e, i) => ({ ...e, pos: i + 1 }));
     return arr;
   }, [s]);
   const [q, setQ] = useState('');
-  // 历史总榜只展示前 100 名；搜索也在前 100 名内筛选，不会把 100 名开外的作品翻出来
-  const top100 = list.slice(0, 100);
-  const filtered = top100.filter((e) => !q || e.title.toLowerCase().includes(q.toLowerCase()) || e.artist.toLowerCase().includes(q.toLowerCase()));
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 100;
+  const filtered = useMemo(() => {
+    const kw = q.trim().toLowerCase();
+    if (!kw) return list;
+    return list.filter((e) => e.title.toLowerCase().includes(kw) || e.artist.toLowerCase().includes(kw) || (e.labelName ?? '').toLowerCase().includes(kw));
+  }, [list, q]);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const onSearch = (v: string) => { setQ(v); setPage(1); };
   if (list.length === 0) return null; // 没有作品入榜时不显示历史总榜
+  const startRank = (curPage - 1) * PAGE_SIZE + 1;
   return (
     <div className="col" style={{ gap: 12 }}>
-      <div className="notice">🏛️ <b>历史总榜（{eraForYear(s.date.year).singleChartName} 口径 · 1958 年起）</b>：每周点数按年代加权累计，跨越时代比较每首歌的历史地位（越早期的作品权重越高）。共 {list.length} 首入榜，本榜仅展示前 100 名。</div>
+      <div className="notice">🏛️ <b>历史总榜（{eraForYear(s.date.year).singleChartName} 口径 · 1958 年起）</b>：每周点数按年代加权累计，跨越时代比较每首歌的历史地位（越早期的作品权重越高）。共 <b>{list.length}</b> 首入榜，<b>完整展示全部上榜作品</b>（每页 {PAGE_SIZE} 首，可搜索歌名 / 艺人 / 厂牌），不再只截取前 100 名。</div>
       <div className="card">
-        <div className="row between wrap" style={{ marginBottom: 8 }}>
-          <div className="card-title" style={{ margin: 0 }}>🏛️ 历史总榜 Top 100</div>
-          <input className="input small" placeholder="在前 100 名内搜索歌名 / 艺人…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
+        <div className="row between wrap" style={{ marginBottom: 8, gap: 8 }}>
+          <div className="card-title" style={{ margin: 0 }}>🏛️ 历史总榜 · 全部 {list.length} 首</div>
+          <input className="input small" placeholder="搜索全部历史总榜：歌名 / 艺人 / 厂牌…" value={q} onChange={(e) => onSearch(e.target.value)} style={{ width: 280 }} />
         </div>
-        {filtered.length ? <AccumTable list={filtered as any} showYear /> : <div className="empty">前 100 名里没有匹配的歌曲。</div>}
+        <div className="row wrap between" style={{ marginBottom: 6, gap: 6 }}>
+          <span className="tiny muted">{filtered.length === 0 ? '没有匹配的作品' : `第 ${startRank}–${Math.min(filtered.length, startRank + PAGE_SIZE - 1)} 名 / 共 ${filtered.length} 首${q.trim() ? `（搜索“${q.trim()}”命中）` : ''}`}</span>
+          <div className="row wrap" style={{ gap: 4, alignItems: 'center' }}>
+            <button className="btn tiny" disabled={curPage <= 1} onClick={() => setPage(1)}>« 首页</button>
+            <button className="btn tiny" disabled={curPage <= 1} onClick={() => setPage(curPage - 1)}>‹ 上一页</button>
+            <select className="input small" style={{ width: 'auto', padding: '3px 6px' }} value={curPage} onChange={(e) => setPage(Number(e.target.value))}>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => <option key={p} value={p}>第 {p} / {totalPages} 页</option>)}
+            </select>
+            <button className="btn tiny" disabled={curPage >= totalPages} onClick={() => setPage(curPage + 1)}>下一页 ›</button>
+            <button className="btn tiny" disabled={curPage >= totalPages} onClick={() => setPage(totalPages)}>末页 »</button>
+          </div>
+        </div>
+        {pageRows.length ? <AccumTable list={pageRows as any} showYear /> : <div className="empty">没有找到匹配“{q.trim()}”的作品；清除搜索即可查看全部历史总榜。</div>}
       </div>
     </div>
   );

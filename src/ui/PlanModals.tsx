@@ -10,7 +10,7 @@ import { clamp } from '../game/rng';
 import { availableFormats, formatDemand, FORMAT_MAP, dollarScale } from '../game/eras';
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, canCreateEdition,
-  canCreateGreatestHits, canCreateLabelComp, isPhysicalFormat, physicalPriceMult, type ReleaseConfig,
+  canCreateGreatestHits, greatestHitsEligibleArtists, canCreateLabelComp, isPhysicalFormat, physicalPriceMult, type ReleaseConfig,
 } from '../game/releases';
 import { priceAdvisor } from '../game/forecast';
 import { availableRetailChannels, suggestRetailChannels } from '../game/channels';
@@ -234,7 +234,8 @@ export function CompilationModal({ kind, artistId, onClose }: { kind: 'greatest'
   const s = useStore((st) => st.state)!;
   const { perform, openModal, toast } = useStore();
   const [mode, setMode] = useState<'greatest' | 'label'>(kind);
-  const [aid, setAid] = useState<string>(artistId ?? s.artists[0]?.id ?? '');
+  const ghArtists = greatestHitsEligibleArtists(s);
+  const [aid, setAid] = useState<string>(() => ghArtists.find((a) => a.id === artistId)?.id ?? ghArtists[0]?.id ?? '');
   const [picks, setPicks] = useState<Record<string, boolean>>({});
   const [title, setTitle] = useState('');
   const [step, setStep] = useState<1 | 2>(1);
@@ -248,7 +249,8 @@ export function CompilationModal({ kind, artistId, onClose }: { kind: 'greatest'
   const cds = mode === 'label' ? (chosen.length > 12 ? 2 : 1) : (chosen.length > 24 ? 3 : chosen.length > 12 ? 2 : 1);
   const dur = chosen.reduce((t, x) => t + x.durationSec, 0);
   const certMult = Math.max(discTierForDuration(dur), cds);
-  const recArtist = s.artists.find((a) => a.id === (mode === 'greatest' ? aid : (chosen[0]?.artistId ?? aid))) ?? s.artists[0];
+  const recTargetId = mode === 'greatest' ? aid : (chosen[0]?.artistId ?? aid);
+  const recArtist = s.artists.find((a) => a.id === recTargetId) ?? (s.alumni ?? []).find((a) => a.id === recTargetId) ?? s.artists[0] ?? ghArtists[0] ?? (s.alumni ?? [])[0];
   const recGenres: GenreId[] = Array.from(new Set(chosen.map((t) => (t.genre ?? 'pop') as GenreId)));
   const recommendedRegions = useMemo(() => (recArtist ? suggestOverseasRegions(s, recArtist, recGenres.length ? recGenres : [recArtist.genre], year) : []), [s, recArtist?.id, recGenres.join(','), year]);
   const [plan, setPlan] = useState<ReleasePlanState>(() => initReleasePlanState(s, 'album', year, {}));
@@ -289,13 +291,13 @@ export function CompilationModal({ kind, artistId, onClose }: { kind: 'greatest'
       {step === 1 ? (
         <>
           <div className="row wrap" style={{ marginBottom: 10 }}>
-            <div className="seg"><button className={mode === 'greatest' ? 'on' : ''} onClick={() => { setMode('greatest'); setPicks({}); }}>🎤 艺人精选集</button><button className={mode === 'label' ? 'on' : ''} onClick={() => { setMode('label'); setPicks({}); }}>🏢 厂牌合辑</button></div>
-            {mode === 'greatest' && <select className="input" style={{ width: 200 }} value={aid} onChange={(e) => { setAid(e.target.value); setPicks({}); }}>{s.artists.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+            <div className="seg"><button className={mode === 'greatest' ? 'on' : ''} onClick={() => { setMode('greatest'); setPicks({}); if (!ghArtists.some((a) => a.id === aid)) setAid(ghArtists[0]?.id ?? ''); }}>🎤 艺人精选集</button><button className={mode === 'label' ? 'on' : ''} onClick={() => { setMode('label'); setPicks({}); }}>🏢 厂牌合辑</button></div>
+            {mode === 'greatest' && <select className="input" style={{ width: 240 }} value={aid} onChange={(e) => { setAid(e.target.value); setPicks({}); }}>{ghArtists.length === 0 && <option value="">暂无可发精选的艺人</option>}{ghArtists.map((a) => <option key={a.id} value={a.id}>{a.name}{a.leftAbsWeek != null ? ' · 离队（母带归公司）' : ''}</option>)}</select>}
             <input className="input" style={{ width: 220 }} placeholder={mode === 'greatest' ? '精选集标题（可选）' : '合辑标题（可选）'} value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
           <div className="notice" style={{ marginBottom: 10 }}>
             {mode === 'greatest'
-              ? (chkG.ok ? `制作费约 ${fmtMoney(chkG.cost ?? 0)}（定档时结算）。精选集对粉丝有加分、媒体评分偏低；在日本极受欢迎（销量随艺人卖气放大），但会让艺人卖气下滑 7–30 点。至少 8 首已发行曲目、距上张专辑 5 年。` : `暂不可发精选集：${chkG.reason}`)
+              ? (chkG.ok ? `制作费约 ${fmtMoney(chkG.cost ?? 0)}（定档时结算）。精选集对粉丝有加分、媒体评分偏低；在日本极受欢迎（销量随艺人卖气放大），但会让艺人卖气下滑 7–30 点。至少 8 首已发行曲目、距上张专辑 5 年。离队但母带仍归公司的艺人也可发精选集。` : (ghArtists.length === 0 ? '暂无可发精选的艺人：需有已发行曲目；离队艺人须母带与录音版权仍归公司。' : `暂不可发精选集：${chkG.reason}`))
               : (chkL.ok ? `制作费约 ${fmtMoney(chkL.cost ?? 0)}（定档时结算）。厂牌合辑需要至少 2 位有已发行作品的旗下艺人、6–24 首曲目，每两年一张；参与艺人都会涨粉。` : `暂不可发厂牌合辑：${chkL.reason}`)}
           </div>
           {chosen.length > 0 && (

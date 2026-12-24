@@ -1267,11 +1267,34 @@ export interface AllTimeEntry {
   peakPosHistory?: number[];
 }
 
+export interface YearEndPeriod {
+  year: number;
+  startAbsWeek: number;
+  endAbsWeek: number;
+  startYear: number;
+  startWeek: number;
+  endYear: number;
+  endWeek: number;
+  weeks: number;
+  label: string;
+}
+
+/** r83：Billboard 式年榜快照——第 44 周封存完整年度累计，年末据此生成正式年榜与年度大奖 */
+export interface YearEndSnapshot {
+  year: number;
+  period: YearEndPeriod;
+  singles: Record<string, AccumEntry>;
+  albums: Record<string, AccumEntry>;
+}
+
 export interface YearArchive {
   year: number;
-  singles: AccumEntry[]; // top 40
-  albums: AccumEntry[];
+  singles: AccumEntry[]; // r83：Year-End Hot 100 Songs（Top 100；旧版为 Top 40）
+  albums: AccumEntry[];  // r83：Year-End Billboard 200 Albums（Top 200；旧版为 Top 40）
   awards: YearAwards;
+  period?: YearEndPeriod; // r83：榜期（上年 45 周–本年 44 周；开局首年为 1–44 周）
+  legacy?: boolean;       // 旧存档 Top 40 归档且缺周榜无法重建
+  rebuilt?: boolean;      // 旧存档由已归档周榜按 Billboard 榜期重建为 Top 100/200
 }
 
 export interface DecadeArchive {
@@ -1687,6 +1710,7 @@ export interface FinanceYearLedger {
 
 export interface YearSummary {
   year: number;
+  period?: YearEndPeriod; // r83：年榜榜期
   yearEndSingle?: AccumEntry;
   yearEndAlbum?: AccumEntry;
   singlesTop10: AccumEntry[];
@@ -2370,6 +2394,8 @@ export interface GameState {
     archiveUS?: Record<string, string>; // 美国 Hot 100 / Billboard 200 周榜年度归档（紧凑字典编码 + LZ Base64 压缩，永久留存全部周榜）
     years: Record<string, YearArchive>;
     decades: Record<string, DecadeArchive>;
+    yearEndSnapshots?: Record<string, YearEndSnapshot>; // r83：已封存待年末公布的榜期快照（年末归档后删除）
+    yearEndV2?: boolean; // r83：Billboard 式跨年榜期与 Top 100/200 年榜迁移标记
   };
   accumulators: {
     year: number;
@@ -2378,6 +2404,8 @@ export interface GameState {
     albums: Record<string, AccumEntry>;
     decadeSingles: Record<string, AccumEntry>;
     decadeAlbums: Record<string, AccumEntry>;
+    chartYearStartAbsWeek?: number; // r83：当前榜期起始 absWeek
+    chartYearWeeks?: number;        // r83：当前榜期已累计周数
   };
   allTimeSingles: Record<string, AllTimeEntry>; // Hot 100 历史总榜（1958 年起）
   records: PlayerRecords;

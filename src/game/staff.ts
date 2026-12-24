@@ -33,10 +33,9 @@ function staffBio(role: RoleId, skill: number, style: string, specialty?: GenreI
 /** 生成职员候选人（5 星制，星级越高能力越强、薪资与签约金越高） */
 export function generateStaffCandidates(s: GameState, rng: Rng, count = 4, forcedRoles?: RoleId[]): StaffCandidate[] {
   const year = s.date.year;
-  // r56：10 类岗位统一加权随机（经纪人 1.5、主理人按子厂牌数量 0.6/1.2、其余 8 类各 1），
-  // 不再固定最后两位为 ar/supply；指定岗位（forcedRoles）优先。style/specialty 只在抽中对应岗位时抽取。
   const allRoles: RoleId[] = ['manager', 'head', 'booking', 'live', 'promo', 'production', 'release', 'finance', 'ar', 'supply'];
   const out: StaffCandidate[] = [];
+  // 先完全按 r82 的随机消耗顺序生成候选人（保证旧存档 / 测试种子的后续随机序列不被 r83 改变）。
   for (let i = 0; i < count; i++) {
     const drawnRole: RoleId = forcedRoles?.[i] ?? rng.weighted(allRoles.map((r) => ({ value: r, weight: r === 'head' ? (s.imprints.length > 1 ? 1.2 : 0.6) : r === 'manager' ? 1.5 : 1 })));
     const skill = rng.weighted([
@@ -47,14 +46,30 @@ export function generateStaffCandidates(s: GameState, rng: Rng, count = 4, force
     const role: RoleId = drawnRole;
     const style = role === 'manager' || role === 'head' ? drawnStyle : '';
     const specialty = role === 'manager' || role === 'head' || role === 'production' ? drawnSpecialty : undefined;
-    const salary = salaryFor(role, skill, year);
-    const fee = feeFor(role, skill, year);
     const member: StaffCandidate = {
-      id: `st${s.seq++}`, role, name: genStaffName(rng), skill, salary, trait: style || '敬业', bio: '', look: randomLook(rng) as AvatarLook,
-      fee, style, capacity: role === 'manager' ? 3 : undefined, assignedArtistIds: role === 'manager' ? [] : undefined, specialtyGenre: specialty,
+      id: `st${s.seq++}`, role, name: genStaffName(rng), skill, salary: salaryFor(role, skill, year), trait: style || '敬业', bio: '', look: randomLook(rng) as AvatarLook,
+      fee: feeFor(role, skill, year), style, capacity: role === 'manager' ? 3 : undefined, assignedArtistIds: role === 'manager' ? [] : undefined, specialtyGenre: specialty,
     };
     member.bio = staffBio(role, skill, style || '敬业', specialty, rng);
     out.push(member);
+  }
+  // r83：厂牌数不足 5 个时（仍可创立新子厂牌），每次 4 人人才市场保底至少 1 位「厂牌主理人」候选人，
+  // 避免玩家反复刷新都招不到主理人而卡住子厂牌；专注岗位（forcedRoles）仍按传入顺序生成。
+  // 保底通过确定性后处理完成（不再消耗 RNG），因此不扰动抽中主理人时的原有结果。
+  if (!forcedRoles && count >= 3 && s.imprints.length < 5 && !out.some((c) => c.role === 'head')) {
+    const idx = out.findIndex((c) => c.role !== 'manager');
+    const pick = out[idx >= 0 ? idx : 0];
+    if (pick) {
+      pick.role = 'head';
+      pick.style = HEAD_FOCUS[(s.date.absWeek + s.imprints.length) % HEAD_FOCUS.length];
+      pick.trait = pick.style;
+      pick.specialtyGenre = GENRES[(s.date.absWeek + out.indexOf(pick)) % GENRES.length].id;
+      pick.salary = salaryFor('head', pick.skill, year);
+      pick.fee = feeFor('head', pick.skill, year);
+      pick.capacity = undefined;
+      pick.assignedArtistIds = undefined;
+      pick.bio = staffBio('head', pick.skill, pick.style, pick.specialtyGenre);
+    }
   }
   return out;
 }

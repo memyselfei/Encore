@@ -196,8 +196,10 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
     }
   };
 
-  for (const e of Object.values(s.accumulators.singles)) ingestEntry('single', e);
-  for (const e of Object.values(s.accumulators.albums)) ingestEntry('album', e);
+  // r83：若该年榜期已在第 44 周封存快照（年末时 accumulators 已切换到下一榜期），大奖候选与年榜都按快照榜期口径
+  const yearSnap = s.charts.yearEndSnapshots?.[String(year)];
+  for (const e of Object.values(yearSnap?.singles ?? s.accumulators.singles)) ingestEntry('single', e);
+  for (const e of Object.values(yearSnap?.albums ?? s.accumulators.albums)) ingestEntry('album', e);
 
   // 收录今年发行但未进年榜的玩家作品（学院派可以凭口碑“空降”提名，但必须有像样的口碑）
   for (const rel of s.releases) {
@@ -346,23 +348,24 @@ export function buildAwardsNominations(s: GameState, year: number): {
 
   // ---------- 格莱美大奖（学院派，1959 起） ----------
   if (year >= GRAMMY_FROM) {
-    const gAlbums = cs.albums.filter((c) => c.aiOk !== false && c.acclaim >= 55 && (c.weeks >= 1 || c.acclaim >= 75) && (c.trackCount == null || c.trackCount >= 5));
-    addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.62 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.38 + c.campaign), gAlbums.length,
-      '年度专辑 Album of the Year：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 5 首曲目，学院口碑 ≥ 55 且有榜单成绩或口碑 ≥ 75；2027 起联邦规则将「新录制内容」门槛从 75% 降至 66%');
+    // r83：格莱美更苛刻——更高学院口碑门槛 + 必须有真实榜单成绩（或极高口碑），且年度专辑至少 6 首曲目
+    const gAlbums = cs.albums.filter((c) => c.aiOk !== false && c.acclaim >= 64 && (c.weeks >= 2 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80) && (c.trackCount == null || c.trackCount >= 6));
+    addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.32 + c.campaign * 0.8), gAlbums.length,
+      '年度专辑 Album of the Year：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 6 首曲目，学院口碑 ≥ 64 且需有榜单成绩（在榜 ≥ 2 周或最高 ≤ #30）或口碑 ≥ 80；2027 起录音学院规则将「新录制内容」门槛从 75% 降至 66%');
 
-    const gSingles = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 50 && (c.weeks >= 2 || (c.peak != null && c.peak <= 40) || c.acclaim >= 70));
-    // 年度制作 Record of the Year：表彰录音制作整体（歌手/制作人/工程师/混音师），商业表现与制作口碑并重
-    const gRecords = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 50 && (c.weeks >= 1 || c.pointsNorm >= 8 || c.acclaim >= 72));
-    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.40 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.52 + c.campaign, 5), gRecords.length,
-      '年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 1 周或年度榜成绩显著或学院口碑 ≥ 72；重商业热度与制作质感，区别于侧重词曲创作的年度歌曲');
+    // 年度制作 Record of the Year：表彰录音制作整体（歌手/制作人/工程师/混音师），更偏学院口碑，商业表现只是门槛
+    const gRecords = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 60 && (c.weeks >= 2 || c.pointsNorm >= 12 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80));
+    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.52 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.48 + c.campaign * 0.8, 5), gRecords.length,
+      '年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 2 周或年度榜成绩显著（pointsNorm ≥ 12）或最高 ≤ #30 或学院口碑 ≥ 80，且口碑 ≥ 60；重制作质感与学院口碑，区别于侧重词曲创作的年度歌曲');
 
-    // 年度歌曲 Song of the Year：表彰词曲创作，学院口碑与创作完成度权重更高
-    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.66 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.34 + c.campaign), gSingles.length,
-      '年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 2 周或最高 ≤ #40 或学院口碑 ≥ 70，口碑 ≥ 50；更看重词曲创作而非单纯商业热度');
+    // 年度歌曲 Song of the Year：表彰词曲创作，学院口碑与词曲完成度权重最高
+    const gSingles = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 62 && (c.weeks >= 3 || (c.peak != null && c.peak <= 20) || c.acclaim >= 82));
+    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.72 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.28 + c.campaign * 0.8), gSingles.length,
+      '年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 3 周或最高 ≤ #20 或学院口碑 ≥ 82，且口碑 ≥ 62；更看重词曲创作而非商业热度');
 
-    const gNew = cs.newArtists.filter((c) => c.aiOk !== false && c.acclaim >= 45 && (c.weeks >= 1 || c.acclaim >= 62));
-    addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.40 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.45 + c.fanScore * 0.15 + c.campaign, 5), gNew.length,
-      '最佳新人 Best New Artist：当年首次发行正式作品、此前未获格莱美提名的新艺人（2026/2027 规则放宽：同一艺人最多可报名 4 次，但不代表已获提名者可再次入围）');
+    const gNew = cs.newArtists.filter((c) => c.aiOk !== false && c.acclaim >= 55 && (c.weeks >= 2 || c.pointsNorm >= 8 || c.acclaim >= 78));
+    addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.50 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.40 + c.fanScore * 0.10 + c.campaign * 0.8, 5), gNew.length,
+      '最佳新人 Best New Artist：当年首次发行正式作品、此前未获格莱美提名的新艺人；口碑 ≥ 55 且在榜 ≥ 2 周 / 年度榜成绩显著 / 口碑 ≥ 78（2026/2027 规则放宽：同一艺人最多可报名 4 次，但不代表已获提名者可再次入围）');
 
     const genrePoints = new Map<GenreId, number>();
     for (const c of [...cs.albums, ...cs.singles]) {
@@ -370,9 +373,9 @@ export function buildAwardsNominations(s: GameState, year: number): {
     }
     const topGenre = [...genrePoints.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (topGenre) {
-      const genreArtists = cs.artists.filter((a) => a.aiOk !== false && a.genre === topGenre && a.acclaim >= 50 && (a.pointsNorm >= 3 || a.weeks >= 2));
-      addNom('grammy', '格莱美大奖', `最佳${GENRE_MAP[topGenre].name}艺人`, 'artist', rankAndNominate(genreArtists, (c) => c.acclaim * 0.48 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.24 + Math.min(100, c.weeks * 3) * 0.14) * 0.52 + c.campaign), genreArtists.length,
-        `最佳${GENRE_MAP[topGenre].name}艺人：当年该流派年度榜综合成绩第一的流派，合格参评艺人`);
+      const genreArtists = cs.artists.filter((a) => a.aiOk !== false && a.genre === topGenre && a.acclaim >= 58 && (a.pointsNorm >= 6 || a.weeks >= 4));
+      addNom('grammy', '格莱美大奖', `最佳${GENRE_MAP[topGenre].name}艺人`, 'artist', rankAndNominate(genreArtists, (c) => c.acclaim * 0.56 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.24 + Math.min(100, c.weeks * 3) * 0.14) * 0.44 + c.campaign * 0.8), genreArtists.length,
+        `最佳${GENRE_MAP[topGenre].name}艺人：当年该流派年度榜综合成绩第一的流派，合格参评艺人需口碑 ≥ 58 且年度榜积分 ≥ 6 或在榜 ≥ 4 周`);
     } else {
       skipped.push({ bodyName: '格莱美大奖', category: '最佳流派艺人', reason: `未达最低 ${MIN_CANDIDATES} 件/位门槛（今年没有形成足够规模的流派作品），本届空缺` });
     }
@@ -528,7 +531,8 @@ export function finalizeAwardsSeason(s: GameState, year: number): { shows: Award
       const acclaim = n.acclaim ?? 60;
       let score: number;
       if (body === 'grammy') {
-        score = seed * 0.86 + acclaim * 0.14 + (playerCampaign && n.isPlayer ? 2.6 : 0) + rng.range(-1.0, 1.0);
+        // r83：格莱美更苛刻——学院口碑权重提高、公关加成减弱、终审波动/爆冷幅度加大；商业人气不能单独保送获奖
+        score = seed * 0.72 + acclaim * 0.28 + (playerCampaign && n.isPlayer ? 1.5 : 0) + rng.range(-2.4, 2.4);
       } else {
         score = seed * 0.78 + fan * 0.22 + rng.range(-1.4, 1.4);
       }

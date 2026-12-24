@@ -43,6 +43,7 @@ import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from '
 import { processChartTools } from './charttools';
 import { processAiMusicWeek } from './aimusic';
 import { processSuperfanWeek } from './superfans';
+import { ensureYearEndSystem, freezeYearEndSnapshot } from './charts';
 import { ensureCatalogState, processCatalogWeek } from './catalog';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
@@ -129,8 +130,8 @@ export function newGame(opts: NewGameOptions): GameState {
       weeklyPromoBudget: Math.round(40000 * scale0), autoProduceBudget: Math.round(150000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
       bookingMinWeeklyFee: Math.round(15000 * scale0), autoTour: false, eraAutoMode: true,
     },
-    charts: { lastSingles: [], lastAlbums: [], lastWeekAbs: -1, weeklyArchive: [], years: {}, decades: {} },
-    accumulators: { year, decade: Math.floor(year / 10) * 10, singles: {}, albums: {}, decadeSingles: {}, decadeAlbums: {} },
+    charts: { lastSingles: [], lastAlbums: [], lastWeekAbs: -1, weeklyArchive: [], years: {}, decades: {}, yearEndSnapshots: {}, yearEndV2: true },
+    accumulators: { year, decade: Math.floor(year / 10) * 10, singles: {}, albums: {}, decadeSingles: {}, decadeAlbums: {}, chartYearStartAbsWeek: 0, chartYearWeeks: 0 },
     allTimeSingles: {}, records: {
       no1Singles: [], no1Albums: [], bestSinglePeak: null, bestAlbumPeak: null, awards: [], totalNo1WeeksSingles: 0, totalNo1WeeksAlbums: 0,
       top10Singles: 0, top10Albums: 0, chartedSingles: 0, chartedAlbums: 0,
@@ -1050,6 +1051,7 @@ export function processUnits(s: GameState): void {
 export function advanceWeek(state: GameState): GameState {
   const s = state;
   if (s.gameOver) return s;
+  ensureYearEndSystem(s); // r83：旧存档迁移 / 初始化跨年榜期字段
   beginWeeklyFanAccum();
   healStuckProjects(s);
   // 记录周初粉丝/话题度，供 Era 工作台计算本周粉丝增减
@@ -1815,9 +1817,17 @@ function refreshScoutPool(s: GameState, rng: Rng): void {
 /* ------------------------------- 年终结算 ------------------------------- */
 
 export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): void {
+  ensureYearEndSystem(s);
   archiveRegionYear(s, finishedYear); // 多市场年榜归档（永久保留）
+  // r83：年榜按第 44 周末封存的榜期快照生成（Billboard 式上年 45 周–本年 44 周；Top 100 单曲 / Top 200 专辑）
+  if (!s.charts.yearEndSnapshots?.[String(finishedYear)] && s.accumulators.year === finishedYear) {
+    const startAbs = s.accumulators.chartYearStartAbsWeek ?? Math.max(0, (finishedYear - s.startYear) * 52);
+    const endAbs = Math.max(startAbs, Math.min(s.charts.lastWeekAbs ?? ((finishedYear - s.startYear) * 52 + 43), (finishedYear - s.startYear) * 52 + 43));
+    freezeYearEndSnapshot(s, finishedYear, { startAbsWeek: startAbs, endAbsWeek: endAbs, weeks: s.accumulators.chartYearWeeks ?? Math.max(1, endAbs - startAbs + 1) });
+  }
   const { archive, summary } = buildYearArchive(s, finishedYear, rng);
   s.charts.years[String(finishedYear)] = archive;
+  if (s.charts.yearEndSnapshots) delete s.charts.yearEndSnapshots[String(finishedYear)];
   archiveUSYear(s, finishedYear); // 把该年 Hot 100 / Billboard 200 全部周榜压缩归档（永久留存）
   archiveCriticsYear(s, finishedYear);
   applyAwardEffects(s, archive.awards.shows);
@@ -1834,10 +1844,15 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
     const top = s.charts.decades[String(start)].singles[0];
     if (top) news(s, `🏆 ${start} 年代十年榜出炉：《${top.title}》（${top.artist}）登顶十年单曲榜`, 'chart', `跨越十年的竞争落下帷幕，${top.labelName} 的《${top.title}》成为 ${start} 年代综合成绩最高的单曲。完整榜单请前往「榜单 → 十年榜」查看。`, 'chart', '📜');
   }
-  // 重置年度累计
+  // 重置年度累计：r83 已在第 45 周切换到下一榜期，45–52 周已计入新榜期，年末不再清空
   const newYear = finishedYear + 1;
-  s.accumulators.year = newYear;
-  s.accumulators.singles = {}; s.accumulators.albums = {};
+  if (s.accumulators.year !== newYear) {
+    // 旧存档/非正常路径兜底：未经历第 45 周切换时，从此处开始新榜期
+    s.accumulators.singles = {}; s.accumulators.albums = {};
+    s.accumulators.year = newYear;
+    s.accumulators.chartYearStartAbsWeek = s.date.absWeek;
+    s.accumulators.chartYearWeeks = 0;
+  }
   // 年度总结新闻
   const soY = summary.yearEndSingle;
   const aoY = summary.yearEndAlbum;

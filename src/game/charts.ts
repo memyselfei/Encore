@@ -14,6 +14,11 @@ import { fillChartRows } from './chartfill';
 import { imprintNameOf } from './projects';
 import { findRivalRelease, findRivalArtist, rivalArtistName, rivalLabelOf, rivalLabelTier, rivalTierBasePrestige } from './rivals';
 import { awardsEditionLabel, finalizeAwardsSeason } from './awards';
+import { getUSWeekByAbs } from './chartarchive';
+import {
+  CHART_YEAR_END_WEEK, CHART_YEAR_START_WEEK, YEAR_END_ALBUMS_LIMIT, YEAR_END_SINGLES_LIMIT,
+  compactAccEntry, compactAccMap, makeYearEndPeriod, sortAccMap, standardChartYearPeriod,
+} from './yearend';
 
 const SINGLE_ROWS = 100;
 const ALBUM_ROWS = 200; // Billboard 200：完整 200 张专辑
@@ -49,6 +54,125 @@ function metricsForRivalAlbum(r: RivalRelease, year: number) {
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted; m.airplay = Math.min(refs.airplay * 1.1, d.airplay);
   return m;
+}
+
+/* ------------------------------- r83：Billboard 式跨年榜期 · 年榜快照 / 迁移 ------------------------------- */
+
+export interface FreezeSnapshotOpts { startAbsWeek?: number; endAbsWeek?: number; weeks?: number; }
+
+/** 封存某榜期快照（第 44 周末调用；或旧存档迁移时按实际累计封存） */
+export function freezeYearEndSnapshot(s: GameState, year: number, opts: FreezeSnapshotOpts = {}): import('./types').YearEndSnapshot {
+  s.charts.yearEndSnapshots ??= {};
+  const std = standardChartYearPeriod(s, year);
+  const endAbsWeek = opts.endAbsWeek ?? s.date.absWeek;
+  const startAbsWeek = opts.startAbsWeek ?? s.accumulators.chartYearStartAbsWeek ?? std.startAbsWeek;
+  const weeks = opts.weeks ?? s.accumulators.chartYearWeeks ?? Math.max(1, endAbsWeek - startAbsWeek + 1);
+  const period = makeYearEndPeriod(s, year, startAbsWeek, endAbsWeek, weeks);
+  const snap: import('./types').YearEndSnapshot = {
+    year, period,
+    singles: compactAccMap(s.accumulators.singles),
+    albums: compactAccMap(s.accumulators.albums),
+  };
+  s.charts.yearEndSnapshots[String(year)] = snap;
+  return snap;
+}
+
+/** 第 45 周开始新榜期：上一榜期若无快照则先补封存，再清空年度累计，把 45–52 周计入下一年榜期 */
+export function maybeRolloverChartYear(s: GameState, year: number, week: number, absWeek: number): boolean {
+  if (!s.charts.yearEndV2) return false;
+  if (week !== CHART_YEAR_START_WEEK) return false;
+  if (s.accumulators.year !== year) return false;
+  if (!s.charts.yearEndSnapshots?.[String(year)]) {
+    const endAbs = Math.max(0, absWeek - 1);
+    const startAbs = s.accumulators.chartYearStartAbsWeek ?? standardChartYearPeriod(s, year).startAbsWeek;
+    const weeks = s.accumulators.chartYearWeeks ?? Math.max(1, Math.min(52, endAbs - startAbs + 1));
+    freezeYearEndSnapshot(s, year, { startAbsWeek: startAbs, endAbsWeek: endAbs, weeks });
+  }
+  s.accumulators.singles = {};
+  s.accumulators.albums = {};
+  s.accumulators.year = year + 1;
+  s.accumulators.chartYearStartAbsWeek = absWeek;
+  s.accumulators.chartYearWeeks = 0;
+  return true;
+}
+
+/** 旧存档旧年榜（Top 40、无 period）若对应周榜仍在 archiveUS，则按 Billboard 榜期重建 Top 100 / Top 200 */
+function rebuildLegacyYearArchiveFromWeeks(s: GameState, year: number): boolean {
+  const old = s.charts.years[String(year)];
+  if (!old) return false;
+  const endAbs = (year - s.startYear) * 52 + (CHART_YEAR_END_WEEK - 1);
+  if (endAbs < 0) return false;
+  const startAbs = Math.max(0, endAbs - 51);
+  const sm: Record<string, AccumEntry> = {};
+  const am: Record<string, AccumEntry> = {};
+  let found = 0;
+  for (let abs = startAbs; abs <= endAbs; abs++) {
+    const wk = getUSWeekByAbs(s, abs);
+    if (!wk) continue;
+    found++;
+    for (const r of wk.singles ?? []) accumulate(sm, r);
+    for (const r of wk.albums ?? []) accumulate(am, r);
+  }
+  if (found < (year === s.startYear ? 28 : 40)) return false;
+  const singles = sortAccMap(sm, YEAR_END_SINGLES_LIMIT);
+  const albums = sortAccMap(am, YEAR_END_ALBUMS_LIMIT);
+  s.charts.years[String(year)] = {
+    ...old, singles, albums,
+    period: makeYearEndPeriod(s, year, startAbs, endAbs, found),
+    rebuilt: true, legacy: undefined,
+  };
+  return true;
+}
+
+/** 迁移旧存档：启用跨年榜期；旧版年榜尝试按周榜重建；封存当前已完成榜期 */
+export function ensureYearEndSystem(s: GameState): void {
+  if (!s.charts) return;
+  s.charts.yearEndSnapshots ??= {};
+  if (!s.accumulators.singles) s.accumulators.singles = {};
+  if (!s.accumulators.albums) s.accumulators.albums = {};
+  if (!Number.isFinite(s.accumulators.year)) s.accumulators.year = s.date.year;
+  if (s.charts.yearEndV2) {
+    if (s.accumulators.chartYearStartAbsWeek == null) s.accumulators.chartYearStartAbsWeek = standardChartYearPeriod(s, s.accumulators.year).startAbsWeek;
+    if (s.accumulators.chartYearWeeks == null) s.accumulators.chartYearWeeks = Math.max(0, Math.min(52, s.date.week - 1));
+    return;
+  }
+  const year = s.date.year, week = s.date.week, absWeek = s.date.absWeek;
+  s.charts.yearEndV2 = true;
+  if (week >= CHART_YEAR_START_WEEK) {
+    // 旧版累计按自然年从第 1 周开始；先封存为当前年榜快照，再把后续周次计入下一年榜期
+    const startAbs = Math.max(0, (year - s.startYear) * 52);
+    const endAbs = Math.max(startAbs, absWeek - 1);
+    const weeks = Math.max(1, Math.min(52, endAbs - startAbs + 1));
+    if (!s.charts.yearEndSnapshots[String(year)]) freezeYearEndSnapshot(s, year, { startAbsWeek: startAbs, endAbsWeek: endAbs, weeks });
+    s.accumulators.singles = {}; s.accumulators.albums = {};
+    s.accumulators.year = year + 1;
+    s.accumulators.chartYearStartAbsWeek = absWeek;
+    s.accumulators.chartYearWeeks = 0;
+  } else {
+    s.accumulators.year = year;
+    s.accumulators.chartYearStartAbsWeek = Math.max(0, (year - s.startYear) * 52);
+    s.accumulators.chartYearWeeks = Math.max(0, Math.min(44, week - 1));
+  }
+  for (const [k, arch] of Object.entries(s.charts.years ?? {})) {
+    if (!arch || arch.period || arch.rebuilt || arch.legacy) continue;
+    const y = Number(k);
+    if (!Number.isFinite(y)) continue;
+    if (!rebuildLegacyYearArchiveFromWeeks(s, y)) arch.legacy = true;
+  }
+}
+
+/** 取某年终榜构建源：快照优先；否则当前活跃榜期累计；否则空 */
+function yearEndSourceFor(s: GameState, year: number): { singles: Record<string, AccumEntry>; albums: Record<string, AccumEntry>; period?: import('./types').YearEndPeriod } {
+  const snap = s.charts.yearEndSnapshots?.[String(year)];
+  if (snap) return { singles: snap.singles, albums: snap.albums, period: snap.period };
+  if (s.accumulators.year === year) {
+    const std = standardChartYearPeriod(s, year);
+    const startAbs = s.accumulators.chartYearStartAbsWeek ?? std.startAbsWeek;
+    const endAbs = Math.max(startAbs, Math.max(0, (s.charts.lastWeekAbs ?? (s.date.absWeek - 1))));
+    const weeks = s.accumulators.chartYearWeeks ?? Math.max(1, std.weeks);
+    return { singles: s.accumulators.singles, albums: s.accumulators.albums, period: makeYearEndPeriod(s, year, startAbs, endAbs, weeks) };
+  }
+  return { singles: {}, albums: {} };
 }
 
 function ensureAcc(map: Record<string, AccumEntry>, row: ChartRow): AccumEntry {
@@ -176,6 +300,8 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   const year = s.date.year;
   const week = s.date.week;
   const absWeek = s.date.absWeek;
+  // r83：第 45 周开始新榜期（上年 45–52 周 + 本年 1–44 周 = 52 周）；第 44 周末在累计后封存快照
+  maybeRolloverChartYear(s, year, week, absWeek);
   // 上周榜单（用于补满的虚构条目延续在榜周数/上周名次/最高名次）
   const prevSinglesRows = s.charts.lastSingles ?? [];
   const prevAlbumsRows = s.charts.lastAlbums ?? [];
@@ -502,6 +628,15 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
     accumulate(s.accumulators.albums, row);
     accumulate(s.accumulators.decadeAlbums, row);
   }
+  // r83：榜期周数 +1；第 44 周结算完成即封存该榜期快照（供年末总结/大奖与年榜预展示，年末正式归档）
+  s.accumulators.chartYearWeeks = (s.accumulators.chartYearWeeks ?? 0) + 1;
+  if (week === CHART_YEAR_END_WEEK) {
+    freezeYearEndSnapshot(s, year, {
+      startAbsWeek: s.accumulators.chartYearStartAbsWeek ?? standardChartYearPeriod(s, year).startAbsWeek,
+      endAbsWeek: absWeek,
+      weeks: s.accumulators.chartYearWeeks,
+    });
+  }
   // 历史总榜：全部条目永久留存（不裁剪），走势数组仍按上限滚动以控制体积
 
   // ---------- 榜单落盘 ----------
@@ -634,10 +769,12 @@ interface EntryAwardCand { entry: AccumEntry; name: string; artistName: string; 
 
 /** 年度结算：返回年度归档、年度总结（不改动状态）；由 sim 负责写回与发奖 */
 export function buildYearArchive(s: GameState, year: number, rng: Rng): { archive: YearArchive; summary: YearSummary } {
-  const singlesAll = Object.values(s.accumulators.singles).sort((a, b) => b.points - a.points);
-  const albumsAll = Object.values(s.accumulators.albums).sort((a, b) => b.points - a.points);
-  const topSingles = singlesAll.slice(0, 40);
-  const topAlbums = albumsAll.slice(0, 40);
+  // r83：以第 44 周末封存的榜期快照为准（Billboard 式上年 45 周–本年 44 周）；全年跨年累计
+  const src = yearEndSourceFor(s, year);
+  const singlesAll = sortAccMap(src.singles);
+  const albumsAll = sortAccMap(src.albums);
+  const topSingles = singlesAll.slice(0, YEAR_END_SINGLES_LIMIT); // Year-End Hot 100 Songs：Top 100，第 101 名不进年榜
+  const topAlbums = albumsAll.slice(0, YEAR_END_ALBUMS_LIMIT);  // Year-End Billboard 200 Albums：Top 200，第 201 名不进年榜
   const { shows, skipped } = finalizeAwardsSeason(s, year);
   // 年度艺人汇总（单曲 1.0 + 专辑 0.8 权重）
   const artistAgg = new Map<string, { name: string; labelName: string; isPlayer: boolean; points: number }>();
@@ -663,7 +800,7 @@ export function buildYearArchive(s: GameState, year: number, rng: Rng): { archiv
     shows,
     skipped,
   };
-  const archive: YearArchive = { year, singles: topSingles, albums: topAlbums, awards };
+  const archive: YearArchive = { year, singles: topSingles, albums: topAlbums, awards, period: src.period };
 
   const playerSinglePos = topSingles.findIndex((x) => x.isPlayer);
   const playerAlbumPos = topAlbums.findIndex((x) => x.isPlayer);
@@ -672,6 +809,7 @@ export function buildYearArchive(s: GameState, year: number, rng: Rng): { archiv
   const headline = ySong ? (ySong.isPlayer ? `《${ySong.title}》成为 ${year} 年度冠军单曲！` : `${year} 年度冠军单曲：${ySong.artist}《${ySong.title}》`) : `${year} 年度总结`;
   const summary: YearSummary = {
     year,
+    period: src.period,
     yearEndSingle: ySong,
     yearEndAlbum: yAlbum,
     singlesTop10: topSingles.slice(0, 10),
