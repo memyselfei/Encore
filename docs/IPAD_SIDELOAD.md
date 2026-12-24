@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.0MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r76**（📡 演唱会直播与影院演唱会电影写实版：已收官且录制场已演出的巡演可一次性出售——免费直播（2016+，广告/打赏/赞助，曝光最高、直接收入常低于制作费）、付费直播（2020+，$14.99×CPI 虚拟门票、平台抽 30%、制作费 $180K×CPI）、影院演唱会电影（2019+，发行方承担制作/P&A，按总观众与观看授权分成、名利双收）；保留 r75 收藏版本限定发售、r74 音乐出版/词曲版权交易与 NPS 估值、r73 巡演票务策略、r72 直接买电台 Payola、r71 电台/流媒体发酵与价格利润率、r70 流媒体发现、r69 主题多选/流派混搭/filler gem、UK ACR/SEA-2、RIAA、Billboard 规则）。
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.76.0 (76)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r77**（🎪 世界音乐节生态写实版：「巡演与周边」新增「🎪 音乐节」页签——Coachella / Glastonbury / Lollapalooza / Reading & Leeds / Fuji Rock / Rock in Rio / Tomorrowland / Primavera Sound 8 大音乐节；每年最多 3 场、压轴（名气≥78+近期作品）/次压轴（≥50）/日间（≥12）三档阵容；演出费按声望×区域契合×名气/舞台号召×CPI，公司按合约分成并扣差旅舞台成本；带来曝光观众、热度/名气/口碑/区域欢迎度与日本卖气；签约附带 6–12 周竞业半径条款，期内不能接其他音乐节或开新巡演。保留 r76 演唱会直播/影院电影、r75 收藏版本限定发售、r74 音乐出版/词曲版权交易与 NPS 估值、r73 巡演票务策略、r72 直接买电台 Payola、r71 电台/流媒体发酵与价格利润率、UK ACR/SEA-2、RIAA、Billboard 规则）。
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.77.0 (77)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9）编译「未签名 .ipa」，不需要自己有 Mac。若 macos-26 托管容量不足长时间排队，可在 Actions 页手动 **Run workflow** 并把 `runner` 填为 **`macos-15-intel`**（r66/r67 实测约 5–8 分钟成功；`macos-14` 不支持 Capacitor 9 的 Xcode 版本）。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -13,7 +13,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r76）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r77）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 

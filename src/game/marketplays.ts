@@ -309,6 +309,11 @@ export const MARKET_RESEARCH_SOURCES: { label: string; url: string; note: string
   { label: 'Billboard：Choosing A Livestream Platform — A Guide for Artists and Managers', url: 'https://www.billboard.com/pro/livestream-platforms-guide-artists-managers', note: '付费直播虚拟门票通常约 $15/场；有的平台抽成/处理费，有的平台把票务收入 100% 给艺人；免费直播依赖广告、打赏与赞助' },
   { label: 'Billboard：US Livestreams Earned $610M in 2020 — MusicWatch Study', url: 'https://www.billboard.com/pro/livestreaming-revenue-2020-musicwatch-research/', note: '2020 年美国直播演出收入约 $610M、超过 1.15 亿粉丝观看：疫情封锁把直播从补充变成主要演出形态之一' },
   { label: 'Box Office Mojo：Taylor Swift: The Eras Tour (2023)', url: 'https://www.boxofficemojo.com/release/rl4054352641/', note: 'Eras Tour 影院演唱会电影全球票房约 $261.6M、北美首周末约 $93.2M、制作预算约 $15M：发行方承担 P&A，艺人/厂牌拿授权与分成，演唱会电影成为独立大片级生意' },
+  { label: 'Wristband / Cold：How Music Festivals Make Money — Tickets, Sponsors, Headliner Fees, Radius Clauses', url: 'https://wristband.cold.fyi/money', note: '音乐节收入来自票务、赞助、周边与直播版权；支出端最大项是艺人演出费（头部占大头）与制作；合约常附竞业半径条款（特定距离/时间内不得参加其他音乐节或开演出）' },
+  { label: 'The City Celeb：How Music Festivals Make Money（演出费估算）', url: 'https://thecityceleb.com/editorial/how-music-festivals-make-money', note: '头部压轴音乐节演出费行业估算约 $2M–$5M/场（视阵容与权益），中腰部数十万至百万美元，新人日间舞台几千至数万美元；大牌还可拿周边/直播/冠名分成' },
+  { label: 'Consequence：Music Festivals and the Pursuit of Exclusivity（2016-09）', url: 'https://consequence.net/2016/09/music-festivals-and-the-pursuit-of-exclusivity', note: 'Lollapalooza 的竞业条款曾覆盖芝加哥周边约 300 英里、活动前 6 个月至活动后 3 个月，被批限制竞争；说明头部音乐节以“独占半径”争夺稀缺压轴资源' },
+  { label: 'Pollstar：Are Festivals Going Too Far In Their Radius Clauses?（2018-04-23）', url: 'https://news.pollstar.com/2018/04/23/are-festivals-going-too-far-in-their-radius-clauses/', note: '行业讨论音乐节竞业半径条款：大型音乐节对头部艺人的排他窗口越来越长，影响艺人巡演规划与中小音乐节生存' },
+  { label: 'Ticket Fairy：Biggest Music Festivals of 2024 In The World', url: 'https://ticketfairy.com/word/2024/12/24/biggest-music-festivals-of-the-world/', note: '2024 年全球大型音乐节人流：Coachella 约 25 万人次（双周末）、Rock in Rio 约 70 万级、Glastonbury 约 21 万、Lollapalooza 10 万+ 等，规模差异决定曝光与演出费天花板' },
 ];
 
 /* ---------------------------------- 商战手段定义 ---------------------------------- */

@@ -267,6 +267,8 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   if (!avail.ok) { fa.error = avail.reason; return fa; }
   if (!canCompanyTour(artist)) { fa.error = '该艺人签的是唱片约/发行授权约，巡演由艺人自理，公司没有巡演经营权与分成'; return fa; }
   if (artist.tourId) { fa.error = '该艺人已在巡演中或已排定巡演'; return fa; }
+  // r77：音乐节竞业半径条款期内不能开新巡演
+  if ((artist.festivalRadiusUntilAbsWeek ?? 0) > s.date.absWeek) { fa.error = `音乐节竞业半径条款：已签音乐节，需到第 ${artist.festivalRadiusUntilAbsWeek} 周后才能开新巡演`; return fa; }
   const tcfgRes = resolveTicketingConfig(params, artist, year);
   if (!tcfgRes.ok) { fa.error = tcfgRes.error; return fa; }
   const tcfg = tcfgRes.cfg;

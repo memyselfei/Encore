@@ -16,8 +16,9 @@ import { contractExitBlocker } from '../../game/contracts';
 import { roleStaff } from '../../game/roles';
 import { Avatar, Modal, Seg, Stars, Bar, fmtMoney, fmtNum, fmtFans, CoverArt } from '../components';
 import { TourDvdButton } from '../WorkExtras';
+import { FestivalsPanel } from '../FestivalsPanel';
 
-type Tab = 'tours' | 'merch';
+type Tab = 'tours' | 'festivals' | 'merch';
 
 export function ToursPage() {
   const { state } = useStore();
@@ -43,9 +44,10 @@ export function ToursPage() {
         <div className="grow" />
         <div className="seg">
           <button className={tab === 'tours' ? 'on' : ''} onClick={() => setTab('tours')}>🎤 巡演</button>
+          <button className={tab === 'festivals' ? 'on' : ''} onClick={() => setTab('festivals')}>🎪 音乐节</button>
           <button className={tab === 'merch' ? 'on' : ''} onClick={() => setTab('merch')}>🧢 周边商品</button>
         </div>
-        {tab === 'tours' ? <button className="btn primary" onClick={() => { setCreateArtist(s.artists.find((a) => canCompanyTour(a))?.id); setShowCreate(true); }}>＋ 筹办新巡演</button> : <button className="btn primary" onClick={() => { setMerchArtist(s.artists[0]?.id); setShowMerch(true); }}>＋ 上架周边产品</button>}
+        {tab === 'tours' ? <button className="btn primary" onClick={() => { setCreateArtist(s.artists.find((a) => canCompanyTour(a))?.id); setShowCreate(true); }}>＋ 筹办新巡演</button> : tab === 'merch' ? <button className="btn primary" onClick={() => { setMerchArtist(s.artists[0]?.id); setShowMerch(true); }}>＋ 上架周边产品</button> : null}
       </div>
 
       {tab === 'tours' && (
@@ -73,6 +75,8 @@ export function ToursPage() {
           </div>
         </>
       )}
+
+      {tab === 'festivals' && <FestivalsPanel />}
 
       {tab === 'merch' && <MerchView onOpenCreate={(aid) => { setMerchArtist(aid); setShowMerch(true); }} />}
 

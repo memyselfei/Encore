@@ -28,6 +28,7 @@ import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, 
 import { sellPublishing } from './publishing';
 import { dropCollectorEdition } from './collectors';
 import { sellLivestream } from './livestream';
+import { playFestival } from './festivals';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
 import { refreshArtistStatuses } from './status';
 import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
@@ -823,6 +824,12 @@ export function dropCollectorEditionAction(d: GameState, releaseId: string, kind
 export function sellLivestreamAction(d: GameState, tourId: string, dealType: 'free_stream' | 'ticketed_stream' | 'cinema_film'): ActionResult {
   const res = sellLivestream(d, tourId, dealType);
   return res.ok ? ok(res.message ?? '直播/电影方案已售出') : fail(res.error ?? '无法出售直播/电影方案');
+}
+
+/** r77：签约并登台世界音乐节（压轴 / 次压轴 / 日间阵容）：一次性结算演出费分成，产生曝光与竞业半径条款 */
+export function playFestivalAction(d: GameState, artistId: string, festivalId: string, slot: 'headliner' | 'sub' | 'undercard'): ActionResult {
+  const res = playFestival(d, artistId, festivalId, slot);
+  return res.ok ? ok(res.message ?? '已登上音乐节') : fail(res.error ?? '音乐节签约失败');
 }
 export function buyRadioGroupAction(d: GameState, offerId: string): ActionResult {
   const idx = d.radioMarket.offers.findIndex((o) => o.id === offerId);

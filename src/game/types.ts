@@ -272,6 +272,25 @@ export interface ArtistStats {
   charm: number;    // 魅力
 }
 
+/* r77：音乐节生态（Coachella / Glastonbury / Lollapalooza … 年度阵容与竞业半径条款） */
+export type FestivalSlot = 'headliner' | 'sub' | 'undercard';
+export interface FestivalGigRecord {
+  festivalId: string;
+  name: string;
+  icon: string;
+  region: string;
+  year: number;
+  slot: FestivalSlot;
+  fee: number;
+  companyRevenue: number;
+  cost: number;
+  profit: number;
+  absWeek: number;
+  audience: number;
+  buzzGain: number;
+  fameGain: number;
+}
+
 export interface Artist {
   id: string;
   name: string;
@@ -319,6 +338,9 @@ export interface Artist {
   peakTier?: number; // 历史最高地位档位（用于判定“过气/翻红”）
   regionPop?: Record<string, number>; // 各地区欢迎度 0-100（uk/europe/japan/korea/latam/anz）
   japanBaiqi?: number; // 卖气（日本市场专属，0-100）：决定日本首周爆发、精选热度；发精选会伤卖气
+  // r77：音乐节（已登台记录 + 竞业半径条款截止周；旧存档缺省安全）
+  festivalGigs?: FestivalGigRecord[];
+  festivalRadiusUntilAbsWeek?: number;
   gender?: 'm' | 'f'; // 性别：男 / 女（自创艺人可选，随机艺人自动生成）
   trend?: { w: number; f: number; d: number; b: number; fm: number; pr: number; fr: number }[]; // 艺人周走势（粉丝/死忠/话题/知名度/公众口碑/粉圈口碑，最近 52 周）
   persona?: string; // 外形人设（清纯邻家/性感魅惑/酷飒冷艳…）
