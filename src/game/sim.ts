@@ -47,6 +47,7 @@ import { ensureYearEndSystem, freezeYearEndSnapshot } from './charts';
 import { ensureCatalogState, processCatalogWeek } from './catalog';
 import { autoAcceptEndorsements, ensureEndorsementState, processEndorsements, refreshEndorsementOffers } from './endorsements';
 import { autoAcceptSyncBriefs, ensureSyncBusiness, generateSyncBriefs, processSyncLicenses } from './sync';
+import { ensureFanOpsState, processFanOps } from './fanops';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
@@ -152,6 +153,7 @@ export function newGame(opts: NewGameOptions): GameState {
   ensureCatalogState(s); // r82：初始化曲库市场首批标的
   ensureEndorsementState(s); // r84：初始化品牌代言与商务经纪
   ensureSyncBusiness(s); // r85：初始化正式音乐同步授权
+  ensureFanOpsState(s); // r86：初始化粉圈打投作战室
   news(s, `🎉 ${s.label.name} 正式成立！`, 'era', `${year} 年的美国唱片业正处在「${era.name}」——${era.tagline}。你带着 $${initialCash.toLocaleString()} 启动资金和一间小车库，准备在这条充满金钱、绯闻与金曲的赛道上闯出名堂。`, 'world', '🎙️');
   news(s, `📋 本周榜单规则：${formulaSummary(year)}；${albumModeFor(year) === 'pure' ? '专辑榜按纯销量排名' : '专辑榜按消费量（实销+TEA+SEA）排名'}`, 'info', `${era.desc}`, 'world', '📊');
   return s;
@@ -1329,6 +1331,8 @@ export function advanceWeek(state: GameState): GameState {
   processEndorsements(s, report);
   // r85：正式音乐同步授权周结算（后端版税流 + 授权期到期归档 + 曲库出售终止）
   processSyncLicenses(s, report);
+  // r86：粉圈打投周结算（平台 / 论坛审计、加成生效、粉圈疲劳与监控消退）
+  processFanOps(s, report);
   const __tt = profStart();
   processTours(s, rng, report, world);
   profMark('2b_tours', __tt);

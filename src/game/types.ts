@@ -618,6 +618,79 @@ export interface SyncBusinessState {
   lastBriefAbsWeek: number;
 }
 
+/* ----------------------------- r86：流媒体时代粉圈打投作战室 ----------------------------- */
+
+export type FanOpTacticId = 'stream_party' | 'short_video' | 'variants' | 'opinion_ops';
+export type FanOpIntensity = 'safe' | 'aggressive' | 'bot';
+
+export interface FanOpsOrg {
+  artistId: string;
+  orgLevel: number; // 粉丝组织度 / 数据组战力 0–100
+  fatigue: number;  // 粉圈疲劳 / 被压榨程度 0–100
+  watch: number;    // 平台 / 榜单监控热度 0–100（推高被抓概率，每周自然回落）
+  strikes: number;  // 被抓 / 处罚次数
+  totalSpent: number;
+}
+
+export interface FanOpsCampaign {
+  id: string;
+  artistId: string;
+  artistName: string;
+  releaseId?: string;
+  releaseTitle?: string;
+  tacticId: FanOpTacticId;
+  tacticName: string;
+  icon: string;
+  intensity: FanOpIntensity;
+  intensityLabel: string;
+  startedAbsWeek: number;
+  weeksLeft: number;
+  totalWeeks: number;
+  spent: number;
+  orgAtLaunch: number;
+  weeklyStreamMult: number;
+  weeklySalesMult: number;
+  heatPerWeek: number;
+  buzzPerWeek: number;
+  famePerWeek: number;
+  fandomRepPerWeek: number;
+  publicRepPerWeek: number;
+  fansPctPerWeek: number;
+  orgGainPerWeek: number;
+  fatiguePerWeek: number;
+  watchPerWeek: number;
+  riskBase: number;
+  effectLabel: string;
+}
+
+export interface FanOpsHistoryItem {
+  id: string;
+  artistId: string;
+  artistName: string;
+  releaseId?: string;
+  releaseTitle?: string;
+  tacticId: FanOpTacticId;
+  tacticName: string;
+  icon: string;
+  intensity: FanOpIntensity;
+  intensityLabel: string;
+  startedYear: number;
+  endedYear: number;
+  weeksDone: number;
+  spent: number;
+  result: 'completed' | 'caught' | 'cancelled' | 'stopped';
+  penalty: number;
+  summary: string;
+}
+
+export interface FanOpsState {
+  orgs: Record<string, FanOpsOrg>;
+  campaigns: FanOpsCampaign[];
+  history: FanOpsHistoryItem[];
+  cooldowns: Record<string, number>; // `${artistId}:${tacticId}` → 可再次发起的 absWeek
+  totalSpent: number;
+}
+
 export interface TourParams {
   artistId: string;
   tier: TourTier;
@@ -2641,4 +2714,5 @@ export interface GameState {
   catalogInvest?: CatalogInvestState; // r82：版权曲库投资与运营（懒初始化，旧存档兼容）
   endorsements?: EndorsementState; // r84：品牌代言与商务经纪（懒初始化，旧存档兼容）
   syncBusiness?: SyncBusinessState; // r85：正式音乐同步授权（Major Sync Briefs / 授权期 / 后端版税 / 品类独家）
+  fanOps?: FanOpsState; // r86：流媒体时代粉圈打投作战室（组织度 / 疲劳 / 平台监控 / 论坛打法）
 }

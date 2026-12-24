@@ -21,6 +21,7 @@ import { FanEconomyPanel } from '../FanEconomyPanel';
 import { CatalogPanel } from '../CatalogPanel';
 import { EndorsementPanel } from '../EndorsementPanel';
 import { SyncPanel } from '../SyncPanel';
+import { FanOpsPanel } from '../FanOpsPanel';
 import { catalogValue, canSellCatalog } from '../../game/extras';
 import { publishingCatalogQuote } from '../../game/publishing';
 import { campaignWeeklyCost, companyLifetimeUnits } from '../../game/releases';
@@ -51,7 +52,7 @@ export function CompanyPage() {
     { id: 'sync', label: '影视与同步', icon: '🎬', desc: '正式音乐同步授权（Major Sync）：影视剧 / 全国广告 / AAA 游戏 / 预告片 · 授权期与地域 · 品类独家 · 买断 vs 后端版税', tabs: [{ id: 'sync', label: '音乐同步授权' }] },
     { id: 'catalog', label: '版权曲库', icon: '📚', desc: '曲库交易市场 / 尽调 / 估值倍数与利率 / 版税基金与贷款 / 主动运营', tabs: [{ id: 'catalog', label: '曲库投资与运营' }] },
     { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '全球制造网络 / 渠道与平台', tabs: [{ id: 'mfg', label: '全球制造网络' }, { id: 'channels', label: '渠道与平台' }] },
-    { id: 'fans', label: '粉丝经济', icon: '💎', desc: '超级粉丝与直营 / 会员订阅 / 专属内容 / D2C 限定掉落 / VIP 粉丝体验 / 粉丝众筹', tabs: [{ id: 'superfan', label: '超级粉丝与直营' }] },
+    { id: 'fans', label: '粉丝经济', icon: '💎', desc: '超级粉丝与直营 / 会员订阅 / 专属内容 / D2C 限定掉落 / VIP 粉丝体验 / 粉丝众筹 / 粉圈打投作战室（流媒体听歌派对 / 短视频挑战 / 多版本矩阵 / 论坛控评）', tabs: [{ id: 'superfan', label: '超级粉丝与直营' }, { id: 'fanops', label: '粉圈打投作战室' }] },
     { id: 'ai', label: 'AI 与合规', icon: '🤖', desc: 'AI 实验室与治理 / AI 制作辅助 / 生成式单曲 / AI 翻唱 / 训练授权 / 平台检测与诉讼', tabs: [{ id: 'ai', label: 'AI 实验室与治理' }] },
     { id: 'auto', label: '自动化', icon: '🤖', desc: '一键托管与各岗位自动化', tabs: [{ id: 'auto', label: '自动化与托管' }] },
   ];
@@ -94,6 +95,7 @@ export function CompanyPage() {
       {tab === 'idol' && <IdolShowPanel />}
       {tab === 'channels' && <ChannelDealPanel />}
       {tab === 'superfan' && <FanEconomyPanel />}
+      {tab === 'fanops' && <FanOpsPanel />}
       {tab === 'ai' && <AiMusicPanel />}
       {tab === 'auto' && <AutoTab />}
     </div>
