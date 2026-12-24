@@ -118,7 +118,10 @@
   - `tsc --noEmit` 通过；全部快测 **67 / 67 PASS**（含 `r84test` 25 PASS）；三项长测全部 PASS（`longtest 1990 40 390`：2080 周、Coverage 195/195、Anomalies none；`longtest 1958 35 389 partial` PASS；`autolong 1995 15 395` PASS）。
   - 构建 `vite build` 通过（`index-BYW-a0ZZ.js` / `index-C1eQz7zZ.css`）；UI 巡检 **30 / 30 PASS**、console 0 error（含 R84 品牌代言 UI 实战：接受签约 → 进行中合约 → 提前终止 → 历史成交「主动买断」→ 品牌名录）；iPad 适配巡检 **ERRORS 0**；Windows 打包 `release/Encore-win32-x64` **209 文件 / 2098.9 MB**；打包 exe CDP 冒烟通过（`hasR84Copy=true`、`hasR83Copy..R52Copy=true`、`swV84=true`、`versionOk=true`、Electron IPC 字符串存档往返正常）。
   - 集成修复记录：自动接洽在 `advanceWeek` 内签下代言时，签约金曾直接改现金 / 累计收入导致 r47 财务恒等失败（该路径在周报生成前运行）；已改为带 `report` 时把签约金计入当周 `report.bookingRevenue / bookingFeeRevenue / revenueTotal / divisions.management.revenue`，由周终统一结算，仅周间手动签约才走 r64 周前操作台账。`r47test` 与 `r84test` 均回归通过。
-  - GitHub Pages / iOS CI / IPA 下载 / 线上校验：交付后回填。
+  - GitHub Actions：Pages `51623084243` success；自动 iOS `51623084228` cancelled；手动 iOS 最终成功 `51626547535`（`macos-15-intel`，步骤 5 Build web assets / 6 Sync Capacitor / 7 xcodebuild / 8 Package unsigned .ipa / 9 Upload artifact 全 success，16:42:04 完成）。期间 `macos-26` 运行器 `51623961355` 与首次 `macos-15-intel` 排队 `51623130734` 因调度排队未分配被取消 / 自动失败（均未执行任何构建步骤），未影响最终产物。
+  - 线上校验：https://memyselfei.github.io/Encore/ 引用 `assets/index-BYW-a0ZZ.js` + `assets/index-C1eQz7zZ.css`，SW `encore-shell-v84`（旧 v83 已不存在）；线上 JS（2,989,041 B）/ CSS（78,278 B）SHA256 与本地 `dist` 一致；`check-online-r84` **39 / 39 PASS**。
+  - IPA：`release/Encore-unsigned-ipa-r84/Encore-unsigned.ipa`（38,844,824 B，SHA256 `544C1458EF4E52F66786379D6FE30BBA0131E0F22B051EED0DEE46FB8AD64E3F`），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、版本 `1.84.0 (84)`、MinimumOSVersion 16.0；包内 `assets/index-BYW-a0ZZ.js` / `sw.js` 与本地 `dist`、`ios/App/App/public` 一致，r84 文案检查 36/36 通过。
+  - 提交：主体 `e4edcf5` → 远端 `a4d5ea8`（main）；文档 `[skip ci]` 回填不触发新 CI。
 
 ---
 
