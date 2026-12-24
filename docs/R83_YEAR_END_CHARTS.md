@@ -116,9 +116,12 @@
 ## 六、验证记录
 
 - `r83test`：**20 PASS / 0 FAIL**（榜期/截断/三年年榜/第 101 与 201 名/第 44 周快照/第 45 周切换/年末不清空 45–52 周/旧存档 Top 40 重建/迁移幂等/离队精选/主理人保底与 forcedRoles 优先/重录旧作 credit 门槛）。
-- `tsc --noEmit` 通过；全部快测 **66 / 66 PASS**（含 `r83test`）；三项长测全部 PASS（`longtest 1990 40 390` 2080 周 195/195 覆盖 0 Anomalies；`longtest 1958 35 389 partial` PASS；`autolong 1995 15 395` PASS）。
-- 构建 `vite build` 通过（`index-BiYLOQ28.js` / `index-C1eQz7zZ.css`）；UI 巡检 **28 / 28 PASS**、console 0 error；iPad 适配巡检 **ERRORS 0**；Windows 打包 `release/Encore-win32-x64` **209 文件 / 2098.9 MB**；打包 exe CDP 冒烟通过（`hasR83Copy=true`、`swV83=true`、`versionOk=true`、Electron IPC 字符串存档往返正常）。
-- GitHub Pages / iOS CI / IPA 下载 / 线上校验：交付后回填。
+- `tsc --noEmit` 通过；全部快测 **66 / 66 PASS**（含 `r83test` 20 PASS）；三项长测全部 PASS（`longtest 1990 40 390`：2080 周、Coverage 195/195、Anomalies none；`longtest 1958 35 389 partial` PASS；`autolong 1995 15 395` PASS）。
+- 构建 `vite build` 通过（`index-BiYLOQ28.js` / `index-C1eQz7zZ.css`）；UI 巡检 **28 / 28 PASS**、console 0 error；iPad 适配巡检 **ERRORS 0**；Windows 打包 `release/Encore-win32-x64` **209 文件 / 2098.9 MB**；打包 exe CDP 冒烟通过（`hasR83Copy=true`、`hasR82Copy..R52Copy=true`、`swV83=true`、`versionOk=true`、Electron IPC 字符串存档往返正常）。
+- CI：GitHub Pages `51611988264` success；自动 iOS `51611988153` cancelled；手动 iOS `51612047671` success（步骤 5 Build web assets / 6 Sync Capacitor / 7 xcodebuild / 8 Package unsigned .ipa / 9 Upload artifact 全 success）。
+- 线上校验：https://memyselfei.github.io/Encore/ 引用 `assets/index-BiYLOQ28.js` + `assets/index-C1eQz7zZ.css`，SW `encore-shell-v83`（旧 v82 已不存在）；线上 JS（2,944,692 B）/ CSS（78,278 B）SHA256 与本地 `dist` 一致；`check-online-r83` **30 / 30 PASS**。
+- IPA：`release/Encore-unsigned-ipa-r83/Encore-unsigned.ipa`（38,830,184 B，SHA256 `A52762942D18AF542C001C5AD39DD972C56B2A520C9EF11860ABA040E94D91B3`），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、版本 `1.83.0 (83)`、MinimumOSVersion 16.0；包内 `assets/index-BiYLOQ28.js` / `sw.js` 与本地 `dist`、`ios/App/App/public` 一致，r83 文案检查 27/27 通过。
+- 提交：主体 `6b5bab6` → 远端 `e65d538`（main）；文档 `[skip ci]` 回填不触发新 CI。
 
 ---
 
