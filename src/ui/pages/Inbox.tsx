@@ -125,7 +125,7 @@ export function InboxPage() {
 
       {tab === 'sync' && (
         <div className="col">
-          <div className="notice blue">🎬 <b>同步许可（Sync）</b>：影视剧插曲、全国广告、电子游戏、综艺主题曲、品牌联名等一次性授权邀约：立刻收取授权费，并为对应作品带来热度、流媒体曝光与话题度。商务经纪启用自动化后会自动接下报价达标的邀约；你也可以手动接单或拒绝。</div>
+          <div className="notice blue">🎬 <b>同步许可（Sync）</b>：影视剧插曲、全国广告、电子游戏、综艺主题曲、品牌联名等一次性授权邀约：立刻收取授权费，并为对应作品带来热度、流媒体曝光与话题度。商务经纪启用自动化后会自动接下报价达标的邀约；你也可以手动接单或拒绝。<b>正式大片同步 Briefs</b>（流媒体剧 / 院线电影 / 全国广告 / AAA 游戏 / 预告片，含授权期与后端版税）请到「公司与财务 → 影视与同步」处理。</div>
           {syncs.length === 0 && <div className="empty">目前没有待答复的同步许可邀约。有作品发行并在榜/有热度后，每周会陆续收到邀约。</div>}
           {syncs.map((o) => {
             const rel = s.releases.find((r) => r.id === o.releaseId);

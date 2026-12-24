@@ -54,6 +54,7 @@ export function DashboardPage() {
   if (s.syncOffers.length > 0) todos.push({ icon: '🎬', text: `${s.syncOffers.length} 份同步许可（影视/广告/游戏）邀约待答复`, btn: '去查看', page: 'inbox' });
   if (s.bookings.offers.length > 0) todos.push({ icon: '💼', text: `${s.bookings.offers.length} 份商务通告邀约待答复`, btn: '去查看', page: 'inbox' });
   if ((s.endorsements?.offers?.length ?? 0) > 0) todos.push({ icon: '🤝', text: `${s.endorsements!.offers.length} 份品牌代言邀约待答复（公司与财务 → 商务与代言）`, btn: '去查看', page: 'company' });
+  if ((s.syncBusiness?.briefs?.length ?? 0) > 0) todos.push({ icon: '🎬', text: `${s.syncBusiness!.briefs.length} 份正式音乐同步 Brief 待答复（公司与财务 → 影视与同步）`, btn: '去查看', page: 'company' });
   const lowEnergy = s.artists.filter((a) => a.energy < 35 || a.stress > 78);
   for (const a of lowEnergy.slice(0, 2)) todos.push({ icon: '🛌', text: `${a.name} 体力 ${Math.round(a.energy)} / 压力 ${Math.round(a.stress)}：需要休整或治疗`, btn: '查看艺人', act: () => openModal({ type: 'artist', artistId: a.id, tab: 'cond' }) });
   if (todos.length === 0) todos.push({ icon: '🎵', text: '一切平稳：可以到「制作企划」开新企划，或在「发行与打单」为在宣作品追加特别企划。', btn: '去制作', page: 'studio' });

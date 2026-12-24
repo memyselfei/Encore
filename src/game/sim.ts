@@ -46,6 +46,7 @@ import { processSuperfanWeek } from './superfans';
 import { ensureYearEndSystem, freezeYearEndSnapshot } from './charts';
 import { ensureCatalogState, processCatalogWeek } from './catalog';
 import { autoAcceptEndorsements, ensureEndorsementState, processEndorsements, refreshEndorsementOffers } from './endorsements';
+import { autoAcceptSyncBriefs, ensureSyncBusiness, generateSyncBriefs, processSyncLicenses } from './sync';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
@@ -150,6 +151,7 @@ export function newGame(opts: NewGameOptions): GameState {
   generateRadioOffers(s, prng, true);
   ensureCatalogState(s); // r82：初始化曲库市场首批标的
   ensureEndorsementState(s); // r84：初始化品牌代言与商务经纪
+  ensureSyncBusiness(s); // r85：初始化正式音乐同步授权
   news(s, `🎉 ${s.label.name} 正式成立！`, 'era', `${year} 年的美国唱片业正处在「${era.name}」——${era.tagline}。你带着 $${initialCash.toLocaleString()} 启动资金和一间小车库，准备在这条充满金钱、绯闻与金曲的赛道上闯出名堂。`, 'world', '🎙️');
   news(s, `📋 本周榜单规则：${formulaSummary(year)}；${albumModeFor(year) === 'pure' ? '专辑榜按纯销量排名' : '专辑榜按消费量（实销+TEA+SEA）排名'}`, 'info', `${era.desc}`, 'world', '📊');
   return s;
@@ -1109,6 +1111,9 @@ export function advanceWeek(state: GameState): GameState {
   // r84：品牌代言邀约刷新与商务经纪自动接洽（独立派生 RNG，不扰动主 rngState）
   refreshEndorsementOffers(s);
   autoAcceptEndorsements(s, report);
+  // r85：正式音乐同步 Briefs（独立派生 RNG）与自动接单
+  generateSyncBriefs(s);
+  autoAcceptSyncBriefs(s, report);
   autoRenewOrPrompt(s, rng, report);
   autoReleasePass(s, rng);
   autoProducePass(s, rng, report);
@@ -1322,6 +1327,8 @@ export function advanceWeek(state: GameState): GameState {
   processSuperfanWeek(s, rng, report);
   // r84：品牌代言周结算（签约金已在接受时入账；周付 + 联名分成 + 道德条款审查 + 到期 / 续约）
   processEndorsements(s, report);
+  // r85：正式音乐同步授权周结算（后端版税流 + 授权期到期归档 + 曲库出售终止）
+  processSyncLicenses(s, report);
   const __tt = profStart();
   processTours(s, rng, report, world);
   profMark('2b_tours', __tt);

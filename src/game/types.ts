@@ -518,6 +518,17 @@ export interface MerchLine {
   totalUnits: number;
 }
 
+export type SyncMediaKey = 'film' | 'streaming' | 'tv_network' | 'trailer' | 'national_ad' | 'regional_ad' | 'game_aaa' | 'game_indie' | 'variety' | 'brand_collab' | 'sports';
+export type SyncUsage = 'background' | 'featured' | 'theme' | 'trailer' | 'in_game';
+export type SyncTerritory = 'us' | 'north_america' | 'worldwide';
+export type SyncExclusivity = 'none' | 'category' | 'media';
+
+export interface SyncBackendOption {
+  upfront: number;      // 低首付（一次性）
+  weeklyRoyalty: number; // 后端表演版税 / 周
+  weeks: number;        // 后端分成持续周数（不超过授权期）
+}
+
 export interface SyncOffer {
   id: string;
   releaseId: string;
@@ -530,6 +541,81 @@ export interface SyncOffer {
   heatBoost: number;
   buzzBoost: number;
   expiresAbsWeek: number;
+  // r85：正式音乐同步授权（Major Sync Brief）可选字段；旧存档 / 旧快速同步邀约缺省时按旧逻辑处理
+  mediaKey?: SyncMediaKey;
+  clientName?: string;
+  usage?: SyncUsage;
+  usageLabel?: string;
+  territory?: SyncTerritory;
+  termWeeks?: number;
+  exclusive?: SyncExclusivity;
+  exclusiveCategory?: string;
+  hero?: boolean;
+  reach?: number;
+  backendOption?: SyncBackendOption;
+  haggleUsed?: boolean;
+  originalFee?: number;
+}
+
+export interface ActiveSyncLicense {
+  id: string;
+  offerId: string;
+  releaseId: string;
+  releaseTitle: string;
+  artistId: string;
+  artistName: string;
+  mediaKey: SyncMediaKey;
+  icon: string;
+  mediaTypeLabel: string;
+  clientName: string;
+  title: string;
+  usageLabel: string;
+  territory: SyncTerritory;
+  territoryLabel: string;
+  exclusive: SyncExclusivity;
+  exclusiveCategory?: string;
+  termWeeks: number;
+  weeksLeft: number;
+  startedAbsWeek: number;
+  choice: 'buyout' | 'backend';
+  upfrontFee: number;
+  weeklyRoyalty: number;
+  royaltyWeeksLeft: number;
+  royaltyWeeksTotal: number;
+  totalRoyaltyPaid: number;
+  totalPaid: number;
+  heatBoost: number;
+  buzzBoost: number;
+}
+
+export interface SyncHistoryItem {
+  id: string;
+  releaseId: string;
+  releaseTitle: string;
+  artistId: string;
+  artistName: string;
+  mediaKey: SyncMediaKey;
+  mediaTypeLabel: string;
+  clientName: string;
+  choice: 'buyout' | 'backend';
+  upfrontFee: number;
+  totalRoyaltyPaid: number;
+  totalPaid: number;
+  startedYear: number;
+  endedYear: number;
+  weeks: number;
+  endReason: 'completed' | 'sold_catalog';
+  exclusive: SyncExclusivity;
+}
+
+export interface SyncBusinessState {
+  briefs: SyncOffer[];
+  licenses: ActiveSyncLicense[];
+  history: SyncHistoryItem[];
+  totalUpfront: number;
+  totalBackend: number;
+  nextBriefAbsWeek: number;
+  lastBriefAbsWeek: number;
 }
 
 export interface TourParams {
@@ -2554,4 +2640,5 @@ export interface GameState {
   aiMusic?: AiMusicState; // r78：AI 音乐与流媒体治理（懒初始化，旧存档兼容）
   catalogInvest?: CatalogInvestState; // r82：版权曲库投资与运营（懒初始化，旧存档兼容）
   endorsements?: EndorsementState; // r84：品牌代言与商务经纪（懒初始化，旧存档兼容）
+  syncBusiness?: SyncBusinessState; // r85：正式音乐同步授权（Major Sync Briefs / 授权期 / 后端版税 / 品类独家）
 }
