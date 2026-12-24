@@ -177,7 +177,8 @@
 - iPad 适配 `audit-r82-adapt.cjs`：竖屏 744×1133 / 横屏 1133×744 全部页面与独立弹窗 **ERRORS: 0**。
 - Windows 打包：`release/Encore-win32-x64/` **209 文件 / 2,200,813,763 B（2,098.9 MB）**。
 - exe CDP 冒烟：**PASS**——加载 `assets/index-53XPE9w8.js`、页脚 `r82`、SW `encore-shell-v82`、`hasR82Copy: true`（r82 + r81 + r80 + r78 + r77..r52 历史文案全部 true、r59 旧文案已移除）、IPC 字符串自动存档 1,298 KB 且 meta/save 周次匹配。
-- CI / Pages / iOS IPA / 线上校验：待推送后回填。
+- **CI / 产物**：本地提交 `b0dfc5c`（远端主体 `aa6169d`）；Pages run [`51588035563`](https://github.com/memyselfei/Encore/actions/runs/51588035563) **success**；自动 iOS run `51588035368` 已取消；手动 iOS run [`51588081580`](https://github.com/memyselfei/Encore/actions/runs/51588081580)（`macos-15-intel`）**success**。IPA：`release/Encore-unsigned-ipa-r82/Encore-unsigned.ipa` **38,823,144 B**，SHA256 `CFE3D778FD9EF841E5D5C0D7008B49B9350EAB0BE9E32BD92BFEC9F1A7A6FB02`；下载 zip **38,823,536 B**，SHA256 `6E6A64FF06C11A77393431CC08BD2BF8C3A1E417EF99A95719C9C1A55E9A8203`。解包校验：`CFBundleIdentifier=com.encore.labelgame`、`CFBundleDisplayName=金曲年代`、`CFBundleShortVersionString=1.82.0`、`CFBundleVersion=82`、`MinimumOSVersion=16.0`；`index.html` 引用 `assets/index-53XPE9w8.js` + CSS，SW `encore-shell-v82`；r82 / r81 / r80 / r78 / r77 / r72 等 17/17 文案 true；IPA 内 bundle 与本地 `dist`、`ios/App/App/public/` SHA256 完全一致。
+- **线上校验**（https://memyselfei.github.io/Encore/ ）：首页引用 `assets/index-53XPE9w8.js` + `assets/index-C1eQz7zZ.css`；`sw.js` 含 `encore-shell-v82` 且旧 `encore-shell-v81` 已替换；线上 JS 2,925,551 B / CSS 78,278 B 的 SHA256 与本地 `dist` 完全一致；r82 曲库文案、2024 成交锚点 19.4× / 13.0× NLS、§203/304、15% carry、8% hurdle、5 年 bullet、重制/审计及 r81 / r80 / r78 / r77 / r76 / r72 等文案 **20/20 true**。
 
 ---
 
