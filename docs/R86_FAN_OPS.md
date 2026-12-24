@@ -96,7 +96,10 @@
 - 全量验证结果：
   - `tsc --noEmit` 通过；全部快测 **69 / 69 PASS**（含 `r86test` 20 PASS）；三项长测全部 PASS（`longtest 1990 40 390`：2080 周、Coverage 195/195、Anomalies none；`longtest 1958 35 389 partial` PASS；`autolong 1995 15 395` PASS）。
   - 构建 `vite build` 通过（`index-CSrkwMKr.js` / `index-C1eQz7zZ.css`）；UI 巡检 **34 / 34 PASS**、console 0 error（含 R86 粉圈打投 UI 实战：公司与财务 → 粉丝经济 → 粉圈打投作战室渲染 4 战术 × 3 强度与 2025 D2C 规则 → 切换测试艺人 → 发动「合规派对」→ 进行中显示被抓概率 / 加成 / 疲劳 → 叫停 → 历史「主动叫停」→ 战术手册反制时间线）；iPad 适配巡检 **ERRORS 0**；Windows 打包 `release/Encore-win32-x64` **209 文件 / 2099.0 MB**；打包 exe CDP 冒烟通过（`hasR86Copy=true`、`hasR85Copy..R52Copy=true`、`swV86=true`、`versionOk=true`、Electron IPC 字符串存档往返正常）。
-  - GitHub Pages / iOS CI / IPA 下载 / 线上校验：交付后回填。
+  - GitHub Actions：Pages `51644451472` success；自动 iOS `51644451589` cancelled；手动 iOS `51644480791` success（`macos-15-intel`，步骤 5 Build web assets / 6 Sync Capacitor / 7 xcodebuild / 8 Package unsigned .ipa / 9 Upload artifact 全 success）。
+  - 线上校验：https://memyselfei.github.io/Encore/ 引用 `assets/index-CSrkwMKr.js` + `assets/index-C1eQz7zZ.css`，SW `encore-shell-v86`（旧 v85 已不存在）；线上 JS（3,075,736 B）/ CSS（78,278 B）SHA256 与本地 `dist` 一致；`check-online-r86` **54 / 54 PASS**。
+  - IPA：`release/Encore-unsigned-ipa-r86/Encore-unsigned.ipa`（38,872,305 B，SHA256 `C11F6AD0BD12EECC30BE1CA7AB094D1492E8FCBC1DBAD02C5689AF0CFADC3E35`），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、版本 `1.86.0 (86)`、MinimumOSVersion 16.0；包内 `assets/index-CSrkwMKr.js` / `sw.js` 与本地 `dist`、`ios/App/App/public` 一致，r86 文案检查 51/51 通过。
+  - 提交：主体 `5bf92ca` → 远端 `0bfd2df`（main）；文档 `[skip ci]` 回填不触发新 CI。
 
 ---
 
