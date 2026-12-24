@@ -836,6 +836,7 @@ export interface WeekMetrics {
   manufacturingCost: number;
   promoCost: number;
   royaltyCost: number;
+  royaltyAccrued?: number; // r81：全成本口径应计版税（艺人全额版税 + 词曲/制作人；不因预付抵扣而消失）
   distributionCost?: number; // r71：发行 / 履约 / 版税代收（实体物流 + 数字分发）
   overheadCost?: number;     // r71：厂牌运营分摊（A&R / 宣发行政 / 法务版权）
   profit: number;
@@ -1175,6 +1176,7 @@ export interface Release {
   totalUnits: number;
   totalStreams: number;
   totalRoyalties: number;
+  totalRoyaltyAccrued?: number; // r81：累计应计版税（全成本口径；旧存档缺省用 totalRoyalties 回退）
   cover: CoverArt;
   // 专辑：本作所有曲目对应单曲的引用（每周结算时动态计算）
   lastMetricsAbsWeek?: number;

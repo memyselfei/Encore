@@ -2176,6 +2176,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if (credit.writerSource === 'pool_share') creditCost += pubPool * clamp(credit.writerShare ?? 1, 0, 1);
   }
   const royaltyCost = royaltyOwed + (pubPool - companyPubShare) + creditCost;
+  // r81：全成本口径应计版税——艺人版税按全额计提，不因预付金抵扣（recoupment）而消失；词曲池与制作人点数同样计入
+  const royaltyAccrued = grossRecordRevenue * royaltyRate + (pubPool - companyPubShare) + creditCost;
   royaltyPaid = royaltyOwed;
   artist.contract.totalPaid = (artist.contract.totalPaid ?? 0) + royaltyOwed;
 
@@ -2192,6 +2194,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   metrics.manufacturingCost = manufacturingCost;
   metrics.promoCost = promoCost;
   metrics.royaltyCost = royaltyCost;
+  metrics.royaltyAccrued = royaltyAccrued;
   metrics.distributionCost = distributionCost;
   metrics.overheadCost = overheadCost;
   metrics.profit = metrics.revenue - manufacturingCost - promoCost - royaltyCost - distributionCost - overheadCost;
@@ -2284,6 +2287,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   release.totalRevenue += metrics.revenue;
   release.totalCost += metrics.manufacturingCost + metrics.promoCost + (metrics.distributionCost ?? 0) + (metrics.overheadCost ?? 0);
   release.totalRoyalties += royaltyCost;
+  release.totalRoyaltyAccrued = (release.totalRoyaltyAccrued ?? 0) + royaltyAccrued;
   bookRel.totalUnits = (Number.isFinite(bookRel.totalUnits) ? bookRel.totalUnits : 0) + metrics.units;
   // 公司历史累计销量（全球口径，用于制造网络升级 / 渠道合约门槛）：累加美国 + 海外本周销量；旧存档/NaN 安全
   s.label.totalUnits = (Number.isFinite(s.label.totalUnits) ? s.label.totalUnits : 0) + metrics.units + (Number.isFinite(metrics.overseasUnits) ? metrics.overseasUnits : 0);
@@ -2775,3 +2779,44 @@ export function updateCycles(s: GameState): void {
 }
 
 export { EDITION_LABEL, PRICE_TIER_LABEL, channelName, channelDesc, channelStrength, channelAvailable, CHANNELS, formatAvailable, availableFormats, formatDemand, suggestedUnitPrice as suggestPrice, conversionRows, formulaFor, specialAvailable, dollarScale, albumModeFor, streamRates, streamMixFor };
+
+/* =============================== r81：作品全成本 P&L（全成本口径） =============================== */
+
+/** r81：同企划前期录制 / 制作 / 母带成本按“已上线作品数”均摊（单曲企划 100%；专辑/EP 企划由专辑与先行/后续单曲均分） */
+export function releaseAllocatedProductionCost(s: GameState, rel: Release): number {
+  const project = s.projects.find((p) => p.id === rel.projectId);
+  if (!project) return 0;
+  const total = Math.max(0, project.totalCost ?? 0);
+  if (total <= 0) return 0;
+  if (project.type === 'single') return total;
+  const siblings = s.releases.filter((r) => r.projectId === project.id && (r.launched || r.id === rel.id));
+  return total / Math.max(1, siblings.length);
+}
+
+export interface ReleaseFullPL {
+  revenue: number;
+  releaseOpsCost: number;  // 发行期运营：制造 + 宣传 + 发行/履约 + 厂牌运营分摊 + 直接附加成本
+  royaltyCost: number;     // 应计版税（艺人全额版税 + 词曲池分成 + 制作人点数）
+  productionCost: number;  // 前期录制 / 制作 / 母带分摊
+  totalCost: number;
+  profit: number;
+  margin: number;          // 0–1；收入为 0 时为 0
+}
+
+/**
+ * r81：作品终身全成本 P&L：
+ *  - 收入 = release.totalRevenue（美国销量 + 流媒体 + 海外分成）
+ *  - 发行期运营成本 = release.totalCost（r71 已含制造 / 宣传 / 发行履约 / 厂牌运营分摊与各项直接支出）
+ *  - 应计版税 = release.totalRoyaltyAccrued（旧存档回退 totalRoyalties）；不因预付金 recoupment 抵扣而消失
+ *  - 录制成本 = 企划 totalCost（含制作人预付 / 周录制费 / 母带 / AI 接入等）按同企划作品均摊
+ * 说明：不含公司总部固定管理费（员工薪资 / 租金）与未回收的签约预付坏账；这两项只在公司级周报体现。
+ */
+export function releaseFullyLoadedPL(s: GameState, rel: Release): ReleaseFullPL {
+  const revenue = Math.max(0, rel.totalRevenue ?? 0);
+  const releaseOpsCost = Math.max(0, rel.totalCost ?? 0);
+  const royaltyCost = Math.max(0, rel.totalRoyaltyAccrued ?? rel.totalRoyalties ?? 0);
+  const productionCost = releaseAllocatedProductionCost(s, rel);
+  const totalCost = releaseOpsCost + royaltyCost + productionCost;
+  const profit = revenue - totalCost;
+  return { revenue, releaseOpsCost, royaltyCost, productionCost, totalCost, profit, margin: revenue > 0 ? profit / revenue : 0 };
+}

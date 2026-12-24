@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import type { FinanceWeekLine } from '../game/types';
 import { addWeekLine, emptyWeekLine, lineTotals, summarizeLine, weekLineFromReport, type FinanceSummary } from '../game/finreport';
+import { releaseFullyLoadedPL } from '../game/releases';
 import { Bar, fmtMoney } from './components';
 import { TrendChart } from './TrendChart';
 
@@ -81,7 +82,7 @@ export function FinancePanel() {
       for (const l of rep.byRelease) {
         const rel = s.releases.find((r) => r.id === l.releaseId);
         const cur = map.get(l.releaseId) ?? { releaseId: l.releaseId, title: l.title, artist: rel ? artistName(rel.artistId) : '—', revenue: 0, cost: 0, profit: 0 };
-        cur.revenue += l.revenue; cur.cost += l.manufacturing + l.royalties + l.promo; cur.profit += l.profit; map.set(l.releaseId, cur);
+        cur.revenue += l.revenue; cur.cost += l.manufacturing + l.royalties + l.promo + (l.distribution ?? 0) + (l.overhead ?? 0); cur.profit += l.profit; map.set(l.releaseId, cur);
       }
     } else if (period === 'w13' || period === 'w52' || period === 'year' || period.startsWith('y')) {
       const n = period === 'w13' ? 13 : period === 'w52' ? 52 : null;
@@ -100,6 +101,16 @@ export function FinancePanel() {
     arr.sort((a, b) => relSort === 'profit' ? b.profit - a.profit : relSort === 'margin' ? (b.revenue ? b.profit / b.revenue : 0) - (a.revenue ? a.profit / a.revenue : 0) : b.revenue - a.revenue);
     return arr.slice(0, 15);
   }, [period, rep, s, relSort, year]);
+
+  // r81：作品终身全成本盈亏（含应计版税 + 录制分摊，不含总部固定管理费）
+  const fullRows = useMemo(() => {
+    const artistName = (id: string) => s.artists.find((a) => a.id === id)?.name ?? s.alumni.find((a) => a.id === id)?.name ?? '—';
+    return s.releases
+      .filter((r) => r.launched && (r.totalRevenue ?? 0) > 0)
+      .map((r) => ({ rel: r, artist: artistName(r.artistId), pl: releaseFullyLoadedPL(s, r) }))
+      .sort((a, b) => b.pl.profit - a.pl.profit || b.pl.revenue - a.pl.revenue)
+      .slice(0, 12);
+  }, [s, relSort]);
 
   // 走势数据（周度现金流历史，最多 180 周）
   const trendRows = hist.slice(-trendRange);
@@ -200,7 +211,7 @@ export function FinancePanel() {
         </div>
         {relRows.length === 0 ? <div className="empty">该报告期内没有作品产生收入或利润记录。</div> : (
           <table className="plain">
-            <thead><tr><th style={{ width: 36 }}>#</th><th>作品 / 艺人</th><th className="right">收入</th><th className="right">成本（制造+版税+宣传）</th><th className="right">利润</th><th className="right">利润率</th></tr></thead>
+            <thead><tr><th style={{ width: 36 }}>#</th><th>作品 / 艺人</th><th className="right">收入</th><th className="right">期间成本（制造+版税+宣传+发行+分摊）</th><th className="right">期间贡献利润</th><th className="right">期间利润率</th></tr></thead>
             <tbody>
               {relRows.map((r, i) => (
                 <tr key={r.releaseId} className="clickable" style={{ cursor: 'pointer' }} onClick={() => openWork(r.releaseId)} title="点击打开作品独立页">
@@ -214,7 +225,30 @@ export function FinancePanel() {
             </tbody>
           </table>
         )}
-        {period !== 'week' && <div className="tiny muted" style={{ marginTop: 6 }}>区间/年度盈亏由各作品保留的周度历史（首周 + 最近 52 周）汇总；更早年份请参考当年年度台账。</div>}
+        <div className="tiny muted" style={{ marginTop: 6 }}>上表为<b>期间口径</b>：只统计所选报告期内的周收入与当周运营/版税现金/发行/分摊成本，不含前期录制成本，因此不是终身利润率；终身全成本口径见下一张表。{period !== 'week' ? ' 区间/年度盈亏由各作品保留的周度历史（首周 + 最近 52 周）汇总；更早年份请参考当年年度台账。' : ''}</div>
+      </div>
+
+      <div className="card">
+        <div className="card-title">💎 作品终身全成本盈亏（r81） <span className="more">收入 −（发行期运营 + 应计版税 + 录制/制作分摊）· 不含总部固定管理费与未回收预付坏账</span></div>
+        {fullRows.length === 0 ? <div className="empty">暂无已上线且有收入的作品。</div> : (
+          <table className="plain">
+            <thead><tr><th style={{ width: 36 }}>#</th><th>作品 / 艺人</th><th className="right">收入</th><th className="right">全成本（运营 + 版税 + 录制）</th><th className="right">终身利润</th><th className="right">全成本利润率</th><th className="right">发行期运营 / 应计版税 / 录制分摊</th></tr></thead>
+            <tbody>
+              {fullRows.map((x, i) => (
+                <tr key={x.rel.id} className="clickable" style={{ cursor: 'pointer' }} onClick={() => openWork(x.rel.id)} title="点击打开作品独立页">
+                  <td><span className="rank-num" style={{ fontSize: 15 }}>{i + 1}</span></td>
+                  <td><div className="b small">{x.rel.title}</div><div className="tiny muted">{x.artist} · {x.rel.releaseYear}</div></td>
+                  <td className="right mono">{fmtMoney(x.pl.revenue)}</td>
+                  <td className="right mono">{fmtMoney(x.pl.totalCost)}</td>
+                  <td className="right mono b" style={{ color: x.pl.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(x.pl.profit)}</td>
+                  <td className="right mono small">{x.pl.revenue > 0 ? `${(x.pl.margin * 100).toFixed(1)}%` : '—'}</td>
+                  <td className="right mono tiny muted">{fmtMoney(x.pl.releaseOpsCost)} / {fmtMoney(x.pl.royaltyCost)} / {fmtMoney(x.pl.productionCost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.6 }}>口径：发行期运营 = 制造 / 宣传 / 发行履约 / 8% 厂牌运营分摊 / MV、拍台、收藏版等直接支出；应计版税 = 艺人版税按合同全额计提（不因预付金 recoup 抵扣而消失）+ 词曲池分成 + 制作人点数；录制分摊 = 企划 totalCost（制作人预付 / 周录制 / 母带 / AI 接入等）按同企划已上线作品均摊。参照三大唱片 FY2025–FY2026 营业利润率约 10%–21%、调整后 EBITDA/OIBDA 利润率约 20%–24%——单张热门作品全成本利润率高于公司整体营业利润率属正常，失败作品为负；公司 Salaries / Rent 等总部固定费只在公司周报体现。</div>
       </div>
 
       <div className="card">

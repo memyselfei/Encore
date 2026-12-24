@@ -1443,7 +1443,10 @@ export function advanceWeek(state: GameState): GameState {
   if (revMult !== 1 || costMult !== 1) {
     for (const br of report.byRelease) {
       br.revenue *= revMult; br.manufacturing *= costMult; br.royalties *= costMult; br.promo *= costMult;
-      br.profit = br.revenue - br.manufacturing - br.royalties - br.promo;
+      if (br.distribution != null) br.distribution *= costMult;
+      if (br.overhead != null) br.overhead *= costMult;
+      // r81：难度缩放后的单作品期间利润必须同步缩放发行/履约与厂牌分摊（此前漏乘导致 byRelease.profit 偏高）
+      br.profit = br.revenue - br.manufacturing - br.royalties - br.promo - (br.distribution ?? 0) - (br.overhead ?? 0);
     }
   }
   // r64：把周前玩家操作的一次性收支计入本期报表（不参与难度缩放；对应累计收支已在操作发生时计入，周末不再重复累加）

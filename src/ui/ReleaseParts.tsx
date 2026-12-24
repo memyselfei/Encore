@@ -10,7 +10,7 @@ import {
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
   suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
-  albumFunnelBreakdown,
+  albumFunnelBreakdown, releaseFullyLoadedPL,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
 import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, STUNT_GOAL_LABEL, stuntStatus, stuntSupportsGoal, type StuntGoal } from '../game/stunts';
@@ -604,6 +604,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   const year = s.date.year;
   const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
   const project = s.projects.find((p) => p.id === rel.projectId);
+  const fullPL = releaseFullyLoadedPL(s, rel);
   const pressure = competingPressure(s, rel);
   const isSingle = rel.kind === 'single';
   const certMult = rel.certMult ?? 1;
@@ -1050,15 +1051,16 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
         <div className="grid" style={{ gridTemplateColumns: '.9fr 1.1fr' }}>
           <div className="col">
             <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 15 }}>💰 财务总览</div>
+              <div className="card-title" style={{ fontSize: 15 }}>💰 财务总览（全成本口径 r81）</div>
               <div className="grid g2" style={{ gap: 8 }}>
                 <div className="kpi"><div className="k">累计收入</div><div className="v">{fmtMoney(rel.totalRevenue)}</div></div>
-                <div className="kpi"><div className="k">累计成本</div><div className="v">{fmtMoney(rel.totalCost)}</div></div>
-                <div className="kpi"><div className="k">累计利润（估算）</div><div className="v" style={{ color: rel.totalRevenue - rel.totalCost >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(rel.totalRevenue - rel.totalCost)}</div></div>
-                <div className="kpi"><div className="k">累计版税支出</div><div className="v">{fmtMoney(rel.totalRoyalties)}</div></div>
+                <div className="kpi"><div className="k">累计全成本</div><div className="v">{fmtMoney(fullPL.totalCost)}</div><div className="s">运营 {fmtMoney(fullPL.releaseOpsCost)} + 版税 {fmtMoney(fullPL.royaltyCost)} + 录制分摊 {fmtMoney(fullPL.productionCost)}</div></div>
+                <div className="kpi"><div className="k">累计利润（全成本）</div><div className="v" style={{ color: fullPL.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(fullPL.profit)}</div><div className="s">{rel.totalRevenue > 0 ? `全成本利润率 ${(fullPL.margin * 100).toFixed(1)}%` : '—'}</div></div>
+                <div className="kpi"><div className="k">累计应计版税</div><div className="v">{fmtMoney(fullPL.royaltyCost)}</div><div className="s">现金已付 {fmtMoney(rel.totalRoyalties)}</div></div>
                 <div className="kpi"><div className="k">累计销量（美国）</div><div className="v">{fmtNum(rel.totalUnits)}</div></div>
                 <div className="kpi"><div className="k">累计流媒体</div><div className="v" style={{ fontSize: 13 }}>{fmtStreams(rel.totalStreams)}</div></div>
               </div>
+              <div className="notice" style={{ marginTop: 8, fontSize: 11.5 }}>全成本口径：发行期运营（制造 / 宣传 / 发行履约 / 厂牌 8% 分摊 / 其他直接支出）+ 应计版税（艺人版税按全额计提，不因 recoup 抵扣而消失；含词曲 / 制作人）+ 录制分摊（同企划前期 / 周录制 / 母带成本按已上线作品均摊）。不含公司总部固定管理费与未回收预付坏账。</div>
               <div className="notice" style={{ marginTop: 8 }}>单份实体/数字售价与制作成本、多碟规格、渠道批发折扣与官网 D2C 溢价都会影响每张利润。标准单碟 CD 按各年代真实零售价建议（约 $12–16）；总时长超过 80 分钟等超长专辑自动按多碟套装计价：每多一张碟只加收单碟价的 28%（2CD ×1.28、3CD ×1.56），不会出现 $25 的单张 CD。{artist && (artist.contract.type === 'full360' || artist.contract.type === 'recording') && <span>当前艺人合约：{artist.contract.type === 'full360' ? '全约(360)' : '唱片约'}，预付金回收进度 {fmtMoney(artist.contract.recouped)} / {fmtMoney(artist.contract.advance)}；{artist.contract.publishingShare > 0 ? `公司词曲版权分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%。` : '词曲版权归艺人。'}</span>}{artist?.contract.type === 'distribution' && <span>发行授权约：艺人分成 {(artist.contract.royalty * 100).toFixed(0)}%。</span>}</div>
             </div>
             <div className="card flat" style={{ padding: 12 }}>

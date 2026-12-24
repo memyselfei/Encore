@@ -20,7 +20,7 @@ import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radi
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks, fillerReworkBlocker, fillerReworkCost } from '../../game/projects';
-import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail } from '../../game/releases';
+import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail, releaseFullyLoadedPL } from '../../game/releases';
 import { aiReleaseBadges } from '../../game/aimusic';
 import type { GameState, Release } from '../../game/types';
 
@@ -202,7 +202,8 @@ export function WorkPage() {
   const selfUnits = isEditionPage ? hist.reduce((t, h) => t + (h.units ?? 0), 0) : rel.totalUnits;
   const selfStreams = isEditionPage ? hist.reduce((t, h) => t + (h.streamsTotal ?? 0), 0) : rel.totalStreams;
   const cert = honors.cert;
-  const profit = rel.totalRevenue - rel.totalCost;
+  const fullPL = releaseFullyLoadedPL(s, rel);
+  const profit = fullPL.profit;
   const fmt = fmtNum;
   const albumCard = !isSingle ? albumScorecard(s, rel) : null;
   const singleCard = isSingle ? singleScorecard(s, rel) : null;
@@ -294,7 +295,7 @@ export function WorkPage() {
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <Kpi k={`本周 ${isSingle ? era.singleChartName : era.albumChartName} 排名`} v={pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'} s={`上周 ${prevChartPos ? `#${prevChartPos}` : '—'}${rankDiff != null && rankDiff !== 0 ? (rankDiff > 0 ? ` · ↑${rankDiff}` : ` · ↓${-rankDiff}`) : (pos && prevChartPos == null ? ' · 新上榜' : '')} · 最高 #${peak ?? '—'} · 在榜 ${rel.weeksOnChart} 周 · 冠军 ${rel.weeksAtNo1} 周`} />
         <Kpi k="累计总销量（美国口径）" v={fmtNum(selfUnits)} s={`本周 ${fmtNum(m.units)}${(m.clubUnits ?? 0) > 0 ? `（含俱乐部 ${fmtNum(m.clubUnits ?? 0)}，不计榜）` : ''} · 首周 ${fmtNum(hist[0]?.units ?? 0)}${(rel.totalClubUnits ?? 0) > 0 ? ` · 俱乐部累计 ${fmtNum(rel.totalClubUnits ?? 0)} 张（仅认证/累计）` : ''}`} />
-        <Kpi k="累计收入 / 成本 / 盈利" v={fmtMoney(rel.totalRevenue)} s={`成本 ${fmtMoney(rel.totalCost)} · 盈利 ${fmtMoney(profit)}`} tone={profit >= 0 ? 'good' : 'bad'} />
+        <Kpi k="累计收入 / 全成本 / 盈利" v={fmtMoney(rel.totalRevenue)} s={`全成本 ${fmtMoney(fullPL.totalCost)}（运营 ${fmtMoney(fullPL.releaseOpsCost)} · 应计版税 ${fmtMoney(fullPL.royaltyCost)} · 录制分摊 ${fmtMoney(fullPL.productionCost)}）· 盈利 ${fmtMoney(profit)}`} tone={profit >= 0 ? 'good' : 'bad'} />
         {isSingle ? (
           <Kpi k="收听 / MV点击" v={fmtStreams(selfStreams)} s={`MV 累计点击 ${fmtNum(rel.totalVideoStreams ?? 0)} 次 · 本周视频 ${fmtNum(m.streamsVideo ?? 0)} 次`} />
         ) : (
@@ -650,18 +651,21 @@ export function WorkPage() {
       {tab === 'finance' && (
       <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
         <div className="card">
-          <div className="card-title">💰 成本 / 收入 / 盈利</div>
+          <div className="card-title">💰 成本 / 收入 / 盈利（全成本口径 r81）</div>
           <div className="grid g4" style={{ gap: 8 }}>
             <Kpi k="累计收入" v={fmtMoney(rel.totalRevenue)} s={`本周 ${fmtMoney(m.revenue)}`} />
-            <Kpi k="累计成本" v={fmtMoney(rel.totalCost)} s={`本周 ${fmtMoney(rel.metrics.manufacturingCost + rel.metrics.promoCost + rel.metrics.royaltyCost)} 运营`} />
-            <Kpi k="累计盈利" v={fmtMoney(profit)} tone={profit >= 0 ? 'good' : 'bad'} s={rel.totalRevenue > 0 ? `利润率 ${((profit / rel.totalRevenue) * 100).toFixed(0)}%` : '—'} />
-            <Kpi k="累计版税支出" v={fmtMoney(rel.totalRoyalties)} s={artist ? `艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%` : ''} />
+            <Kpi k="累计全成本" v={fmtMoney(fullPL.totalCost)} s={`运营 ${fmtMoney(fullPL.releaseOpsCost)} · 版税 ${fmtMoney(fullPL.royaltyCost)} · 录制分摊 ${fmtMoney(fullPL.productionCost)}`} />
+            <Kpi k="累计盈利（全成本）" v={fmtMoney(profit)} tone={profit >= 0 ? 'good' : 'bad'} s={rel.totalRevenue > 0 ? `全成本利润率 ${(fullPL.margin * 100).toFixed(1)}%` : '—'} />
+            <Kpi k="累计应计版税" v={fmtMoney(fullPL.royaltyCost)} s={artist ? `艺人 ${(artist.contract.royalty * 100).toFixed(1)}% 全额计提 + 词曲 / 制作人；现金已付 ${fmtMoney(rel.totalRoyalties)}` : ''} />
           </div>
           <div className="kv" style={{ marginTop: 10 }}>
             <span className="k">本周收入拆解</span><span className="v small">销量 {fmtMoney(m.revenue - ((m.platforms ?? []).reduce((t, p) => t + p.revenue, 0)))} · 流媒体/平台 {fmtMoney((m.platforms ?? []).reduce((t, p) => t + p.revenue, 0))}</span>
             <span className="k">海外部分（计收入，不计美国榜）</span><span className="v small">周销量 {fmtNum(m.overseasUnits ?? 0)} · 周收入 {fmtMoney(m.overseasRevenue ?? 0)}</span>
-            <span className="k">本周利润</span><span className="v" style={{ color: m.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(m.profit)}</span>
-            <span className="k">回本进度</span><span className="v">{rel.totalCost > 0 ? `${Math.min(100, Math.round((rel.totalRevenue / rel.totalCost) * 100))}%` : '—'}</span>
+            <span className="k">本周运营利润</span><span className="v" style={{ color: m.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(m.profit)}</span>
+            <span className="k">全成本回本进度</span><span className="v">{fullPL.totalCost > 0 ? `${Math.min(100, Math.round((rel.totalRevenue / fullPL.totalCost) * 100))}%` : '—'}</span>
+          </div>
+          <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
+            <b>口径说明（r81）：</b>全成本 = 发行期运营（制造 / 宣传 / 发行履约 / 8% 厂牌运营分摊 / MV·拍台·收藏版等直接支出）+ <b>应计版税</b>（艺人版税按全额计提，不因预付金 recoup 抵扣而消失；含词曲池与制作人点数）+ <b>录制分摊</b>（企划前期制作 / 周录制 / 母带成本按同企划已上线作品均摊）。本周运营利润仍是单周现金/运营口径，不含前期录制摊销；公司总部固定开销（员工薪资 / 租金 / 未回收预付坏账）只在公司级周报体现，因此单张全成本利润率通常高于公司整体营业利润率，热门作品也可能更高、失败作品可为负。
           </div>
         </div>
         <div className="card">
@@ -784,7 +788,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
                 {hasClub && <th className="right">其中俱乐部</th>}
                 {isSingle && <><th className="right">流媒体</th><th className="right">电台(M)</th></>}
                 {!isSingle && <th className="right" title="来自先行曲蓄水 / 预热与同企划打单曲的销量加成（旧存档无记录显示 —）">打单联动</th>}
-                <th className="right">收入</th><th className="right">利润</th><th className="right">利润率</th>
+                <th className="right">收入</th><th className="right" title="单周运营利润：含当周制造 / 宣传 / 版税现金支出 / 发行履约 / 厂牌分摊；不含前期录制成本摊销与 recoup 抵扣前追补">周运营利润</th><th className="right" title="单周运营利润 ÷ 单周收入">周运营利润率</th>
               </tr>
             </thead>
             <tbody>
