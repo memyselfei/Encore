@@ -213,7 +213,10 @@
 - UI 巡检：`audit-r80-ui.cjs` **23/23 PASS**、console errors **0**（含 r80 面板实际点击：开通超级粉丝会员、发布语音 Q&A、执行签名拍立得掉落 150 份、举办 Meet & Greet、发起新专辑预购众筹）。
 - iPad 适配：`audit-r80-adapt.cjs` 竖屏 744×1133 / 横屏 1133×744 全部主页面无横向溢出、弹窗铺满视口、**ERRORS: 0**。
 - Windows 包：209 文件 ≈ **2,098.8 MB**；exe CDP 冒烟通过（bundle `index-CCLBzgev.js`、页脚 `r80`、SW `encore-shell-v80`、r80 + r78..r52 文案均 true、IPC 字符串自动存档 1,291 KB 且 meta/state 周次一致）。
-- GitHub Pages / iOS CI、IPA 下载校验与线上校验：交付时补记（见交付汇报）。
+- GitHub：本地提交 `eb2081b`（r80 主体），API 推送远端 `3bd4005`（同 tree）；**Pages run 51552293564 success**；自动 iOS run 51552293523 取消；手动 iOS run **51552339117 success**（macos-15-intel）。
+- 产物：`release/Encore-unsigned-ipa-r80/Encore-unsigned.ipa`（**38,794,660 B**，SHA256 `940C01664BA6CA23BF091203D5291CD39462668377E52E8F14620DB783754102`）、`release/Encore-unsigned-ipa-r80.zip`（**38,795,062 B**，SHA256 `F12D2472A1408A9A1A08E9CE8BCDA6E1A1777B911D73E9F8B516DBAA72106370`）；IPA 内 `CFBundleShortVersionString 1.80.0 / CFBundleVersion 80 / MinimumOSVersion 16.0`，`public/assets/index-CCLBzgev.js` 与本地 `ios/App/App/public` 逐字节一致，13/13 文案检查 true。
+- 线上校验：https://memyselfei.github.io/Encore/ 首页引用 `index-CCLBzgev.js` + `index-C1eQz7zZ.css`，`sw.js` 含 `encore-shell-v80`，线上 JS/CSS SHA256 与本地 `dist` 一致；r80 / r78 / r77..r72 文案逐项 true。
+- 文档补验提交：见交付汇报（[skip ci]，无新增 CI run）。
 
 ---
 
