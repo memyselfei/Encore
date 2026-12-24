@@ -113,7 +113,10 @@
   - `tsc --noEmit` 通过；全部快测 **68 / 68 PASS**（含 `r85test` 29 PASS）；三项长测全部 PASS（`longtest 1990 40 390`：2080 周、Coverage 195/195、Anomalies none；`longtest 1958 35 389 partial` PASS；`autolong 1995 15 395` PASS）。
   - 构建 `vite build` 通过（`index-CaH5_if7.js` / `index-C1eQz7zZ.css`）；UI 巡检 **32 / 32 PASS**、console 0 error（含 R85 正式同步 UI 实战：买断 Brief 接受 → 后端 Brief 接受 → 进行中授权显示后端周版税与剩余周数 → 历史成交「授权到期」→ 媒体基准 11/11 类）；iPad 适配巡检 **ERRORS 0**；Windows 打包 `release/Encore-win32-x64` **209 文件 / 2099.0 MB**；打包 exe CDP 冒烟通过（`hasR85Copy=true`、`hasR84Copy..R52Copy=true`、`swV85=true`、`versionOk=true`、Electron IPC 字符串存档往返正常）。
   - 兼容性加固：`Company.tsx` 办公室财务简报对旧存档缺 `report.divisions` 做可选链兜底，避免旧 `finance.lastWeek` 结构触发页面崩溃。
-  - GitHub Pages / iOS CI / IPA 下载 / 线上校验：交付后回填。
+  - GitHub Actions：Pages `51636210903` success；自动 iOS `51636210918` cancelled；手动 iOS `51636248420` success（`macos-15-intel`，步骤 5 Build web assets / 6 Sync Capacitor / 7 xcodebuild / 8 Package unsigned .ipa / 9 Upload artifact 全 success）。
+  - 线上校验：https://memyselfei.github.io/Encore/ 引用 `assets/index-CaH5_if7.js` + `assets/index-C1eQz7zZ.css`，SW `encore-shell-v85`（旧 v84 已不存在）；线上 JS（3,029,865 B）/ CSS（78,278 B）SHA256 与本地 `dist` 一致；`check-online-r85` **46 / 46 PASS**。
+  - IPA：`release/Encore-unsigned-ipa-r85/Encore-unsigned.ipa`（38,857,603 B，SHA256 `3D35522147070225BA74212F73526322B15C02B7CDEDBE5D97F499AB508A817E`），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、版本 `1.85.0 (85)`、MinimumOSVersion 16.0；包内 `assets/index-CaH5_if7.js` / `sw.js` 与本地 `dist`、`ios/App/App/public` 一致，r85 文案检查 43/43 通过。
+  - 提交：主体 `2daa0d6` → 远端 `0f611d0`（main）；文档 `[skip ci]` 回填不触发新 CI。
 
 ---
 
