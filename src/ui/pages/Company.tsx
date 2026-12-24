@@ -18,6 +18,7 @@ import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyP
 import { FinancePanel } from '../FinancePanel';
 import { AiMusicPanel } from '../AiMusicPanel';
 import { FanEconomyPanel } from '../FanEconomyPanel';
+import { CatalogPanel } from '../CatalogPanel';
 import { catalogValue, canSellCatalog } from '../../game/extras';
 import { publishingCatalogQuote } from '../../game/publishing';
 import { campaignWeeklyCost, companyLifetimeUnits } from '../../game/releases';
@@ -44,6 +45,7 @@ export function CompanyPage() {
     { id: 'grow', label: '扩张与营销', icon: '🤝', desc: '并购部 / 选秀 / 全品类折扣', tabs: [
       { id: 'ma', label: `并购部 (${s.acquisitions?.length ?? 0})` }, { id: 'idol', label: '选秀练习生' }, { id: 'discounts', label: '全品类折扣' },
     ] },
+    { id: 'catalog', label: '版权曲库', icon: '📚', desc: '曲库交易市场 / 尽调 / 估值倍数与利率 / 版税基金与贷款 / 主动运营', tabs: [{ id: 'catalog', label: '曲库投资与运营' }] },
     { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '全球制造网络 / 渠道与平台', tabs: [{ id: 'mfg', label: '全球制造网络' }, { id: 'channels', label: '渠道与平台' }] },
     { id: 'fans', label: '粉丝经济', icon: '💎', desc: '超级粉丝与直营 / 会员订阅 / 专属内容 / D2C 限定掉落 / VIP 粉丝体验 / 粉丝众筹', tabs: [{ id: 'superfan', label: '超级粉丝与直营' }] },
     { id: 'ai', label: 'AI 与合规', icon: '🤖', desc: 'AI 实验室与治理 / AI 制作辅助 / 生成式单曲 / AI 翻唱 / 训练授权 / 平台检测与诉讼', tabs: [{ id: 'ai', label: 'AI 实验室与治理' }] },
@@ -57,7 +59,7 @@ export function CompanyPage() {
       <div className="page-head">
         <div>
           <h2>🏢 公司与财务</h2>
-          <div className="sub">按「总部与团队 / 扩张与营销 / 制造与渠道 / 粉丝经济 / AI 与合规 / 自动化」六组管理公司：升级办公室、雇佣团队、创立子厂牌、并购、制造议价、渠道合约、超级粉丝直营与 AI 音乐治理</div>
+          <div className="sub">按「总部与团队 / 扩张与营销 / 版权曲库 / 制造与渠道 / 粉丝经济 / AI 与合规 / 自动化」七组管理公司：升级办公室、雇佣团队、创立子厂牌、并购、曲库投资、制造议价、渠道合约、超级粉丝直营与 AI 音乐治理</div>
         </div>
         <div className="grow" />
         <div className="seg">
@@ -80,6 +82,7 @@ export function CompanyPage() {
       {tab === 'staff' && <StaffTab />}
       {tab === 'imprints' && <ImprintTab />}
       {tab === 'ma' && <AcquisitionTab />}
+      {tab === 'catalog' && <CatalogPanel />}
       {tab === 'discounts' && <DiscountPanel />}
       {tab === 'mfg' && <ManufacturingPanel />}
       {tab === 'idol' && <IdolShowPanel />}

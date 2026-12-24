@@ -198,7 +198,7 @@ export function FinancePanel() {
                 <tr style={{ fontWeight: 700 }}><td>合计</td><td className="right mono">{fmtMoney(summary.revenue)}</td><td className="right mono small">100%</td><td className="right mono">{fmtMoney(summary.costs)}</td><td className="right mono" style={{ color: summary.net >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(summary.net)}</td><td className="right mono small">{pct(summary.net, summary.revenue)}</td></tr>
               </tbody>
             </table>
-            <div className="tiny muted" style={{ marginTop: 6 }}>说明：收入/成本按周归集；一次性投资（并购、签约预付、办公室升级等）计入现金与相关周成本，不单独摊销；跨期对比请结合「历年财报」台账。{s.finance.lastWeek ? ` 最近一周备注：${s.finance.lastWeek.notes.slice(0, 2).join(' ')}` : ''}</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>说明：收入/成本按周归集；并购、签约预付、办公室升级等一次性投入计入现金与相关周成本；r82 曲库收购的资产对价按资本性支出处理（仅交割费/尽调费入当期费用），强制处置回款计入资产处置现金流而非经营收入；跨期对比请结合「历年财报」台账。{s.finance.lastWeek ? ` 最近一周备注：${s.finance.lastWeek.notes.slice(0, 2).join(' ')}` : ''}{s.finance.lastWeek?.assetSales ? ` 该周另有曲库强制处置回款 ${fmtMoney(s.finance.lastWeek.assetSales)}（不计经营收入）。` : ''}</div>
           </>
         )}
       </div>

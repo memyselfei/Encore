@@ -84,7 +84,7 @@ export function lineTotals(line: FinanceWeekLine): { revItems: { key: string; na
     { key: 'tour', name: '巡演票房分成', value: line.tour, icon: '🎫' },
     { key: 'sponsor', name: '巡演 / 项目赞助', value: line.sponsor, icon: '🤝' },
     { key: 'radioAd', name: '自有电台广告', value: line.radioAd, icon: '📡' },
-    { key: 'catalog', name: '曲库 / 版权收入', value: line.catalog, icon: '💼' },
+    { key: 'catalog', name: '曲库 / 版权收入（曲库投资 / 并购 / AI 授权）', value: line.catalog, icon: '💼' },
     { key: 'otherRev', name: '其他收入（同步授权等）', value: line.otherRev, icon: '✨' },
   ];
   const costItems = [

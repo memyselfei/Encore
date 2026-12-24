@@ -1639,6 +1639,7 @@ export interface FinanceReport {
   bookingFeeRevenue?: number; // 商务通告/代言分成（已含在 bookingRevenue 内）
   fanRevenue?: number; // r80：超级粉丝会员 / 粉丝众筹分成（已含在 bookingRevenue 内）
   catalogIncome?: number; // 并购继承曲库版权收入（已含在 salesRevenue 内）
+  assetSales?: number; // r82：周内强制处置曲库回款（资产处置现金流；不计入经营收入，仅增加期末现金）
   costTotal: number;
   manufacturing: number;
   royalties: number;
@@ -2151,6 +2152,141 @@ export interface ArtistSuperfanState {
   totalGross?: number;     // 粉丝端流水累计
 }
 
+/* --------------------------------- r82：版权曲库投资与运营 --------------------------------- */
+
+export type CatalogRights = 'master' | 'publishing' | 'both';
+export type CatalogTier = 'standard' | 'premium' | 'iconic';
+export type CatalogFundingMode = 'cash' | 'fund' | 'debt';
+export type CatalogSellerType = 'artist' | 'estate' | 'indie' | 'fund' | 'major';
+export type CatalogActionId = 'remaster' | 'sync' | 'social' | 'reissue' | 'audit';
+
+/** 曲库隐藏问题：未做全面尽调时不会提前暴露，交割后按真实情况结算 */
+export interface CatalogHiddenIssues {
+  npsOverstatement: number; // 卖方虚增年化净收入比例（0–0.30）
+  hiddenLiability: number;  // 未披露版税 / 诉讼 / 补缴负债（美元）
+  termination: boolean;     // 美国版权终止权（§203/304）风险
+  terminationYears: number; // 收购后多少年触发
+  terminationShare: number; // 触发后损失的年化 NPS 比例（0.35–0.55）
+}
+
+export interface CatalogListing {
+  id: string;
+  cycle: number;
+  name: string;
+  icon: string;
+  seller: string;
+  sellerType: CatalogSellerType;
+  rights: CatalogRights;
+  genre: GenreId;
+  eraFrom: number;
+  eraTo: number;
+  songs: number;
+  hits: number;
+  tier: CatalogTier;
+  disclosedNps: number; // 卖方披露年化净收入（可能虚增）
+  trueNps: number;      // 真实年化净收入（全面尽调后可见）
+  askMultiple: number;  // 卖方要价倍数（相对披露 NPS）
+  askPrice: number;     // 卖方要价
+  trend: number;        // 年化自然趋势（-0.05..+0.06）
+  concentration: number; // Top 曲目收入集中度（0.12..0.65）
+  volatility: number;   // 季度波动
+  flagship?: boolean;
+  hidden: CatalogHiddenIssues;
+  ddLevel: 0 | 1 | 2;
+  description: string;
+  expiresAbsWeek: number;
+}
+
+export interface CatalogBuyoutOffer {
+  price: number;
+  buyer: string;
+  expiresAbsWeek: number;
+  premium: number; // 相对当前公允价值的溢价
+}
+
+export interface CatalogHolding {
+  id: string;
+  listingId: string;
+  name: string;
+  icon: string;
+  rights: CatalogRights;
+  genre: GenreId;
+  tier: CatalogTier;
+  sellerType: CatalogSellerType;
+  eraFrom: number;
+  eraTo: number;
+  songs: number;
+  hits: number;
+  flagship?: boolean;
+  acquiredAbsWeek: number;
+  acquiredYear: number;
+  weeksHeld: number;
+  purchasePrice: number; // 资产交易价（100% 权利）
+  closingCost: number;   // 法律 / 尽调 / 交割费用（当期费用）
+  equityInvested: number; // 公司自有现金投入（首付 + 交割费）
+  fundingMode: CatalogFundingMode;
+  debt: number;          // 曲库抵押贷款余额
+  debtRate: number;      // 年利率
+  debtDueAbsWeek: number; // 贷款到期周（5 年 bullet）
+  fundShare: number;     // 联合投资时基金份额（0.4）
+  fundCapital: number;   // 基金出资额
+  baseAnnualNps: number; // 收购时真实年化净收入
+  currentAnnualNps: number; // 当前年化运行率（含永久提升，不含临时 boost）
+  trend: number;
+  concentration: number;
+  volatility: number;
+  entryMultiple: number; // 交易价 ÷ 真实年化 NPS
+  ddLevel: 0 | 1 | 2;
+  totalGrossIncome: number;
+  totalIncome: number;    // 公司累计收到的曲库净收入（已扣基金分成与管理费，未扣贷款利息）
+  totalInterest: number;
+  totalFundFees: number;
+  totalActiveSpend: number;
+  totalExtraLoss: number; // 隐藏负债等一次性损失
+  lastWeekIncome: number;
+  lastWeekGross: number;
+  oneTimeIncome: number;  // 已确认待下周入账的一次性收入（同步/再版等）
+  boostPct: number;       // 临时收入加成
+  boostUntilAbsWeek: number;
+  cooldowns?: Partial<Record<CatalogActionId, number>>;
+  terminationAbsWeek?: number;
+  terminationShare?: number;
+  terminated?: boolean;
+  covenantWeeks?: number;
+  buyoutOffer?: CatalogBuyoutOffer | null;
+}
+
+export interface CatalogRealizedSale {
+  id: string;
+  name: string;
+  icon: string;
+  rights: CatalogRights;
+  tier: CatalogTier;
+  acquiredYear: number;
+  soldYear: number;
+  heldWeeks: number;
+  purchasePrice: number;
+  equityInvested: number;
+  saleValue: number;
+  netProceeds: number;
+  totalIncome: number;
+  totalInterest: number;
+  totalActiveSpend: number;
+  totalExtraLoss: number;
+  profit: number;
+  moic: number;
+  reason: 'market' | 'offer' | 'maturity' | 'covenant';
+  note?: string;
+}
+
+export interface CatalogInvestState {
+  cycle: number;
+  nextRefreshAbsWeek: number;
+  listings: CatalogListing[];
+  holdings: CatalogHolding[];
+  realized: CatalogRealizedSale[];
+}
+
 export interface GameState {
   version: number;
   bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
@@ -2292,4 +2428,5 @@ export interface GameState {
   songwriters?: Songwriter[]; // 外援词曲作者名录（懒生成，兼容旧存档）
   marketPlays?: MarketPlayStore; // 市场打法与档期正面对撞记录（r40；懒初始化，兼容旧存档）
   aiMusic?: AiMusicState; // r78：AI 音乐与流媒体治理（懒初始化，旧存档兼容）
+  catalogInvest?: CatalogInvestState; // r82：版权曲库投资与运营（懒初始化，旧存档兼容）
 }

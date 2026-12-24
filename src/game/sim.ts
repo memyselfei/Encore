@@ -43,6 +43,7 @@ import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from '
 import { processChartTools } from './charttools';
 import { processAiMusicWeek } from './aimusic';
 import { processSuperfanWeek } from './superfans';
+import { ensureCatalogState, processCatalogWeek } from './catalog';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
@@ -145,6 +146,7 @@ export function newGame(opts: NewGameOptions): GameState {
   for (let i = 0; i < 5; i++) s.scoutPool.push(generateScoutCandidate(s, prng, { labelFame: s.label.fame }));
   initRivals(s, prng);
   generateRadioOffers(s, prng, true);
+  ensureCatalogState(s); // r82：初始化曲库市场首批标的
   news(s, `🎉 ${s.label.name} 正式成立！`, 'era', `${year} 年的美国唱片业正处在「${era.name}」——${era.tagline}。你带着 $${initialCash.toLocaleString()} 启动资金和一间小车库，准备在这条充满金钱、绯闻与金曲的赛道上闯出名堂。`, 'world', '🎙️');
   news(s, `📋 本周榜单规则：${formulaSummary(year)}；${albumModeFor(year) === 'pure' ? '专辑榜按纯销量排名' : '专辑榜按消费量（实销+TEA+SEA）排名'}`, 'info', `${era.desc}`, 'world', '📊');
   return s;
@@ -1388,6 +1390,7 @@ export function advanceWeek(state: GameState): GameState {
   processIdolShow(s, rng, report);
   processManufacturing(s, rng, report);
   processAcquisitions(s, rng);
+  processCatalogWeek(s, rng, report); // r82：曲库投资组合周结算（收入 / 利息 / 终止权 / 强制处置 / 报价 / 市场刷新）
   updateCycles(s);
   postChartReinventionCheck(s);
   refreshArtistStatuses(s);
@@ -1465,7 +1468,7 @@ export function advanceWeek(state: GameState): GameState {
     if (actionRevenue > 0) parts.push(`收入 $${Math.round(actionRevenue).toLocaleString()}`);
     report.notes.push(`本期含周推进前操作的一次性收支（签约预付 / 制作费 / 营销 / 并购等）：${parts.join('、')}。`);
   }
-  let cashBeforeFinance = report.cashStart + (report.revenueTotal - report.costTotal);
+  let cashBeforeFinance = report.cashStart + (report.revenueTotal - report.costTotal) + (report.assetSales ?? 0);
   if (!Number.isFinite(cashBeforeFinance)) cashBeforeFinance = -600001 * scale;
   // r57：银行贷款周供（等额本息）——利息计入 interest、本金计入 loanPrincipal；均不受难度成本系数缩放，先于透支利息扣除
   if (s.bankLoan && s.bankLoan.outstanding > 0) {
@@ -1494,7 +1497,7 @@ export function advanceWeek(state: GameState): GameState {
   }
   for (const d of ['management', 'label', 'corporate'] as const) report.divisions[d].profit = report.divisions[d].revenue - report.divisions[d].costs;
   report.net = report.revenueTotal - report.costTotal;
-  report.cashEnd = Number.isFinite(report.cashStart + report.net) ? report.cashStart + report.net : -999999999;
+  report.cashEnd = Number.isFinite(report.cashStart + report.net + (report.assetSales ?? 0)) ? report.cashStart + report.net + (report.assetSales ?? 0) : -999999999;
   s.label.cash = report.cashEnd;
   s.label.totalRevenue += report.revenueTotal - actionRevenue;
   s.label.totalCosts += report.costTotal - actionCosts;
