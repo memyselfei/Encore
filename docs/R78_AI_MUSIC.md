@@ -193,7 +193,10 @@
 - 构建：`dist/assets/index-pyglM_aK.js`（2,762,719 B，r78 最终构建）、CSS `index-C1eQz7zZ.css`（78,278 B）；版本 `1.78.0 (78)`、页脚 `r78`、Service Worker `encore-shell-v78`。Windows 包 209 文件 ≈ 2,098.7 MB；exe CDP 冒烟通过（bundle / 页脚 r78 / SW v78 / r78 文案 / IPC 字符串存档 1,288 KB、周次一致）。
 - UI 巡检：`audit-r78-ui.cjs` **22/22 PASS**、console errors **0**（含 r78 AI 面板：接入 AI 混音辅助、生成 AI 单曲 1/12、发行本司声纹翻唱 1/8、签署训练授权 1 项；0 NaN）。
 - iPad 适配：`audit-r78-adapt.cjs` 竖屏 744×1133 / 横屏 1133×744 全部主页面无横向溢出、弹窗铺满视口、**ERRORS: 0**。
-- Windows 打包与 exe CDP、GitHub Pages/iOS CI、IPA 下载校验：见交付汇报（本文件在 CI 完成后补记最终 run ID 与 SHA256）。
+- Windows 打包：`release/Encore-win32-x64/Encore.exe`，209 文件 ≈ **2,098.7 MB**（`resources/dist/assets/index-pyglM_aK.js` 2,762,719 B）；exe CDP 冒烟通过：bundle 200、页脚 `r78`、SW `encore-shell-v78`、r78 + r52 全部文案为 true、Electron IPC 字符串自动存档 1,288 KB 且 meta/state 周次一致。
+- GitHub：本地提交 `31643c1`（r78 主体），API 推送远端 `67ab195`（同 tree）；**Pages run 51541032063 success**；自动 iOS run 51541032055 取消；手动 iOS run **51541092990 success**（macos-15-intel）。
+- 产物：`release/Encore-unsigned-ipa-r78/Encore-unsigned.ipa`（**38,767,986 B**，SHA256 `CAF5D8F22F6DCDEB112CF8BB60B57F4636E95E5CA847CF9524BB9C770686680F`）、`release/Encore-unsigned-ipa-r78.zip`（**38,768,253 B**，SHA256 `FDED48940105D768E1B51B70CB962446B24D386C9F33351D3BD35A63B6702378`）；IPA 内 `CFBundleShortVersionString 1.78.0 / CFBundleVersion 78 / MinimumOSVersion 16.0`，`public/assets/index-pyglM_aK.js` 与本地 `ios/App/App/public` 逐字节一致，13/13 文案检查 true。
+- 线上校验：https://memyselfei.github.io/Encore/ 首页引用 `index-pyglM_aK.js` + `index-C1eQz7zZ.css`，`sw.js` 含 `encore-shell-v78`，线上 JS/CSS SHA256 与本地 `dist` 一致；r78 / r77..r72 文案逐项 true。
 
 ---
 
