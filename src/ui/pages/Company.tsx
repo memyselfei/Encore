@@ -16,6 +16,7 @@ import { acquisitionTargets } from '../../game/acquisition';
 import { DiscountPanel } from '../DiscountPanel';
 import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyPlusPanels';
 import { FinancePanel } from '../FinancePanel';
+import { AiMusicPanel } from '../AiMusicPanel';
 import { catalogValue, canSellCatalog } from '../../game/extras';
 import { publishingCatalogQuote } from '../../game/publishing';
 import { campaignWeeklyCost, companyLifetimeUnits } from '../../game/releases';
@@ -43,6 +44,7 @@ export function CompanyPage() {
       { id: 'ma', label: `并购部 (${s.acquisitions?.length ?? 0})` }, { id: 'idol', label: '选秀练习生' }, { id: 'discounts', label: '全品类折扣' },
     ] },
     { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '全球制造网络 / 渠道与平台', tabs: [{ id: 'mfg', label: '全球制造网络' }, { id: 'channels', label: '渠道与平台' }] },
+    { id: 'ai', label: 'AI 与合规', icon: '🤖', desc: 'AI 实验室与治理 / AI 制作辅助 / 生成式单曲 / AI 翻唱 / 训练授权 / 平台检测与诉讼', tabs: [{ id: 'ai', label: 'AI 实验室与治理' }] },
     { id: 'auto', label: '自动化', icon: '🤖', desc: '一键托管与各岗位自动化', tabs: [{ id: 'auto', label: '自动化与托管' }] },
   ];
   const curGroup = GROUPS.find((g) => g.id === group) ?? GROUPS[0];
@@ -53,7 +55,7 @@ export function CompanyPage() {
       <div className="page-head">
         <div>
           <h2>🏢 公司与财务</h2>
-          <div className="sub">按「总部与团队 / 扩张与营销 / 制造与渠道 / 自动化」四组管理公司：升级办公室、雇佣团队、创立子厂牌、并购、制造议价与渠道合约</div>
+          <div className="sub">按「总部与团队 / 扩张与营销 / 制造与渠道 / AI 与合规 / 自动化」五组管理公司：升级办公室、雇佣团队、创立子厂牌、并购、制造议价、渠道合约与 AI 音乐治理</div>
         </div>
         <div className="grow" />
         <div className="seg">
@@ -80,6 +82,7 @@ export function CompanyPage() {
       {tab === 'mfg' && <ManufacturingPanel />}
       {tab === 'idol' && <IdolShowPanel />}
       {tab === 'channels' && <ChannelDealPanel />}
+      {tab === 'ai' && <AiMusicPanel />}
       {tab === 'auto' && <AutoTab />}
     </div>
   );

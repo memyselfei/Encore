@@ -611,6 +611,7 @@ export interface Track {
   themes?: string[]; // r69：主题可多选（最多 3 个，[0] 为主主题；缺省回退 theme / 企划主题）
   genreMix?: GenreId[]; // r69：流派混搭（最多 3 个，[0] 为主流派；缺省回退 genre / 企划流派）
   fillerGem?: boolean; // r69：量产 filler 中意外产出的好歌（gem；质量/抓耳明显拔高，不计入 fillerRatio）
+  aiGenerated?: boolean; // r78：生成式 AI / AI 翻唱单曲曲目标记（发行作品会带 Release.ai 元数据）
 }
 
 export interface ProjectNote {
@@ -733,6 +734,7 @@ export interface Project {
   makeRemix?: boolean; // 单曲企划：同时录制 Remix 版
   collection?: boolean; // r48：曲目合集式专辑/EP——每首歌先在单曲企划里单独录制，再收进这里；不自动录歌、无录制周成本
   plannedMvs?: PlannedMv[]; // 预拍 MV 计划
+  ai?: AiProjectInfo; // r78：AI 制作辅助（AI 编曲/混音/母带或生成式共创；旧存档缺省 = 纯人工）
 }
 
 /** 回归企划：单曲发行排期（哪一周发哪首、发行节奏与商业策略） */
@@ -1181,6 +1183,7 @@ export interface Release {
   bundledRemixInfo?: { title: string; style: string; quality: number; hook: number; durationSec: number; djName?: string }; // 单曲预录 Remix 版
   deluxeRemixSingles?: string[]; // 豪华版已衍生出的混音单曲发行 id
   deluxeRemixIndexes?: number[]; // 以上混音单曲各自对应豪华版第几首附加曲目（0 起）
+  ai?: ReleaseAiInfo; // r78：AI 音乐元数据（AI 辅助 / 全 AI 生成 / AI 翻唱；旧存档缺省 = 纯人工）
 }
 
 /* --------------------------------- 榜单 --------------------------------- */
@@ -1942,6 +1945,97 @@ export interface FormatAirplayState {
   stats: Record<string, FormatAirplayStat>;
 }
 
+/* --------------------------------- r78：AI 音乐与流媒体治理 --------------------------------- */
+
+/** 企划上的 AI 制作辅助信息（r78：AI 编曲/混音/母带辅助与生成式共创；旧存档缺省 = 纯人工） */
+export interface AiProjectInfo {
+  modelId: string;
+  modelName: string;
+  kind: 'assist' | 'cocreate';
+  route: 'licensed';
+  humanShare: number;      // 0–100 人类贡献估算
+  appliedAbsWeek: number;
+  setupFee: number;
+  weeklyMult: number;      // 应用后周成本相对原预算的系数（已写入 project.weeklyCost，仅展示）
+}
+
+/** AI 翻唱使用的声音/声纹授权信息 */
+export interface AiVoiceInfo {
+  kind: 'self' | 'licensed' | 'unlicensed';
+  name: string;
+  licensed: boolean;
+  royaltyShare: number;    // 声音授权分成（占流媒体收入）
+}
+
+/** 作品级 AI 元数据（r78：AI 辅助 / 全 AI 生成 / AI 翻唱；旧存档缺省 = 纯人工作品） */
+export interface ReleaseAiInfo {
+  mode: 'assisted' | 'generative' | 'voice_cover';
+  modelId: string;
+  modelName: string;
+  route: 'licensed' | 'unlicensed';
+  disclosure: boolean;     // 发行时是否主动标注 AI（DDEX / 平台 AI Credits）
+  humanShare: number;      // 0–100 人类作者贡献估算（格莱美/榜单门槛）
+  rightsShare: number;     // 授权模型 / 声音池分成（从流媒体收入中扣除）
+  sourceReleaseId?: string;
+  sourceTitle?: string;
+  voice?: AiVoiceInfo;
+  buzz?: number;           // AI 翻唱声线新鲜度倍率（前 8 周衰减）
+  createdAbsWeek?: number;
+  flagged?: boolean;       // 是否被平台检测/标记
+  autoLabeled?: boolean;   // 被平台强制补标（隐瞒披露）
+  detectedAbsWeek?: number;
+  removed?: boolean;       // 被平台下架 / 停付
+  removedAbsWeek?: number;
+  strikes?: number;
+  finesPaid?: number;
+  lastAction?: string;
+}
+
+/** 已签署的 AI 训练/声音/生成授权交易（r78） */
+export interface AiCatalogLicense {
+  id: string;
+  offerId: string;
+  name: string;
+  icon: string;
+  signedAbsWeek: number;
+  signedYear: number;
+  trackCount: number;
+  artistIds: string[];
+  upfrontGross: number;
+  companyShare: number;
+  companyUpfront: number;
+  annualRoyalty: number;
+  lastPaidAbsWeek: number;
+  payments: number;
+}
+
+/** AI 音乐侵权/声音克隆诉讼（r78：未授权路线累计风险触发；和解或应诉） */
+export interface AiLawsuitRecord {
+  id: string;
+  filedAbsWeek: number;
+  year: number;
+  claims: number;          // 涉诉作品数
+  maxStatutory: number;    // 法定赔偿上限（每首 $150,000）
+  settlementOffer: number;
+  status: 'pending' | 'settled' | 'won' | 'lost';
+  releaseIds: string[];
+  titles: string[];
+  resolvedAbsWeek?: number;
+  note?: string;
+}
+
+/** r78：AI 音乐全局状态（旧存档懒初始化） */
+export interface AiMusicState {
+  exposure: number;        // 未授权 AI 使用累计风险点（达到阈值触发诉讼）
+  licenses: AiCatalogLicense[];
+  lawsuits: AiLawsuitRecord[];
+  totalTrainingIncome: number;
+  totalFines: number;
+  legalShieldUntilAbsWeek?: number; // 和解后的授权框架保护期（风险点减半）
+  unlicensedBanUntilAbsWeek?: number; // 败诉禁令期（禁止再发行未授权 AI 作品）
+  totalAiReleases?: number;
+}
+
 export interface GameState {
   version: number;
   bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
@@ -2082,4 +2176,5 @@ export interface GameState {
   songVault?: VaultTrack[]; // 艺人曲库：从专辑移出的未采用歌曲（可再收录/用于精选集）
   songwriters?: Songwriter[]; // 外援词曲作者名录（懒生成，兼容旧存档）
   marketPlays?: MarketPlayStore; // 市场打法与档期正面对撞记录（r40；懒初始化，兼容旧存档）
+  aiMusic?: AiMusicState; // r78：AI 音乐与流媒体治理（懒初始化，旧存档兼容）
 }

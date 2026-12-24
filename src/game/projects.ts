@@ -7,6 +7,7 @@ import { APPROACH_MAP, APPROACHES, STUDIO_TIERS, THEME_MAP, THEMES } from './con
 import { hasTrait } from './artists';
 import { genAlbumTitle, genSongTitle, NameLang } from './names';
 import { randomCover } from './avatar';
+import { aiProjectFinalNote } from './aimusic';
 import { DJ_COLLABS, djById, djFee, type DjCollab } from './djs';
 import { contractRecordingBlocker } from './contracts';
 import {
@@ -1001,6 +1002,18 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   if (project.ghostWriter) prefNote += ' 依赖枪手写歌推高了包装依赖度，过高时可能被媒体爆料人设造假（露馅丑闻）。';
   if (prefNote) project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `企划复盘：${prefNote}` });
   artist.manufactured = clamp(Math.round(mfg * 10) / 10, 0, 100);
+  // r78：AI 制作辅助结算（assist：质量 +1；cocreate：每首质量 −2..+4、抓耳 +0..+2）；元数据在发行时写入 Release.ai
+  if (project.ai) {
+    if (project.ai.kind === 'assist') {
+      for (const t of allTracks) t.quality = Math.round(clamp(t.quality + 1, 10, 99));
+    } else {
+      for (const t of allTracks) {
+        t.quality = Math.round(clamp(t.quality + rng.int(-2, 4), 10, 99));
+        t.hook = Math.round(clamp(t.hook + rng.int(0, 2), 10, 99));
+      }
+    }
+    project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: aiProjectFinalNote(project) });
+  }
   // 单曲企划预录 Remix 版：正式曲确定后生成一个独立混音版本（随单曲发行作为 Maxi 版加成，也可作为之后混音专辑的素材）
   if (project.makeRemix && project.type === 'single' && allTracks[0] && !project.bundledRemix) {
     const main = allTracks[0];

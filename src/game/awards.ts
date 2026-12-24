@@ -14,6 +14,7 @@ import { refPointScale } from './eras';
 import { GENRE_MAP } from './genres';
 import { findArtistById, findProjectById, findReleaseById, news } from './releases';
 import { findRivalArtist, findRivalRelease, rivalLabelOf } from './rivals';
+import { aiGrammyEligible } from './aimusic';
 
 const MIN_CANDIDATES = 5;
 const GRAMMY_FROM = 1959;
@@ -46,6 +47,7 @@ interface Cand {
   priorGrammyNominations: number;
   trackCount?: number;
   isEp?: boolean;
+  aiOk?: boolean; // r78：格莱美 AI 资格（false = 全 AI / 仿声翻唱 / 人类贡献不足）
 }
 
 interface CandidateSets {
@@ -128,7 +130,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
         key, kind: 'artist', name: c.artistName, artistName: c.artistName, artistId: c.artistId, labelId: c.labelId, labelName: c.labelName,
         isPlayer: c.isPlayer, genre: c.genre, pointsNorm: 0, peak: c.peak, weeks: 0, acclaim: c.acclaim, campaign: c.campaign,
         fanScore: c.fanScore, mvWeeks: 0, videoStreams: 0, videoSkew: 0, isVideo: false,
-        priorGrammyNominations: c.priorGrammyNominations, debutYear: c.debutYear,
+        priorGrammyNominations: c.priorGrammyNominations, debutYear: c.debutYear, aiOk: c.aiOk !== false,
       };
       artistMap.set(key, a);
     }
@@ -142,6 +144,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
     a.videoStreams += c.videoStreams;
     a.videoSkew = Math.max(a.videoSkew, c.videoSkew);
     if (c.isVideo) a.isVideo = true;
+    if (c.aiOk === true) a.aiOk = true;
   };
 
   const ingestEntry = (kind: 'single' | 'album', entry: AccumEntry) => {
@@ -170,6 +173,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       : (videoSkew >= 0.24 || (rivalRel?.peak != null && rivalRel.peak <= 8 && weeks >= 2));
     const artistId = entry.artistId;
     const priorNom = artist?.history?.grammyNominations ?? 0;
+    const aiOk = isPlayer && release?.ai ? aiGrammyEligible(release.ai, year) : true;
     const labelId = isPlayer ? 'PLAYER' : entry.labelId;
     const labelName = isPlayer ? s.label.name : (entry.labelName || '独立厂牌');
     const artistName = entry.artist || artist?.name || 'Unknown';
@@ -178,7 +182,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       kind, name: entry.title, artistName, artistId, labelId, labelName, isPlayer,
       releaseId: release?.id, rivalId: entry.rivalId, genre, pointsNorm, peak, weeks, acclaim, campaign, fanScore,
       mvWeeks, videoStreams, videoSkew, isVideo: hasMv, priorGrammyNominations: priorNom,
-      trackCount: project?.tracks?.length ?? (release?.trackIds?.length ?? undefined), isEp: project?.type === 'ep',
+      trackCount: project?.tracks?.length ?? (release?.trackIds?.length ?? undefined), isEp: project?.type === 'ep', aiOk,
     };
     const map = kind === 'single' ? singleMap : albumMap;
     if (!map.has(cand.key)) map.set(cand.key, cand);
@@ -211,6 +215,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
         releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 6 : 0,
         fanScore: fanScoreForPlayerArtist(artist) * 0.75, mvWeeks: 0, videoStreams: 0, videoSkew: 0, isVideo: false,
         trackCount: project?.tracks?.length ?? rel.trackIds?.length, isEp: project?.type === 'ep', priorGrammyNominations: artist?.history?.grammyNominations ?? 0,
+        aiOk: rel.ai ? aiGrammyEligible(rel.ai, year) : true,
       };
       albumMap.set(key, cand);
       addArtistAgg('album', cand);
@@ -227,6 +232,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
         releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 6 : 0,
         fanScore: fanScoreForPlayerArtist(artist) * 0.75, mvWeeks, videoStreams, videoSkew: 0.25, isVideo: hasMv,
         priorGrammyNominations: artist?.history?.grammyNominations ?? 0,
+        aiOk: rel.ai ? aiGrammyEligible(rel.ai, year) : true,
       };
       singleMap.set(key, cand);
       addArtistAgg('single', cand);
@@ -263,10 +269,11 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
     if ((firstReleaseYear.get(a.id) ?? year) === year && (a.history.grammyNominations ?? 0) === 0) {
       const has = newArtists.some((x) => x.artistId === a.id);
       if (!has && s.releases.some((r) => r.artistId === a.id && r.launched && r.releaseYear === year && !r.editionType)) {
+        const aiOkNew = s.releases.some((r) => r.artistId === a.id && r.launched && r.releaseYear === year && !r.editionType && (!r.ai || aiGrammyEligible(r.ai, year)));
         newArtists.push({
           key: `artist:${a.id}`, kind: 'artist', name: a.name, artistName: a.name, artistId: a.id, labelId: 'PLAYER', labelName: s.label.name, isPlayer: true,
           pointsNorm: 0, peak: null, weeks: 0, acclaim: 62, campaign: 0, fanScore: fanScoreForPlayerArtist(a), mvWeeks: 0, videoStreams: 0, videoSkew: 0, isVideo: false,
-          debutYear: year, priorGrammyNominations: 0,
+          debutYear: year, priorGrammyNominations: 0, aiOk: aiOkNew,
         });
       }
     }
@@ -339,13 +346,13 @@ export function buildAwardsNominations(s: GameState, year: number): {
 
   // ---------- 格莱美大奖（学院派，1959 起） ----------
   if (year >= GRAMMY_FROM) {
-    const gAlbums = cs.albums.filter((c) => c.acclaim >= 55 && (c.weeks >= 1 || c.acclaim >= 75) && (c.trackCount == null || c.trackCount >= 5));
+    const gAlbums = cs.albums.filter((c) => c.aiOk !== false && c.acclaim >= 55 && (c.weeks >= 1 || c.acclaim >= 75) && (c.trackCount == null || c.trackCount >= 5));
     addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.62 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.38 + c.campaign), gAlbums.length,
       '年度专辑 Album of the Year：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 5 首曲目，学院口碑 ≥ 55 且有榜单成绩或口碑 ≥ 75；2027 起联邦规则将「新录制内容」门槛从 75% 降至 66%');
 
-    const gSingles = cs.singles.filter((c) => c.acclaim >= 50 && (c.weeks >= 2 || (c.peak != null && c.peak <= 40) || c.acclaim >= 70));
+    const gSingles = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 50 && (c.weeks >= 2 || (c.peak != null && c.peak <= 40) || c.acclaim >= 70));
     // 年度制作 Record of the Year：表彰录音制作整体（歌手/制作人/工程师/混音师），商业表现与制作口碑并重
-    const gRecords = cs.singles.filter((c) => c.acclaim >= 50 && (c.weeks >= 1 || c.pointsNorm >= 8 || c.acclaim >= 72));
+    const gRecords = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 50 && (c.weeks >= 1 || c.pointsNorm >= 8 || c.acclaim >= 72));
     addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.40 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.52 + c.campaign, 5), gRecords.length,
       '年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 1 周或年度榜成绩显著或学院口碑 ≥ 72；重商业热度与制作质感，区别于侧重词曲创作的年度歌曲');
 
@@ -353,7 +360,7 @@ export function buildAwardsNominations(s: GameState, year: number): {
     addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.66 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.34 + c.campaign), gSingles.length,
       '年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 2 周或最高 ≤ #40 或学院口碑 ≥ 70，口碑 ≥ 50；更看重词曲创作而非单纯商业热度');
 
-    const gNew = cs.newArtists.filter((c) => c.acclaim >= 45 && (c.weeks >= 1 || c.acclaim >= 62));
+    const gNew = cs.newArtists.filter((c) => c.aiOk !== false && c.acclaim >= 45 && (c.weeks >= 1 || c.acclaim >= 62));
     addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.40 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.45 + c.fanScore * 0.15 + c.campaign, 5), gNew.length,
       '最佳新人 Best New Artist：当年首次发行正式作品、此前未获格莱美提名的新艺人（2026/2027 规则放宽：同一艺人最多可报名 4 次，但不代表已获提名者可再次入围）');
 
@@ -363,7 +370,7 @@ export function buildAwardsNominations(s: GameState, year: number): {
     }
     const topGenre = [...genrePoints.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (topGenre) {
-      const genreArtists = cs.artists.filter((a) => a.genre === topGenre && a.acclaim >= 50 && (a.pointsNorm >= 3 || a.weeks >= 2));
+      const genreArtists = cs.artists.filter((a) => a.aiOk !== false && a.genre === topGenre && a.acclaim >= 50 && (a.pointsNorm >= 3 || a.weeks >= 2));
       addNom('grammy', '格莱美大奖', `最佳${GENRE_MAP[topGenre].name}艺人`, 'artist', rankAndNominate(genreArtists, (c) => c.acclaim * 0.48 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.24 + Math.min(100, c.weeks * 3) * 0.14) * 0.52 + c.campaign), genreArtists.length,
         `最佳${GENRE_MAP[topGenre].name}艺人：当年该流派年度榜综合成绩第一的流派，合格参评艺人`);
     } else {

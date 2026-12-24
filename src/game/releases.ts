@@ -44,6 +44,7 @@ import { japanBaiqiOf } from './regioncharts';
 import { generateAlbumReview, generateSingleReview, mediaLabel, userLabel } from './reviews';
 import { holidaySeasonStrengthFor } from './season';
 import { genAlbumTitle, genCreatorName, genSongTitle, NameLang } from './names';
+import { aiChartEligible, aiFloodPayoutFactor, evaluateAiReleaseWeek, releaseAiFromProject } from './aimusic';
 import { randomCover } from './avatar';
 
 // r71：词曲版权池 PUB_RATE 与价格弹性统一在 economics.ts（PUB_RATE=14% / 弹性 −1.6 / 价格带 0.5×–2×）
@@ -663,6 +664,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
     crossPromo: undefined,
     bundledRemixInfo: br ? { title: br.title, style: br.remixStyle ?? 'Remix', quality: br.quality, hook: br.hook, durationSec: br.durationSec, djName: br.producerName } : undefined,
   });
+  if (project.ai) rel.ai = releaseAiFromProject(project.ai);
   if (br) {
     // 预录 Remix 版随单曲一起发行：Maxi 单曲式加成（流媒体 3 周、销量 2 周、热度与电台 momentum 小幅提升）
     rel.heat = clamp(rel.heat + 4, 0, 100);
@@ -721,6 +723,7 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
     crossPromo: cfg.crossPromo,
   });
+  if (project.ai) rel.ai = releaseAiFromProject(project.ai);
   applyPressingPlan(s, rel, cfg);
   applyPlannedMvsConfig(s, rel, plannedMvs, mvCost);
   project.releaseId = rel.id;
@@ -1214,6 +1217,7 @@ export interface WeekCtx {
 }
 
 export function singleChartEligible(release: Release, year: number, week?: number): boolean {
+  if (release.ai && !aiChartEligible(release.ai, year)) return false;
   if (release.kind !== 'single') return true;
   // r65：Billboard 自 1998-12-05（1998 年第 49 周）起允许无商业单曲的电台/专辑曲目进榜（airplay-only / album cuts）
   if (year <= 1997) return !!release.onSale;
@@ -1599,6 +1603,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const calloutScore = clamp(calloutQuality * 0.45 + calloutHook * 0.55, 0, 100);
   const isHoliday = !!release.isHoliday;
   const wk = release.weeksSinceRelease;
+  // r78：AI 平台治理周结算（强制补标 / 下架 / 罚款 / 新鲜度 / 授权分成；AI 辅助直接中性返回）
+  const aiWeek = release.ai ? evaluateAiReleaseWeek(s, release, year, wk) : null;
+  if (aiWeek && aiWeek.fine > 0) {
+    report.otherCosts += aiWeek.fine;
+    report.costTotal += aiWeek.fine;
+    report.divisions.label.costs += aiWeek.fine;
+  }
   // 现实市场规律：乡村/ Americana 家族在美国电台友好、首周不炸但衰减慢易磨榜、累计销量高；说唱/陷阱主要吃美国；青少年偶像不讨电台 DJ 喜欢。
   const countryFamily = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(release.genre);
   const rapFamily = ['hiphop', 'trap'].includes(release.genre);
@@ -1761,7 +1772,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         year, wk, kind: 'single', quality, hook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
         streaming: release.streaming, discovery: release.discovery, launched: true,
       });
-      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04));
+      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04) * (aiWeek?.streamMult ?? 1));
       const alloc = allocateStreams(year, streamsTotal, release.distChannels, mix, streamCtxBase);
       streamsPaid = alloc.paid; streamsAd = alloc.ad; streamsProgrammed = alloc.programmed; streamsVideo = alloc.video;
       streamsTotal = alloc.total;
@@ -1772,7 +1783,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         monthlyStreams: streamsTotal * 4.333, monthlyListeners: estimateMonthlyListeners(artist.fans, artist.diehardFans),
         activeEngagement: activeEngagementOf(artist), diehardRatio: retailCtx.diehardRatio,
       });
-      streamRevenueFromPlatforms = adjRev.revenue;
+      streamRevenueFromPlatforms = adjRev.revenue * aiFloodPayoutFactor(year) * (aiWeek?.revenueMult ?? 1);
       platformDiscovery = alloc.discovery;
       platformLines = alloc.lines;
     }
@@ -1884,7 +1895,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         year, wk, kind: 'album', quality: albumQuality, hook: albumHook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
         streaming: release.streaming, discovery: release.discovery, launched: true,
       });
-      const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoostA.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04));
+      const rawTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoostA.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04) * (aiWeek?.streamMult ?? 1));
       const alloc = allocateStreams(year, rawTotal, release.distChannels, mix, streamCtxBase);
       albumStreams = { paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed, total: alloc.total, weighted: weightedStreams({ paid: alloc.paid, ad: alloc.ad, video: alloc.video, programmed: alloc.programmed }, year) };
       // r70：平台分账（Discovery Mode 30% 佣金 × artist-centric × fan-powered × 1,000 流年门槛）
@@ -1894,7 +1905,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         monthlyStreams: albumStreams.total * 4.333, monthlyListeners: estimateMonthlyListeners(artist.fans, artist.diehardFans),
         activeEngagement: activeEngagementOf(artist), diehardRatio: retailCtx.diehardRatio,
       });
-      streamRevenueFromPlatforms = adjRevA.revenue;
+      streamRevenueFromPlatforms = adjRevA.revenue * aiFloodPayoutFactor(year) * (aiWeek?.revenueMult ?? 1);
       platformDiscovery = alloc.discovery;
       platformLines = alloc.lines;
     }
@@ -2208,13 +2219,14 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const { chartUnits, tea, sea } = computeAlbumChart(year, chartPureUnits, linkedTrackDigitalSales, linkedStreams, albumStreams, release.certMult ?? 1);
     // r64：专辑同样按自然老化淡出（104 周后），避免无 Recurrent 规则年代出现几年不落榜的僵尸专辑；只影响榜单点数
     const albumAgeMult = wk > 104 ? Math.pow(0.95, Math.min(320, wk - 104)) : 1;
-    metrics.chartUnits = chartUnits * albumAgeMult;
+    const albumAiOk = !release.ai || aiChartEligible(release.ai, year);
+    metrics.chartUnits = albumAiOk ? chartUnits * albumAgeMult : 0;
     metrics.tea = tea;
     metrics.sea = sea;
-    metrics.points = chartUnits * albumAgeMult;
-    metrics.equivalentUnits = chartUnits * albumAgeMult;
-    metrics.breakdown = buildAlbumBreakdown(year, metrics, release.certMult ?? 1);
-    release.chartEligible = true;
+    metrics.points = albumAiOk ? chartUnits * albumAgeMult : 0;
+    metrics.equivalentUnits = metrics.points;
+    metrics.breakdown = albumAiOk ? buildAlbumBreakdown(year, metrics, release.certMult ?? 1) : [];
+    release.chartEligible = albumAiOk;
     // 认证：r67 按 RIAA 真实时间线——专辑销量（含俱乐部邮购，多碟 ×mult）+ 2016-02 起的 TEA（10 首曲目下载 = 1）与 SEA（1500 次点播流 = 1）；
     // 2016 前专辑认证不计曲目下载与流媒体；点播流 = 付费 + 广告 + 官方视频，不含程序化被动流。
     const mult = release.certMult ?? 1;

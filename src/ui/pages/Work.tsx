@@ -21,6 +21,7 @@ import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks, fillerReworkBlocker, fillerReworkCost } from '../../game/projects';
 import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail } from '../../game/releases';
+import { aiReleaseBadges } from '../../game/aimusic';
 import type { GameState, Release } from '../../game/types';
 
 const PROMO_ROLE_LABEL: Record<string, string> = { pre: '先行单曲', promo: '后续打单曲', single: '同企划单曲' };
@@ -253,6 +254,7 @@ export function WorkPage() {
               {rel.discovery?.discoveryMode && <span className="chip purple">🤖 Discovery Mode</span>}
               {(rel.discovery?.ferment ?? 0) > 0 && <span className={`chip ${(rel.discovery?.ferment ?? 0) >= 55 ? 'gold' : ''}`}>🧪 流媒体发酵 {Math.round(rel.discovery?.ferment ?? 0)}</span>}
               {(rel.usRadio?.ferment ?? 0) > 0 && <span className={`chip ${(rel.usRadio?.ferment ?? 0) >= 55 ? 'gold' : ''}`}>🔥 电台发酵 {Math.round(rel.usRadio?.ferment ?? 0)}</span>}
+              {aiReleaseBadges(rel.ai).map((b, i) => <span key={`ai-${i}`} className={`chip ${b.tone}`}>{b.text}</span>)}
               {rel.soldCatalog && <span className="chip dark">曲库已出售</span>}
               {rel.recurrent && <span className="chip">Recurrent · 长尾在榜</span>}
             </div>

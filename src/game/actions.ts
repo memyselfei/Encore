@@ -1,7 +1,7 @@
 /* 玩家操作（CEO 拍板）：签约/续约/赎买、制作、发行、打单控制、特别企划、营销活动、巡演、周边、员工、厂牌、办公室、治疗、转型、事件等 */
 import {
   Artist, ArtistPolicy, ArtistPrefs, AutomationSettings, AvatarLook, BookingOffer, ChannelId, ContractType, GameState, Imprint, Project,
-  ProjectApproach, ProjectType, Release, RoleId, SalesPlan, SpecialId, StaffMember, TourTier,
+  ProjectApproach, ProjectType, Release, ReleaseAiInfo, RoleId, SalesPlan, SpecialId, StaffMember, TourTier, Track,
 } from './types';
 import { Rng, clamp, round, stateRng } from './rng';
 import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor } from './eras';
@@ -29,6 +29,12 @@ import { sellPublishing } from './publishing';
 import { dropCollectorEdition } from './collectors';
 import { sellLivestream } from './livestream';
 import { playFestival } from './festivals';
+import {
+  AI_CATALOG_OFFERS, addAiExposure, aiCatalogDealPreview, aiCoverQuote, aiGenerativeQuote, aiLawsuitFightOutcome, aiProjectQuote,
+  applyAiProjectAssist, ensureAiMusicState, releaseUsesUnlicensedAi,
+} from './aimusic';
+import { randomCover } from './avatar';
+import { genSongTitle } from './names';
 import { BOSS_AGENT_CAP, feeFor, generateStaffCandidates, officeDef, salaryFor, staffSlotsUsed, staffToMember, upgradeCostFor } from './staff';
 import { refreshArtistStatuses } from './status';
 import { BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, REGIONS, bumpRegionPop, regionBranchCost, regionBranchWeeklyCost, regionCollabCost, regionDef, regionExpandCost, regionMarketingCost, regionName, regionPartnerCost, regionTaste, topTastes } from './global';
@@ -1525,4 +1531,222 @@ export function disbandUnitAction(d: GameState, unitId: string): ActionResult {
 export function recordUnitSingleAction(d: GameState, unitId: string, title?: string): ActionResult {
   const res = recordUnitSingle(d, stateRng(d), unitId, title);
   return res.ok ? ok(res.message ?? '限定单曲已录制完成') : fail(res.error ?? '录制限定单曲失败');
+}
+
+/* =============================== r78：AI 音乐与流媒体治理操作 =============================== */
+
+function aiPickTitle(d: GameState, rng: ReturnType<typeof stateRng>, artist: Artist, requested?: string): string {
+  const used = new Set<string>([
+    ...d.releases.map((r) => r.title),
+    ...d.projects.map((p) => p.title),
+    ...d.projects.flatMap((p) => p.tracks.map((t) => t.title)),
+  ]);
+  const custom = requested?.trim();
+  if (custom) {
+    let title = custom;
+    let i = 2;
+    while (used.has(title)) { title = `${custom} (${i})`; i++; }
+    return title;
+  }
+  const lang = /[\u4e00-\u9fff]/.test(d.label.name) || rng.chance(0.12) ? 'zh' : 'en';
+  return genSongTitle(rng, { used, lang, genre: artist.genre });
+}
+
+/** 构造一个已录完、待发行的单曲企划（用于生成式 AI / AI 翻唱；不消耗艺人灵感与体力） */
+function buildAiFinishedSingle(d: GameState, rng: ReturnType<typeof stateRng>, artist: Artist, opts: {
+  title: string; quality: number; hook: number; cost: number; note: string; spark: string; sparkNote: string; cover?: Project['cover'];
+}): { project: Project; track: Track } {
+  const producer = d.producers.find((p) => p.skill >= 2) ?? d.producers[0];
+  const q = clamp(Math.round(opts.quality), 20, 97);
+  const h = clamp(Math.round(opts.hook), 20, 97);
+  const project: Project = {
+    id: `pr${d.seq++}`, artistId: artist.id, title: opts.title, type: 'single',
+    genre: artist.genre, genreMix: [artist.genre], theme: '', themes: [],
+    cover: opts.cover ?? randomCover(rng), status: 'finished',
+    createdAbsWeek: d.date.absWeek, createdYear: d.date.year, weeksTotal: 0, weeksLeft: 0, progress: 100,
+    producerId: producer?.id ?? '', studioTier: 1, ghostWriter: false, approach: 'standard', explicitPlan: 'clean',
+    cohesion: 78, funnel: 0, weeklyCost: 0, totalCost: opts.cost, energyDrain: 0,
+    notes: [{ absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, text: opts.note }],
+    trackCount: 1, tracks: [], finishedAbsWeek: d.date.absWeek, mastered: false, preHype: 0, autoRelease: false,
+    preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
+  };
+  const track: Track = {
+    id: `tk${d.seq++}`, title: opts.title, trackNo: 1, quality: q, hook: h, durationSec: rng.int(146, 228),
+    note: opts.note, genre: artist.genre, genreMix: [artist.genre], producerId: producer?.id, producerName: producer?.name,
+    spark: opts.spark, sparkTier: 0, sparkNote: opts.sparkNote, addedAbsWeek: d.date.absWeek, aiGenerated: true,
+  };
+  project.tracks = [track];
+  d.projects.push(project);
+  return { project, track };
+}
+
+/** r78：对正在录制的企划接入 AI 制作辅助（AI 混音 / 母带 2018+；生成式共创 2023+） */
+export function applyAiAssistAction(d: GameState, projectId: string, modelId: string): ActionResult & { cost?: number } {
+  const res = applyAiProjectAssist(d, projectId, modelId);
+  return res.ok ? { ok: true, message: res.message ?? '已接入 AI 制作辅助', cost: res.cost } : fail(res.error ?? 'AI 制作辅助失败');
+}
+
+/** r78：用生成式模型直接生成并发行一首全 AI 单曲（2023+；2026 起可选授权模型；不商用销售、只走流媒体） */
+export function createAiSingleAction(d: GameState, artistId: string, params: { modelId: string; disclosure: boolean; title?: string }): ActionResult & { releaseId?: string; cost?: number; quality?: number; hook?: number } {
+  const rng = stateRng(d);
+  const q = aiGenerativeQuote(d, artistId, params.modelId);
+  const artist = d.artists.find((a) => a.id === artistId);
+  const model = q.model;
+  if (!q.ok || !model || !artist) return fail(q.reason ?? '无法生成 AI 单曲');
+  if (d.label.cash < q.cost) return fail(`现金不足以支付生成成本 $${q.cost.toLocaleString()}`);
+  const title = aiPickTitle(d, rng, artist, params.title);
+  const quality = clamp(Math.round(model.qualityMean + rng.range(-model.qualityVar, model.qualityVar)), 24, 97);
+  const hook = clamp(Math.round(model.hookMean + rng.range(-model.hookVar, model.hookVar)), 24, 97);
+  const disclosure = !!params.disclosure;
+  const humanShare = clamp(Math.round(model.humanShare + rng.int(-4, 4)), 0, 100);
+  d.label.cash -= q.cost;
+  d.label.totalCosts = (d.label.totalCosts ?? 0) + q.cost;
+  const built = buildAiFinishedSingle(d, rng, artist, {
+    title, quality, hook, cost: q.cost,
+    note: `🤖 ${model.name} 全 AI 生成单曲：质 ${quality} / 抓耳 ${hook}；${model.route === 'licensed' ? '授权语料训练、流媒体收入 10% 付版权方' : '未授权训练路线（累计未授权风险 +3）'}；人类贡献约 ${humanShare}%；${disclosure ? '发行时主动标注 AI' : '不主动标注 AI（平台检测风险）'}。`,
+    spark: model.route === 'licensed' ? '授权 AI 生成' : '未授权 AI 生成',
+    sparkNote: `${model.name} 一次生成；人类贡献 ${humanShare}%，拟真度与抓耳度来自提示与随机种子，不是人工词曲创作。`,
+  });
+  const made = createSingleRelease(d, rng, built.project.id, built.track.id, { salesPlan: 'withheld', streaming: true });
+  if (!made.ok || !made.release) return fail(made.error ?? 'AI 单曲发行失败');
+  const rel = made.release;
+  const info: ReleaseAiInfo = {
+    mode: 'generative', modelId: model.id, modelName: model.name, route: model.route,
+    disclosure, humanShare, rightsShare: model.rightsShare, createdAbsWeek: d.date.absWeek,
+  };
+  rel.ai = info;
+  rel.heat = clamp(8 + (artist.buzz ?? 20) * 0.18 + (model.route === 'unlicensed' ? 4 : 2), 8, 45);
+  if (model.route === 'unlicensed') addAiExposure(d, q.riskPoints);
+  ensureAiMusicState(d).totalAiReleases = (ensureAiMusicState(d).totalAiReleases ?? 0) + 1;
+  if ((artist.prefs?.artistic ?? 45) >= 65) artist.happiness = clamp((artist.happiness ?? 60) - 1.5, 0, 100);
+  const tone = model.route === 'unlicensed' ? 'info' : 'good';
+  news(d, `🤖 ${artist.name} 发行 AI 生成单曲《${title}》`, tone,
+    `${model.name} 全生成（成本 $${q.cost.toLocaleString()}，质 ${quality} / 抓耳 ${hook}；人类贡献约 ${humanShare}%）。${disclosure ? '已主动标注 AI' : '未标注 AI：2024+ 平台检测到会强制补标、降流并罚款'}；${model.route === 'licensed' ? '授权模型，不触发未授权诉讼，但 2026 起全 AI 仍被主榜排除。' : '未授权模型：每首累计 3 点诉讼风险，2026 起平台下架并排除主榜。'}音乐产业观察：全 AI 曲目占新上传三分之一至过半，但绝大多数播放 <1,000 次。`, 'player', '🤖');
+  return {
+    ok: true, releaseId: rel.id, cost: q.cost, quality, hook,
+    message: `已生成并定档 AI 单曲《${title}》：成本 $${q.cost.toLocaleString()}，质量 ${quality} / 抓耳 ${hook}，人类贡献约 ${humanShare}%；${disclosure ? '已标注 AI' : '未标注 AI（有检测风险）'}，${model.route === 'licensed' ? '授权模型（分成 10%）' : '未授权路线（风险 +3）'}，下周正式上线流媒体。`,
+  };
+}
+
+/** r78：用已上线原创 / AI 辅助作品作底本发行 AI 翻唱（本司声纹 / 授权声音库 / 未授权克隆；仅流媒体） */
+export function createAiCoverAction(d: GameState, artistId: string, sourceReleaseId: string, params: { voiceId: string; disclosure: boolean; title?: string }): ActionResult & { releaseId?: string; cost?: number; quality?: number; hook?: number } {
+  const rng = stateRng(d);
+  const q = aiCoverQuote(d, artistId, sourceReleaseId, params.voiceId);
+  const artist = d.artists.find((a) => a.id === artistId);
+  const voice = q.voice;
+  const src = d.releases.find((r) => r.id === sourceReleaseId);
+  if (!q.ok || !voice || !artist || !src) return fail(q.reason ?? '无法发行 AI 翻唱');
+  if (d.label.cash < q.cost) return fail(`现金不足以支付 AI 翻唱制作费 $${q.cost.toLocaleString()}`);
+  const baseTitle = params.title?.trim() || `${src.title} (${voice.shortName} Cover)`;
+  const title = aiPickTitle(d, rng, artist, baseTitle);
+  const qBoost = voice.id === 'unlicensed' ? 3 : voice.id === 'licensed' ? 1 : 0;
+  const hBoost = voice.id === 'unlicensed' ? 2 : voice.id === 'licensed' ? 1 : 0;
+  const quality = clamp(Math.round((q.sourceQuality || 64) + qBoost + rng.range(-5, 5)), 24, 97);
+  const hook = clamp(Math.round((q.sourceHook || 63) + hBoost + rng.range(-4, 4)), 24, 97);
+  const disclosure = !!params.disclosure;
+  const humanShare = clamp(q.humanShare + rng.int(-3, 3), 0, 100);
+  d.label.cash -= q.cost;
+  d.label.totalCosts = (d.label.totalCosts ?? 0) + q.cost;
+  const cover = { ...src.cover, palette: (src.cover.palette + 5) % 16, pattern: (src.cover.pattern + 3) % 12 };
+  const built = buildAiFinishedSingle(d, rng, artist, {
+    title, quality, hook, cost: q.cost, cover,
+    note: `🎤 AI 翻唱《${src.title}》（${src.releaseYear}）· ${voice.name}：质 ${quality} / 抓耳 ${hook}；声线新鲜度首发 ×${voice.buzz}（前 8 周衰减）；${voice.licensed ? `已授权声纹${voice.royaltyShare > 0 ? `（流媒体分成 ${Math.round(voice.royaltyShare * 100)}%）` : ''}` : '未授权克隆（累计风险 +5，平台 / 遗产可迅速下架）'}；${disclosure ? '主动标注 AI' : '不标注 AI（检测风险）'}。`,
+    spark: voice.licensed ? '授权 AI 翻唱' : '未授权声线克隆',
+    sparkNote: `底本《${src.title}》的词曲与母带由本公司清权；AI 仅替换 / 合成声线，人类贡献约 ${humanShare}%，声线授权状态：${voice.licensed ? '已授权' : '未授权'}。`,
+  });
+  const made = createSingleRelease(d, rng, built.project.id, built.track.id, { salesPlan: 'withheld', streaming: true });
+  if (!made.ok || !made.release) return fail(made.error ?? 'AI 翻唱发行失败');
+  const rel = made.release;
+  const info: ReleaseAiInfo = {
+    mode: 'voice_cover', modelId: voice.id, modelName: voice.name, route: voice.licensed ? 'licensed' : 'unlicensed',
+    disclosure, humanShare, rightsShare: voice.royaltyShare, sourceReleaseId: src.id, sourceTitle: src.title,
+    voice: { kind: voice.id, name: voice.name, licensed: voice.licensed, royaltyShare: voice.royaltyShare },
+    buzz: voice.buzz, createdAbsWeek: d.date.absWeek,
+  };
+  rel.ai = info;
+  rel.heat = clamp(12 + (artist.buzz ?? 20) * 0.2 + (voice.buzz - 1) * 30, 10, 55);
+  if (voice.riskPoints > 0) addAiExposure(d, voice.riskPoints);
+  ensureAiMusicState(d).totalAiReleases = (ensureAiMusicState(d).totalAiReleases ?? 0) + 1;
+  if (!voice.licensed) artist.happiness = clamp((artist.happiness ?? 60) - 3, 0, 100);
+  news(d, `🎤 ${artist.name} 发行 AI 翻唱《${title}》`, voice.licensed ? 'good' : 'bad',
+    `以《${src.title}》为底本，使用「${voice.name}」合成声线（成本 $${q.cost.toLocaleString()}，质 ${quality} / 抓耳 ${hook}；人类贡献约 ${humanShare}%）。${voice.licensed ? '声线已清权，标注后可正常进榜（2026 起需授权 + 人类贡献 ≥50）。' : '未授权克隆：前 8 周声线新鲜度 ×' + voice.buzz + '，但田纳西 ELVIS Act（2024-07）、加州 AB 1836 / 纽约死后 §50-f（2025 起）与平台声纹检测将迅速下架并累加 5 点诉讼风险；2026 起不进主榜。'}${disclosure ? ' 已主动标注 AI。' : ' 未标注 AI：隐瞒披露另受平台处罚。'}`, 'player', '🎤');
+  return {
+    ok: true, releaseId: rel.id, cost: q.cost, quality, hook,
+    message: `已发行 AI 翻唱《${title}》：成本 $${q.cost.toLocaleString()}，质量 ${quality} / 抓耳 ${hook}；${voice.licensed ? '声线已授权' : '未授权克隆（风险 +5）'}，${disclosure ? '已标注 AI' : '未标注 AI'}。`,
+  };
+}
+
+/** r78：与 AI 平台签署曲库训练 / 声音 / 生成授权交易（一次性授权费 + 每 52 周年度版税池分成；逐艺人 opt-in） */
+export function signAiCatalogDealAction(d: GameState, offerId: string): ActionResult & { upfront?: number; annual?: number; trackCount?: number } {
+  const pv = aiCatalogDealPreview(d, offerId);
+  if (!pv.ok || !pv.offer) return fail(pv.reason ?? '无法签署 AI 授权交易');
+  const st = ensureAiMusicState(d);
+  const offer = pv.offer;
+  const lic = {
+    id: `aic${d.seq++}`, offerId: offer.id, name: offer.name, icon: offer.icon,
+    signedAbsWeek: d.date.absWeek, signedYear: d.date.year, trackCount: pv.trackCount,
+    artistIds: pv.eligibleArtists.map((a) => a.id), upfrontGross: pv.upfrontGross, companyShare: offer.companyShare,
+    companyUpfront: pv.companyUpfront, annualRoyalty: pv.annualRoyalty, lastPaidAbsWeek: d.date.absWeek, payments: 0,
+  };
+  st.licenses.push(lic);
+  d.label.cash += pv.companyUpfront;
+  d.label.totalRevenue = (d.label.totalRevenue ?? 0) + pv.companyUpfront;
+  const names = pv.eligibleArtists.slice(0, 4).map((a) => a.name).join('、') + (pv.eligibleArtists.length > 4 ? ` 等 ${pv.eligibleArtists.length} 位` : '');
+  const refusedTxt = pv.refusedArtists.length ? ` 拒绝 opt-in：${pv.refusedArtists.slice(0, 3).map((a) => a.name).join('、')}（艺术倾向 ≥75）。` : '';
+  news(d, `🤖 与「${offer.name}」签署 AI 训练 / 声音授权交易`, 'money',
+    `纳入 ${pv.trackCount} 首已上线人工作品 / AI 辅助作品（${names}）；授权费总额 $${pv.upfrontGross.toLocaleString()}，按公司 ${Math.round(offer.companyShare * 100)}% 分成实收 $${pv.companyUpfront.toLocaleString()}，未来每满 52 周计入年度版税池约 $${pv.annualRoyalty.toLocaleString()}（catalogIncome）。授权仅覆盖同意的艺人 opt-in 曲目，全 AI 生成 / 翻唱与已售曲库不在内。${refusedTxt}`, 'player', '🤖');
+  return {
+    ok: true, upfront: pv.companyUpfront, annual: pv.annualRoyalty, trackCount: pv.trackCount,
+    message: `已签署「${offer.name}」：${pv.trackCount} 首曲目，公司实收一次性授权费 $${pv.companyUpfront.toLocaleString()}（总额 $${pv.upfrontGross.toLocaleString()} × ${Math.round(offer.companyShare * 100)}%），每满 52 周另有年度分成约 $${pv.annualRoyalty.toLocaleString()}。${refusedTxt}`,
+  };
+}
+
+/** r78：处理未授权 AI 侵权诉讼——和解（付费 + 104 周授权框架保护）或应诉（18% 胜诉，败诉赔 22% 上限并禁未授权路线 52 周） */
+export function resolveAiLawsuitAction(d: GameState, caseId: string, choice: 'settle' | 'fight'): ActionResult & { win?: boolean; paid?: number } {
+  const st = ensureAiMusicState(d);
+  const rec = st.lawsuits.find((x) => x.id === caseId && x.status === 'pending');
+  if (!rec) return fail('找不到待处理的 AI 诉讼（可能已结案）');
+  if (choice === 'settle') {
+    if (d.label.cash < rec.settlementOffer) return fail(`现金不足以支付和解金 $${rec.settlementOffer.toLocaleString()}（当前 $${Math.round(d.label.cash).toLocaleString()}）`);
+    d.label.cash -= rec.settlementOffer;
+    d.label.totalCosts = (d.label.totalCosts ?? 0) + rec.settlementOffer;
+    rec.status = 'settled';
+    rec.resolvedAbsWeek = d.date.absWeek;
+    rec.note = `和解：支付 $${rec.settlementOffer.toLocaleString()}，签署未来授权框架（104 周内未授权风险点减半）`;
+    st.exposure = 0;
+    st.legalShieldUntilAbsWeek = Math.max(st.legalShieldUntilAbsWeek ?? 0, d.date.absWeek + 104);
+    news(d, `⚖️ 庭外和解：AI 音乐侵权案支付 $${rec.settlementOffer.toLocaleString()}`, 'info',
+      `就 ${rec.claims} 件涉诉作品达成和解并转授权：支付 $${rec.settlementOffer.toLocaleString()}（约法定赔偿上限 $${rec.maxStatutory.toLocaleString()} 的 ${(rec.settlementOffer / Math.max(1, rec.maxStatutory) * 100).toFixed(1)}%），获得 104 周授权框架保护——期内新增未授权风险点减半；但已发行的未授权作品仍按平台规则检测 / 下架，不会自动合法化。参照 UMG×Udio（2025-10-29）、Warner×Suno（2025-11-25）和解转授权。`, 'player', '⚖️');
+    return { ok: true, paid: rec.settlementOffer, message: `已和解：支付 $${rec.settlementOffer.toLocaleString()}，获得 104 周授权框架保护（未授权风险点减半）。` };
+  }
+  const out = aiLawsuitFightOutcome(d.seed, rec);
+  rec.resolvedAbsWeek = d.date.absWeek;
+  rec.status = out.win ? 'won' : 'lost';
+  st.exposure = 0;
+  if (out.win) {
+    rec.note = '应诉胜诉：法院未支持原告主张（合理使用 / 证据不足）';
+    news(d, `⚖️ AI 音乐侵权案胜诉：${rec.claims} 件作品主张被驳回`, 'good',
+      `法院认定原告未能证明实质性相似 / 合理使用成立，公司无需赔偿（${rec.claims} 件作品、法定赔偿上限 $${rec.maxStatutory.toLocaleString()}）。但 2026 起未授权模型仍受平台下架与榜单排除约束，胜诉不等于豁免平台治理。`, 'player', '⚖️');
+    return { ok: true, win: true, paid: 0, message: '应诉胜诉：无需赔偿。' };
+  }
+  d.label.cash -= out.damages;
+  d.label.totalCosts = (d.label.totalCosts ?? 0) + out.damages;
+  st.unlicensedBanUntilAbsWeek = Math.max(st.unlicensedBanUntilAbsWeek ?? 0, d.date.absWeek + 52);
+  let removedNow = 0;
+  for (const r of d.releases) {
+    if (r.ai && r.ai.mode !== 'assisted' && releaseUsesUnlicensedAi(r) && !r.ai.removed) {
+      r.ai.removed = true; r.ai.removedAbsWeek = d.date.absWeek; r.ai.lastAction = '法院禁令下架（AI 侵权败诉）';
+      r.ai.strikes = (r.ai.strikes ?? 0) + 1;
+      removedNow++;
+    }
+  }
+  const touched = Array.from(new Set(rec.releaseIds.map((id) => d.releases.find((r) => r.id === id)?.artistId).filter((x): x is string => !!x)));
+  for (const id of touched) {
+    const a = d.artists.find((x) => x.id === id);
+    if (a) { a.publicRep = clamp((a.publicRep ?? 55) - 4, 0, 100); a.fandomRep = clamp((a.fandomRep ?? 55) - 2, 0, 100); }
+  }
+  rec.note = `败诉：赔偿 $${out.damages.toLocaleString()}（法定上限 $${rec.maxStatutory.toLocaleString()} 的 22%），未授权 AI 路线禁令 52 周，现存未授权作品 ${removedNow} 首下架`;
+  news(d, `⚖️ AI 音乐侵权案败诉：赔偿 $${out.damages.toLocaleString()}，未授权路线禁 52 周`, 'bad',
+    `法院认定 ${rec.claims} 件作品侵权：按法定赔偿上限 $${rec.maxStatutory.toLocaleString()} 的 22% 判赔 $${out.damages.toLocaleString()}；${removedNow} 首未授权 AI 作品被禁令下架，52 周内不得再发行未授权模型 / 声线克隆作品。参考 GEMA v Suno（2026-07-31 德国禁令 + 损害赔偿待算）与 Elvis Presley Enterprises v Suno（2026-11）。`, 'player', '⚖️');
+  return { ok: true, win: false, paid: out.damages, message: `应诉败诉：赔偿 $${out.damages.toLocaleString()}，${removedNow} 首未授权作品下架，未授权路线禁 52 周。` };
 }

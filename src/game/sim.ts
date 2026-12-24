@@ -41,6 +41,7 @@ import { refundOrphanRadioPlans } from './radiopromo';
 import { buildFormatAirplayState } from './radiocharts';
 import { RADIO_FORMAT_PROFILES, mergeRadioTaste, availableRadioProfiles } from './radioformats';
 import { processChartTools } from './charttools';
+import { processAiMusicWeek } from './aimusic';
 import { processMarketPlays } from './marketplays';
 import { processPressing } from './pressing';
 import { accrueLoanWeek } from './loans';
@@ -1344,6 +1345,8 @@ export function advanceWeek(state: GameState): GameState {
     processReleaseWeek(s, rel, ctx);
   }
   profMark('2c_releases', __tr);
+  // r78：AI 音乐周结算——训练授权年度分成到账 + 未授权风险点触发侵权诉讼（只记 report / 状态）
+  processAiMusicWeek(s, report, absWeek);
 
   profMark('2_merchToursReleases', __t); __t = profStart();
   // 7) 对手世界刷新
