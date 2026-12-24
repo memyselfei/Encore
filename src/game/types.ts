@@ -2311,6 +2311,102 @@ export interface CatalogInvestState {
   realized: CatalogRealizedSale[];
 }
 
+/* ----------------------------- r84：品牌代言与商务经纪 ----------------------------- */
+
+export type EndorseCategory = 'softdrink' | 'snack' | 'retail' | 'auto' | 'beauty' | 'fashion' | 'sportswear' | 'denim' | 'finance' | 'tech' | 'energy' | 'phone' | 'stream' | 'social' | 'dtcbeauty' | 'ev' | 'luxury' | 'sneaker' | 'kbeauty' | 'latam';
+export type EndorseDealType = 'campaign' | 'ambassador' | 'collab';
+
+export interface EndorseOffer {
+  id: string;
+  artistId: string;
+  brandId: string;
+  brandName: string;
+  brandIcon: string;
+  brandTier: 1 | 2 | 3;
+  category: EndorseCategory;
+  categoryName: string;
+  dealType: EndorseDealType;
+  title: string;
+  desc: string;
+  termWeeks: number;
+  guaranteedFee: number; // 合约保底总额（代言费 / 广告战役制作费 / 联名保底；年代美元）
+  signingBonus: number;  // 签约时一次性支付（按公司商务分成入账）
+  weeklyFee: number;     // 每周支付（公司分成前）
+  royaltyRate: number;   // 联名销售分成比例（campaign/ambassador 为 0）
+  exclusivityCategory: EndorseCategory | null; // 品类独家；广告战役非独家
+  moralityClause: boolean; // 道德条款
+  energyPerWeek: number;
+  stressPerWeek: number;
+  famePerWeek: number;
+  buzzPerWeek: number;
+  fansPctPerWeek: number;
+  publicRepPerWeek: number;
+  fitScore: number;
+  expiresAbsWeek: number;
+  createdAbsWeek: number;
+  haggleUsed?: boolean;
+  originalGuaranteedFee?: number;
+  renewal?: boolean;
+}
+
+export interface ActiveEndorsement {
+  id: string;
+  offerId: string;
+  artistId: string;
+  brandId: string;
+  brandName: string;
+  brandIcon: string;
+  category: EndorseCategory;
+  categoryName: string;
+  dealType: EndorseDealType;
+  title: string;
+  termWeeks: number;
+  weeksLeft: number;
+  startedAbsWeek: number;
+  guaranteedFee: number;
+  signingBonus: number;
+  weeklyFee: number;
+  royaltyRate: number;
+  exclusivityCategory: EndorseCategory | null;
+  moralityClause: boolean;
+  energyPerWeek: number;
+  stressPerWeek: number;
+  famePerWeek: number;
+  buzzPerWeek: number;
+  fansPctPerWeek: number;
+  publicRepPerWeek: number;
+  fitScore: number;
+  totalPaid: number;     // 已按公司分成实际入账（含联名分成）
+  royaltyEarned: number; // 其中联名销售分成（公司入账）
+  suspended?: number;    // 道德条款审查累计周数；连续 2 周触发品牌方解约
+}
+
+export interface EndorsementHistoryItem {
+  id: string;
+  brandId: string;
+  brandName: string;
+  artistId: string;
+  artistName: string;
+  title: string;
+  dealType: EndorseDealType;
+  startedYear: number;
+  endedYear: number;
+  weeks: number;
+  totalPaid: number;
+  royaltyEarned: number;
+  fitScore: number;
+  endReason: 'completed' | 'morality' | 'artist_left' | 'artist_rehab' | 'buyout';
+}
+
+export interface EndorsementState {
+  offers: EndorseOffer[];
+  active: ActiveEndorsement[];
+  history: EndorsementHistoryItem[];
+  nextOfferAbsWeek: number;
+  lastRefreshAbsWeek: number;
+  totalEarned: number;
+}
+
 export interface GameState {
   version: number;
   bankLoan?: BankLoan | null; // r57：银行授信与贷款（同一时间最多一笔未还清）
@@ -2457,4 +2553,5 @@ export interface GameState {
   marketPlays?: MarketPlayStore; // 市场打法与档期正面对撞记录（r40；懒初始化，兼容旧存档）
   aiMusic?: AiMusicState; // r78：AI 音乐与流媒体治理（懒初始化，旧存档兼容）
   catalogInvest?: CatalogInvestState; // r82：版权曲库投资与运营（懒初始化，旧存档兼容）
+  endorsements?: EndorsementState; // r84：品牌代言与商务经纪（懒初始化，旧存档兼容）
 }
