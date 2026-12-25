@@ -75,7 +75,8 @@ export function DashboardPage() {
 
   const eraDecade = Math.max(1950, Math.min(2020, Math.floor(year / 10) * 10));
   return (
-    <div>
+    <div className="dash-v88">
+      <div className="dash-top">
       <div className="dash-era-art" style={{ backgroundImage: `url(./art/era_${eraDecade}.png)` }} title={`${eraDecade}s 年代画卷 · 点击打开音乐播放器与画集`} onClick={() => { playSfx('camera'); openModal({ type: 'music', tab: 'art' }); }}>
         <div className="dash-era-art-cap"><span className="chip gold">{eraDecade}s 年代画卷</span> <b>{era.name}</b> <span className="tiny">· {era.tagline}</span></div>
       </div>
@@ -91,6 +92,7 @@ export function DashboardPage() {
           <span className="hero-chip">👥 总粉丝 <b>{fmtFans(totalFans)}</b></span>
           <span className="hero-chip">🏆 累计冠单 <b>{s.records.no1SinglesTotal ?? s.records.no1Singles.length}</b> · 冠专 <b>{s.records.no1AlbumsTotal ?? s.records.no1Albums.length}</b></span>
         </div>
+      </div>
       </div>
 
       {season && seasonLongOnly && (season.longlists?.length ?? 0) > 0 && (

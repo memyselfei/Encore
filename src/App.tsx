@@ -54,7 +54,7 @@ function VinylIcon({ color }: { color?: string }) {
 }
 
 function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: 'light' | 'dark'; onToggleTheme: () => void }) {
-  const { state, advance, advanceAuto } = useStore();
+  const { state, advance, advanceAuto, page, openWindow } = useStore();
   const [autoN, setAutoN] = useState(4);
   const auPlaying = useAudio((s) => s.playing);
   const auTrackId = useAudio((s) => s.trackId);
@@ -64,42 +64,69 @@ function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: '
   const era = eraForYear(state.date.year);
   const rep = state.finance.lastWeek;
   const pending = state.pendingEvents.length;
+  const syncN = state.syncOffers.length;
+  const bookN = state.bookings.offers.length;
   return (
-    <div className="topbar">
-      <button className="menu-btn" onClick={onMenu} aria-label="打开导航菜单" title="导航菜单">☰</button>
-      <span className="top-label-dot" style={{ background: 'var(--label-color)' }} title={`${state.label.name} · 公司代表色`} />
-      <div className="top-date">
-        <span className="d1">{state.date.year} 年 · 第 {state.date.week} 周</span>
-        <span className="d2">{era.name} · {era.singleChartName} / {era.albumChartName} · {state.sandbox ? '沙盒模式' : ''}</span>
+    <header className="topbar">
+      <div className="topbar-row topbar-head">
+        <button className="menu-btn" onClick={onMenu} aria-label="打开导航菜单" title="导航菜单">☰</button>
+        <div className="brand top-brand">
+          <span title={`${state.label.name} · 公司代表色`} style={{ display: 'inline-flex' }}><VinylIcon color={state.label.color} /></span>
+          <div className="top-brand-text">
+            <div className="brand-name">{state.label.name}</div>
+            <div className="brand-sub">ENCORE · 金曲年代</div>
+          </div>
+          <span className="brand-era">{era.name}</span>
+        </div>
+        <nav className="nav top-nav" aria-label="主导航">
+          {NAV.map((n) => (
+            <React.Fragment key={n.id}>
+              {n.sepBefore && <div className="nav-sep" aria-hidden>{n.sepBefore}</div>}
+              <button className={`nav-item ${(page === n.id || (n.id === 'roster' && page === 'artistEra') || (n.id === 'releases' && page === 'work')) ? 'active' : ''}`} onClick={() => openWindow(n.id)} title={n.id === 'dashboard' ? '回到总览工作台（关闭已打开的窗口）' : `以独立页面窗口打开：${n.label}（可返回、可点 ✕ 关闭）`}>
+                <span className="ico">{n.icon}</span>
+                <span>{n.label}</span>
+                {n.id === 'inbox' && pending > 0 && <span className="badge">{pending}</span>}
+                {n.id === 'inbox' && pending === 0 && (syncN + bookN) > 0 && <span className="badge" style={{ background: '#c08a2e' }}>{syncN + bookN}</span>}
+              </button>
+            </React.Fragment>
+          ))}
+        </nav>
       </div>
-      <div className={`money-pill ${state.label.cash < 0 ? 'neg' : ''}`} title="公司现金">
-        <span className="m1">{fmtMoney(state.label.cash, false)}</span>
-        <span className="m2">现金 {rep ? `· 上周净额 ${rep.net >= 0 ? '+' : '-'}${fmtMoney(Math.abs(rep.net))}` : ''}</span>
-      </div>
-      <div className="money-pill" title="厂牌声望">
-        <span className="m1">{Math.round(state.label.fame)} <span style={{ fontSize: 12 }}>/ 100</span></span>
-        <span className="m2">厂牌声望 · 艺人 {state.artists.length} 组</span>
-      </div>
-      <div className="top-spacer" />
-      <button className={`music-pill ${auPlaying ? 'on' : ''} ${auMuted ? 'muted' : ''}`} onClick={() => useStore.getState().openModal({ type: 'music' })} title={`原创 OST：${curTrack?.title ?? ''}（${curTrack?.genreName ?? ''}）· 点击打开音乐播放器与年代画集`}>
-        <span className="mp-note">♫</span>
-        {auPlaying ? <span className="eq-mini"><i /><i /><i /></span> : <span className="mp-note" style={{ opacity: .5 }}>♪</span>}
-        <span className="mp-title">{auMuted ? '已静音' : (curTrack?.title ?? '原创 OST')}</span>
-      </button>
-      <button className="btn small ghost theme-toggle" onClick={onToggleTheme} title={theme === 'dark' ? '切换到浅色主题' : '切换到夜间模式'}>{theme === 'dark' ? '☀️' : '🌙'}<span className="theme-label">{theme === 'dark' ? '浅色' : '夜间'}</span></button>
-      {pending > 0 && (
-        <button className="btn small pending-pill" onClick={() => useStore.getState().openWindow('inbox')}>
-          📨 {pending} 件待决事件
+      <div className="topbar-row topbar-status">
+        <span className="top-label-dot" style={{ background: 'var(--label-color)' }} title={`${state.label.name} · 公司代表色`} />
+        <div className="top-date">
+          <span className="d1">{state.date.year} 年 · 第 {state.date.week} 周</span>
+          <span className="d2">{era.name} · {era.singleChartName} / {era.albumChartName} · {state.sandbox ? '沙盒模式' : ''}</span>
+        </div>
+        <div className={`money-pill ${state.label.cash < 0 ? 'neg' : ''}`} title="公司现金">
+          <span className="m1">{fmtMoney(state.label.cash, false)}</span>
+          <span className="m2">现金 {rep ? `· 上周净额 ${rep.net >= 0 ? '+' : '-'}${fmtMoney(Math.abs(rep.net))}` : ''}</span>
+        </div>
+        <div className="money-pill" title="厂牌声望">
+          <span className="m1">{Math.round(state.label.fame)} <span style={{ fontSize: 12 }}>/ 100</span></span>
+          <span className="m2">厂牌声望 · 艺人 {state.artists.length} 组</span>
+        </div>
+        <div className="top-spacer" />
+        <button className={`music-pill ${auPlaying ? 'on' : ''} ${auMuted ? 'muted' : ''}`} onClick={() => useStore.getState().openModal({ type: 'music' })} title={`原创 OST：${curTrack?.title ?? ''}（${curTrack?.genreName ?? ''}）· 点击打开音乐播放器与年代画集`}>
+          <span className="mp-note">♫</span>
+          {auPlaying ? <span className="eq-mini"><i /><i /><i /></span> : <span className="mp-note" style={{ opacity: .5 }}>♪</span>}
+          <span className="mp-title">{auMuted ? '已静音' : (curTrack?.title ?? '原创 OST')}</span>
         </button>
-      )}
-      <div className="adv-group">
-        <button className="btn primary" onClick={() => { playSfx('week_tick'); advance(); }} title="推进一周（空格键）">▶ 推进 1 周</button>
-        <select className="btn-auto-select" value={autoN} onChange={(e) => setAutoN(Number(e.target.value))} title="连续推进直到事件/年终/换时代自动停下">
-          {AUTO_OPTS.map((o) => <option key={o.n} value={o.n}>连续推进 {o.label}</option>)}
-        </select>
-        <button className="btn teal" onClick={() => { playSfx('week_tick'); advanceAuto(autoN); }}>⏩ 执行</button>
+        <button className="btn small ghost theme-toggle" onClick={onToggleTheme} title={theme === 'dark' ? '切换到浅色主题' : '切换到夜间模式'}>{theme === 'dark' ? '☀️' : '🌙'}<span className="theme-label">{theme === 'dark' ? '浅色' : '夜间'}</span></button>
+        {pending > 0 && (
+          <button className="btn small pending-pill" onClick={() => useStore.getState().openWindow('inbox')}>
+            📨 {pending} 件待决事件
+          </button>
+        )}
+        <div className="adv-group">
+          <button className="btn primary" onClick={() => { playSfx('week_tick'); advance(); }} title="推进一周（空格键）">▶ 推进 1 周</button>
+          <select className="btn-auto-select" value={autoN} onChange={(e) => setAutoN(Number(e.target.value))} title="连续推进直到事件/年终/换时代自动停下">
+            {AUTO_OPTS.map((o) => <option key={o.n} value={o.n}>连续推进 {o.label}</option>)}
+          </select>
+          <button className="btn teal" onClick={() => { playSfx('week_tick'); advanceAuto(autoN); }}>⏩ 执行</button>
+        </div>
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -111,16 +138,15 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
   const syncN = state.syncOffers.length;
   const bookN = state.bookings.offers.length;
   return (
-    <div className="sidebar">
-      <div className="brand">
+    <aside className="sidebar" aria-label="工具坞">
+      <div className="drawer-head">
         <span title={`${state.label.name} · 公司代表色`} style={{ display: 'inline-flex' }}><VinylIcon color={state.label.color} /></span>
         <div>
           <div className="brand-name">{state.label.name}</div>
-          <div className="brand-sub">ENCORE · 金曲年代</div>
+          <div className="brand-sub">ENCORE · 金曲年代 · {era.name}</div>
         </div>
       </div>
-      <div className="brand-era" style={{ marginLeft: 6, alignSelf: 'flex-start' }}>{era.name}</div>
-      <div className="nav">
+      <nav className="nav drawer-nav" aria-label="页面导航">
         {NAV.map((n) => (
           <React.Fragment key={n.id}>
             {n.sepBefore && <div className="nav-sep">{n.sepBefore}</div>}
@@ -132,17 +158,17 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
             </button>
           </React.Fragment>
         ))}
-      </div>
+      </nav>
       <div className="sidebar-foot">
-        <button className="side-btn" onClick={() => { openModal({ type: 'cheats' }); onNavigate?.(); }}>🧪 作弊模式</button>
-        <button className="side-btn" onClick={onToggleTheme}>{theme === 'dark' ? '☀️ 切换浅色主题' : '🌙 切换夜间模式'}</button>
-        <button className="side-btn" onClick={() => { openModal({ type: 'saves' }); onNavigate?.(); }}>💾 存档 / 读档</button>
-        <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
-        <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
-        <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r87</div>
+        <button className="side-btn" onClick={() => { openModal({ type: 'cheats' }); onNavigate?.(); }} title="作弊模式">🧪 作弊模式</button>
+        <button className="side-btn" onClick={onToggleTheme} title={theme === 'dark' ? '切换浅色主题' : '切换夜间模式'}>{theme === 'dark' ? '☀️ 切换浅色主题' : '🌙 切换夜间模式'}</button>
+        <button className="side-btn" onClick={() => { openModal({ type: 'saves' }); onNavigate?.(); }} title="存档 / 读档">💾 存档 / 读档</button>
+        <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }} title="音乐播放器 · OST 与画集">🎵 音乐播放器 · OST 与画集</button>
+        <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }} title="规则百科与帮助">📖 规则百科与帮助</button>
+        <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }} title="保存并返回主菜单">🚪 保存并返回主菜单</button>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r88</div>
       </div>
-    </div>
+    </aside>
   );
 }
 
@@ -507,11 +533,9 @@ export default function App() {
   };
 
   return (
-    <div className={`app ${drawerOpen ? 'drawer-open' : ''}`} style={{ ['--era-accent' as any]: era.theme.accent, ['--era-accent-2' as any]: era.theme.accent2, ['--era-gold' as any]: era.theme.gold, ['--label-color' as any]: state.label.color || era.theme.accent }}>
-      <Sidebar onNavigate={() => setDrawerOpen(false)} theme={theme} onToggleTheme={toggleTheme} />
-      {drawerOpen && <div className="drawer-mask" onClick={() => setDrawerOpen(false)} />}
+    <div className={`app app-v88 ${drawerOpen ? 'drawer-open' : ''}`} style={{ ['--era-accent' as any]: era.theme.accent, ['--era-accent-2' as any]: era.theme.accent2, ['--era-gold' as any]: era.theme.gold, ['--label-color' as any]: state.label.color || era.theme.accent }}>
+      <TopBar onMenu={() => setDrawerOpen(true)} theme={theme} onToggleTheme={toggleTheme} />
       <div className="main">
-        <TopBar onMenu={() => setDrawerOpen(true)} theme={theme} onToggleTheme={toggleTheme} />
         <div className="stage">
           <div className="content content-art" id="main-content" style={{ ['--page-art' as any]: `url(./art/era_${decadeArt}.png)` }}>
             <DashboardPage />
@@ -520,6 +544,8 @@ export default function App() {
         </div>
         <MobileTabBar onMore={() => setDrawerOpen(true)} />
       </div>
+      <Sidebar onNavigate={() => setDrawerOpen(false)} theme={theme} onToggleTheme={toggleTheme} />
+      {drawerOpen && <div className="drawer-mask" onClick={() => setDrawerOpen(false)} />}
       {modal && <GameModals />}
       {eraPending && !modal && <EraTransitionModal eraId={eraPending} onClose={closeEra} />}
       {summaryToShow != null && !modal && !eraPending && <YearEndModal year={summaryToShow} onClose={closeSummary} />}

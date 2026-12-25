@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.css';
 import './theme-v87.css';
+import './theme-v88.css';
 
 try { document.documentElement.dataset.theme = localStorage.getItem('encore-ui-theme') === 'light' ? 'light' : 'dark'; } catch { /* ignore */ }
 
