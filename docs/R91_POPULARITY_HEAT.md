@@ -127,4 +127,8 @@ export function albumSingleHeatSupport(s, album, absWeek): number
   - UI 巡检（`audit-r91-ui.cjs`）：**40 / 40 PASS**、console 0 error（含规则百科新增 r91 条目；所有 r89/r90 榜单与走势检查保持通过）。iPad 适配巡检（`audit-r91-adapt.cjs`）：**ERRORS 0**。
   - 专辑 / 单曲页 r91 专项 UI 实战（`audit-r91-work.cjs`，1995 年真实发专 + 后续打单曲）：专辑页「打单联动 · 单曲如何带动这张专辑」渲染 4 KPI，显示「打单维持专辑热度 +5.8/周」「《少约》+5.8/周」与金色「曝光维持热度 +5.8/周」标签；单曲页「这张单曲如何带动专辑」显示「本曲为专辑引流 +25.8%」「本曲为专辑维持热度 +5.8/周」「补热 +5.8/周」；0 NaN、console 0 error。截图：`shot-r91-album-heat.png`、`shot-r91-single-heat.png`。
   - exe CDP 冒烟通过：`./assets/index-CzZKtUPe.js`、`hasR91Copy=true`、`hasR90Copy=true`、`hasR89Copy..R52Copy=true`、`swV91=true`、`versionOk=true`（页脚 r91）、Electron IPC 存档正常。
-- 上线与 CI：交付后回填（GitHub Actions / 线上校验 / IPA）。
+- 上线与 CI：
+  - 主体提交 `c606b8d`（r91：艺人知名度退热 + 打单维持专辑热度），`main` 已同步。
+  - GitHub Actions：Pages `51744392304` **success**；推送触发的自动 iOS `51744392150` 已取消；手动 iOS（`workflow_dispatch`，`macos-15-intel`）`51744467106` **success**。
+  - 线上校验 `check-online-r91.cjs` **87 / 87 PASS**：线上 `assets/index-CzZKtUPe.js` 3,108,169 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v91`（旧 v90 已清除）。
+  - IPA：`release/Encore-unsigned-ipa-r91/Encore-unsigned.ipa`，**38,895,125 B**，SHA256 `E1A8618EFBEBEB54A471F8F8DA2B9DC562DAA95AC3F60C5E8A5EA6CD2C030000`；`1.91.0 (91)`，包内 r91 文案检查 **84 / 84 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
