@@ -5,7 +5,7 @@ import {
 } from './types';
 import { Rng, clamp, round } from './rng';
 import {
-  allTimeCoefficient, albumUnitsSplit, deriveMetricsFromPoints, refPointScale, refsFor, streamMixFor, weightedStreams, eraForYear,
+  allTimeCoefficient, albumUnitsSplit, deriveMetricsFromPoints, refPointScale, refsFor, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
 } from './eras';
 import { GENRE_MAP, GENRE_MAP as GM, genreName, genreFit } from './genres';
 import { addFans, queueFans, hasTrait } from './artists';
@@ -335,6 +335,52 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       lastPos: prevPos, peak: prevPeak ?? 999, weeks: rel.weeksOnChart, prevPoints: rel.chartPoints,
     });
   }
+  // r95：专辑曲目自行入榜（下载/流媒体时代，无需电台、无需正式打单）——专辑里质量过硬的未打单曲目凭数字销量/流媒体折算点数进 Hot 100
+  // 2005-02-12 起 Hot 100 计入数字下载并取消“必须先上电台榜 Top 75”门槛；2013 起加入流媒体。现实：Britney《Circus》的 Shattered Glass #70 等未打单曲目凭下载入榜；Do Somethin' 无实体单曲仍靠下载进榜 #100。
+  if (year >= 2005) {
+    const refSales = refsFor(year).sales || 1;
+    const cutMinPts = refSales * (year >= 2013 ? 0.03 : 0.05);
+    for (const album of s.releases) {
+      if (album.kind !== 'album' || !album.launched || album.editionType || album.compilation) continue;
+      if (album.category === 'dvd' || album.category === 'live' || album.category === 'remix') continue;
+      if (album.lastMetricsAbsWeek !== absWeek) continue;
+      const proj = s.projects.find((p) => p.id === album.projectId);
+      if (!proj || proj.type === 'single' || proj.variant === 'live') continue;
+      const artist = findArtistById(s, album.artistId);
+      if (!artist) continue;
+      const tracks = proj.tracks;
+      if (tracks.length < 2) continue;
+      const m = album.metrics;
+      const teaSales = Math.max(0, (m.tea ?? 0) * 10);
+      const streamPts = streamPointsFor(m.streamsWeighted ?? 0, year);
+      if (teaSales <= 0 && streamPts <= 0) continue;
+      const qualSum = tracks.reduce((t, x) => t + (x.hook * 0.55 + x.quality * 0.45), 0);
+      const qualAvg = Math.max(50, qualSum / tracks.length);
+      const aged = Math.pow(0.93, Math.min(30, Math.max(0, absWeek - album.releaseAbsWeek)));
+      const singleTrackIds = new Set(s.releases.filter((r) => r.kind === 'single' && r.projectId === album.projectId && r.launched && !r.editionType).map((r) => r.trackIds[0]));
+      for (const tr of tracks) {
+        if (tr.fromReleaseId || singleTrackIds.has(tr.id)) continue;
+        if (tr.filler && !tr.fillerUnlocked) continue;
+        const ap = tr.hook * 0.55 + tr.quality * 0.45;
+        if (ap < 68) continue; // 单曲本身必须过硬（抓耳+质量）才可能凭自身销量/流媒体自行入榜
+        const share = Math.min(0.22, (ap / qualAvg) * 0.5 / tracks.length);
+        const ptsRaw = (teaSales + streamPts) * share * aged;
+        if (ptsRaw < cutMinPts) continue;
+        (album.albumCutChart ??= {});
+        const st = (album.albumCutChart[tr.id] ??= { lastPos: null, peak: null, weeks: 0, prevPoints: 0, totalPoints: 0 });
+        if (st.recurrent) continue;
+        const cutMetrics = { ...emptyMetrics(), points: ptsRaw, breakdown: [] };
+        singleCands.push({
+          row: {
+            id: `cut:${album.id}:${tr.id}`, title: tr.title, artist: artist.name, artistId: artist.id, labelId: 'PLAYER',
+            labelName: rowLabel(s, album, artist.name, artist.id), genre: tr.genre ?? album.genre, isPlayer: true, points: ptsRaw,
+            metrics: cutMetrics, cover: album.cover, artistLook: artist.look, cut: { releaseId: album.id, trackId: tr.id },
+          },
+          lastPos: st.lastPos, peak: st.peak ?? 999, weeks: st.weeks, prevPoints: st.prevPoints,
+        });
+      }
+    }
+  }
   for (const r of s.rivals.activeSingles) {
     if (r.ended || r.points <= 0) continue;
     const label = rivalLabelOf(s, r.labelId);
@@ -371,6 +417,11 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         const rel = findReleaseById(s, c.row.releaseId);
         if (rel?.recurrent && !rel.isHoliday && posNow > 50) { remove.add(i); return; }
       }
+      if (c.row.cut) {
+        const alb = findReleaseById(s, c.row.cut.releaseId);
+        const cst = alb?.albumCutChart?.[c.row.cut.trackId];
+        if (cst?.recurrent && posNow > 50) { remove.add(i); return; }
+      }
       // 乡村/ Americana/蓝草/洛卡比里：美国电台友好、不靠高位爆发但能磨榜，转 Recurrent 的门槛更晚
       const slowGrind = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(c.row.genre);
       const hardGate = slowGrind ? rule.hardCapWeeks + 12 : rule.hardCapWeeks;
@@ -394,7 +445,11 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
     // 处理转出：玩家单曲标记 recurrent；对手单曲结束
     activeCands = activeCands.filter((c, idx) => {
       if (idx >= SINGLE_ROWS || !remove.has(idx)) return true;
-      if (c.row.isPlayer && c.row.releaseId) {
+      if (c.row.cut) {
+        const alb = findReleaseById(s, c.row.cut.releaseId);
+        const cst = alb?.albumCutChart?.[c.row.cut.trackId];
+        if (cst) { cst.recurrent = true; cst.lastPos = null; }
+      } else if (c.row.isPlayer && c.row.releaseId) {
         const rel = findReleaseById(s, c.row.releaseId);
         if (rel) { if (!rel.recurrent) { rel.recurrent = true; rel.recurrentAbsWeek = absWeek; } rel.lastSinglePos = null; }
       } else if (c.row.rivalId) {
@@ -533,6 +588,25 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       updateRecordsForPlayer(s, rel, row.pos, 'single', firstChart, firstTop10);
     }
   }
+  // r95：专辑曲目入榜回写（记录每首 cut 的最高名次 / 在榜周数 / 累计点数）
+  const chartedCuts = new Set<string>();
+  for (const row of singles) {
+    if (!row.isPlayer || !row.cut) continue;
+    const alb = findReleaseById(s, row.cut.releaseId);
+    const cst = alb?.albumCutChart?.[row.cut.trackId];
+    if (!alb || !cst) continue;
+    cst.lastPos = row.pos;
+    cst.peak = cst.peak == null ? row.pos : Math.min(cst.peak, row.pos);
+    cst.weeks += 1;
+    cst.prevPoints = row.points;
+    cst.totalPoints = (cst.totalPoints ?? 0) + row.points;
+    if (cst.recurrent && row.pos <= 50) cst.recurrent = false;
+    chartedCuts.add(`${alb.id}|${row.cut.trackId}`);
+  }
+  for (const rel of s.releases) {
+    if (rel.kind !== 'album' || !rel.albumCutChart) continue;
+    for (const tid of Object.keys(rel.albumCutChart)) if (!chartedCuts.has(`${rel.id}|${tid}`)) rel.albumCutChart[tid].lastPos = null;
+  }
   for (const row of albums) {
     if (row.isPlayer && row.releaseId) {
       const rel = findReleaseById(s, row.releaseId)!;
@@ -573,6 +647,28 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       if (row.pos <= 10) rel.everTop10 = true;
       updateRecordsForPlayer(s, rel, row.pos, 'album', firstChart, firstTop10);
     }
+  }
+
+  // r95：千万粉大牌 / 超高知名度艺人的专辑「高期待反噬」——发专两周内若未能至少连冠 2 周（或未夺冠），媒体与粉丝失望
+  for (const rel of s.releases) {
+    if (rel.kind !== 'album' || !rel.launched || rel.editionType || rel.compilation || rel.category === 'dvd') continue;
+    if (rel.megaBacklashAbs != null) continue;
+    if (absWeek - rel.releaseAbsWeek < 2) continue;
+    const artist = findArtistById(s, rel.artistId);
+    if (!artist) continue;
+    const mega = (artist.fans ?? 0) >= 10_000_000 || (artist.fame ?? 0) >= 85;
+    if (!mega) continue;
+    rel.megaBacklashAbs = absWeek;
+    const no1 = rel.weeksAtNo1 ?? 0;
+    if (no1 >= 2) continue;
+    const peak = rel.peakAlbum;
+    artist.publicRep = clamp((artist.publicRep ?? 55) - 2.5, 0, 100);
+    artist.fandomRep = clamp((artist.fandomRep ?? 55) - 2, 0, 100);
+    artist.happiness = clamp((artist.happiness ?? 50) - 4, 0, 100);
+    artist.fans = Math.max(1000, Math.round(artist.fans * 0.985));
+    s.label.fame = clamp((s.label.fame ?? 50) - 0.6, 0, 100);
+    news(s, `💥 千万粉大牌高期待反噬：《${rel.title}》未能统治专辑榜`, 'drama',
+      `${artist.name}（${(artist.fans / 1_000_000).toFixed(1)}M 粉丝 / 知名度 ${Math.round(artist.fame)}）的专辑《${rel.title}》被寄予厚望，最终${no1 > 0 ? `只拿下一周 Billboard 200 冠军（最高 #${peak}）` : peak != null ? `最高仅 #${peak}、未夺冠` : '未能上榜'}——媒体与粉丝大失所望：公共口碑 -2.5、粉圈口碑 -2、快乐 -4、粉丝 -1.5%、厂牌声望 -0.6。巨头对手的撞档狙击让大牌发专更容易翻车。`, 'player', '💥');
   }
 
   // ---------- 回写对手作品 ----------

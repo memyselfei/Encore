@@ -20,7 +20,7 @@ export type SpecialId =
   | 'parody_collab' | 'stream_boost' | 'feat_remix' | 'tiktok_challenge' | 'streaming_buy'
   | 'itunes_takeover' | 'bundle_push' | 'ticket_bundle' | 'fan_mobilization' | 'pr_stunt';
 
-export type EditionType = 'deluxe' | 'live' | 'anniversary';
+export type EditionType = 'deluxe' | 'live' | 'anniversary' | 'repackage';
 
 export type CompilationKind = 'greatest' | 'label' | 'remix';
 
@@ -1223,6 +1223,15 @@ export interface CollectorEditionRecord {
   note?: string;
 }
 
+export interface AlbumCutChartState {
+  lastPos: number | null;
+  peak: number | null;
+  weeks: number;
+  prevPoints: number;
+  recurrent?: boolean;
+  totalPoints?: number;
+}
+
 export interface Release {
   id: string;
   kind: 'single' | 'album';
@@ -1331,6 +1340,12 @@ export interface Release {
   totalDurationSec?: number; // 专辑总时长（决定 2CD 双碟认证，单张 CD 约 80 分钟）
   certMult?: number; // 认证折算倍数（总时长 >80 分钟 = 2，>160 = 3，>240 = 4）
   singleRole?: 'pre' | 'promo' | 'standalone';
+  // r95：发行日期精确到日（每回合仍按周推进）；宣传单 / 终止打单；专辑曲目自行入榜记录；大牌高期待反噬标记
+  promotional?: boolean;
+  promoTerminated?: boolean;
+  releaseWeekday?: number; // 0=周一 … 6=周日（默认：2015 前周二，2015 起周五）
+  albumCutChart?: Record<string, AlbumCutChartState>;
+  megaBacklashAbs?: number;
   totalRevenue: number;
   totalCost: number;
   totalUnits: number;
@@ -1370,6 +1385,7 @@ export interface ChartRow {
   metrics?: WeekMetrics;
   cover?: CoverArt;
   releaseId?: string;
+  cut?: { releaseId: string; trackId: string }; // r95：专辑曲目自行入榜（凭下载/流媒体点数进 Hot 100，点击指向所属专辑）
   rivalId?: string;
   artistLook?: AvatarLook;
 }

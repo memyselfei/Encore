@@ -14,8 +14,8 @@ import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_M
 import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, batchProduceFiller, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, reworkFiller, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
 import { createLiveAlbumProject } from './livealbum';
 import {
-  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
-  findArtistById, findProjectById, findReleaseById, news, type ReleaseConfig,
+  canCreateEdition, canCreateGreatestHits, canCreateLabelComp, canPromotePromoSingle, canTerminateSinglePromo, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
+  defaultReleaseWeekday, findArtistById, findProjectById, findReleaseById, news, releaseDateInfo, releaseDateText, type ReleaseConfig,
 } from './releases';
 import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
 import { applyStunt, type StuntResult } from './stunts';
@@ -629,8 +629,10 @@ export function releaseSingleAction(d: GameState, projectId: string, trackId: st
   const rel = res.release;
   const project = findProjectById(d, projectId)!;
   const artist = d.artists.find((a) => a.id === project.artistId);
-  news(d, `📀 ${artist?.name ?? ''} 单曲《${rel.title}》整装待发`, 'info', `${project.type !== 'single' ? (project.releaseId ? '后续单曲' : '先行单曲') : '单曲'}《${rel.title}》的发行方案已确定：${rel.salesPlan === 'wide' ? '全面首发' : rel.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${rel.limited ? ' · 限量控货' : ''}${rel.webStore ? ' · 官网 D2C 上架' : ''}${rel.signedEdition ? ' · 签名版' : ''}${rel.limitedEdition ? ' · 限量编号版' : ''}。将在下次推进周时正式启动。`, 'player', '📀');
-  return { ok: true, message: `《${rel.title}》发行方案已确定！`, releaseId: rel.id };
+  const leadW = Math.max(0, (rel.scheduledLaunchAbsWeek ?? d.date.absWeek + 1) - d.date.absWeek - 1);
+  const dateLbl = releaseDateText(d, rel);
+  news(d, `📀 ${artist?.name ?? ''} 单曲《${rel.title}》整装待发`, 'info', `${rel.promotional ? '宣传单' : project.type !== 'single' ? (project.releaseId ? '后续单曲' : '先行单曲') : '单曲'}《${rel.title}》的发行方案已确定：${rel.salesPlan === 'wide' ? '全面首发' : rel.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${rel.promotional ? ' · 宣传单（不占正式打单名额 / 不派台，靠单曲自身成绩自行入榜）' : ''}${rel.limited ? ' · 限量控货' : ''}${rel.webStore ? ' · 官网 D2C 上架' : ''}${rel.signedEdition ? ' · 签名版' : ''}${rel.limitedEdition ? ' · 限量编号版' : ''}。定档 ${dateLbl} 发行${leadW > 0 ? `（${leadW} 周后）` : '（下周）'}，上线前可改期。`, 'player', '📀');
+  return { ok: true, message: `《${rel.title}》发行方案已确定！定档 ${dateLbl}`, releaseId: rel.id };
 }
 
 export function releaseAlbumAction(d: GameState, projectId: string, cfg: ReleaseConfig): ActionResult & { releaseId?: string } {
@@ -640,8 +642,10 @@ export function releaseAlbumAction(d: GameState, projectId: string, cfg: Release
   const rel = res.release;
   const project = findProjectById(d, projectId)!;
   const artist = d.artists.find((a) => a.id === project.artistId);
-  news(d, `💿 ${artist?.name ?? ''} 专辑《${rel.title}》整装待发`, 'info', `《${rel.title}》发行方案已确定：${rel.certMult && rel.certMult > 1 ? `${rel.certMult}CD 多碟规格 · ` : ''}${rel.webStore ? '官网 D2C · ' : ''}${rel.signedEdition ? '签名版 · ' : ''}${rel.limitedEdition ? '限量编号版 · ' : ''}将在下次推进周正式发行并进入打单期。`, 'player', '💿');
-  return { ok: true, message: `《${rel.title}》专辑发行方案已确定！`, releaseId: rel.id };
+  const leadW = Math.max(0, (rel.scheduledLaunchAbsWeek ?? d.date.absWeek + 1) - d.date.absWeek - 1);
+  const dateLbl = releaseDateText(d, rel);
+  news(d, `💿 ${artist?.name ?? ''} 专辑《${rel.title}》整装待发`, 'info', `《${rel.title}》发行方案已确定：${rel.certMult && rel.certMult > 1 ? `${rel.certMult}CD 多碟规格 · ` : ''}${rel.webStore ? '官网 D2C · ' : ''}${rel.signedEdition ? '签名版 · ' : ''}${rel.limitedEdition ? '限量编号版 · ' : ''}定档 ${dateLbl} 正式发行${leadW > 0 ? `（提前 ${leadW} 周定档` : '（下周'}，上线前可改期）并进入打单期。`, 'player', '💿');
+  return { ok: true, message: `《${rel.title}》专辑发行方案已确定！定档 ${dateLbl}`, releaseId: rel.id };
 }
 
 /** r61：量产 filler——为未发行的专辑 / EP 批量外包补录 N 首非主打曲目（立刻完成、便宜、质量偏低、不可打单） */
@@ -670,12 +674,90 @@ export function reworkFillerAction(d: GameState, projectId: string, trackId: str
   return { ok: true, message: res.message, cost: res.cost };
 }
 
-export function releaseEditionAction(d: GameState, originalId: string, type: 'deluxe' | 'live' | 'anniversary', cfg: ReleaseConfig): ActionResult & { releaseId?: string } {
+export function releaseEditionAction(d: GameState, originalId: string, type: 'deluxe' | 'live' | 'anniversary' | 'repackage', cfg: ReleaseConfig): ActionResult & { releaseId?: string } {
   const rng = stateRng(d);
   const res = createEditionRelease(d, rng, originalId, type, cfg);
   if (!res.ok || !res.release) return fail(res.error ?? '特别版本创建失败');
-  news(d, `✨ 特别版本《${res.release.title}》即将推出`, 'info', `特别版本已制作完成并定档下周发行（${res.release.certMult && res.release.certMult > 1 ? `${res.release.certMult}CD 双碟认证 · ` : ''}共收录原始曲目 + ${res.release.bonusTracks?.length ?? 0} 首附加曲目），发行后将带动原版专辑回温。`, 'player', '✨');
-  return { ok: true, message: `《${res.release.title}》特别版本已就绪！`, releaseId: res.release.id };
+  news(d, `✨ 特别版本《${res.release.title}》即将推出`, 'info', `特别版本已制作完成，定档 ${releaseDateText(d, res.release)} 发行（${res.release.certMult && res.release.certMult > 1 ? `${res.release.certMult}CD 双碟认证 · ` : ''}共收录原始曲目 + ${res.release.bonusTracks?.length ?? 0} 首附加曲目），发行后将带动原版专辑回温。`, 'player', '✨');
+  return { ok: true, message: `《${res.release.title}》${res.release.editionLabel ?? '特别版本'}已就绪！`, releaseId: res.release.id };
+}
+
+/* =============================== r95：宣传单转正 / 终止打单 / 改期 =============================== */
+export function promotePromoSingleAction(d: GameState, releaseId: string): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel) return fail('找不到该单曲');
+  const chk = canPromotePromoSingle(d, rel);
+  if (!chk.ok) return fail(chk.reason ?? '暂不能转正');
+  const artist = findArtistById(d, rel.artistId);
+  const peak = rel.peakSingle ?? 0;
+  rel.promotional = false;
+  rel.promoTerminated = false;
+  rel.heat = Math.min(100, (rel.heat ?? 0) + 8);
+  rel.radioMomentum = Math.min(1.25, (rel.radioMomentum ?? 0) + 0.1);
+  rel.salesBoost = { weeksLeft: 2, mult: 1.08, label: '宣传单转正扶持' };
+  if (artist) {
+    artist.history.singlesReleased += 1;
+    const proj = rel.projectId ? findProjectById(d, rel.projectId) : undefined;
+    if (rel.singleRole === 'pre' && proj && !proj.releaseId && proj.preSinglesReleased < 3) proj.preSinglesReleased += 1;
+    const cyc = artist.promoCycle;
+    const albumRel = proj && proj.releaseId ? findReleaseById(d, proj.releaseId) : undefined;
+    if (proj && albumRel?.launched) {
+      if (cyc && cyc.kind === 'album' && cyc.projectId === proj.id) {
+        cyc.singlesReleased += 1;
+        cyc.freshness = Math.min(100, cyc.freshness + 10);
+      } else if (!cyc) {
+        artist.promoCycle = { projectId: proj.id, anchorReleaseId: albumRel.id, title: albumRel.title, kind: 'album', startedAbsWeek: d.date.absWeek, weeksIn: 0, freshness: 88, singlesReleased: 1, preSingles: proj.preSinglesReleased ?? 0 };
+      }
+    } else if (!cyc) {
+      artist.promoCycle = { projectId: rel.projectId || `comp:${rel.id}`, anchorReleaseId: rel.id, title: rel.title, kind: 'single', startedAbsWeek: d.date.absWeek, weeksIn: 1, freshness: 88, singlesReleased: 1, preSingles: 0 };
+    } else if (cyc.kind === 'single' && cyc.anchorReleaseId === rel.id) {
+      cyc.freshness = Math.min(100, cyc.freshness + 12);
+      cyc.singlesReleased = Math.max(1, cyc.singlesReleased);
+    }
+    news(d, `✨ 宣传单《${rel.title}》转正为正式单曲！`, 'good', `《${rel.title}》此前作为宣传单，靠单曲自身销量与流媒体打进 Hot 100 最高 #${peak}（Top 40）；公司正式将其扶正为正式单曲：计入生涯单曲发行、解锁电台拍台/推广与打单期，热度 +8、电台 momentum +0.10，并获 2 周销量 +8% 转正扶持。`, 'player', '✨');
+  }
+  return ok(`《${rel.title}》已转正为正式单曲（Top 40 成绩获认可）；解锁电台推广与正式打单工具。`);
+}
+
+export function terminateSinglePromoAction(d: GameState, releaseId: string): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel) return fail('找不到该单曲');
+  const chk = canTerminateSinglePromo(d, rel);
+  if (!chk.ok) return fail(chk.reason ?? '暂不能终止打单');
+  const artist = findArtistById(d, rel.artistId);
+  const age = Math.max(rel.weeksSinceRelease ?? 0, d.date.absWeek - rel.releaseAbsWeek);
+  const peak = rel.peakSingle;
+  rel.promotional = true;
+  rel.promoTerminated = true;
+  rel.campaign.auto = false;
+  rel.campaign.levels = {};
+  rel.radioDealWeeks = 0;
+  if (artist) {
+    artist.history.singlesReleased = Math.max(0, artist.history.singlesReleased - 1);
+    const proj = rel.projectId ? findProjectById(d, rel.projectId) : undefined;
+    const cyc = artist.promoCycle;
+    if (proj && cyc && cyc.kind === 'album' && cyc.projectId === proj.id && rel.singleRole === 'promo') {
+      cyc.singlesReleased = Math.max(0, cyc.singlesReleased - 1);
+    }
+    if (rel.singleRole === 'pre' && proj && !proj.releaseId) proj.preSinglesReleased = Math.max(0, (proj.preSinglesReleased ?? 0) - 1);
+    news(d, `🛑 《${rel.title}》因成绩不佳终止打单`, 'drama', `《${rel.title}》发行 ${age} 周，最高仅${peak != null ? ` #${peak}` : '未上榜'}；公司决定立即终止打单、停止后续推广预算，并对外改称「宣传单」处理（不占正式打单名额，若日后靠自身成绩打进 Hot 100 Top 40 仍可转正）。乐迷论坛纷纷吐槽：成绩差就说是宣传单，纯属挽尊说法。`, 'player', '🛑');
+  }
+  return ok(`《${rel.title}》已终止打单并转为宣传单（不占正式打单名额 / 暂停推广；若日后打进 Top 40 仍可转正）。`);
+}
+
+export function rescheduleReleaseAction(d: GameState, releaseId: string, leadWeeks: number, weekday?: number): ActionResult & { dateLabel?: string } {
+  const rel = findReleaseById(d, releaseId);
+  if (!rel) return fail('找不到该作品');
+  if (rel.launched) return fail('作品已正式上线，不能修改发行日期');
+  if (!Number.isFinite(leadWeeks)) return fail('请输入有效的提前周数（0–26）');
+  const lead = Math.max(0, Math.min(26, Math.round(leadWeeks)));
+  const prep = Math.max(0, rel.prepWeeks ?? 0);
+  if (lead < prep) return fail(`首批压片需提前 ${prep} 周攒货，最早只能定档在 ${prep} 周后`);
+  rel.scheduledLaunchAbsWeek = d.date.absWeek + 1 + lead;
+  rel.releaseWeekday = weekday != null && Number.isFinite(weekday) ? Math.max(0, Math.min(6, Math.round(weekday))) : (rel.releaseWeekday ?? defaultReleaseWeekday(d.date.year));
+  const info = releaseDateInfo(d, rel.scheduledLaunchAbsWeek, rel.releaseWeekday);
+  news(d, `📅 《${rel.title}》改档 ${info.label}`, 'info', `公司调整了《${rel.title}》的发行日期：改为 ${info.label}（${lead === 0 ? '下周' : `提前 ${lead} 周定档`}）正式发行。`, 'player', '📅');
+  return { ok: true, message: `《${rel.title}》已改档至 ${info.label}`, dateLabel: info.label };
 }
 
 export function releaseCompilationAction(d: GameState, params: { kind: 'greatest' | 'label'; artistId?: string; picks: { projectId: string; trackId: string }[]; title?: string; cover?: Release['cover']; cfg?: ReleaseConfig }): ActionResult & { releaseId?: string } {
@@ -1410,18 +1492,24 @@ export function applyMarketPlayAction(d: GameState, releaseId: string, playId: s
 
 /* ------------------------------- 美国单曲拍台（r42） ------------------------------- */
 export function scheduleUsRadioVisitAction(d: GameState, releaseId: string, tier: RadioVisitTier): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (rel?.promotional) return fail('宣传单 / 已终止打单的单曲不派台（radio add）：可等它靠自身成绩打进 Top 40 转正后再正式派台。');
   const res = scheduleUsRadioVisit(d, releaseId, tier);
   return res.ok ? ok(res.message ?? '拍台已预约：推进一周后结算拍台行程与逐台表现') : fail(res.error ?? '拍台预约失败');
 }
 
 /** r71：开启 / 停止电台发酵计划（持续打点，按周在推进周计入宣传成本） */
 export function setRadioFermentPlanAction(d: GameState, releaseId: string, on: boolean): ActionResult {
+  const rel = findReleaseById(d, releaseId);
+  if (on && rel?.promotional) return fail('宣传单 / 已终止打单的单曲不参与付费电台发酵：先靠自身销量与流媒体冲榜，打进 Top 40 转正后再投电台。');
   const res = setRadioFermentPlan(d, releaseId, on);
   return res.ok ? ok(res.message ?? '电台发酵计划已更新') : fail(res.error ?? '电台发酵计划操作失败');
 }
 
 /** r72：直接买电台（现金买播 / Payola）——买通单台或打包，巨款 + 极高曝光/口碑风险 */
 export function buyRadioStationsAction(d: GameState, releaseId: string, target: { packageId?: RadioBuyPackage; stationId?: string }): ActionResult {
+  const rel0 = findReleaseById(d, releaseId);
+  if (rel0?.promotional) return fail('宣传单 / 已终止打单的单曲不买播冲电台：可等它靠自身成绩打进 Top 40 转正后再考虑。');
   try {
     const rng = stateRng(d);
     let res: RadioBuyResult;

@@ -10,7 +10,7 @@ import {
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
   suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
-  albumFunnelBreakdown, releaseFullyLoadedPL,
+  albumFunnelBreakdown, releaseFullyLoadedPL, releaseDateInfo, defaultReleaseWeekday,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
 import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, STUNT_GOAL_LABEL, stuntStatus, stuntSupportsGoal, type StuntGoal } from '../game/stunts';
@@ -91,6 +91,9 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   const [regionsTouched, setRegionsTouched] = useState(false);
   const [initialQty, setInitialQty] = useState('');
   const [prepWeeks, setPrepWeeks] = useState(0);
+  const [leadWeeks, setLeadWeeks] = useState(0);
+  const [weekday, setWeekday] = useState(() => defaultReleaseWeekday(year));
+  const [promotional, setPromotional] = useState(false);
   const [reorderMult, setReorderMult] = useState('');
   const [preMvs, setPreMvs] = useState<Record<string, { style: string; tier: number }>>({});
   const [overseasRegions, setOverseasRegions] = useState<string[]>(() => {
@@ -116,13 +119,17 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
 
   const cfg = useMemo(() => ({
     formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
+    promotional: mode === 'single' ? promotional : false,
+    leadWeeks: Math.max(leadWeeks, Number(initialQty) > 0 ? prepWeeks : 0),
+    releaseWeekday: weekday,
     campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, overseasRegions,
     initialPressingQty: Number(initialQty) > 0 ? Number(initialQty) : undefined,
     prepWeeks: Number(initialQty) > 0 && prepWeeks > 0 ? prepWeeks : 0,
     reorderMult: Number(reorderMult) > 0 ? Number(reorderMult) : undefined,
     plannedMvs: (mode === 'album' ? Object.entries(preMvs) : Object.entries(preMvs).filter(([tid]) => tid === activeTrackId))
       .filter(([, v]) => v && v.tier >= 1).map(([trackId, v]) => ({ trackId, tier: v.tier, style: v.style })),
-  }), [formats, prices, streaming, salesPlan, limited, campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, mode, overseasRegions, initialQty, prepWeeks, reorderMult, preMvs, activeTrackId]);
+  }), [formats, prices, streaming, salesPlan, limited, promotional, leadWeeks, weekday, campaignAuto, distChannels, webStore, signedEdition, limitedEdition, explicitLevel, cover, mode, overseasRegions, initialQty, prepWeeks, reorderMult, preMvs, activeTrackId]);
+  const datePreview = releaseDateInfo(s, s.date.absWeek + 1 + cfg.leadWeeks, weekday);
 
   const forecast: ReleaseForecast = useMemo(() => {
     if (!project) return { ok: false, weeks: [], firstUnits: 0, peakPos: null, totalRevenue: 0, totalProfit: 0, certUnits: 0, estimatedCert: '', error: '找不到企划' };
@@ -297,12 +304,16 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
                   ['radio_first', '📻 电台预热 → 择机上架', '先不卖单曲只打电台/宣传，等 momentum 起来后在发行档案里择机上架。上架首周销量 +36%（厚积薄发）！1999 年前未开卖不上榜。'],
                   ['withheld', '🙈 不发售商业单曲', '把粉丝赶去买专辑（专辑引流蓄水更快），靠电台/流媒体仍在榜（需 2013+ 流媒体）；电台时代前不上榜。'],
                 ] as [SalesPlan, string, string][]).map(([id, label, desc]) => (
-                  <button key={id} className={`pick-card ${salesPlan === id ? 'sel' : ''}`} style={{ padding: '8px 10px' }} onClick={() => setSalesPlan(id)}>
+                  <button key={id} className={`pick-card ${salesPlan === id ? 'sel' : ''}`} style={{ padding: '8px 10px', opacity: promotional && id === 'radio_first' ? 0.45 : 1 }} onClick={() => { if (promotional && id === 'radio_first') { toast('宣传单不派台/不走电台预热：请选全面首发或仅流媒体，或取消宣传单选项。', 'info'); return; } setSalesPlan(id); }}>
                     <div className="pick-title" style={{ fontSize: 12.5 }}>{label}</div>
                     <div className="pick-desc" style={{ fontSize: 11 }}>{desc}</div>
                   </button>
                 ))}
               </div>
+              <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={promotional} onChange={(e) => { setPromotional(e.target.checked); if (e.target.checked && salesPlan === 'radio_first') setSalesPlan('wide'); }} />
+                🎙️ 作为「宣传单」发行（不占正式打单名额 / 不派台 / 不进打单期；靠单曲自身销量与流媒体自行入榜；打进 Hot 100 Top 40 可转正；成绩差时正式单曲也可终止打单改称宣传单挽尊）
+              </label>
               {salesPlan === 'wide' && <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} /> 限量控货（商业单曲销量 ×0.25，把粉丝往专辑/流媒体赶，专辑引流更快 ×2）</label>}
               {planCompare.length > 0 && (
                 <div style={{ marginTop: 10 }}>
@@ -313,6 +324,25 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
               )}
             </div>
           )}
+
+          {/* r95：提前定档 + 发行日期精确到日（每回合按周推进，但发行日可以是任意星期/具体日期） */}
+          <div className="card flat" style={{ padding: 12, marginTop: 10 }}>
+            <div className="card-title" style={{ fontSize: 15 }}>📅 发行日期（精确到日 · 可提前 0–26 周定档）</div>
+            <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+              <span className="small">提前定档：</span>
+              <button className="btn tiny" onClick={() => setLeadWeeks((v) => Math.max(0, v - 1))}>−1 周</button>
+              <b className="mono" style={{ fontSize: 16 }}>{cfg.leadWeeks} 周</b>
+              <button className="btn tiny" disabled={cfg.leadWeeks >= 26} onClick={() => setLeadWeeks((v) => Math.min(26, v + 1))}>+1 周</button>
+              <select className="input small" style={{ width: 'auto', padding: '4px 7px' }} value={weekday} onChange={(e) => setWeekday(Number(e.target.value))}>
+                {['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((n, i) => <option key={i} value={i}>{n}</option>)}
+              </select>
+              <span className="chip gold">定档 {datePreview.label}</span>
+              {cfg.leadWeeks === 0 && <span className="tiny muted">（下周发行）</span>}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 5, lineHeight: 1.6 }}>
+              每回合按周推进，但发行日精确到日：2015-07-10 前美国惯例<b>周二</b>发片，之后全球 <b>New Music Friday（周五）</b>；也可任选周一至周日（独立发行/海外/K-Pop 各有所好）。提前定档 <b>1–26 周</b>，不再只能提前一周；上线前可在作品页「✏️ 改期」修改日期。{mode === 'single' && promotional ? ' 当前为宣传单：不派台、不占正式打单名额，靠单曲自身成绩自行入榜。' : ''}
+            </div>
+          </div>
 
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 15 }}>🌍 发行地区 <span className="tiny muted" style={{ fontWeight: 400 }}>· 美国本土始终发行；海外地区按需勾选，不是一发行就全球发行</span></div>

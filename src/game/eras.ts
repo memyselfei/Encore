@@ -233,6 +233,13 @@ export function streamMixFor(year: number): { paid: number; ad: number; video: n
 }
 
 /** 按年代权重加权的等效流媒体（付费=1；2018–2025 广告/视频 0.67、被动 0.5；2026+ 广告/视频 0.4、被动 0.25） */
+/** 折算流媒体点数（r95）：把 weightedStreams 按当年付费流除数折算为 Hot 100 点数单位 */
+export function streamPointsFor(streamsWeighted: number, year: number): number {
+  const sd = streamDivisors(year);
+  if (!sd) return 0;
+  return Math.max(0, streamsWeighted) / Math.max(1, sd.paid);
+}
+
 export function weightedStreams(s: { paid: number; ad: number; video: number; programmed?: number }, year: number): number {
   const prog = s.programmed ?? 0;
   if (year <= 2017) return s.paid + s.ad + s.video;
@@ -1035,7 +1042,7 @@ export function availableSpecials(year: number): SpecialDef[] {
 
 /* ------------------------------- 榜单计算 ------------------------------- */
 
-export const EDITION_LABEL: Record<EditionType, string> = { deluxe: '豪华版', live: '现场版', anniversary: '纪念版' };
+export const EDITION_LABEL: Record<EditionType, string> = { deluxe: '豪华版', live: '现场版', anniversary: '纪念版', repackage: '改版专辑' };
 
 export function buildPointsBreakdown(metrics: WeekMetrics, year: number): { points: number; breakdown: PointsPart[] } {
   const rows = conversionRows(year);

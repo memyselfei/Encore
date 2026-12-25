@@ -478,6 +478,9 @@ export interface ReleaseConfig {
   streaming?: boolean;
   salesPlan?: SalesPlan;
   limited?: boolean;
+  promotional?: boolean; // r95：作为宣传单发行（不占正式打单名额、不派台、不进打单期；靠自身成绩冲榜，可转正）
+  leadWeeks?: number;   // r95：提前定档发行周数（0/缺省 = 下周；1–26 = 提前 1–26 周）
+  releaseWeekday?: number; // r95：发行日星期（0=周一 … 6=周日；缺省 2015 前周二 / 2015 起周五）
   campaignAuto?: boolean;
   campaignLevels?: ChannelLevels;
   crossPromo?: { targetKind: 'project' | 'release'; targetId: string };
@@ -517,11 +520,55 @@ function applyPlannedMvsConfig(s: GameState, rel: Release, list: PlannedMv[], co
   rel.plannedMvs = list;
 }
 
+/* =============================== r95：发行日期精确到日 + 宣传单/终止打单 =============================== */
+export const RELEASE_WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+/** 实体/数字发行日：美国 1989–2015-07 为周二；2015-07-10 全球统一 New Music Friday（周五） */
+export function defaultReleaseWeekday(year: number): number { return year >= 2015 ? 4 : 1; }
+/** 把回合（absWeek）折算为精确日历日期；每回合按周推进，但作品发行日精确到日 */
+export function releaseDateInfo(s: GameState, absWeek: number, weekday?: number): { iso: string; label: string; weekday: number; weekdayLabel: string; year: number; month: number; day: number } {
+  const wd = Number.isFinite(weekday) ? clamp(Math.round(weekday as number), 0, 6) : defaultReleaseWeekday(s.date.year);
+  const startYear = (s as any).startYear ?? 2020;
+  const base = new Date(Date.UTC(startYear, 0, 5));
+  const dow = (base.getUTCDay() + 6) % 7; // 周一 = 0
+  base.setUTCDate(base.getUTCDate() - dow);
+  const d = new Date(base.getTime() + (Math.max(0, Math.round(absWeek)) * 7 + wd) * 86400000);
+  const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  return { iso, label: `${iso}（${RELEASE_WEEKDAY_NAMES[wd]}）`, weekday: wd, weekdayLabel: RELEASE_WEEKDAY_NAMES[wd], year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+export function releaseDateText(s: GameState, rel: Release): string {
+  const w = rel.scheduledLaunchAbsWeek ?? rel.releaseAbsWeek;
+  return releaseDateInfo(s, w, rel.releaseWeekday ?? defaultReleaseWeekday(s.date.year)).label;
+}
+
+/** 宣传单转正门槛：曾打进 Hot 100 Top 40（成绩太好，值得正式打单） */
+export const PROMO_UPGRADE_MAX_PEAK = 40;
+/** 终止打单门槛：发行满 2 周且未上榜或最高名次低于 #60（成绩不好，拉闸止损 / 改称宣传单挽尊） */
+export const PROMO_TERMINATE_MIN_WEEKS = 2;
+export const PROMO_TERMINATE_MIN_PEAK = 60;
+export function canPromotePromoSingle(s: GameState, rel: Release): { ok: boolean; reason?: string } {
+  if (rel.kind !== 'single') return { ok: false, reason: '只有单曲可以转正' };
+  if (!rel.launched) return { ok: false, reason: '单曲尚未正式上线' };
+  if (!rel.promotional) return { ok: false, reason: '不是宣传单' };
+  if (rel.peakSingle != null && rel.peakSingle <= PROMO_UPGRADE_MAX_PEAK) return { ok: true };
+  return { ok: false, reason: `宣传单转正需先靠自身成绩打进 Hot 100 Top ${PROMO_UPGRADE_MAX_PEAK}（${rel.peakSingle != null ? `当前最高 #${rel.peakSingle}` : '尚未上榜'}）` };
+}
+export function canTerminateSinglePromo(s: GameState, rel: Release): { ok: boolean; reason?: string } {
+  if (rel.kind !== 'single') return { ok: false, reason: '只有单曲可以终止打单' };
+  if (!rel.launched) return { ok: false, reason: '单曲尚未正式上线' };
+  if (rel.promotional) return { ok: false, reason: '已是宣传单 / 已终止打单' };
+  const age = Math.max(rel.weeksSinceRelease ?? 0, s.date.absWeek - rel.releaseAbsWeek);
+  if (age < PROMO_TERMINATE_MIN_WEEKS) return { ok: false, reason: `发行满 ${PROMO_TERMINATE_MIN_WEEKS} 周后才能因成绩不佳终止打单` };
+  if (rel.peakSingle != null && rel.peakSingle <= PROMO_TERMINATE_MIN_PEAK) return { ok: false, reason: `成绩尚可（最高 #${rel.peakSingle}，高于 #${PROMO_TERMINATE_MIN_PEAK}），不能按「成绩太差」终止打单` };
+  return { ok: true };
+}
+
 function applyPressingPlan(s: GameState, rel: Release, cfg: ReleaseConfig): void {
   const hasPhys = hasPhysicalStockFormats(rel);
   const prep = cfg.prepWeeks != null ? Math.max(0, Math.min(8, Math.round(cfg.prepWeeks))) : 0;
   const rm = clampReorderMult(cfg.reorderMult);
   if (rm != null) rel.reorderMult = rm;
+  if (cfg.releaseWeekday != null) rel.releaseWeekday = clamp(Math.round(cfg.releaseWeekday), 0, 6);
+  else if (rel.releaseWeekday == null) rel.releaseWeekday = defaultReleaseWeekday(s.date.year);
   if (cfg.initialPressingQty && cfg.initialPressingQty > 0 && hasPhys) {
     rel.initialPressingQty = Math.round(Math.max(50, Math.min(5_000_000, cfg.initialPressingQty)) / 50) * 50;
     initPlannedPressing(s, rel, rel.initialPressingQty);
@@ -529,7 +576,9 @@ function applyPressingPlan(s: GameState, rel: Release, cfg: ReleaseConfig): void
     rel.prepWeeks = prep;
     rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + prep;
   }
-  // 修复：只选「提前攒货周数」但没填首批量时，此前会把发行日推后却完全不排产（白等且 0 产出）。现在仅在有自定义首批量时提前攒货才生效。
+  // r95：提前定档（leadWeeks 0–26 周）；0 周且无攒货时保持默认“下周发行”（不写 scheduledLaunchAbsWeek，兼容旧逻辑/测试）
+  const lead = cfg.leadWeeks != null ? clamp(Math.round(cfg.leadWeeks), 0, 26) : 0;
+  if (lead > 0) rel.scheduledLaunchAbsWeek = s.date.absWeek + 1 + Math.max(prep, lead);
 }
 
 /** 当前是否正在巡演（排练已开始或演出中），避免循环依赖 tours.ts */
@@ -637,9 +686,11 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   }
   const albumOut = project.type !== 'single' && !!albumRel?.launched;
   const singleRole: Release['singleRole'] = project.type === 'single' ? 'standalone' : albumOut ? 'promo' : 'pre';
-  if (singleRole === 'pre' && project.preSinglesReleased >= 3) return { ok: false, error: '先行单曲最多发行 3 首，该发专辑了！' };
+  const promotional = !!cfg.promotional;
+  if (!promotional && singleRole === 'pre' && project.preSinglesReleased >= 3) return { ok: false, error: '先行单曲最多发行 3 首，该发专辑了！' };
   const year = s.date.year;
   const salesPlan: SalesPlan = cfg.salesPlan ?? 'wide';
+  if (promotional && salesPlan === 'radio_first') return { ok: false, error: '宣传单不派台/不走电台预热（radio_first）；请选全面首发或仅流媒体' };
   const onSale = salesPlan === 'wide';
   const formats = salesPlan === 'wide' || salesPlan === 'radio_first' ? (cfg.formats ?? defaultFormats(s, 'single', year)) : (cfg.formats ?? defaultFormats(s, 'single', year));
   const streaming = cfg.streaming ?? year >= 2013;
@@ -656,11 +707,11 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const rel = baseRelease(s, 'single', {
     artistId: artist.id, projectId: project.id, trackIds: [track.id], title: relTitle, genre: track.genre ?? project.genre,
     formats, prices, streaming, salesPlan, onSale, limited: salesPlan === 'wide' ? !!cfg.limited : false,
-    suspended: false, cover, isHoliday, singleRole, certMult,
+    suspended: false, cover, isHoliday, singleRole, certMult, promotional: promotional || undefined,
     explicitLevel: cfg.explicitLevel ?? project.explicitPlan ?? 'clean',
     distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
     webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
-    campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
+    campaign: { auto: promotional ? false : (cfg.campaignAuto ?? true), levels: promotional ? {} : (cfg.campaignLevels ?? {}) },
     crossPromo: undefined,
     bundledRemixInfo: br ? { title: br.title, style: br.remixStyle ?? 'Remix', quality: br.quality, hook: br.hook, durationSec: br.durationSec, djName: br.producerName } : undefined,
   });
@@ -674,7 +725,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   }
   applyPressingPlan(s, rel, cfg);
   applyPlannedMvsConfig(s, rel, singlePlanned, singleMvCost);
-  if (singleRole === 'pre') project.preSinglesReleased += 1;
+  if (singleRole === 'pre' && !promotional) project.preSinglesReleased += 1;
   track.singleReleaseId = rel.id;
   if (project.type === 'single') project.status = 'released';
   s.releases.push(rel);
@@ -791,11 +842,12 @@ export function lastReleasePlanPreset(s: GameState, artistId: string, kind: 'sin
 export function editionTitle(baseTitle: string, type: EditionType, milestone = 0): string {
   if (type === 'deluxe') return `${baseTitle} (Deluxe)`;
   if (type === 'live') return `${baseTitle} (Live)`;
+  if (type === 'repackage') return `${baseTitle} (Repackage)`;
   return `${baseTitle} (${milestone}th Anniversary Edition)`;
 }
 
 export function editionCostBase(type: EditionType): number {
-  return type === 'deluxe' ? 50000 : type === 'live' ? 32000 : 60000;
+  return type === 'deluxe' ? 50000 : type === 'live' ? 32000 : type === 'repackage' ? 45000 : 60000;
 }
 
 export function canCreateEdition(s: GameState, original: Release, type: EditionType): { ok: boolean; reason?: string; milestone?: number; cost?: number } {
@@ -818,6 +870,12 @@ export function canCreateEdition(s: GameState, original: Release, type: EditionT
     if (s.date.absWeek - original.releaseAbsWeek < 6) return { ok: false, reason: '专辑发行满 6 周后才能推出 Live 版' };
     if (artist.stats.stage < 48 && artist.fame < 25) return { ok: false, reason: '艺人现场实力/号召力不足（舞台 ≥ 48 或知名度 ≥ 25），现场专辑需要能撑住场子的歌手' };
     return { ok: true, cost: Math.round(editionCostBase('live') * scale / 500) * 500 };
+  }
+  // r95：改版专辑（Repackage / 改版重发：加收 2–3 首新曲 + 新封面 + 重新宣传；销量/流媒体/榜单并入原版）
+  if (type === 'repackage') {
+    if (existing.some((r) => r.editionType === 'repackage')) return { ok: false, reason: '这张专辑已经改版过一次（每张专辑限 1 次改版）' };
+    if (s.date.absWeek - original.releaseAbsWeek < 6) return { ok: false, reason: '专辑发行满 6 周后才能推出改版（加入新曲 + 新封面重新发行）' };
+    return { ok: true, cost: Math.round((editionCostBase('repackage') + 2 * 8000 * artist.fame / 60) * scale / 500) * 500 };
   }
   // anniversary
   const anns = existing.filter((r) => r.editionType === 'anniversary').length;
@@ -854,6 +912,7 @@ export function createEditionRelease(s: GameState, rng: Rng, originalId: string,
   };
   if (type === 'deluxe') addBonus('', '', rng.int(3, 5), [170, 260], '豪华版新收录曲目');
   if (type === 'live') addBonus('', '', rng.int(8, 12), [230, 480], '现场录音（Live）');
+  if (type === 'repackage') addBonus('', '', rng.int(2, 3), [170, 265], '改版新曲（改版主打 / 附赠曲）');
   if (type === 'anniversary') addBonus('', '', rng.int(4, 8), [180, 330], '纪念版附赠：未发表 Demo / 混音');
   const origDur = original.totalDurationSec ?? project.tracks.reduce((t, x) => t + x.durationSec, 0);
   const totalDur = origDur + bonus.reduce((t, b) => t + b.durationSec, 0);
@@ -861,10 +920,10 @@ export function createEditionRelease(s: GameState, rng: Rng, originalId: string,
   const year = s.date.year;
   const formats = cfg.formats ?? defaultFormats(s, 'album', year);
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
-  const label = type === 'deluxe' ? '豪华版' : type === 'live' ? '现场版' : `${chk.milestone} 周年纪念版`;
+  const label = type === 'deluxe' ? '豪华版' : type === 'live' ? '现场版' : type === 'repackage' ? '改版专辑' : `${chk.milestone} 周年纪念版`;
   const milestone = chk.milestone ?? 0;
   // 封面变体
-  const cover: CoverArt = cfg.cover ?? { palette: (original.cover.palette + (type === 'deluxe' ? 5 : type === 'live' ? 9 : 2)) % 16, pattern: (original.cover.pattern + 3) % 12, font: (original.cover.font + 1) % 4, shape: (original.cover.shape + 1) % 4 };
+  const cover: CoverArt = cfg.cover ?? { palette: (original.cover.palette + (type === 'deluxe' ? 5 : type === 'live' ? 9 : type === 'repackage' ? 11 : 2)) % 16, pattern: (original.cover.pattern + 3) % 12, font: (original.cover.font + 1) % 4, shape: (original.cover.shape + 1) % 4 };
   const title = editionTitle(original.title, type, milestone);
   const rel = baseRelease(s, 'album', {
     artistId: artist.id, projectId: project.id, trackIds: project.tracks.map((t) => t.id), title, genre: original.genre,
@@ -1315,7 +1374,7 @@ export function albumSinglePromoLiftDetail(s: GameState, album: Release, absWeek
   if (!album.projectId) return { totalPct: 0, streamPct: 0, items: [] };
   const raw: { r: Release; score: number; age: number }[] = [];
   for (const r of s.releases) {
-    if (r.kind !== 'single' || !r.launched || r.projectId !== album.projectId) continue;
+    if (r.kind !== 'single' || !r.launched || r.projectId !== album.projectId || r.promotional) continue;
     if (album.editionType && r.releaseAbsWeek > album.releaseAbsWeek) continue;
     const age = absWeek - r.releaseAbsWeek;
     if (age < 0 || age > 60) continue;
@@ -1368,7 +1427,7 @@ export function albumSingleHeatSupportDetail(s: GameState, album: Release, absWe
   if (!album.projectId || album.editionType || album.compilation || album.category === 'dvd') return { total: 0, items: [] };
   const raw: { r: Release; strength: number; recency: number; age: number; score: number }[] = [];
   for (const r of s.releases) {
-    if (r.kind !== 'single' || !r.launched || r.editionType || r.soldCatalog) continue;
+    if (r.kind !== 'single' || !r.launched || r.editionType || r.soldCatalog || r.promotional) continue;
     if (r.projectId !== album.projectId || r.id === album.id) continue;
     const age = absWeek - r.releaseAbsWeek;
     if (age < 0 || age > 78) continue;
@@ -1425,9 +1484,9 @@ export interface AlbumFunnelBreakdown {
 export function albumFunnelBreakdown(s: GameState, project: Project | undefined | null): AlbumFunnelBreakdown {
   const funnel = clamp(project?.funnel ?? 0, 0, 1);
   const preHype = clamp(project?.preHype ?? 0, 0, 32);
-  const preSingles = (project ? s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'pre' && r.launched && !r.editionType) : [])
+  const preSingles = (project ? s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'pre' && !r.promotional && r.launched && !r.editionType) : [])
     .map((r) => ({ releaseId: r.id, title: r.title, peak: r.peakSingle, pos: r.lastSinglePos, heat: Math.round(r.heat) }));
-  const followUps = (project ? s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'promo' && r.launched && !r.editionType) : [])
+  const followUps = (project ? s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'promo' && !r.promotional && r.launched && !r.editionType) : [])
     .map((r) => ({ releaseId: r.id, title: r.title, peak: r.peakSingle, pos: r.lastSinglePos, heat: Math.round(r.heat) }));
   const funnelLift = 0.5 * funnel;
   const preHypeLift = Math.min(0.25, preHype * 0.008);
@@ -1916,6 +1975,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     let edSales = 1, edStream = 1, baseMult = 1;
     if (release.editionType === 'deluxe') { edSales = 0.62; edStream = 0.72; }
     else if (release.editionType === 'live') { edSales = 0.42; edStream = 0.5; }
+    else if (release.editionType === 'repackage') { edSales = 0.58; edStream = 0.88; }
     else if (release.editionType === 'anniversary') { edSales = 0.5 + 0.04 * Math.min(6, (release.editionMilestone ?? 5) / 5); edStream = 0.78; }
     if (release.category === 'dvd') { const vq = clamp((release.videoQuality ?? 60) / 100, 0.2, 1.2); edSales *= (0.45 + vq * 0.95) * 0.13; edStream = 0; }
     if (release.category === 'remix') { edSales *= 0.82; edStream *= 1.22; }
@@ -2691,8 +2751,8 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   // 预拍 MV 随发行同步上线（发行向导已付费）：首播热度、点击与后续数周流媒体/销量加成
   if (release.plannedMvs?.length) applyPlannedMvsOnLaunch(s, ctx.rng, release);
 
-  // 打单带动：先行单曲为专辑蓄水（funnel/preHype）；后续单曲让已发行专辑回温、销量上扬
-  if (project && release.kind === 'single' && !release.editionType) {
+  // 打单带动：先行单曲为专辑蓄水（funnel/preHype）；后续单曲让已发行专辑回温、销量上扬（r95：宣传单不占正式打单/蓄水/回温，靠自身成绩冲榜）
+  if (project && release.kind === 'single' && !release.editionType && !release.promotional) {
     if (release.singleRole === 'pre') {
       project.preHype = clamp(project.preHype + 6, 0, 32);
       project.funnel = clamp(project.funnel + 0.06, 0, 1);
@@ -2708,10 +2768,10 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
       }
     }
   }
-  // 打单期
-  if (release.category !== 'dvd') startOrUpdateCycle(s, release, artist, ctx);
+  // 打单期（r95：宣传单不进打单期）
+  if (release.category !== 'dvd' && !release.promotional) startOrUpdateCycle(s, release, artist, ctx);
   // 生涯统计与版本仪式感（官网/签名/限量版提升粉圈口碑）
-  if (release.kind === 'single') artist.history.singlesReleased += 1;
+  if (release.kind === 'single') { if (!release.promotional) artist.history.singlesReleased += 1; }
   else if (!release.editionType && release.category !== 'dvd') artist.history.albumsReleased += 1;
   if (release.signedEdition || release.limitedEdition || release.webStore) {
     artist.fandomRep = clamp((artist.fandomRep ?? 55) + (release.signedEdition ? 0.8 : 0) + (release.limitedEdition ? 1.0 : 0) + (release.webStore ? 0.4 : 0), 0, 100);
@@ -2748,7 +2808,7 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   }
   // r60：先行曲蓄水兑现提示（专辑正式发行时一次性播报，让「打单→专辑」的联系可见）
   if (isAlbum && project && !release.editionType && !release.compilation && release.category !== 'dvd') {
-    const preN = s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'pre' && r.launched).length;
+    const preN = s.releases.filter((r) => r.projectId === project.id && r.kind === 'single' && r.singleRole === 'pre' && !r.promotional && r.launched).length;
     const f = clamp(project.funnel ?? 0, 0, 1), ph = clamp(project.preHype ?? 0, 0, 32);
     const boostPct = ((1 + 0.5 * f) * (1 + Math.min(0.25, ph * 0.008)) - 1) * 100;
     if (preN > 0 && boostPct >= 1) {
@@ -2757,16 +2817,18 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
     }
   }
   // 新闻
+  const launchDate = releaseDateText(s, release);
   if (release.review) {
-    news(s, `《${release.title}》${release.editionType ? `（${release.editionLabel}）` : ''}正式发行 · 媒体 ${release.review.mediaScore} 分 / 用户 ${release.review.userScore.toFixed(1)} 分`, 'info',
-      `${artist.name} 的${isAlbum ? '专辑' : '单曲'}《${release.title}》正式发行。${release.review.outlet}评价：“${release.review.quote}”`, 'player', isAlbum ? '💿' : '🎵');
+    news(s, `《${release.title}》${release.editionType ? `（${release.editionLabel}）` : release.promotional ? '（宣传单）' : ''}正式发行 · 媒体 ${release.review.mediaScore} 分 / 用户 ${release.review.userScore.toFixed(1)} 分`, 'info',
+      `${artist.name} 的${isAlbum ? '专辑' : '单曲'}《${release.title}》正式发行（${launchDate}）。${release.review.outlet}评价：“${release.review.quote}”`, 'player', isAlbum ? '💿' : '🎵');
   } else {
-    news(s, `《${release.title}》正式发行`, 'info', `${artist.name} 推出新作《${release.title}》。`, 'player', '🎵');
+    news(s, `《${release.title}》正式发行`, 'info', `${artist.name} 推出新作《${release.title}》（${launchDate}）。`, 'player', '🎵');
   }
   void isHoliday;
 }
 
 export function startOrUpdateCycle(s: GameState, release: Release, artist: Artist, ctx: { absWeek: number }): void {
+  if (release.promotional) return; // r95：宣传单不进打单周期
   const project = findProjectById(s, release.projectId);
   const comp = release.compilation;
   if (release.kind === 'album') {
@@ -2823,7 +2885,7 @@ export function updateCycles(s: GameState): void {
         if ((anchor.campaign.levels.radio ?? 0) >= 2) boosts += 0.7;
       }
       for (const r of s.releases) {
-        if (r.kind !== 'single' || !r.launched || r.projectId !== cyc.projectId) continue;
+        if (r.kind !== 'single' || !r.launched || r.projectId !== cyc.projectId || r.promotional) continue;
         if (cyc.projectId.startsWith('comp:')) continue;
         if (r.releaseAbsWeek < cyc.startedAbsWeek - 300) continue;
         const p = r.lastSinglePos;

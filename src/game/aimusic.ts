@@ -668,6 +668,8 @@ export interface AiCatalogDealPreview {
 export function aiOptInRefusal(artist: Artist): string | null {
   const t = artist.contract?.type;
   if (t !== 'full360' && t !== 'recording' && t !== 'indentured') return '非公司母带（仅全约 / 录音约 / 卖身契可授权）';
+  // r95（论坛进修 · AI 条款）：卖身契已把 AI 训练/声纹合成权一并让渡给公司，连艺术倾向 ≥75 的艺人也不能拒绝 opt-in
+  if (t === 'indentured') return null;
   if ((artist.prefs?.artistic ?? 45) >= 75) return '艺术倾向 ≥75，拒绝 AI 训练 opt-in';
   return null;
 }

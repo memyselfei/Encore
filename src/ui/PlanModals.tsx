@@ -346,11 +346,12 @@ export function EditionModal({ originalReleaseId, onClose }: { originalReleaseId
   const types: { id: EditionType; title: string; icon: string; desc: string }[] = [
     { id: 'deluxe', title: '豪华版 (Deluxe)', icon: '✨', desc: '发行满 8 周后推出：加入 3–5 首未曝光新曲，带动原版回温，再冲一次专辑榜。' },
     { id: 'live', title: '现场版 (Live)', icon: '🎤', desc: '发行满 6 周后推出：收录 8–12 首现场录音；需要舞台 ≥48 或知名度 ≥25。' },
+    { id: 'repackage', title: '改版专辑 (Repackage / 改版重发)', icon: '🔄', desc: 'r95：发行满 6 周后推出：加收 2–3 首改版新曲 + 换新封面重新发行（K-pop repackage / 华语改版 / 欧美 reissue 常见做法）；销量、流媒体、榜单并入原版，流媒体带动最强、每张专辑限改版 1 次。' },
     { id: 'anniversary', title: '周年纪念版', icon: '🎂', desc: '发行满 5 年倍数周年可推出：附赠 4–8 首未发表 Demo / 混音，收藏价值极高。' },
   ];
   const approxCertMult = (o: Release, t: EditionType) => {
     const dur = o.totalDurationSec ?? (s.projects.find((p) => p.id === o.projectId)?.tracks.reduce((x, tr) => x + tr.durationSec, 0) ?? 0);
-    const extra = t === 'deluxe' ? 4 * 215 : t === 'live' ? 10 * 355 : 6 * 255;
+    const extra = t === 'deluxe' ? 4 * 215 : t === 'live' ? 10 * 355 : t === 'repackage' ? 2.5 * 230 : 6 * 255;
     return discTierForDuration(dur + extra);
   };
   const recommendedRegions = useMemo(() => {
@@ -365,7 +366,7 @@ export function EditionModal({ originalReleaseId, onClose }: { originalReleaseId
   };
   const chk = orig && selType ? canCreateEdition(s, orig, selType) : { ok: false as const, reason: '先选择要推出特别版本的原专辑' };
   const selDef = types.find((t) => t.id === selType);
-  const editionLabel = selType === 'deluxe' ? '豪华版' : selType === 'live' ? '现场版' : selType === 'anniversary' ? `${chk.milestone ?? 0} 周年纪念版` : '特别版本';
+  const editionLabel = selType === 'deluxe' ? '豪华版' : selType === 'live' ? '现场版' : selType === 'repackage' ? '改版专辑' : selType === 'anniversary' ? `${chk.milestone ?? 0} 周年纪念版` : '特别版本';
   const submit = () => {
     if (!orig || !selType || !chk.ok) { toast(chk.reason ?? '当前不能推出该特别版本', 'bad'); return; }
     if (plan.formats.length === 0) { toast('至少选择一个发行格式', 'bad'); return; }
@@ -374,13 +375,13 @@ export function EditionModal({ originalReleaseId, onClose }: { originalReleaseId
     if (reportResult(res)) { onClose(); if (res.releaseId) openModal({ type: 'releaseDetail', releaseId: res.releaseId }); }
   };
   return (
-    <Modal title="✨ 特别版本企划（豪华版 / 现场版 / 周年纪念版）" sub="特别版本是独立发行的衍生专辑企划：先选原专辑与版本，再定发行格式、定价与版本配置——发行前定价、上线后锁定；定档下周发行并进入专辑榜、带动原版回温" icon="✨" size="wide" onClose={onClose}
+    <Modal title="✨ 特别版本 / 改版企划（豪华版 / 现场版 / 改版 / 周年纪念版）" sub="特别版本与改版专辑是独立发行的衍生专辑企划：先选原专辑与版本，再定发行格式、定价与版本配置——发行前定价、上线后锁定；定档发行并进入专辑榜、带动原版回温" icon="✨" size="wide" onClose={onClose}
       footer={selType && orig ? (
         <><div className="grow small muted">《{orig.title}》{selDef?.title ?? ''}（{editionLabel}）· 制作费 {fmtMoney(chk.cost ?? 0)} 在定档时结算（不退回）{chk.ok ? '' : ` · ${chk.reason ?? ''}`}</div>
           <button className="btn ghost" onClick={onClose}>取消</button>
           <button className="btn primary" disabled={!chk.ok || plan.formats.length === 0 || s.label.cash < (chk.cost ?? 0)} title={!chk.ok ? (chk.reason ?? '') : s.label.cash < (chk.cost ?? 0) ? `现金不足：需要 ${fmtMoney(chk.cost ?? 0)}` : ''} onClick={submit}>✓ 定档发行《{orig.title} {editionLabel}》</button></>
       ) : <><div className="grow small muted">选好原专辑与版本后，在下方配置发行格式、定价、版本与发行地区，再定档发行。</div><button className="btn" onClick={onClose}>关闭</button></>}>
-      {albums.length === 0 ? <div className="empty">还没有已正式发行的专辑 / EP 可以推出特别版本：先发一张专辑，满 8 周后即可推出豪华版、满 6 周可推出 Live 版、逢 5 年倍数周年可推出纪念版。</div> : (
+      {albums.length === 0 ? <div className="empty">还没有已正式发行的专辑 / EP 可以推出特别版本或改版：先发一张专辑，满 6 周后可推出 Live 版或改版专辑、满 8 周后即可推出豪华版、逢 5 年倍数周年可推出纪念版。</div> : (
         <div className="col" style={{ gap: 10 }}>
           <div className="card flat" style={{ padding: 12 }}>
             <div className="field">

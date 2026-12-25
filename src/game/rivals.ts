@@ -961,11 +961,23 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     for (const r of arr) if (!r.ended && r.points > top) top = r.points;
     return top;
   };
+  const playerMega = (kind: 'single' | 'album'): boolean => {
+    let bestPts = 0; let bestRel: Release | undefined;
+    for (const rel of s.releases) {
+      if (rel.kind !== kind || !rel.launched) continue;
+      if (kind === 'album' && rel.category === 'dvd') continue;
+      if (kind === 'single' && rel.recurrent) continue;
+      if (rel.lastMetricsAbsWeek === absWeek && (rel.metrics?.points ?? 0) > bestPts) { bestPts = rel.metrics.points; bestRel = rel; }
+    }
+    const artist = bestRel ? s.artists.find((a) => a.id === bestRel!.artistId) : undefined;
+    return !!artist && ((artist.fans ?? 0) >= 10_000_000 || (artist.fame ?? 0) >= 85);
+  };
   const giants = labelsOfTier(s.rivals.labels, 3);
   const larges = labelsOfTier(s.rivals.labels, 2);
   const trySnipe = (kind: 'single' | 'album') => {
     const threat = playerThreatOf(kind);
     if (threat.pts <= 0) return;
+    const mega = playerMega(kind); // r95：千万粉 / 顶流大牌发专，巨头更愿意派王牌撞档——大牌更容易被“砸”下冠军（仅 1 周冠专）
     const rivalTop = topRivalPts(kind);
     const lastChartTop = kind === 'single' ? s.charts?.lastSingles?.[0] : s.charts?.lastAlbums?.[0];
     const playerWasNo1 = isPlayerRow(lastChartTop);
@@ -975,9 +987,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     const lastKindAbs = kind === 'single'
       ? (s.rivals.lastCounterSingleAbs ?? s.rivals.lastCounterAbs ?? -9999)
       : (s.rivals.lastCounterAlbumAbs ?? s.rivals.lastCounterAbs ?? -9999);
-    const cd = playerWasNo1 ? 1 : 2; // 玩家霸榜时对手每周都可能加码；否则隔 2 周
+    const cd = mega ? 1 : (playerWasNo1 ? 1 : 2); // 玩家霸榜 / 大牌发专时对手每周都可能加码；否则隔 2 周
     if (absWeek - lastKindAbs < cd) return;
-    const snipeChance = clamp(0.58 + dominance * 0.32 + (playerWasNo1 ? 0.2 : 0), 0.58, 0.97);
+    const snipeChance = clamp(0.58 + dominance * 0.32 + (playerWasNo1 ? 0.2 : 0) + (mega ? 0.16 : 0), 0.58, mega ? 0.98 : 0.97);
     if (!rng.chance(snipeChance)) return;
     const hotGenre = threat.genre;
     let pool = giants.length ? giants : larges;
@@ -992,8 +1004,8 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     rel.peakWeek = 0; // 狙击作发行当周即达峰，直接与玩家本周最高分对撞
     rel.noise = rng.range(1.0, 1.035);
     rel.decayTau = rng.range(6.5, 10.5);
-    // 目标榜分 = 压过玩家当前最高分 4.5%–12%（同时不低于对手现有头牌）
-    const target = Math.max(threat.pts * rng.range(1.045, 1.12), rivalTop * 1.02);
+    // 目标榜分 = 压过玩家当前最高分（大牌撞档 8%–22%；普通 4.5%–12%），同时不低于对手现有头牌
+    const target = Math.max(threat.pts * rng.range(mega ? 1.08 : 1.045, mega ? 1.22 : 1.12), rivalTop * 1.02);
     const prestigeF = 0.94 + labelPrestige(label.id) / 600;
     const kindFactor = kind === 'single' ? 0.92 : albumFactor;
     const gf2 = 0.86 + 0.14 * genreFit(rel.genre, year);
@@ -1007,11 +1019,13 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     if (kind === 'single') s.rivals.lastCounterSingleAbs = absWeek; else s.rivals.lastCounterAlbumAbs = absWeek;
     counterRelIds.add(rel.id);
     const lastNews = s.rivals.lastCounterNewsAbs ?? -9999;
-    if (absWeek - lastNews >= 2) {
+    if (absWeek - lastNews >= 2 || mega) {
       s.rivals.lastCounterNewsAbs = absWeek;
       const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
       news(s, `⚔️ 巨头狙击：${label.short} 推出 ${artist?.name ?? '顶流歌手'} 王牌新${kind === 'single' ? '单曲' : '专辑'}《${rel.title}》`, 'info',
-        `${label.name} 集结顶级制作、电台与流媒体资源正面狙击：《${rel.title}》被业内视为本周冲冠的头号种子，直接瞄准你的《${threat.title}》。`, 'rival', '⚔️');
+        mega
+          ? `${label.name} 集结顶级制作、电台与流媒体资源，趁你的千万粉大牌《${threat.title}》发${kind === 'single' ? '单曲' : '专辑'}派顶流王牌《${rel.title}》正面对撞：目标压过你当前最高榜分，大牌稍有不慎就会被砸到只拿一周冠军。`
+          : `${label.name} 集结顶级制作、电台与流媒体资源正面狙击：《${rel.title}》被业内视为本周冲冠的头号种子，直接瞄准你的《${threat.title}》。`, 'rival', '⚔️');
     }
   };
   trySnipe('single');

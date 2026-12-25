@@ -271,14 +271,69 @@ export function workHonors(s: GameState, rel: Release): WorkHonors {
 
 /** 给作品页用的简版：最佳榜位/在榜周数的友好文本 */
 export function releaseKindLabel(rel: Release): string {
-  if (rel.kind === 'single') return rel.singleRole === 'pre' ? '先行单曲' : rel.singleRole === 'promo' ? '后续打单曲' : '单曲';
+  if (rel.kind === 'single') return rel.promotional ? '宣传单' : rel.singleRole === 'pre' ? '先行单曲' : rel.singleRole === 'promo' ? '后续打单曲' : '单曲';
   if (rel.category === 'live') return '现场专辑';
   if (rel.category === 'remix') return '混音专辑';
   if (rel.compilation) return rel.compilation.kind === 'greatest' ? '精选集' : '厂牌合集';
   if (rel.editionType === 'deluxe') return '豪华版专辑';
   if (rel.editionType === 'live') return '现场版专辑';
+  if (rel.editionType === 'repackage') return '改版专辑';
   if (rel.editionType === 'anniversary') return '周年纪念版';
   return rel.certMult && rel.certMult > 1 ? `${rel.certMult}CD 多碟专辑` : '专辑';
+}
+
+/* ------------------------------- r95：专辑荣誉（全专入榜 / 一专多冠 / Top 3·5·10） ------------------------------- */
+
+export interface AlbumHonorBadge {
+  id: string;
+  label: string;
+  tone: 'gold' | 'red' | 'purple' | 'blue' | 'green';
+  title: string;
+}
+export interface AlbumHonorsInfo {
+  trackTotal: number;
+  chartedTracks: number;
+  no1: number;
+  top3: number;
+  top5: number;
+  top10: number;
+  allTracksCharted: boolean;
+  badges: AlbumHonorBadge[];
+}
+
+/** 专辑荣誉：统计同企划曲目（含正式单曲 + 凭下载/流媒体自行入榜的专辑曲目）在 Hot 100 的峰值与 Top 名次，生成称号徽章 */
+export function albumHonors(s: GameState, rel: Release): AlbumHonorsInfo | null {
+  if (rel.kind !== 'album' || rel.editionType || rel.compilation || rel.category === 'dvd') return null;
+  const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  if (!proj || proj.type === 'single' || proj.variant === 'live') return null;
+  const tracks = proj.tracks ?? [];
+  const trackTotal = tracks.length;
+  if (trackTotal <= 0) return null;
+  let chartedTracks = 0, no1 = 0, top3 = 0, top5 = 0, top10 = 0;
+  for (const tr of tracks) {
+    let peak: number | null = null;
+    for (const r of s.releases) {
+      if (r.kind !== 'single' || !r.launched || r.editionType || r.projectId !== rel.projectId) continue;
+      if (r.trackIds[0] === tr.id && r.peakSingle != null) peak = peak == null ? r.peakSingle : Math.min(peak, r.peakSingle);
+    }
+    const cutPeak = rel.albumCutChart?.[tr.id]?.peak;
+    if (cutPeak != null) peak = peak == null ? cutPeak : Math.min(peak, cutPeak);
+    if (peak == null) continue;
+    chartedTracks += 1;
+    if (peak === 1) no1 += 1;
+    if (peak <= 3) top3 += 1;
+    if (peak <= 5) top5 += 1;
+    if (peak <= 10) top10 += 1;
+  }
+  const allTracksCharted = !!rel.launched && trackTotal >= 2 && chartedTracks >= trackTotal;
+  const badges: AlbumHonorBadge[] = [];
+  if (allTracksCharted) badges.push({ id: 'all-in', tone: 'gold', label: `💿 全专入榜（${chartedTracks}/${trackTotal}）`, title: `全专入榜：专辑 ${trackTotal} 首曲目全部进过 Hot 100（正式单曲 + 凭下载/流媒体自行入榜的专辑曲目）；现实原型：Taylor Swift《Midnights》20 首全进榜、Drake《Scorpion》25 首全进榜等` });
+  if (no1 >= 5) badges.push({ id: 'no1-5', tone: 'red', label: `👑 一专五冠（${no1} 首冠军）`, title: `一专五冠：同一张专辑产出 ${no1} 首 Hot 100 冠军单曲；现实：Michael Jackson《Bad》与 Katy Perry《Teenage Dream》各 5 首冠军` });
+  else if (no1 >= 2) badges.push({ id: 'no1-n', tone: 'red', label: `👑 一专 ${no1} 冠`, title: `同一张专辑产出 ${no1} 首 Hot 100 冠军单曲` });
+  if (top3 >= 2) badges.push({ id: 'top3-n', tone: 'purple', label: `🥉 一专 ${top3} 首 Top 3`, title: `同一张专辑有 ${top3} 首曲目打进 Hot 100 Top 3` });
+  if (top5 >= 3) badges.push({ id: 'top5-n', tone: 'blue', label: `🎖️ 一专 ${top5} 首 Top 5`, title: `同一张专辑有 ${top5} 首曲目打进 Hot 100 Top 5` });
+  if (top10 >= 3) badges.push({ id: 'top10-n', tone: 'green', label: `🔟 一专 ${top10} 首 Top 10`, title: `同一张专辑有 ${top10} 首曲目打进 Hot 100 Top 10；现实：Taylor Swift《Midnights》《TTPD》各 10 首、Drake《Certified Lover Boy》9 首、Michael Jackson《Thriller》7 首` });
+  return { trackTotal, chartedTracks, no1, top3, top5, top10, allTracksCharted, badges };
 }
 
 export type { AccumEntry, AllTimeEntry };

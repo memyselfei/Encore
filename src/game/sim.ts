@@ -820,7 +820,7 @@ function autoReleasePass(s: GameState, rng: Rng): void {
     const cyc = artist.promoCycle;
     if (!cyc || cyc.kind !== 'album' || cyc.projectId !== project.id) { project.autoStage = 'done'; continue; } // 专辑打单期已结束
     if (!s.automation.autoFollowUps) { project.autoStage = 'done'; continue; }
-    const followUps = s.releases.filter((r) => r.kind === 'single' && r.projectId === project.id && r.singleRole === 'promo');
+    const followUps = s.releases.filter((r) => r.kind === 'single' && r.projectId === project.id && r.singleRole === 'promo' && !r.promotional);
     const maxFollow = project.trackCount >= 10 ? 4 : 3;
     if (followUps.length >= maxFollow) { project.autoStage = 'done'; continue; }
     const lastFollow = followUps.sort((a, b) => b.releaseAbsWeek - a.releaseAbsWeek)[0];

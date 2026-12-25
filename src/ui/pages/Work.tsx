@@ -1,12 +1,12 @@
 /* 作品独立页：单曲模板（流派/发行日期/收听/MV点击/周销量总销量/电台/走势/成本收入盈利/奖项/年榜十年榜总榜/认证）与专辑模板（销量与榜单/乐评/成本收入盈利/认证） */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../../store';
-import { workHonors, releaseKindLabel } from '../../game/era';
+import { workHonors, releaseKindLabel, albumHonors } from '../../game/era';
 import { GENRE_MAP } from '../../game/genres';
 import { REGIONS, isReleasedOverseas, overseasRegionsOf } from '../../game/global';
 import { sparkIcon, trackGenreOf } from '../../game/trackmeta';
 import { albumScorecard, singleScorecard } from '../../game/workscore';
-import { updateReleaseMetaAction, reworkFillerAction } from '../../game/actions';
+import { updateReleaseMetaAction, reworkFillerAction, promotePromoSingleAction, terminateSinglePromoAction, rescheduleReleaseAction } from '../../game/actions';
 import { randomCover } from '../../game/avatar';
 import { makeRng } from '../../game/rng';
 import { eraForYear } from '../../game/eras';
@@ -20,7 +20,7 @@ import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radi
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks, fillerReworkBlocker, fillerReworkCost } from '../../game/projects';
-import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail, albumSingleHeatSupportDetail, releaseFullyLoadedPL } from '../../game/releases';
+import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail, albumSingleHeatSupportDetail, releaseFullyLoadedPL, canPromotePromoSingle, canTerminateSinglePromo, releaseDateInfo, defaultReleaseWeekday } from '../../game/releases';
 import { aiReleaseBadges } from '../../game/aimusic';
 import type { GameState, Release } from '../../game/types';
 
@@ -197,6 +197,12 @@ export function WorkPage() {
   const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
   const isSingle = rel.kind === 'single';
   const honors = workHonors(s, rel);
+  const albHon = !isSingle ? albumHonors(s, rel) : null;
+  const promoChk = isSingle ? canPromotePromoSingle(s, rel) : { ok: false, reason: '' };
+  const termChk = isSingle ? canTerminateSinglePromo(s, rel) : { ok: false, reason: '' };
+  const dateInfo = rel.launched
+    ? releaseDateInfo(s, rel.releaseAbsWeek, rel.releaseWeekday ?? defaultReleaseWeekday(rel.releaseYear))
+    : releaseDateInfo(s, rel.scheduledLaunchAbsWeek ?? s.date.absWeek + 1, rel.releaseWeekday ?? defaultReleaseWeekday(s.date.year));
   const era = eraForYear(rel.releaseYear);
   const m = rel.metrics;
   const pos = isSingle ? rel.lastSinglePos : rel.lastAlbumPos;
@@ -263,7 +269,10 @@ export function WorkPage() {
           <div className="grow" style={{ minWidth: 280 }}>
             <div className="row wrap" style={{ gap: 6 }}>
               <span className="artist-name" style={{ fontSize: 24 }}>{rel.title}</span>
-              <span className={`chip ${isSingle ? 'red' : 'blue'}`}>{label}</span>
+              <span className={`chip ${isSingle ? (rel.promotional ? 'gold' : 'red') : 'blue'}`}>{label}</span>
+              {isSingle && rel.promotional && <span className="chip gold">🎙️ 宣传单{rel.promoTerminated ? ' · 已终止打单' : ''}</span>}
+              {isSingle && !rel.promotional && rel.promoTerminated && <span className="chip gold">🛑 已终止打单</span>}
+              {albHon?.badges.slice(0, 2).map((b) => <span key={b.id} className={`chip ${b.tone}`} title={b.title}>{b.label}</span>)}
               {rel.explicitLevel && rel.explicitLevel !== 'clean' && <span className="chip dark">{rel.explicitLevel === 'explicit' ? '脏标 Explicit' : '双版本 Clean+Explicit'}</span>}
               {rel.bundledRemixInfo && <span className="chip purple">🎛️ 含预录 Remix 版（{rel.bundledRemixInfo.style}）</span>}
               {rel.isHoliday && <span className="chip red">🎄 节日作品</span>}
@@ -278,7 +287,7 @@ export function WorkPage() {
             <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
               {artist && <span className="row" style={{ gap: 5, cursor: 'pointer' }} onClick={() => openArtistEra(artist.id)}><Avatar look={artist.look} size={22} /><b className="small">{artist.name}</b><StatusBadge artist={artist} small /></span>}
               <span className="chip">流派：{GENRE_MAP[rel.genre]?.name ?? rel.genre}</span>
-              <span className="chip">发行日期：{rel.releaseYear} 年（已发行 {rel.weeksSinceRelease + 1} 周）</span>
+              <span className="chip">📅 {rel.launched ? `发行日期：${dateInfo.label}（已发行 ${rel.weeksSinceRelease + 1} 周）` : `定档：${dateInfo.label}（尚未上线，可改期）`}</span>
               <span className="chip">厂牌：{s.imprints.find((i) => i.id === artist?.imprintId)?.name ?? s.label.name}</span>
               <span className="chip gold">🏅 {isEditionPage ? '认证计入原版' : cert.label}</span>
             </div>
@@ -306,6 +315,43 @@ export function WorkPage() {
           </div>
         </div>
       </div>
+
+      {/* r95：定档 / 改期；单曲宣传单 ↔ 正式单曲 / 终止打单 */}
+      {!rel.launched && (
+        <div className="notice" style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <span>📅 <b>已定档 {dateInfo.label}</b>（提前 {Math.max(0, (rel.scheduledLaunchAbsWeek ?? s.date.absWeek + 1) - s.date.absWeek - 1)} 周发行；每回合按周推进，发行日精确到日，上线前可改期）</span>
+          <button className="btn tiny" style={{ marginLeft: 'auto' }} onClick={() => {
+            const curLead = Math.max(0, (rel.scheduledLaunchAbsWeek ?? s.date.absWeek + 1) - s.date.absWeek - 1);
+            const a = window.prompt(`改期《${rel.title}》：提前几周发行？（0=下周，最大 26）`, String(curLead));
+            if (a == null) return;
+            const b = window.prompt('发行日星期（0=周一 … 6=周日）', String(rel.releaseWeekday ?? defaultReleaseWeekday(s.date.year)));
+            if (b == null) return;
+            const r: any = perform((d) => rescheduleReleaseAction(d, rel.id, Number(a), Number(b)));
+            if (r?.ok) toast(r.message ?? '已改期', 'good'); else toast(r?.error ?? '改期失败', 'bad');
+          }}>✏️ 改期</button>
+        </div>
+      )}
+      {isSingle && rel.launched && (
+        <div className="notice" style={{ marginBottom: 14, borderLeft: '4px solid #c08a2e', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {rel.promotional ? (
+            <>
+              <span>🎙️ <b>宣传单{rel.promoTerminated ? '（已终止打单）' : ''}</b>：不占正式打单名额、不派台/不进打单期，靠单曲自身销量与流媒体自行入榜（2005 下载时代 / 2013 流媒体时代无需电台）；{rel.peakSingle != null && rel.peakSingle <= 40 ? `已打进 Hot 100 Top 40（最高 #${rel.peakSingle}），成绩太好——可转正为正式单曲！` : `曾进 Hot 100 Top 40 即可转正（${rel.peakSingle != null ? `当前最高 #${rel.peakSingle}` : '目前尚未上榜'}）`}</span>
+              {promoChk.ok && <button className="btn primary tiny" style={{ marginLeft: 'auto' }} onClick={() => {
+                const r: any = perform((d) => promotePromoSingleAction(d, rel.id));
+                if (r?.ok) toast(r.message ?? '已转正为正式单曲', 'good'); else toast(r?.error ?? '转正失败', 'bad');
+              }}>✨ 转正为正式单曲（加入正式打单 / 解锁电台拍台）</button>}
+            </>
+          ) : (
+            <>
+              <span>📀 <b>正式单曲</b>：占正式打单名额、可付费拍台与电台发酵；若发满 {2} 周后未上榜或最高低于 #{60}，可因成绩太差<b>终止打单</b>并改称宣传单止损（乐迷论坛：所谓宣传单往往只是成绩差时的挽尊说法）。{termChk.ok ? '' : `（${termChk.reason ?? ''}）`}</span>
+              {termChk.ok && <button className="btn tiny" style={{ marginLeft: 'auto' }} onClick={() => {
+                const r: any = perform((d) => terminateSinglePromoAction(d, rel.id));
+                if (r?.ok) toast(r.message ?? '已终止打单并改为宣传单', 'good'); else toast(r?.error ?? '终止打单失败', 'bad');
+              }}>🛑 因成绩太差终止打单（改称宣传单挽尊）</button>}
+            </>
+          )}
+        </div>
+      )}
 
       {/* KPI 行 */}
       <div className="grid g4" style={{ marginBottom: 14 }}>
@@ -652,6 +698,17 @@ export function WorkPage() {
             </div>
             <div className="card">
               <div className="card-title">🏅 专辑荣誉</div>
+              {albHon && (
+                <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
+                  <span className="chip">曲目入榜 {albHon.chartedTracks}/{albHon.trackTotal}</span>
+                  {albHon.no1 > 0 && <span className="chip red">👑 冠军单曲 ×{albHon.no1}</span>}
+                  {albHon.top3 > 0 && <span className="chip purple">Top 3 ×{albHon.top3}</span>}
+                  {albHon.top5 > 0 && <span className="chip blue">Top 5 ×{albHon.top5}</span>}
+                  {albHon.top10 > 0 && <span className="chip green">Top 10 ×{albHon.top10}</span>}
+                  {albHon.badges.map((b) => <span key={b.id} className={`chip ${b.tone}`} title={b.title}>{b.label}</span>)}
+                  {albHon.badges.length === 0 && <span className="tiny muted">称号：全专入榜（全部曲目进 Hot 100）、一专 N 冠、一专 N 首 Top 3 / Top 5 / Top 10——达成后自动点亮（专辑曲目可凭下载/流媒体自行入榜）。</span>}
+                </div>
+              )}
               <div className="row wrap" style={{ gap: 6 }}>
                 {honors.yearRanks.length === 0 && honors.decadeRanks.length === 0 && <span className="tiny muted">尚未进入年榜 Top 100（单曲）/ Top 200（专辑）或十年榜；每个跨年榜期独立累计并永久保留。</span>}
                 {honors.yearRanks.map((y, i) => <span key={i} className="chip gold" title={y.periodLabel ? `榜期：${y.periodLabel}` : undefined}>{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}{y.status === 'live' ? '（进行中）' : y.status === 'pending' ? '（已截榜）' : ''}</span>)}
