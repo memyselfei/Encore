@@ -166,7 +166,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }} title="音乐播放器 · OST 与画集">🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }} title="规则百科与帮助">📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }} title="保存并返回主菜单">🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r92</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r93</div>
       </div>
     </aside>
   );

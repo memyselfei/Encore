@@ -151,6 +151,32 @@ function releaseAlbumDurationSec(project: ReturnType<typeof findProjectById>, re
   return n > 0 ? n * 200 : undefined;
 }
 
+/** r93：第 69 届格莱美（2027）新增 5 个类别（Recording Academy 2026-06-16 公告）：
+ *  最佳亚洲流行表演 / 最佳 R&B 合作或组合表演 / 最佳传统流行演唱 / 最佳传统民谣专辑 / 最佳拉丁歌曲。 */
+export const GRAMMY_2027_START_YEAR = 2027;
+export const GRAMMY_2027_NEW_CATEGORIES = ['最佳亚洲流行表演', '最佳 R&B 合作 / 组合表演', '最佳传统流行演唱', '最佳传统民谣专辑', '最佳拉丁歌曲'] as const;
+export const GRAMMY_ASIAN_POP_GENRES: GenreId[] = ['kpop', 'jpop', 'citypop'];
+export const GRAMMY_RNB_COLLAB_GENRES: GenreId[] = ['rnb', 'soul'];
+export const GRAMMY_TRAD_POP_GENRES: GenreId[] = ['swing', 'jazz'];
+export const GRAMMY_TRAD_FOLK_GENRES: GenreId[] = ['folk', 'bluegrass', 'americana'];
+export const GRAMMY_LATIN_GENRES: GenreId[] = ['latin', 'reggaeton'];
+
+/** r93：最佳 R&B 合作 / 组合表演资格——已成立的组合 / 乐队艺人，或含 Feat. 合作的作品。
+ *  玩家：乐队艺人 (artist.kind === 'band') 或该单曲曲目带 feat.（feat. 字段 / 标题兜底）；对手世界无此细分字段，按行业组合作品处理。 */
+function isRnbCollabSingle(s: GameState, c: Cand): boolean {
+  if (c.kind !== 'single' || !c.genre || !GRAMMY_RNB_COLLAB_GENRES.includes(c.genre)) return false;
+  if (!c.isPlayer) return true;
+  const artist = c.artistId ? findArtistById(s, c.artistId) : undefined;
+  if (artist?.kind === 'band') return true;
+  const rel = c.releaseId ? findReleaseById(s, c.releaseId) : undefined;
+  if (!rel) return false;
+  const proj = rel.projectId ? findProjectById(s, rel.projectId) : undefined;
+  const ids = new Set(rel.trackIds ?? []);
+  const tracks = (proj?.tracks ?? []).filter((t) => ids.size === 0 || ids.has(t.id));
+  if (tracks.some((t) => !!t.feat)) return true;
+  return /\(feat\.|feat\./i.test(rel.title ?? '');
+}
+
 /** 从年度累计与发行库整理合格候选 */
 function collectCandidates(s: GameState, year: number): CandidateSets {
   const singleMap = new Map<string, Cand>();
@@ -449,6 +475,29 @@ export function buildAwardsNominations(s: GameState, year: number): {
         `最佳${GENRE_MAP[topGenre].name}艺人：当年该流派年度榜综合成绩第一的流派，合格参评艺人需口碑 ≥ 58 且年度榜积分 ≥ 6 或在榜 ≥ 4 周`);
     } else {
       skipped.push({ bodyName: '格莱美大奖', category: '最佳流派艺人', reason: `未达最低 ${MIN_CANDIDATES} 件/位门槛（今年没有形成足够规模的流派作品），本届空缺` });
+    }
+
+    // ---------- r93：第 69 届（2027）起新增 5 个格莱美类别（官方 2026-06-16 公告）----------
+    if (year >= GRAMMY_2027_START_YEAR) {
+      const gAsian = cs.singles.filter((c) => c.aiOk !== false && !!c.genre && GRAMMY_ASIAN_POP_GENRES.includes(c.genre) && c.acclaim >= 60 && (c.weeks >= 1 || (c.peak != null && c.peak <= 30) || c.acclaim >= 79));
+      addNom('grammy', '格莱美大奖', '最佳亚洲流行表演', 'single', rankAndNominate(gAsian, (c) => c.acclaim * 0.62 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.38 + c.campaign * 0.5, 5), gAsian.length,
+        '最佳亚洲流行表演 Best Asian Pop Music Performance（2027 新增）：源自亚洲市场或获亚洲市场广泛认可的亚洲流行音乐表演（K-Pop / J-Pop / City Pop 等，须具意义使用亚洲语言）；当年发行单曲，口碑 ≥ 60 且有榜单表现（在榜 ≥ 1 周或最高 ≤ #30）或学院口碑 ≥ 79');
+
+      const gRnbCollab = cs.singles.filter((c) => c.aiOk !== false && !!c.genre && GRAMMY_RNB_COLLAB_GENRES.includes(c.genre) && c.acclaim >= 58 && (c.weeks >= 1 || (c.peak != null && c.peak <= 40) || c.acclaim >= 78) && isRnbCollabSingle(s, c));
+      addNom('grammy', '格莱美大奖', '最佳 R&B 合作 / 组合表演', 'single', rankAndNominate(gRnbCollab, (c) => c.acclaim * 0.58 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.42 + c.campaign * 0.5, 5), gRnbCollab.length,
+        '最佳 R&B 合作 / 组合表演 Best R&B Collaboration or Duo/Group Performance（2027 新增；原最佳 R&B 表演更名为最佳 R&B 独唱表演）：当代 R&B / Soul 作品，须由已成立的组合 / 乐队或艺人合作（Feat.）完成——玩家作品须为乐队艺人或含 Feat. 合作；口碑 ≥ 58 且在榜 ≥ 1 周 / 最高 ≤ #40 / 学院口碑 ≥ 78');
+
+      const gTradPop = cs.singles.filter((c) => c.aiOk !== false && !!c.genre && GRAMMY_TRAD_POP_GENRES.includes(c.genre) && c.acclaim >= 62 && (c.weeks >= 1 || c.acclaim >= 78));
+      addNom('grammy', '格莱美大奖', '最佳传统流行演唱', 'single', rankAndNominate(gTradPop, (c) => c.acclaim * 0.70 + (c.pointsNorm * 0.45 + peakScore(c.peak) * 0.20 + Math.min(100, c.weeks * 3) * 0.10 + c.fanScore * 0.08) * 0.30 + c.campaign * 0.5, 5), gTradPop.length,
+        '最佳传统流行演唱 Best Traditional Pop Vocal Performance（2027 新增）：无法归入当下流行范畴的传统流行 / 标准曲目演唱单曲（游戏按 Swing / Jazz 曲风认定）；学院口碑 ≥ 62 且在榜 ≥ 1 周或口碑 ≥ 78');
+
+      const gTradFolk = cs.albums.filter((c) => c.aiOk !== false && !!c.genre && GRAMMY_TRAD_FOLK_GENRES.includes(c.genre) && c.acclaim >= 60 && (c.weeks >= 1 || c.acclaim >= 78) && grammyAlbumFormatOk(c.trackCount, c.durationSec));
+      addNom('grammy', '格莱美大奖', '最佳传统民谣专辑', 'album', rankAndNominate(gTradFolk, (c) => c.acclaim * 0.66 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12) * 0.34 + c.campaign * 0.5, 5), gTradFolk.length,
+        '最佳传统民谣专辑 Best Traditional Folk Album（2027 新增）：传统民谣 / 蓝草 / Americana 专辑（游戏按 Folk / Bluegrass / Americana 曲风认定），须符合格莱美专辑格式（≥5 首且总时长 ≥15 分钟，或 ≥30 分钟）；学院口碑 ≥ 60 且在榜 ≥ 1 周或口碑 ≥ 78');
+
+      const gLatinSong = cs.singles.filter((c) => c.aiOk !== false && !!c.genre && GRAMMY_LATIN_GENRES.includes(c.genre) && c.acclaim >= 60 && (c.weeks >= 1 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80));
+      addNom('grammy', '格莱美大奖', '最佳拉丁歌曲', 'single', rankAndNominate(gLatinSong, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.30 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.06) * 0.32 + c.campaign * 0.5, 5), gLatinSong.length,
+        '最佳拉丁歌曲 Best Latin Song（2027 新增）：新创作的拉丁歌曲（官方要求至少 51% 歌词为西班牙语；游戏按 Latin / Reggaeton 曲风认定），表彰词曲创作；学院口碑 ≥ 60 且有榜单表现或口碑 ≥ 80');
     }
   }
 
