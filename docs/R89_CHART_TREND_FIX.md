@@ -182,4 +182,7 @@ if (!c || c.len !== len || c.first !== first || c.last !== last) rebuild();
   - iPad 适配巡检 **ERRORS 0**（744×1133 / 1133×744 全页面无横向溢出、弹窗全屏正常）。
   - 打包 exe CDP 冒烟通过：`./assets/index-CZo-sJBJ.js`、`hasR89Copy=true`、`hasR88Copy=true`、`hasR87Copy=true`、`hasR86Copy..R52Copy=true`、`swV89=true`、`versionOk=true`（页脚 r89）、`layoutR88=true`、Electron IPC 存档往返正常。
   - 人工视觉检查截图：`shot-r89-real-chart.png`（真实 1960 第 7 周单曲榜：走势列 + 活跃涨跌 + %）、`shot-r89-rival-detail.png`（对手歌曲详情：走势曲线 / peak 金标 / 轨迹表 / 出榜规则）、`shot-r87?` 等。
-  - GitHub Actions / 线上校验 / IPA：交付后回填。
+  - GitHub Actions：Pages `51735835139` success；自动 iOS `51735835154` cancelled；手动 iOS `51735862036` success（`macos-15-intel`，Build web assets / Sync Capacitor / xcodebuild / Package unsigned .ipa / Upload artifact 全 success）。
+  - 线上校验：https://memyselfei.github.io/Encore/ 引用 `assets/index-CZo-sJBJ.js`（3,095,792 B）+ `assets/index-8crnGPvh.css`（139,452 B），SW `encore-shell-v89`（旧 v88 已不存在）；线上 JS / CSS SHA256 与本地 `dist` 一致；`check-online-r89` **73 / 73 PASS**。
+  - IPA：`release/Encore-unsigned-ipa-r89/Encore-unsigned.ipa`（38,890,680 B，SHA256 `A6A2BB55EA773D0C0FD2300DE47410201509F19894655FC7B5D151EADBF049AD`），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、版本 `1.89.0 (89)`、MinimumOSVersion 16.0；包内 `assets/index-CZo-sJBJ.js` / `assets/index-8crnGPvh.css` / `sw.js` 与本地 `dist`、`ios/App/App/public` 一致，r89 文案检查 **70 / 70 PASS**。
+  - 提交：主体 `b2490fc` → 远端 `fc5423a`（main）；文档 `[skip ci]` 回填不触发新 CI。
