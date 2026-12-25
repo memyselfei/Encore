@@ -971,10 +971,21 @@ export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
         artist.happiness = clamp(artist.happiness + (isMajor ? 10 : 6), 0, 100);
         artist.loyalty = clamp(artist.loyalty + 5, 0, 100);
         artist.buzz = clamp((artist.buzz ?? 30) + (isMajor ? 14 : 8), 0, 100);
-        artist.publicRep = clamp((artist.publicRep ?? 55) + (aw.body === 'grammy' ? 5 : 3), 0, 100);
-        artist.fandomRep = clamp((artist.fandomRep ?? 55) + (aw.body === 'vma' ? 5 : 3), 0, 100);
-        if (aw.category === '最佳新人') addFans(artist, 1.12, 0.1, 0.02);
-        else addFans(artist, isMajor ? 1.08 : 1.04, isMajor ? 0.1 : 0.05, 0.01);
+        artist.publicRep = clamp((artist.publicRep ?? 55) + (aw.body === 'grammy' ? 5 : 3) - (aw.isUpset ? 7 : 0), 0, 100);
+        artist.fandomRep = clamp((artist.fandomRep ?? 55) + (aw.body === 'vma' ? 5 : 3) - (aw.isUpset ? 5 : 0), 0, 100);
+        if (aw.isUpset) {
+          // r98：爆冷获奖引发争议——含金量受质疑：口碑净受损、核心粉丝流失（不是获奖就无脑涨）
+          artist.fame = clamp(artist.fame - 3, 0, 100);
+          artist.happiness = clamp(artist.happiness - 4, 0, 100);
+          artist.fans = Math.max(1000, Math.round(artist.fans * 0.94));
+          artist.buzz = clamp((artist.buzz ?? 30) + 8, 0, 100);
+          s.label.fame = clamp(s.label.fame - 4.1, 0, 100);
+          news(s, `💥 爆冷争议：${artist.name} 凭《${aw.winnerName}》拿下 ${aw.bodyName}「${aw.category}」`, 'drama',
+            `${artist.name} 击败第一轮领跑者${aw.seedLeader ? `《${aw.seedLeader}》` : '热门'}爆冷夺得${aw.bodyName}「${aw.category}」，舆论质疑含金量、乐迷论坛吵翻：公共口碑、粉圈口碑净受损，核心粉丝流失约 6%（话题度反而上升）。`, 'player', '💥');
+        } else {
+          if (aw.category === '最佳新人') addFans(artist, 1.12, 0.1, 0.02);
+          else addFans(artist, isMajor ? 1.08 : 1.04, isMajor ? 0.1 : 0.05, 0.01);
+        }
       }
       s.label.fame = clamp(s.label.fame + (isMajor ? 2.6 : 1.4), 0, 100);
       s.records.awards.unshift({ year, name: `${aw.bodyName} · ${aw.category}`, detail: `${aw.winnerName}${aw.artistName && aw.artistName !== aw.winnerName ? `（${aw.artistName}）` : ''}` });
@@ -993,7 +1004,7 @@ export function applyAwardEffects(s: GameState, shows: AwardResult[]): void {
     } else {
       // 对手获奖
       const lbl = rivalLabelOf(s, aw.labelId);
-      if (lbl) { lbl.prestige = clamp(lbl.prestige + (aw.category === '年度专辑' ? 2.2 : 1.2), 20, 100); if (aw.category === '年度专辑') lbl.albumsWon += 1; }
+      if (lbl) { lbl.prestige = clamp(lbl.prestige + (aw.isUpset ? -1.2 : (aw.category === '年度专辑' ? 2.2 : 1.2)), 20, 100); if (aw.category === '年度专辑' && !aw.isUpset) lbl.albumsWon += 1; }
       const isMajor = ['年度专辑', '年度歌曲', '年度制作', '年度音乐录影带', '年度艺人'].includes(aw.category);
       if (isMajor) {
         news(s, `🎖️ ${aw.bodyName}：${aw.artistName ?? aw.winnerName} 凭《${aw.winnerName}》获「${aw.category}」`, 'info', `${aw.labelName} 旗下 ${aw.artistName ?? aw.winnerName} 拿下${aw.bodyName}「${aw.category}」${aw.isUpset ? '，终审爆冷' : ''}。`, 'rival', '🎖️');

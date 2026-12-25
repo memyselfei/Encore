@@ -2723,6 +2723,7 @@ export interface GameState {
   idolShow?: IdolShowStore; // 美国偶像式选秀
   criticsPolls?: Record<string, CriticsPoll>; // 年度乐评榜归档（按年份）
   awardsSeason?: AwardsSeason; // r64：当年颁奖季（提名已公布、年末颁奖礼待揭晓）
+  pendingAwardCeremonies?: { year: number; body: 'grammy' | 'vma' | 'ama'; shows: AwardResult[]; targetAbsWeek: number; applied?: boolean }[]; // r98：按真实日期错开颁奖礼（格莱美 2 月 / VMA 9 月 / AMA 11 月），不再年末同时揭晓
   chartToolsUsed?: Record<string, number>; // 冲榜工具箱使用次数（key: releaseId:toolId）
   channelDeals?: { distributor?: string; platform?: string; ecommerce?: string }; // 渠道与平台合约：实体经销商 / 流媒体平台 / 网购电商
   channelDealCooldown?: Record<string, number>; // 渠道更换冷却（到期周）

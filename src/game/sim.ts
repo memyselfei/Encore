@@ -1397,6 +1397,19 @@ export function advanceWeek(state: GameState): GameState {
       if (aw.season.nominations.length) postAwardsNominationThread(s, aw.season);
     }
   }
+  // r98：颁奖礼按真实日期逐个揭晓（格莱美 2 月 / VMA 9 月 / AMA 11 月），不再年末同时出现
+  if (s.pendingAwardCeremonies?.length) {
+    const remain: typeof s.pendingAwardCeremonies = [];
+    for (const pend of s.pendingAwardCeremonies) {
+      if (pend.applied) continue;
+      if (absWeek >= pend.targetAbsWeek) {
+        pend.applied = true;
+        applyAwardEffects(s, pend.shows);
+        postAwardsCeremonyThread(s, pend.year, pend.shows);
+      } else remain.push(pend);
+    }
+    s.pendingAwardCeremonies = remain;
+  }
   computeWeeklyCharts(s, rng);
   // r71：格式电台榜（Pop / Country / Rhythmic / Rock / Adult / Latin / Dance / Gospel / Jazz Airplay）
   s.formatAirplay = buildFormatAirplayState(s, s.formatAirplay);
@@ -1766,7 +1779,10 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
     queueFans(artist, 1 - ((38 - pub) / 100) * 0.0048, 0, 0);
   } else if (!hasRecentRelease && !touringNow) {
     // 超过一年没有新作、也没有巡演/通告：老粉热情消退，每年约流失 7%–10%
-    queueFans(artist, 0.9978 - (artist.fame > 60 ? 0.0004 : 0), -0.0012, 0);
+    // r98：掉粉加快——基础每周约 -0.6%，已成名（fame>60）再 -0.2%，30 岁以上再 -0.15%，无近一年新作（不活跃）再 -0.15%
+  const inactiveFans = !s.releases.some((r) => r.artistId === artist.id && r.launched && absNow - r.releaseAbsWeek <= 52);
+  const fanDropBase = 0.994 - (artist.fame > 60 ? 0.002 : 0) - (artist.age >= 30 ? 0.0015 : 0) - (inactiveFans ? 0.0015 : 0);
+  queueFans(artist, fanDropBase, -0.0012, 0);
   } else {
     queueFans(artist, 1, 0, 0.00012);
   }
@@ -1920,9 +1936,16 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
   if (s.charts.yearEndSnapshots) delete s.charts.yearEndSnapshots[String(finishedYear)];
   archiveUSYear(s, finishedYear); // 把该年 Hot 100 / Billboard 200 全部周榜压缩归档（永久留存）
   archiveCriticsYear(s, finishedYear);
-  applyAwardEffects(s, archive.awards.shows);
-  postAwardsCeremonyThread(s, finishedYear, archive.awards.shows); // r65：颁奖礼直播/结果楼
-  s.awardsSeason = undefined; // 颁奖礼已落幕，下一年重新开启长名单与提名季
+  // r98：按真实颁奖礼日期错开生效（不再年末同一天全部出现）：格莱美 2 月（次年第 6 周）/ VMA 9 月（第 36 周）/ AMA 11 月（第 47 周）
+  const pends = s.pendingAwardCeremonies ?? (s.pendingAwardCeremonies = []);
+  const newYearStartAbs = s.date.absWeek; // 此刻已切到新年 week 1
+  for (const body of ['grammy', 'vma', 'ama'] as const) {
+    const bodyShows = (archive.awards.shows ?? []).filter((x) => x.body === body);
+    if (!bodyShows.length) continue;
+    const offset = body === 'grammy' ? 5 : body === 'vma' ? 35 : 46;
+    pends.push({ year: finishedYear, body, shows: bodyShows, targetAbsWeek: newYearStartAbs + offset, applied: false });
+  }
+  s.awardsSeason = undefined; // 颁奖季提名结束，下一年重新开启长名单与提名季
   s.summaries.push(summary);
   if (s.summaries.length > 80) s.summaries.shift();
   // 十年榜
