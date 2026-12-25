@@ -512,6 +512,12 @@ export function computeOverseas(
       profMark('ov_promo', __op);
       units *= promoMul; streamRev *= promoMul;
     }
+    // r99：离队艺人精选海外销量同样随离队年数衰减
+    if (isBestOf && artist.leftAbsWeek != null) {
+      const yrsLeft = Math.max(0, (s.date.absWeek - artist.leftAbsWeek) / 52);
+      units *= Math.max(0.18, Math.pow(0.72, yrsLeft));
+      streamRev *= Math.max(0.18, Math.pow(0.72, yrsLeft));
+    }
     // r98：全市场软上限（按购买力）：只做平滑衰减 + 单周软顶，绝不按剩余额度硬清零断货——每周仍有 10%+ 长尾，20+ 周后随热度 / 榜单点数自然出榜
     {
       const cap = regionSalesCap(r.id, input.isAlbum ? 'album' : 'single', year);

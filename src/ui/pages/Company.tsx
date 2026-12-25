@@ -8,7 +8,7 @@ import { dollarScale } from '../../game/eras';
 import { roleTeamInfo } from '../../game/roles';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
-  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
+  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, cancelImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
   sellCatalogAction, sellPublishingAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction, takeLoanAction, repayLoanAction,
 } from '../../game/actions';
 import { LOAN_TERMS, loanApr, loanCreditLimit, loanMinAmount, quoteLoan, type LoanTerm } from '../../game/loans';
@@ -573,6 +573,7 @@ function ImprintTab() {
                 <span className="chip gold">匹配作品质量 +4 · 发行 +6%{head ? ` · 主理人加成 ★${head.skill}` : ''}</span>
               </div>
               {!imp.isMain && (
+                <>
                 <div className="field" style={{ marginTop: 8 }}>
                   <label>厂牌主理人（主理人星级会给该厂牌匹配流派艺人额外加成）</label>
                   <select className="input" value={imp.headStaffId ?? ''} onChange={(e) => { const v = e.target.value; if (v === '__clear__') reportResult(perform((d) => assignHeadToImprintAction(d, imp.id, null))); else if (v) reportResult(perform((d) => assignHeadToImprintAction(d, imp.id, v))); }}>
@@ -581,6 +582,10 @@ function ImprintTab() {
                     {heads.map((h) => <option key={h.id} value={h.id}>{h.name} ★{h.skill}（当前负责：{s.imprints.find((i) => i.headStaffId === h.id)?.name ?? '无'}）</option>)}
                   </select>
                 </div>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button className="btn tiny ghost" style={{ color: 'var(--danger-text)' }} title="取消子厂牌：旗下艺人 / 员工转回主厂牌，创立费不退还" onClick={() => { if (!window.confirm(`确定取消子厂牌「${imp.name}」？旗下 ${artists.length} 组艺人、员工与曲库事务将转回主厂牌「${s.imprints.find((i) => i.isMain)?.name ?? '主厂牌'}」；创立费不退。`)) return; reportResult(perform((d) => cancelImprintAction(d, imp.id))); }}>🗑️ 取消子厂牌（转回主厂牌）</button>
+                </div>
+                </>
               )}
               <div className="section-label">旗下艺人（{artists.length} 组）</div>
               {artists.length === 0 && <div className="tiny muted">还没有艺人。</div>}

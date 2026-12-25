@@ -1989,7 +1989,16 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if (release.category === 'dvd') { const vq = clamp((release.videoQuality ?? 60) / 100, 0.2, 1.2); edSales *= (0.45 + vq * 0.95) * 0.13; edStream = 0; }
     if (release.category === 'remix') { edSales *= 0.82; edStream *= 1.22; }
     if (release.category === 'live') { edSales *= 0.9; edStream *= 0.85; }
-    if (comp?.kind === 'greatest') { baseMult = 0.72 + 0.045 * Math.min(12, comp.hitCount); }
+    if (comp?.kind === 'greatest') {
+      baseMult = 0.72 + 0.045 * Math.min(12, comp.hitCount);
+      // r99：离队艺人离开越久，精选号召力越弱（1 年 ×0.72、2 年 ×0.52、3 年 ×0.37…保底 0.18）——不能离队多年还像当红一样能卖
+      if (artist.leftAbsWeek != null) {
+        const yearsLeft = Math.max(0, (absWeek - artist.leftAbsWeek) / 52);
+        const alumniDecay = Math.max(0.18, Math.pow(0.72, yearsLeft));
+        baseMult *= alumniDecay;
+        edStream *= alumniDecay;
+      }
+    }
     if (comp?.kind === 'label') baseMult = 0.62;
     let compFameIdx = fameIdx, compFanIdx = fanIdx;
     if (comp?.kind === 'label' && comp.artistIds.length > 1) {

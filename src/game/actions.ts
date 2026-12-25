@@ -1050,6 +1050,21 @@ export function createImprintAction(d: GameState, params: { name: string; color:
   return ok(`子厂牌「${imprint.name}」正式成立！主理人：${head.name}。`);
 }
 
+/** r99：取消子厂牌——旗下艺人 / 员工转回主厂牌，启动费不退还；主厂牌不可取消 */
+export function cancelImprintAction(d: GameState, imprintId: string): ActionResult {
+  const imp = d.imprints.find((i) => i.id === imprintId);
+  if (!imp) return fail('找不到该厂牌');
+  if (imp.isMain || d.imprints.length <= 1) return fail('主厂牌不能取消');
+  const main = d.imprints.find((i) => i.isMain) ?? d.imprints[0];
+  let moved = 0;
+  for (const a of d.artists) if ((a.imprintId ?? main.id) === imp.id) { a.imprintId = main.id; moved += 1; }
+  for (const a of d.alumni) if (a.imprintId === imp.id) a.imprintId = main.id;
+  for (const st of d.staff) if (st.imprintId === imp.id) st.imprintId = main.id;
+  d.imprints = d.imprints.filter((i) => i.id !== imp.id);
+  news(d, `🗑️ 子厂牌「${imp.name}」已取消`, 'info', `${imp.name} 正式停止运营，旗下 ${moved} 组艺人、员工与曲库事务全部转回主厂牌「${main.name}」；已支付的创立费与主理人签约金不退还。`, 'player', '🗑️');
+  return ok(`子厂牌「${imp.name}」已取消，旗下 ${moved} 组艺人转回主厂牌「${main.name}」。`);
+}
+
 export function assignHeadToImprintAction(d: GameState, imprintId: string, staffId: string | null): ActionResult {
   const imp = d.imprints.find((i) => i.id === imprintId);
   if (!imp || imp.isMain) return fail('主厂牌由老板直接掌管');

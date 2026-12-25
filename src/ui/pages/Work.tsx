@@ -510,6 +510,9 @@ export function WorkPage() {
           const last8 = hist.slice(-8);
           const maxU = Math.max(1, ...last8.map((h) => h.units));
           const compactN = (v: number) => v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : `${Math.round(v)}`;
+          // 美国本土累计收入 = 作品累计总收入 − 各海外市场累计收入（r99：此前美国行只显示本周收入，缺累计收入）
+          const overseasCumRev = REGIONS.reduce((t, rd) => t + (rel.regionCumRevenue?.[rd.id] ?? 0), 0);
+          const usCumRev = Math.max(0, (rel.totalRevenue ?? 0) - overseasCumRev);
           const regRows = REGIONS.map((rd) => {
             const r = (m.regions ?? []).find((x) => x.id === rd.id);
             const released = isReleasedOverseas(rel, rd.id);
@@ -548,7 +551,7 @@ export function WorkPage() {
                         <td><b>🇺🇸 美国</b> <span className="tiny muted">· 美国榜 / RIAA 认证口径</span></td>
                         <td className="right mono">{fmtNum(m.units)}</td>
                         <td className="right mono b">{fmtNum(selfUnits)}</td>
-                        <td className="right mono">{fmtMoney(m.revenue)} <span className="tiny muted">本周</span></td>
+                        <td className="right mono b">{fmtMoney(usCumRev)} <span className="tiny muted">本周 {fmtMoney(m.revenue)}</span></td>
                         <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">最高 #{peak ?? '—'}</span></td>
                       </tr>
                       {regRows.map((r) => (
