@@ -13,6 +13,7 @@ import type {
 } from './types';
 import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
+import { recoupAdvanceFromAncillary } from './contracts';
 
 /* ---------------------------------- 会员档位 / 渠道定义 ---------------------------------- */
 
@@ -98,11 +99,11 @@ export function fanTierPrice(tierId: FanClubTierId | string, year: number): numb
 export const FAN_MIN_DIEHARD = 1000;
 export const FAN_ANNUAL_PAID_MONTHS = 3; // 官方年费 FC：年费约等于 3 个月月费（约 9 个月免费；现实 STARTO 约 $34/年、Weverse $22/年）
 
-/** 只有全约(360) / 经纪约由公司经营粉丝直营；唱片约 / 发行授权约由艺人团队自理 */
+/** 只有全约(360) / 经纪约 / 卖身契由公司经营粉丝直营；唱片约 / 发行授权约由艺人团队自理 */
 export function fanOperationBlocker(artist: Artist | undefined | null): string | null {
   if (!artist) return '找不到该艺人';
   const t = artist.contract?.type;
-  if (t !== 'full360' && t !== 'management') return '只有全约(360) / 经纪约由公司经营粉丝会员与 D2C 直营；唱片约 / 发行授权约的粉丝业务由艺人团队自理';
+  if (t !== 'full360' && t !== 'management' && t !== 'indentured') return '只有全约(360) / 经纪约 / 卖身契由公司经营粉丝会员与 D2C 直营；唱片约 / 发行授权约的粉丝业务由艺人团队自理';
   if ((artist.diehardFans ?? 0) < FAN_MIN_DIEHARD) return `死忠粉不足 ${FAN_MIN_DIEHARD.toLocaleString()}（当前 ${Math.round(artist.diehardFans ?? 0).toLocaleString()}），暂不适合开通付费会员 / 大额众筹`;
   return null;
 }
@@ -110,7 +111,7 @@ export function fanOperationBlocker(artist: Artist | undefined | null): string |
 /** 公司分成：全约按 bookingShare（缺省 20%）；经纪约 15%；其余 0 */
 export function fanShareFor(artist: Artist | undefined | null): number {
   if (!artist) return 0;
-  if (artist.contract?.type === 'full360') {
+  if (artist.contract?.type === 'full360' || artist.contract?.type === 'indentured') {
     const bs = artist.contract.bookingShare ?? 0.2;
     return clamp(Number.isFinite(bs) && bs > 0 ? bs : 0.2, 0, 0.8);
   }
@@ -582,6 +583,7 @@ export function runFanDrop(s: GameState, artistId: string, dropId: string, qtyRa
   s.label.cash += cashIn;
   s.label.totalRevenue = (s.label.totalRevenue ?? 0) + cashIn;
   artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRevenue;
+  recoupAdvanceFromAncillary(artist, companyRevenue, q.companyShare);
   const sf = ensureSuperfanState(artist);
   const profit = companyRevenue - totalCost;
   const rec: FanDropRecord = {
@@ -768,6 +770,7 @@ export function offerFanExperience(s: GameState, artistId: string, expId: string
   s.label.cash += companyRevenue;
   s.label.totalRevenue = (s.label.totalRevenue ?? 0) + companyRevenue;
   artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRevenue;
+  recoupAdvanceFromAncillary(artist, companyRevenue, q.companyShare);
   artist.energy = clamp((artist.energy ?? 60) - q.energyCost, 0, 100);
   artist.stress = clamp((artist.stress ?? 10) + 2, 0, 100);
   artist.happiness = clamp((artist.happiness ?? 60) + q.def.happinessGain * clamp(fill + 0.2, 0.2, 1), 0, 100);
@@ -963,6 +966,7 @@ function addFanReport(s: GameState, artist: Artist, report: FinanceReport, gross
   report.revenueTotal += net;
   report.divisions.management.revenue += net;
   artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + net;
+  recoupAdvanceFromAncillary(artist, net, fanShareFor(artist) || 0.2);
   const sf = ensureSuperfanState(artist);
   sf.totalRevenue = (sf.totalRevenue ?? 0) + net;
   sf.totalGross = (sf.totalGross ?? 0) + gross;

@@ -59,7 +59,7 @@ import { startDiscount, type StartDiscountOpts } from './discounts';
 import { setProjectCredit, type CreditPatch } from './credits';
 import { releaseLyricVideo, releaseOfficialMv, remasterRelease, anniversaryRelease, releaseRemixAlbum, releaseTourDvd, releaseVideoWork, shootTrackMv } from './releaseextras';
 import { resolveEventChoice } from './events';
-import { albumCommitmentOf, albumWaiverPrice, contractExitBlocker, contractRecordingBlocker, extraAlbumNegotiationCost } from './contracts';
+import { albumCommitmentOf, albumWaiverPrice, contractBuyoutMult, contractExitBlocker, contractRecordingBlocker, extraAlbumNegotiationCost } from './contracts';
 
 export interface ActionResult {
   ok: boolean;
@@ -207,16 +207,21 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
   if (d.label.cash < offer.advance) return fail(`现金不足：需要支付预付金 $${offer.advance.toLocaleString()}`);
   d.label.cash -= offer.advance; d.label.totalCosts += offer.advance;
   const artist = cand.artist;
-  const hasAlbumCommit = offer.type === 'full360' || offer.type === 'recording';
+  const hasAlbumCommit = offer.type === 'full360' || offer.type === 'recording' || offer.type === 'indentured';
   const albumsRequired = hasAlbumCommit ? Math.max(1, Math.round(offer.albums || 1)) : 0;
   artist.contract = {
     type: offer.type, signedAbsWeek: d.date.absWeek, startYear: d.date.year, endAbsWeek: d.date.absWeek + Math.round(offer.years * 52),
     advance: offer.advance, royalty: offer.type === 'management' ? 0 : offer.royalty,
-    publishingShare: offer.type === 'full360' || offer.type === 'recording' ? offer.publishingShare : 0,
-    bookingShare: offer.type === 'full360' || offer.type === 'management' ? offer.bookingShare : 0,
+    publishingShare: offer.type === 'full360' || offer.type === 'recording' || offer.type === 'indentured' ? offer.publishingShare : 0,
+    bookingShare: offer.type === 'full360' || offer.type === 'management' || offer.type === 'indentured' ? offer.bookingShare : 0,
     recouped: 0, totalPaid: 0, totalEarned: 0,
     albumsRequired, albumsDelivered: 0, overdueNotified: false,
   };
+  // r94：卖身契签字后艺人立刻意识到代价——快乐 / 忠诚下降（后续每周还有缓慢流失）
+  if (offer.type === 'indentured') {
+    artist.happiness = clamp(artist.happiness - 6, 0, 100);
+    artist.loyalty = clamp(artist.loyalty - 4, 0, 100);
+  }
   artist.joinedYear = d.date.year;
   artist.imprintId = d.imprints[0].id;
   artist.statusId = 'unknown';
@@ -226,18 +231,21 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
   d.artists.push(artist);
   d.scoutPool.splice(idx, 1);
   refreshArtistStatuses(d, { silent: true });
-  const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约' }[offer.type];
+  const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约', indentured: '卖身契（苛刻长约）' }[offer.type];
   const albumNote = albumsRequired > 0
     ? `；合约专辑承诺：${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑（年限到了没交齐不能解约；交齐后剩余年限仅可演出/商务，想继续发片需续签或谈判追加）`
     : '';
-  news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}${albumNote}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
-  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。前往「制作」为 TA 开启第一个音乐企划吧。`}`);
+  const slaveNote = offer.type === 'indentured'
+    ? `；卖身契条款：公司永久持有母带与录音版权、词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%、商务/周边/粉丝分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%，预付金从艺人全部收入（版税 + 词曲 + 经纪/巡演/周边/代言/粉丝等）交叉回收，提前解约需支付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作`
+    : '';
+  news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, offer.type === 'indentured' ? 'drama' : 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}${albumNote}${slaveNote}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
+  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : offer.type === 'indentured' ? `这是卖身契：${offer.years} 年长约、艺人版税仅 ${(artist.contract.royalty * 100).toFixed(1)}%、公司抽走 ${(artist.contract.publishingShare * 100).toFixed(0)}% 词曲与 ${(artist.contract.bookingShare * 100).toFixed(0)}% 商务/周边/粉丝收入、永久持有母带并从全部收入交叉回收预付金；艺人快乐/忠诚会持续下滑，提前解约需付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作。合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。前往「制作」为 TA 开启第一个音乐企划吧。` : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。前往「制作」为 TA 开启第一个音乐企划吧。`}`);
 }
 
 export function computeBuyoutPrice(d: GameState, artist: Artist): number {
   const scale = dollarScale(d.date.year);
   const yearsLeft = Math.max(0.5, (artist.contract.endAbsWeek - d.date.absWeek) / 52);
-  const typeMult = artist.contract.type === 'full360' ? 1.5 : artist.contract.type === 'recording' ? 1.2 : artist.contract.type === 'management' ? 0.7 : 0.45;
+  const typeMult = contractBuyoutMult(artist.contract.type);
   const price = (artist.fame * artist.fame * 220 + (artist.diehardFans ?? 0) * 1.8 + artist.fans * 0.22) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
   return Math.max(25000 * scale, Math.min(Math.round(price / 1000) * 1000, Math.round(800_000_000 * scale)));
 }
@@ -257,7 +265,7 @@ export function buyoutArtistAction(d: GameState, artistId: string): ActionResult
   // 触发赎买（复用事件效果中的离队逻辑）
   import('./events').then(() => { /* noop for bundlers */ });
   leaveArtistInternal(d, artistId);
-  const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording';
+  const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured';
   news(d, `💰 ${artistName} 支付 $${price.toLocaleString()} 赎买合约离队`, 'drama', `双方达成买断协议：${artistName} 支付 $${price.toLocaleString()} 买断剩余合约，即日起离开 ${d.label.name}。${ownsMasters ? '其已发行作品的母带与录音版权仍归公司所有——旧作继续为公司产生收入，公司也可继续制作精选集 / 再版 / Remix / 影像作品或出售曲库；如果 TA 是创作型歌手，未来可能重录旧作。' : '按合约（经纪约 / 发行授权约）母带与录音版权归艺人所有。'}`, 'player', '💰');
   return ok(`已收取 $${price.toLocaleString()} 赎买金，${artistName} 离队${ownsMasters ? '；已发行作品的母带与录音版权仍归公司' : ''}。`);
 }
@@ -268,7 +276,7 @@ function leaveArtistInternal(d: GameState, artistId: string): void {
   if (idx < 0) return;
   const a = d.artists[idx];
   a.leftAbsWeek = d.date.absWeek;
-  a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording';
+  a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording' || a.contract.type === 'indentured';
   a.promoCycle = null; a.tourId = null; a.booking = null;
   for (const p of d.projects) if (p.artistId === a.id && (p.status === 'recording' || p.status === 'finished')) p.status = 'abandoned';
   for (const st of d.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
@@ -337,7 +345,7 @@ export function negotiateContractWaiverAction(d: GameState, artistId: string): A
   const price = albumWaiverPrice(d, artist);
   const name = artist.name;
   const left = info.left;
-  const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording';
+  const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured';
   d.label.cash += price; d.label.totalRevenue += price;
   leaveArtistInternal(d, artistId);
   news(d, `🤝 与 ${name} 谈判豁免剩余 ${left} 张专辑义务并解约`, 'money', `双方达成谈判解约：对方/新东家支付 $${price.toLocaleString()} 补偿剩余 ${left} 张录音室专辑及未履行合约义务，${name} 即日起离开 ${d.label.name}。${ownsMasters ? '其已发行作品的母带与录音版权仍归公司所有，旧作会继续为公司产生收入。' : '按合约母带与录音版权归艺人所有。'}`, 'player', '🤝');

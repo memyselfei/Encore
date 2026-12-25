@@ -76,11 +76,11 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
   const upd = (patch: Partial<ContractOffer>) => setOffer({ ...offer, ...patch });
   const r500 = (v: number) => Math.max(0, Math.round(v / 500) * 500);
   const recAlbumsFor = (years: number) => albumCommitmentForYears(years, { tier: cand.tier, fame: a.fame, age: a.age });
-  const hasAlbumCommit = type === 'full360' || type === 'recording';
+  const hasAlbumCommit = type === 'full360' || type === 'recording' || type === 'indentured';
   const maxAlbums = Math.max(8, Math.ceil(Math.max(base.years, offer.years) * 2));
   const changeYears = (years: number) => {
     // 年限变化时同步推荐专辑承诺张数；经纪约/发行授权约始终为 0
-    upd(offer.type === 'full360' || offer.type === 'recording' ? { years, albums: recAlbumsFor(years) } : { years, albums: 0 });
+    upd(offer.type === 'full360' || offer.type === 'recording' || offer.type === 'indentured' ? { years, albums: offer.type === 'indentured' ? Math.max(recAlbumsFor(years), Math.min(10, Math.round(years * 0.9))) : recAlbumsFor(years) } : { years, albums: 0 });
   };
   const applyHarshFull = () => {
     const b = demandForType(cand, 'full360');
@@ -101,6 +101,12 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
     setType('distribution');
     setOffer({ type: 'distribution', advance: r500(b.advance * 1.25), royalty: Math.min(0.72, Math.max(0.55, b.royalty)), publishingShare: 0, bookingShare: 0, years: Math.min(3, Math.floor(b.years)), albums: 0 });
     setPresetNote('已套用「发行授权约」：艺人保留母带、拿唱片收入 55–72%，预付极低，创作型歌手的首选。');
+  };
+  const applySlaveDeal = () => {
+    const b = demandForType(cand, 'indentured');
+    setType('indentured');
+    setOffer({ ...b });
+    setPresetNote('已套用「卖身契」：7–10 年长约、3–8% 艺人版税、公司抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、永久持有母带；预付金从唱片版税 + 词曲/经纪/巡演/周边/代言/粉丝等全部收入交叉回收；提前解约 2.6× 惩罚性赎买金、离队 7 年内不得重录旧作；艺人快乐/忠诚每周缓慢流失。新人最容易接受，创作型与已成名艺人需更高预付或更少抽成才肯签。');
   };
   const submit = () => {
     const res = perform((d) => signArtistAction(d, cand.id, offer));
@@ -141,8 +147,8 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
         <div className="col">
           <div>
             <div className="section-label" style={{ marginTop: 0 }}>选择合约类型</div>
-            <div className="grid g4" style={{ gap: 8 }}>
-              {(['full360', 'recording', 'management', 'distribution'] as ContractType[]).map((t) => (
+            <div className="grid g5" style={{ gap: 8 }}>
+              {(['full360', 'recording', 'management', 'distribution', 'indentured'] as ContractType[]).map((t) => (
                 <button key={t} className={`pick-card ${type === t ? 'sel' : ''}`} style={{ padding: '8px 10px' }} onClick={() => { setType(t); setOffer(demandForType(cand, t)); setPresetNote(''); }}>
                   <div className="pick-title" style={{ fontSize: 13 }}>{CONTRACT_LABEL[t]}</div>
                   <div className="pick-desc" style={{ fontSize: 11 }}>{CONTRACT_DESC[t]}</div>
@@ -154,15 +160,16 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
               <button className="btn tiny teal" onClick={applyHarshFull} title="高预付换长期限、低版税与高分成的苛刻全约">💎 苛刻新人全约</button>
               <button className="btn tiny" onClick={applyCreatorRecord} title="词曲 100% 归艺人的唱片约">🎤 创作型唱片约</button>
               <button className="btn tiny" onClick={applyCreatorDist} title="艺人保留母带、拿 55–72% 分成">📜 发行授权约（创作型首选）</button>
+              <button className="btn tiny teal" onClick={applySlaveDeal} title="7–10 年卖身契：低版税、高抽成、永久母带、交叉回收与惩罚性赎买">📜 卖身契（苛刻长约）</button>
               <button className="btn tiny ghost" onClick={() => { setOffer(demandForType(cand, type)); setPresetNote(''); }}>恢复对方期望条件</button>
             </div>
             {presetNote && <div className="notice blue small" style={{ marginTop: 6 }}>{presetNote}</div>}
           </div>
 
           <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 15 }}>报价条款（对方期望：{CONTRACT_LABEL[type]} · 预付 {fmtMoney(base.advance)} · {base.years} 年{base.albums > 0 ? ` · ${base.albums} 张专辑` : ''}{type !== 'management' ? ` · 艺人版税 ${(base.royalty * 100).toFixed(1)}%` : ''}{type === 'full360' ? ` · 词曲 ${(base.publishingShare * 100).toFixed(0)}% · 商务 ${(base.bookingShare * 100).toFixed(0)}%` : ''}）</div>
+            <div className="card-title" style={{ fontSize: 15 }}>报价条款（对方期望：{CONTRACT_LABEL[type]} · 预付 {fmtMoney(base.advance)} · {base.years} 年{base.albums > 0 ? ` · ${base.albums} 张专辑` : ''}{type !== 'management' ? ` · 艺人版税 ${(base.royalty * 100).toFixed(1)}%` : ''}{type === 'full360' || type === 'indentured' ? ` · 词曲 ${(base.publishingShare * 100).toFixed(0)}% · 商务 ${(base.bookingShare * 100).toFixed(0)}%` : ''}）</div>
             <div className="field" style={{ marginBottom: 10 }}>
-              <label>预付金（签约金，立即支付）：<b>{fmtMoney(offer.advance, false)}</b> <span className="muted">· 相对对方期望 {(offer.advance / Math.max(1, base.advance) * 100).toFixed(0)}%（越慷慨越能换到苛刻条款；唱片约/全约的预付会从艺人版税中回收）</span></label>
+              <label>预付金（签约金，立即支付）：<b>{fmtMoney(offer.advance, false)}</b> <span className="muted">· 相对对方期望 {(offer.advance / Math.max(1, base.advance) * 100).toFixed(0)}%（越慷慨越能换到苛刻条款；唱片约/全约/卖身契的预付会从艺人收入中回收{type === 'indentured' ? '——卖身契还会从词曲/经纪/巡演/周边/代言/粉丝等全部收入交叉回收' : ''}）</span></label>
               <input type="range" min={0} max={maxAdvance} step={500} value={Math.min(maxAdvance, offer.advance)} onChange={(e) => upd({ advance: Number(e.target.value) })} />
               <div className="row wrap" style={{ gap: 5 }}>
                 {[0.5, 0.8, 1, 1.25, 1.5, 2].map((x) => <button key={x} className="opt-btn" style={{ padding: '2px 7px', fontSize: 11.5 }} onClick={() => upd({ advance: r500(base.advance * x) })}>×{x}（{fmtMoney(r500(base.advance * x))}）</button>)}
@@ -170,18 +177,18 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
             </div>
             {type !== 'management' && (
               <div className="field" style={{ marginBottom: 10 }}>
-                <label>{type === 'distribution' ? '艺人唱片收入分成（55–72%）' : '艺人录音版税'}：<b>{(offer.royalty * 100).toFixed(1)}%</b> <span className="muted">· 对方期望 {(base.royalty * 100).toFixed(1)}%</span></label>
+                <label>{type === 'distribution' ? '艺人唱片收入分成（55–72%）' : type === 'indentured' ? '艺人录音版税（卖身契 3–8%）' : '艺人录音版税'}：<b>{(offer.royalty * 100).toFixed(1)}%</b> <span className="muted">· 对方期望 {(base.royalty * 100).toFixed(1)}%</span></label>
                 <input type="range" min={type === 'distribution' ? 0.45 : 0.03} max={type === 'distribution' ? 0.8 : 0.5} step={0.005} value={offer.royalty} onChange={(e) => upd({ royalty: Number(e.target.value) })} />
               </div>
             )}
-            {(type === 'full360' || type === 'recording') && (
+            {(type === 'full360' || type === 'recording' || type === 'indentured') && (
               <div className="field" style={{ marginBottom: 10 }}>
-                <label>公司享有的词曲版权分成：<b>{(offer.publishingShare * 100).toFixed(0)}%</b> <span className="muted">{type === 'recording' ? '（唱片约通常 0%：创作型歌手要求词曲 100% 归自己）' : `· 对方期望 ${(base.publishingShare * 100).toFixed(0)}%`}</span></label>
-                <input type="range" min={0} max={0.6} step={0.01} value={offer.publishingShare} onChange={(e) => upd({ publishingShare: Number(e.target.value) })} />
-                <div className="tiny muted">词曲版权池 = 唱片收入 × 10%，公司按此比例分成；其余计入成本支付给创作方。</div>
+                <label>公司享有的词曲版权分成：<b>{(offer.publishingShare * 100).toFixed(0)}%</b> <span className="muted">{type === 'recording' ? '（唱片约通常 0%：创作型歌手要求词曲 100% 归自己）' : type === 'indentured' ? '（卖身契可抽走 50–85%，含作者份额）' : `· 对方期望 ${(base.publishingShare * 100).toFixed(0)}%`}</span></label>
+                <input type="range" min={0} max={type === 'indentured' ? 0.85 : 0.6} step={0.01} value={offer.publishingShare} onChange={(e) => upd({ publishingShare: Number(e.target.value) })} />
+                <div className="tiny muted">词曲版权池 = 唱片收入 × 10%，公司按此比例分成；其余计入成本支付给创作方。卖身契可连作者份额一起抽走（现实中 Little Richard 以 $50 卖掉《Tutti Frutti》出版权、TLC 每张专辑仅分 $0.56 皆属此类）。</div>
               </div>
             )}
-            {(type === 'full360' || type === 'management') && (
+            {(type === 'full360' || type === 'management' || type === 'indentured') && (
               <div className="field" style={{ marginBottom: 10 }}>
                 <label>公司享有的商务/经纪分成：<b>{(offer.bookingShare * 100).toFixed(0)}%</b> <span className="muted">· 对方期望 {(base.bookingShare * 100).toFixed(0)}%</span></label>
                 <input type="range" min={0.05} max={0.5} step={0.01} value={offer.bookingShare} onChange={(e) => upd({ bookingShare: Number(e.target.value) })} />
@@ -214,7 +221,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
             </div>
             <div style={{ margin: '6px 0' }}><Bar value={ev.acceptance} color={ev.acceptance >= 70 ? '#2e7d5b' : ev.acceptance >= 50 ? '#c08a2e' : '#b23a2c'} /></div>
             {ev.advice.length > 0 ? <div className="small">对方顾虑：{ev.advice.join('；')}。</div> : <div className="small good">对方对这份报价相当满意。</div>}
-            <div className="tiny muted" style={{ marginTop: 6 }}>签约后：预付金立即从现金扣除；全约(360) 覆盖唱片+经纪+周边+词曲分成，公司持母带；唱片约只做唱片且拿不到经纪收入；经纪约只赚佣金且不能发片；发行授权约艺人保留母带、拿 55–72% 唱片分成、预付极低。提高预付金是最有效的说服手段。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>签约后：预付金立即从现金扣除；全约(360) 覆盖唱片+经纪+周边+词曲分成，公司持母带；唱片约只做唱片且拿不到经纪收入；经纪约只赚佣金且不能发片；发行授权约艺人保留母带、拿 55–72% 唱片分成、预付极低；<b>卖身契</b>（r94）为 7–10 年苛刻长约：公司永久持有母带、抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、艺人版税仅 3–8%，预付从全部收入交叉回收，提前解约 2.6× 惩罚性赎买金、离队 7 年内不得重录旧作，艺人快乐/忠诚每周下滑。提高预付金是最有效的说服手段。</div>
             {cashShort && <div className="tiny bad" style={{ marginTop: 4 }}>✗ 现金不足（当前 {fmtMoney(s.label.cash)}），可降低预付金或先回款。</div>}
           </div>
         </div>

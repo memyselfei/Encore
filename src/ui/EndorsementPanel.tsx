@@ -102,7 +102,7 @@ export function EndorsementPanel() {
                 <div className="row between wrap" style={{ gap: 8 }}>
                   <div>
                     <div className="card-title" style={{ margin: 0 }}>{offer.title} {offer.renewal && <span className="chip green">续约</span>}</div>
-                    <div className="tiny muted" style={{ marginTop: 3 }}>艺人：<b>{artist?.name ?? '已离队'}</b> · 合约：{artist ? `${artist.contract.type === 'full360' ? '全约(360)' : '经纪约'} · 商务分成 ${pct(share)}` : '—'} · 品牌：{offer.brandName}（{TIER_LABEL[offer.brandTier]}）</div>
+                    <div className="tiny muted" style={{ marginTop: 3 }}>艺人：<b>{artist?.name ?? '已离队'}</b> · 合约：{artist ? `${artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'indentured' ? '卖身契' : '经纪约/唱片约'} · 商务分成 ${pct(share)}` : '—'} · 品牌：{offer.brandName}（{TIER_LABEL[offer.brandTier]}）</div>
                   </div>
                   <div className="row wrap" style={{ gap: 4 }}>
                     <span className="chip">{meta.icon} {meta.name} · {meta.short}</span>

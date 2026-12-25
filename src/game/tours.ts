@@ -15,7 +15,7 @@ import type { WorldAgg } from './releases';
 import { BASE_TASTE, BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, bumpRegionPop, regionDef, regionPopOf, regionScale, regionTaste } from './global';
 import { getVenuePool } from './venues';
 import { roleStaff } from './roles';
-import { contractExitBlocker } from './contracts';
+import { contractExitBlocker, recoupAdvanceFromAncillary } from './contracts';
 
 export interface TourTierDef {
   id: TourTier;
@@ -105,7 +105,7 @@ export function tourTierAvailable(tier: TourTier, year: number, artist: Artist):
 
 /** 合约是否赋予公司巡演经营权（全约 360 与经纪约） */
 export function canCompanyTour(artist: Artist): boolean {
-  return artist.contract.type === 'full360' || artist.contract.type === 'management';
+  return artist.contract.type === 'full360' || artist.contract.type === 'management' || artist.contract.type === 'indentured';
 }
 
 /** 巡演舞美制作规格 1–10 档：每一档的成本、票价溢价、现场评分与吸引力都不同 */
@@ -676,6 +676,7 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     report.costTotal += cost; report.otherCosts += cost; report.divisions.management.costs += cost;
     if (sponsorAmt > 0) { report.sponsorRevenue += sponsorAmt; report.revenueTotal += sponsorAmt; report.divisions.management.revenue += sponsorAmt; tour.companyRevenue += sponsorAmt; tour.companyProfit += sponsorAmt; }
     artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRevenue;
+    recoupAdvanceFromAncillary(artist, companyRevenue, bookingShare);
 
     const prevDatesDone = tour.datesDone;
     tour.totalAttendance += attendance;

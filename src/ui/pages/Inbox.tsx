@@ -76,11 +76,11 @@ export function InboxPage() {
 
       {tab === 'bookings' && (
         <div className="col">
-          <div className="notice blue">💼 <b>商务通告</b>：商演 / 代言 / 综艺 / 跨界 / 直播 / 电台节目 / 合唱等经纪收入（仅对全约(360)、经纪约艺人开放，按商务分成入账；唱片约/发行授权约不受理）。接通告会消耗体力、增加压力并提升知名度与粉丝；上节目类通告对被抗拒曝光或口无遮拦的艺人可能翻车。雇佣商务经纪并开启自动化后会按最低周报酬自动接洽。</div>
+          <div className="notice blue">💼 <b>商务通告</b>：商演 / 代言 / 综艺 / 跨界 / 直播 / 电台节目 / 合唱等经纪收入（仅对全约(360)、经纪约、卖身契艺人开放，按商务分成入账；唱片约/发行授权约不受理）。接通告会消耗体力、增加压力并提升知名度与粉丝；上节目类通告对被抗拒曝光或口无遮拦的艺人可能翻车。雇佣商务经纪并开启自动化后会按最低周报酬自动接洽。</div>
           {bookings.length === 0 && <div className="empty">目前没有待答复的商务通告邀约。</div>}
           {bookings.map((b) => {
             const a = s.artists.find((x) => x.id === b.artistId);
-            const eligible = a && (a.contract.type === 'full360' || a.contract.type === 'management');
+            const eligible = a && (a.contract.type === 'full360' || a.contract.type === 'management' || a.contract.type === 'indentured');
             return (
               <div key={b.id} className="card">
                 <div className="row between wrap">

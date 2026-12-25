@@ -82,7 +82,7 @@ function hasSevereCondition(artist: Artist): boolean {
   return (artist.conditions ?? []).some((c) => ['burnout', 'depression', 'addiction', 'vocal_damage', 'anxiety'].includes(c.id));
 }
 function canCompanyFestival(artist: Artist): boolean {
-  return artist.contract?.type === 'full360' || artist.contract?.type === 'management';
+  return artist.contract?.type === 'full360' || artist.contract?.type === 'management' || artist.contract?.type === 'indentured';
 }
 
 /** 音乐节资格 / 报价：按名气门槛、近期作品、巡演与竞业半径、年度次数与体力校验 */

@@ -31,7 +31,7 @@ import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChanne
 import { imprintHeadBonus } from './staff';
 import { roleStaff } from './roles';
 import { computeOverseas, growRegionPopFromSales, REGIONS } from './global';
-import { recordAlbumDelivery } from './contracts';
+import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
 import { streamingFermentStep } from './radioferment';
@@ -83,7 +83,7 @@ const relIdxCache2 = new WeakMap<object, { len: number; firstId?: string; lastId
 /** r57：公司是否拥有该艺人的录音母带 / 录音版权——在队时看合约类型（全约 360 / 唱片约归公司；经纪约 / 发行授权约归艺人）；
  *  离队后以离队时记录的 mastersWithCompany 为准：全约/唱片约艺人的已发行作品母带与版权永远留在公司，继续产生收入并可继续再版 / 精选 / 出售曲库。 */
 export function labelOwnsMasters(s: GameState, artist: Artist): boolean {
-  if (s.artists.some((a) => a.id === artist.id)) return artist.contract.type === 'full360' || artist.contract.type === 'recording';
+  if (s.artists.some((a) => a.id === artist.id)) return artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured';
   return !!artist.mastersWithCompany;
 }
 
@@ -2223,7 +2223,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const grossRecordRevenue = salesRevenue + streamRevenue;
   const royaltyRate = artist.contract.type === 'management' ? 0 : artist.contract.royalty;
   let royaltyOwed = grossRecordRevenue * royaltyRate;
-  const recoupable = artist.contract.type === 'full360' || artist.contract.type === 'recording';
+  const recoupable = artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured';
   if (recoupable && royaltyOwed > 0) {
     const room = Math.max(0, artist.contract.advance - artist.contract.recouped);
     const applied = Math.min(room, royaltyOwed);
@@ -2232,6 +2232,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   }
   pubPool = grossRecordRevenue * PUB_RATE;
   const companyPubShare = companyPubShareFor(artist, pubPool); // r74：词曲份额售出后公司留存 0（词曲池归属买方）
+  // r94：卖身契交叉抵押——词曲收入中艺人/作者侧份额也计入预付金回收
+  recoupAdvanceFromAncillary(artist, companyPubShare, artist.contract.publishingShare);
   // 制作人/词曲分账：制作人版税点数（外援持续分走 / 内部艺人较低点数）+ 词曲池分成（未买断时）
   let creditCost = 0;
   const credit = project?.credit ?? (project ? ensureProjectCredit(s, project) : undefined);

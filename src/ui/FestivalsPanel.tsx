@@ -11,7 +11,7 @@ const REGION_LABEL: Record<string, string> = { us: '🇺🇸 美国', uk: '🇬�
 export function FestivalsPanel() {
   const { state, perform } = useStore();
   const s = state!;
-  const eligible = s.artists.filter((a) => a.contract.type === 'full360' || a.contract.type === 'management');
+  const eligible = s.artists.filter((a) => a.contract.type === 'full360' || a.contract.type === 'management' || a.contract.type === 'indentured');
   const [artistId, setArtistId] = useState<string>(eligible[0]?.id ?? '');
   const [festivalId, setFestivalId] = useState<string>(FESTIVAL_DEFS[0].id);
   const [slot, setSlot] = useState<FestivalSlot>('sub');
@@ -36,7 +36,7 @@ export function FestivalsPanel() {
         <div className="notice small" style={{ marginBottom: 10, lineHeight: 1.6 }}>
           🌍 <b>现实规则：</b>头部压轴费约 <b>$2M–$5M+</b>/场（Coachella / Glastonbury 级），次压轴腰部数十万至百万美元，日间小牌几千至几万美元；音乐节用演出费分成换厂牌/艺人，同时带来巨大社媒曝光与区域市场渗透。现实中还附带<b>竞业半径条款</b>（Coachella 曾限制 12/15–5/1 期间其他北美音乐节与南加演出；Lollapalooza 曾要求芝加哥周边 300 英里 / 5 个月）：签约后一段时间不能接竞品音乐节或开个人巡演——本作对应「竞业半径周数」，期内不能接音乐节或开新巡演。演出费由公司按合约 `bookingShare` 分成，公司承担差旅 / 舞台支持协作成本。
         </div>
-        {eligible.length === 0 ? <div className="empty">还没有可经营音乐节的艺人（仅全约 360 / 经纪约由公司经营；唱片约 / 发行授权约由艺人团队自理）。</div> : (
+        {eligible.length === 0 ? <div className="empty">还没有可经营音乐节的艺人（仅全约 360 / 经纪约 / 卖身契由公司经营；唱片约 / 发行授权约由艺人团队自理）。</div> : (
           <>
             <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
               <span className="small muted">艺人：</span>

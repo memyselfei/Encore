@@ -19,7 +19,7 @@ import {
   computeUpfrontCost, createProject, defaultTrackCount, estimateQuality, finalizeProject, finishOpenProject, imprintMatch, imprintNameOf, makeProducers, pickLeadTrack,
   producerFee, projectWeeklyBill, projectWeeks, rollOpenEndedTrack, unsingledTracks, isTrackSingled, type CreateProjectParams,
 } from './projects';
-import { albumCommitmentOf, albumWaiverPrice, contractRecordingBlocker } from './contracts';
+import { albumCommitmentOf, albumWaiverPrice, applyIndenturedMoraleDrain, contractRecordingBlocker, recoupAdvanceFromAncillary } from './contracts';
 import { makeSongwriters, ensureSongwriters } from './credits';
 import {
   applyAwardEffects, buildDecadeArchive, buildYearArchive, checkReinventionOnRelease, computeWeeklyCharts,
@@ -565,7 +565,7 @@ export function buildBookingOffer(s: GameState, rng: Rng, artist: Artist): Booki
 
 function generateBookingOffers(s: GameState, rng: Rng): void {
   s.bookings.offers = s.bookings.offers.filter((o) => o.expiresAbsWeek > s.date.absWeek);
-  const eligible = s.artists.filter((a) => (a.contract.type === 'full360' || a.contract.type === 'management') && !a.booking && !a.rehab && !isTouringNow(s, a) && !a.tourId && a.contract.endAbsWeek > s.date.absWeek);
+  const eligible = s.artists.filter((a) => (a.contract.type === 'full360' || a.contract.type === 'management' || a.contract.type === 'indentured') && !a.booking && !a.rehab && !isTouringNow(s, a) && !a.tourId && a.contract.endAbsWeek > s.date.absWeek);
   if (!eligible.length) return;
   let want = 0;
   if (s.bookings.offers.length < 5 && rng.chance(0.85)) want = rng.chance(0.45) ? 2 : 1;
@@ -610,7 +610,7 @@ export function acceptBooking(s: GameState, offerId: string, auto = false, byNam
   if (!artist) return { ok: false, error: '找不到艺人' };
   if (artist.booking) return { ok: false, error: '该艺人已有进行中的通告' };
   if (artist.rehab || isTouringNow(s, artist) || artist.tourId) return { ok: false, error: '艺人正在休养或巡演中，无法接下通告' };
-  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') return { ok: false, error: '该合约没有经纪/商务权' };
+  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management' && artist.contract.type !== 'indentured') return { ok: false, error: '该合约没有经纪/商务权' };
   s.bookings.offers.splice(idx, 1);
   artist.booking = {
     offerId: offer.id, type: offer.type, icon: offer.icon, title: offer.title, weeksLeft: offer.durationWeeks, totalWeeks: offer.durationWeeks,
@@ -914,17 +914,17 @@ function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void 
       artist.contract.endAbsWeek = absWeek + terms.years * 52; artist.contract.recouped = 0; artist.contract.startYear = s.date.year; artist.contract.type = terms.type;
       artist.contract.albumsRequired = terms.albums; artist.contract.albumsDelivered = 0; artist.contract.albumDeliveryReleaseIds = []; artist.contract.overdueNotified = false;
       artist.loyalty = clamp(artist.loyalty + 8, 0, 100); artist.happiness = clamp(artist.happiness + 6, 0, 100);
-      news(s, `📝 【自动续约】${artist.name} 与公司续签 ${terms.years} 年`, 'good', `${staff?.name ?? '经纪人'} 按自动续约授权与 ${artist.name} 完成续约：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.type === 'full360' ? `，词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%，商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : ''}${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张` : ''}。`, 'staff', '📝');
+      news(s, `📝 【自动续约】${artist.name} 与公司续签 ${terms.years} 年`, 'good', `${staff?.name ?? '经纪人'} 按自动续约授权与 ${artist.name} 完成续约：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%${terms.type === 'full360' || terms.type === 'indentured' ? `，词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%，商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : ''}${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张` : ''}。`, 'staff', '📝');
       continue;
     }
     // 否则生成续约谈判事件（留给老板 / 或未授权自动续约时）
     artist.cooldowns['renewPromptAbs'] = absWeek;
-    const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约' }[terms.type];
+    const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约', indentured: '卖身契' }[terms.type];
     const reduceAdv = Math.round(terms.advance * 0.78 / 500) * 500;
     const ev: PendingEvent = {
       id: `ev${s.seq++}_r`, defId: 'contract_renewal', category: 'label',
       title: `📝 ${artist.name} 的合约即将到期`,
-      text: `${artist.name} 的${typeName}将在约 ${remain} 周后到期（艺人快乐 ${Math.round(artist.happiness)} / 忠诚 ${Math.round(artist.loyalty)}）。对方提出的续约条件：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%，年限 ${terms.years} 年${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张原创录音室专辑` : ''}${terms.type === 'full360' ? `，公司词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%、商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : terms.type === 'distribution' ? `（艺人保留母带，拿 ${(terms.royalty * 100).toFixed(0)}% 唱片收入分成）` : ''}。${commit.left > 0 ? `当前合约还欠 ${commit.left} 张录音室专辑（已交付 ${commit.delivered}/${commit.required}），年限到了也不能单方面解约；续签会重置专辑承诺。` : '若到期前未续约，艺人将离队；创作型歌手离队后若母带归公司，可能重录旧作。'}`,
+      text: `${artist.name} 的${typeName}将在约 ${remain} 周后到期（艺人快乐 ${Math.round(artist.happiness)} / 忠诚 ${Math.round(artist.loyalty)}）。对方提出的续约条件：预付金 $${terms.advance.toLocaleString()}，艺人版税 ${(terms.royalty * 100).toFixed(1)}%，年限 ${terms.years} 年${terms.albums > 0 ? `，新合约专辑承诺 ${terms.albums} 张原创录音室专辑` : ''}${terms.type === 'full360' || terms.type === 'indentured' ? `，公司词曲分成 ${(terms.publishingShare * 100).toFixed(0)}%、商务分成 ${(terms.bookingShare * 100).toFixed(0)}%` : terms.type === 'distribution' ? `（艺人保留母带，拿 ${(terms.royalty * 100).toFixed(0)}% 唱片收入分成）` : ''}。${commit.left > 0 ? `当前合约还欠 ${commit.left} 张录音室专辑（已交付 ${commit.delivered}/${commit.required}），年限到了也不能单方面解约；续签会重置专辑承诺。` : '若到期前未续约，艺人将离队；创作型歌手离队后若母带归公司，可能重录旧作。'}`,
       absWeek, year: s.date.year, week: s.date.week, artistId: artist.id,
       choices: [
         {
@@ -1198,6 +1198,7 @@ export function advanceWeek(state: GameState): GameState {
       report.revenueTotal += companyRev; report.bookingRevenue += companyRev; report.divisions.management.revenue += companyRev;
       report.bookingFeeRevenue = (report.bookingFeeRevenue ?? 0) + companyRev;
       artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companyRev;
+      recoupAdvanceFromAncillary(artist, companyRev, share);
       artist.energy = clamp(artist.energy - bk.energyPerWeek * (artist.traits.includes('nightowl') ? 1.2 : 1), 0, 100);
       artist.stress = clamp(artist.stress + bk.stressPerWeek, 0, 100);
       // r58：名气越高，常规通告带来的知名度增量越小（新人上综艺刷脸有效，巨星再上综艺不会变成「更红」）
@@ -1787,6 +1788,8 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   artist.loyalty = clamp(artist.loyalty + (52 - artist.loyalty) * 0.0015, 0, 100);
   if (artist.happiness < 25) artist.stress = clamp(artist.stress + 1.2, 0, 100);
   if (artist.happiness > 80) artist.stress = clamp(artist.stress - 0.8, 0, 100);
+  // r94：卖身契压榨——长期被抽走全部收入的艺人不满累积，快乐/忠诚每周缓慢流失（快乐过低会拖垮状态、创作与续约）
+  applyIndenturedMoraleDrain(artist);
   artist.energy = clamp(artist.energy, 0, 100);
 }
 

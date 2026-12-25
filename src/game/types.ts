@@ -243,8 +243,8 @@ export interface PromoCycle {
 export type ArtistAssignment = 'rest' | 'write' | 'rehearse' | 'promo' | 'vacation';
 export type ArtistPolicy = 'manual' | 'balanced' | 'hit' | 'recover';
 
-/** 合约类型：full360 全约(360) / recording 唱片约 / management 经纪约 / distribution 发行授权约 */
-export type ContractType = 'full360' | 'recording' | 'management' | 'distribution';
+/** 合约类型：full360 全约(360) / recording 唱片约 / management 经纪约 / distribution 发行授权约 / indentured 卖身契（r94 苛刻长约：全部收入分成 + 永久母带 + 交叉回收） */
+export type ContractType = 'full360' | 'recording' | 'management' | 'distribution' | 'indentured';
 
 export interface ArtistContract {
   type: ContractType;

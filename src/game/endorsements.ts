@@ -19,6 +19,7 @@ import { dollarScale } from './eras';
 import { queueFans } from './artists';
 import { roleEnabled, roleStaff } from './roles';
 import { news } from './releases';
+import { recoupAdvanceFromAncillary } from './contracts';
 
 export interface BrandDef {
   id: string;
@@ -320,6 +321,7 @@ export function acceptEndorsement(s: GameState, offerId: string, auto = false, b
       s.label.totalRevenue += companySigning;
     }
     artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + companySigning;
+    recoupAdvanceFromAncillary(artist, companySigning, share);
     deal.totalPaid += companySigning;
     st.totalEarned += companySigning;
   }
@@ -492,6 +494,7 @@ export function processEndorsements(s: GameState, report: FinanceReport): void {
       deal.royaltyEarned += royalty;
       st.totalEarned += total;
       artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + total;
+      recoupAdvanceFromAncillary(artist, total, share);
     }
     // 艺人状态：代言抬曝光但占精力；抗拒曝光者痛苦，联名受创作型欢迎
     artist.energy = clamp(artist.energy - deal.energyPerWeek, 0, 100);

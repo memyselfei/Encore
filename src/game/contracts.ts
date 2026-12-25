@@ -8,9 +8,67 @@
  * - r48 起玩家的标准专辑走「专辑合集企划」(collection=true)：同样属于原创录音室专辑，
  *   但要求专辑内超过半数为新录曲目（非「旧作新收」fromReleaseId），避免用旧单曲拼盘充当新专辑。
  * 旧存档没有这些字段时按 0 处理，保持向后兼容；新签约/续约才会写入承诺。 */
-import type { Artist, GameState, Project, Release } from './types';
+import type { Artist, ContractType, GameState, Project, Release } from './types';
 import { clamp } from './rng';
 import { dollarScale } from './eras';
+
+/* =============================== r94：卖身契（indentured）合约规则 =============================== */
+/** 卖身契的惩罚性买断倍数（全约 1.5×、唱片约 1.2×、经纪约 0.7×、发行授权约 0.45×；卖身契 2.6×） */
+export function contractBuyoutMult(type: ContractType): number {
+  if (type === 'indentured') return 2.6;
+  if (type === 'full360') return 1.5;
+  if (type === 'recording') return 1.2;
+  if (type === 'management') return 0.7;
+  return 0.45;
+}
+
+/** 专辑承诺豁免补偿倍数（卖身契最高：2.0×） */
+export function contractWaiverMult(type: ContractType): number {
+  if (type === 'indentured') return 2.0;
+  if (type === 'full360') return 1.2;
+  if (type === 'recording') return 1.0;
+  return 0.6;
+}
+
+/** 卖身契每周压榨造成的不满累积（快乐 −0.2 / 周、忠诚 −0.15 / 周） */
+export const INDENTURED_HAPPINESS_DRAIN = 0.2;
+export const INDENTURED_LOYALTY_DRAIN = 0.15;
+
+export function applyIndenturedMoraleDrain(artist: Artist): void {
+  if (artist.contract?.type !== 'indentured') return;
+  artist.happiness = clamp(artist.happiness - INDENTURED_HAPPINESS_DRAIN, 0, 100);
+  artist.loyalty = clamp(artist.loyalty - INDENTURED_LOYALTY_DRAIN, 0, 100);
+}
+
+/** 卖身契离队后的重录限制：7 年内不得宣称重录旧专辑（“Taylor's Version”式反击被合约竞业条款挡住） */
+export const INDENTURED_RERECORD_BAN_WEEKS = 7 * 52;
+
+export function alumniRerecordBlocked(artist: Artist, absWeek: number): boolean {
+  if (artist.contract?.type !== 'indentured') return false;
+  if (artist.leftAbsWeek == null) return false;
+  return absWeek - artist.leftAbsWeek < INDENTURED_RERECORD_BAN_WEEKS;
+}
+
+/** 卖身契交叉抵押（cross-collateralization）：
+ *  预付金不只从唱片版税回收，还从艺人全部收入（词曲、经纪/通告、巡演、周边、代言、粉丝经济等）的艺人份额中扣留，
+ *  直到 advance 全额回收为止。传公司分成收入 companyRevenue 与公司分成比例 companyShare，反推艺人份额计入 recouped。
+ *  返回本次计入的回收金额。 */
+export function recoupAdvanceFromAncillary(artist: Artist | null | undefined, companyRevenue: number, companyShare: number): number {
+  if (!artist || artist.contract?.type !== 'indentured') return 0;
+  const rev = Number.isFinite(companyRevenue) ? Math.max(0, companyRevenue) : 0;
+  if (rev <= 0) return 0;
+  const c = artist.contract;
+  const advance = Math.max(0, c.advance ?? 0);
+  const room = Math.max(0, advance - (c.recouped ?? 0));
+  if (room <= 0) return 0;
+  // 无有效分成比例（如 0 或越界）时不视为有可回收的艺人收入份额
+  if (!Number.isFinite(companyShare) || companyShare <= 0.03 || companyShare >= 0.97) return 0;
+  const share = clamp(companyShare, 0.05, 0.95);
+  const artistPortion = rev * ((1 - share) / share);
+  const applied = Math.min(room, artistPortion);
+  c.recouped = clamp((c.recouped ?? 0) + applied, 0, advance);
+  return applied;
+}
 
 export interface AlbumCommitmentInfo {
   required: number;      // 合约要求交付的录音室专辑张数
@@ -125,7 +183,7 @@ export function albumWaiverPrice(s: GameState, a: Artist): number {
   const info = albumCommitmentOf(a, s.date.absWeek);
   if (info.left <= 0) return 0;
   const perAlbum = (10000 + a.fame * a.fame * 55 + (a.diehardFans ?? 0) * 0.3 + (a.fans ?? 0) * 0.035) * scale;
-  const typeMult = a.contract.type === 'full360' ? 1.2 : a.contract.type === 'recording' ? 1.0 : 0.6;
+  const typeMult = contractWaiverMult(a.contract.type);
   const termPart = Math.max(0, info.termLeftWeeks) / 52 * perAlbum * 0.45;
   return Math.max(10000 * scale, Math.round((perAlbum * info.left * typeMult + termPart) / 1000) * 1000);
 }

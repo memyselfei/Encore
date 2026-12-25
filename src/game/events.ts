@@ -10,7 +10,7 @@ import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost
 import { roleEnabled, roleStaff } from './roles';
 import { GENRE_MAP } from './genres';
 import { scandalHitRegions } from './global';
-import { albumCommitmentOf, albumWaiverPrice } from './contracts';
+import { albumCommitmentOf, albumWaiverPrice, alumniRerecordBlocked, contractBuyoutMult, INDENTURED_RERECORD_BAN_WEEKS } from './contracts';
 import { isAntiBlackActive } from './community';
 
 /* ------------------------------- 效果执行 ------------------------------- */
@@ -161,7 +161,7 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
             break;
           }
           a.leftAbsWeek = s.date.absWeek;
-          a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording';
+          a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording' || a.contract.type === 'indentured';
           a.status = 'active';
           a.policy = 'manual';
           a.promoCycle = null;
@@ -649,7 +649,7 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
     if (a) {
       a.cooldowns['buyout_request'] = absWeek;
       const yearsLeft = Math.max(0.5, (a.contract.endAbsWeek - absWeek) / 52);
-      const typeMult = a.contract.type === 'full360' ? 1.5 : a.contract.type === 'recording' ? 1.2 : a.contract.type === 'management' ? 0.7 : 0.45;
+      const typeMult = contractBuyoutMult(a.contract.type);
       const price = (a.fame * a.fame * 220 + a.diehardFans * 1.8 + a.fans * 0.22) * clamp(yearsLeft / 2.5, 0.3, 2.2) * typeMult * scale;
       const albumComp = albumWaiverPrice(s, a);
       event = buildBuyout(s, rng, a, Math.max(25000 * scale, price) + albumComp, albumComp);
@@ -704,7 +704,13 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
   // 4) 前艺人重录旧作（r83：除名气/创作能力外，还必须有“本人完整词曲署名”的旧专辑——枪手代写/外援供稿的旧作无权重录夺权）
   for (const al of s.alumni) {
     if (!al.mastersWithCompany || al.rerecordedAbsWeek) continue;
-    if ((al.fame >= 48) && (al.stats.writing >= 58 || al.traits.includes('genius')) && al.leftAbsWeek != null && absWeek - al.leftAbsWeek >= 26 && absWeek - al.leftAbsWeek <= 180) {
+    // r94：卖身契含 7 年竞业重录限制——离队后 7 年内不得重录旧作，重录夺权窗口推迟到离队 7–14 年后
+    if (alumniRerecordBlocked(al, absWeek)) continue;
+    const slaveDeal = al.contract?.type === 'indentured';
+    const sinceLeft = al.leftAbsWeek != null ? absWeek - al.leftAbsWeek : -1;
+    const rerecordLo = slaveDeal ? INDENTURED_RERECORD_BAN_WEEKS : 26;
+    const rerecordHi = slaveDeal ? INDENTURED_RERECORD_BAN_WEEKS + 364 : 180;
+    if ((al.fame >= 48) && (al.stats.writing >= 58 || al.traits.includes('genius')) && sinceLeft >= rerecordLo && sinceLeft <= rerecordHi) {
       if (artistRerecordableAlbums(s, al.id).length === 0) continue;
       if (rng.chance(0.05) && !s.pendingEvents.some((e) => e.defId === 'rerecord_album' && e.artistId === al.id)) {
         s.pendingEvents.push(buildRerecord(s, rng, al));

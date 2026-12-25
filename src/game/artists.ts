@@ -520,6 +520,18 @@ export function demandForType(cand: ScoutCandidate, type: ContractType): Contrac
     tier: cand.tier, fame: cand.artist.fame, age: cand.artist.age,
   })));
   switch (type) {
+    case 'indentured': {
+      // r94 卖身契：7–10 年长约、低至 3–8% 艺人版税、公司抽走大部分词曲（含作者份额）与商务/周边/粉丝收入、更多专辑承诺；
+      // 预付金开得比全约高（1.5×）用来诱使新人/缺钱艺人签字，但会从全部收入交叉回收
+      const years = clamp((d.years ?? 4) + 3, 7, 10);
+      return {
+        type, advance: roundMoney(d.advance * 1.5),
+        royalty: Math.max(0.03, Math.round(d.royalty * 0.32 * 200) / 200),
+        publishingShare: Math.min(0.85, Math.round((ex.publishingShare + 0.32) * 100) / 100),
+        bookingShare: Math.min(0.5, Math.round((ex.bookingShare + 0.22) * 100) / 100),
+        years, albums: Math.max(albumsFor(years), Math.min(10, Math.round(years * 0.9))),
+      };
+    }
     case 'full360':
       return { type, advance: roundMoney(d.advance), royalty: d.royalty, publishingShare: ex.publishingShare, bookingShare: ex.bookingShare, years: d.years, albums: albumsFor(d.years) };
     case 'recording':
@@ -557,7 +569,29 @@ export function evaluateOffer(cand: ScoutCandidate, offer: ContractOffer, labelF
     return score * weight;
   };
 
-  if (offer.type === 'full360' || offer.type === 'recording') {
+  if (offer.type === 'indentured') {
+    // r94 卖身契：新人/缺钱艺人更容易被高额预付打动；创作型歌手与已成名艺人强烈抗拒词曲份额与长约
+    const advS = clamp(offer.advance / Math.max(1, base.advance * 1.12), 0, 1.25);
+    const royS = clamp(offer.royalty / Math.max(0.01, base.royalty), 0, 1.25);
+    const pubS = clamp(1 - (offer.publishingShare - base.publishingShare) / 0.28, 0, 1.2);
+    const bookS = clamp(1 - (offer.bookingShare - base.bookingShare) / 0.28, 0, 1.2);
+    const yearS = clamp(1 - (offer.years - base.years) * 0.18, 0, 1.2);
+    const offAlbums = Math.max(0, Math.round(offer.albums ?? base.albums));
+    const albumS = clamp(1 - (offAlbums - base.albums) * 0.11, 0, 1.2);
+    total += advS * 24 + royS * 18 + pubS * 11 + bookS * 11 + yearS * 12 + albumS * 12;
+    total += prestige;
+    total += style === 'rookie' ? 7 : style === 'pro' ? -7 : 0;
+    if (cand.artist.fame >= 60) total -= 6;
+    if (cand.artist.age >= 34) total += 3;
+    if (isCreator) total -= clamp((offer.publishingShare - 0.3) * 36, 0, 15);
+    if (offer.advance < base.advance * 0.85) advice.push('卖身契预付金压得太低——对方要靠这笔钱才肯交出全部权益');
+    if (offer.royalty < base.royalty * 0.8) advice.push('艺人版税压得过狠，对方要求至少保留一点分成');
+    if (offer.publishingShare > base.publishingShare + 0.05) advice.push('公司拿走的词曲版权比例过高（卖身契通常已抽走大半）');
+    if (offer.bookingShare > base.bookingShare + 0.05) advice.push('商务/周边/粉丝分成过高，对方要求回调');
+    if (offer.years > base.years + 1) advice.push('合约年限太长（7–10 年已经是卖身契级别）');
+    if (offAlbums > base.albums + 1) advice.push(`专辑承诺太多（对方期望 ${base.albums} 张）`);
+    if (isCreator && offer.publishingShare > 0.35) advice.push('创作型歌手极度抗拒交出击穿底线的词曲版权');
+  } else if (offer.type === 'full360' || offer.type === 'recording') {
     const hasShares = offer.type === 'full360';
     const royNeed = Math.max(0.01, base.royalty * clamp(1 - tolerance * 0.5, 0.62, 1.12));
     const royRatio = offer.royalty / royNeed;
@@ -610,8 +644,8 @@ export function evaluateOffer(cand: ScoutCandidate, offer: ContractOffer, labelF
     if (offer.royalty < royExp - 0.04) advice.push('艺人分成偏低——发行授权约通常要给艺人 55% 以上');
     if (offer.advance < advDemand * 0.9) advice.push('预付金略低于对方预期');
   }
-  // 新人更难缠，老江湖更务实
-  if (style === 'rookie') total -= 2; else if (style === 'pro') total += 2;
+  // 新人更难缠，老江湖更务实（卖身契已单独计入新人/老江湖系数）
+  if (offer.type !== 'indentured') { if (style === 'rookie') total -= 2; else if (style === 'pro') total += 2; }
   const acceptance = clamp(Math.round(total), 0, 100);
   if (acceptance < 70 && advice.length === 0) advice.push('再拿出一点诚意（提高预付金最有效）');
   return { acceptance, ok: acceptance >= 70, advice };
@@ -629,9 +663,19 @@ export function computeRenewalTerms(s: GameState, artist: Artist): ContractOffer
   if (hasTrait(artist, 'pride')) adv *= 1.18;
   if (hasTrait(artist, 'business')) adv *= 0.88;
   if (artist.happiness < 40) adv *= 1.2;
+  if (c.type === 'indentured') adv *= 1.35;
   const advance = Math.max(3000 * scale, Math.round(adv / 500) * 500);
   const type = c.type;
   const years = artist.age > 33 ? 3 : 4;
+  if (type === 'indentured') {
+    // r94：卖身契续约仍按苛刻长约谈——版税略微上浮、公司维持高词曲/商务分成、6 年 / 4 年（年长）新约与高专辑承诺
+    const royalty = Math.round(clamp(c.royalty + (artist.happiness < 45 ? 0.012 : 0.004) - (artist.loyalty > 75 ? 0.006 : 0), 0.02, 0.12) * 200) / 200;
+    const publishingShare = Math.round(clamp((c.publishingShare ?? 0.6) + 0.02, 0, 0.85) * 100) / 100;
+    const bookingShare = Math.round(clamp((c.bookingShare ?? 0.4) + 0.02, 0, 0.5) * 100) / 100;
+    const iy = artist.age > 33 ? 4 : 6;
+    const albums = Math.max(1, Math.round(iy * 0.9));
+    return { type, advance, royalty, publishingShare, bookingShare, years: iy, albums };
+  }
   if (type === 'management') {
     const bookingShare = Math.round(clamp(c.bookingShare + (artist.happiness < 45 ? 0.04 : 0.01) - (artist.loyalty > 75 ? 0.02 : 0), 0.08, 0.35) * 200) / 200;
     return { type, advance, royalty: 0, publishingShare: 0, bookingShare, years, albums: 0 };

@@ -667,7 +667,7 @@ export interface AiCatalogDealPreview {
 /** 艺人是否愿意 opt-in AI 训练授权：仅全约 / 录音约（公司拥有母带）且艺术倾向 < 75 */
 export function aiOptInRefusal(artist: Artist): string | null {
   const t = artist.contract?.type;
-  if (t !== 'full360' && t !== 'recording') return '非公司母带（仅全约 / 录音约可授权）';
+  if (t !== 'full360' && t !== 'recording' && t !== 'indentured') return '非公司母带（仅全约 / 录音约 / 卖身契可授权）';
   if ((artist.prefs?.artistic ?? 45) >= 75) return '艺术倾向 ≥75，拒绝 AI 训练 opt-in';
   return null;
 }
@@ -704,7 +704,7 @@ export function aiCatalogDealPreview(s: GameState, offerId: string): AiCatalogDe
     const refusal = aiOptInRefusal(a);
     if (refusal) {
       // 只列出“本来有曲目但因 opt-in 拒绝 / 非全约”的艺人，避免列表过长：仍限制最多 12 条
-      if (count > 0 && (a.contract?.type === 'full360' || a.contract?.type === 'recording')) {
+      if (count > 0 && (a.contract?.type === 'full360' || a.contract?.type === 'recording' || a.contract?.type === 'indentured')) {
         refusedArtists.push({ id: a.id, name: a.name, reason: refusal });
       }
       continue;

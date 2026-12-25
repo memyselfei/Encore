@@ -8,6 +8,7 @@ import { effectiveStats } from './conditions';
 import { findArtistById, news, applyStreamBoost, findReleaseById } from './releases';
 import { isArtistTouring } from './tours';
 import { roleEnabled, roleStaff } from './roles';
+import { recoupAdvanceFromAncillary } from './contracts';
 
 /* ------------------------------- 周边 Merch ------------------------------- */
 
@@ -38,14 +39,14 @@ export const MERCH_PRODUCTS: MerchProductDef[] = [
 export const MERCH_MAP: Record<string, MerchProductDef> = Object.fromEntries(MERCH_PRODUCTS.map((m) => [m.id, m]));
 
 export function merchShareFor(artist: Artist): number {
-  // 周边经营权：全约(360) 按商务分成；经纪约公司代运营抽 15%；其余合约无周边经营权
-  if (artist.contract.type === 'full360') return artist.contract.bookingShare ?? 0.25;
+  // 周边经营权：全约(360) / 卖身契按商务分成；经纪约公司代运营抽 15%；其余合约无周边经营权
+  if (artist.contract.type === 'full360' || artist.contract.type === 'indentured') return artist.contract.bookingShare ?? 0.25;
   if (artist.contract.type === 'management') return 0.15;
   return 0;
 }
 
 export function canRunMerch(artist: Artist, year: number, product: MerchProductDef): { ok: boolean; reason?: string } {
-  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') return { ok: false, reason: '只有全约(360)与经纪约艺人由公司拥有周边经营权；唱片约/发行授权约的周边归艺人自理。' };
+  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management' && artist.contract.type !== 'indentured') return { ok: false, reason: '只有全约(360)、经纪约与卖身契艺人由公司拥有周边经营权；唱片约/发行授权约的周边归艺人自理。' };
   if (year < product.from) return { ok: false, reason: `${product.name}要到 ${product.from} 年才流行` };
   if (artist.fame < product.minFame) return { ok: false, reason: `知名度不足（需要 ≥ ${product.minFame}，当前 ${Math.round(artist.fame)}）` };
   return { ok: true };
@@ -143,7 +144,7 @@ export function autoMerchPass(s: GameState, rng: Rng, report?: FinanceReport): v
   const skill = staff?.skill ?? 1;
   if (s.merch.filter((m) => m.weeksLeft > 0 && m.sold < m.stock).length >= 6) return;
   for (const artist of s.artists) {
-    if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') continue;
+    if (artist.contract.type !== 'full360' && artist.contract.type !== 'management' && artist.contract.type !== 'indentured') continue;
     if (artist.rehab || artist.fame < 8) continue;
     if (artist.policy === 'manual' || artist.policy === 'recover') continue;
     const last = artist.cooldowns?.['autoMerchAbs'];
@@ -238,6 +239,7 @@ export function processMerch(s: GameState, rng: Rng, report: FinanceReport): voi
       report.merchRevenue = (report.merchRevenue ?? 0) + revenue;
       report.divisions.management.revenue += revenue;
       artist.contract.totalEarned = (artist.contract.totalEarned ?? 0) + revenue;
+      recoupAdvanceFromAncillary(artist, revenue, merchShareFor(artist));
     }
     if (units > 0) {
       artist.happiness = clamp(artist.happiness + 0.3, 0, 100);

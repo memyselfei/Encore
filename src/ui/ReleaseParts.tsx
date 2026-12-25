@@ -1066,7 +1066,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <div className="kpi"><div className="k">累计流媒体</div><div className="v" style={{ fontSize: 13 }}>{fmtStreams(rel.totalStreams)}</div></div>
               </div>
               <div className="notice" style={{ marginTop: 8, fontSize: 11.5 }}>全成本口径：发行期运营（制造 / 宣传 / 发行履约 / 厂牌 8% 分摊 / 其他直接支出）+ 应计版税（艺人版税按全额计提，不因 recoup 抵扣而消失；含词曲 / 制作人）+ 录制分摊（同企划前期 / 周录制 / 母带成本按已上线作品均摊）。不含公司总部固定管理费与未回收预付坏账。</div>
-              <div className="notice" style={{ marginTop: 8 }}>单份实体/数字售价与制作成本、多碟规格、渠道批发折扣与官网 D2C 溢价都会影响每张利润。标准单碟 CD 按各年代真实零售价建议（约 $12–16）；总时长超过 80 分钟等超长专辑自动按多碟套装计价：每多一张碟只加收单碟价的 28%（2CD ×1.28、3CD ×1.56），不会出现 $25 的单张 CD。{artist && (artist.contract.type === 'full360' || artist.contract.type === 'recording') && <span>当前艺人合约：{artist.contract.type === 'full360' ? '全约(360)' : '唱片约'}，预付金回收进度 {fmtMoney(artist.contract.recouped)} / {fmtMoney(artist.contract.advance)}；{artist.contract.publishingShare > 0 ? `公司词曲版权分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%。` : '词曲版权归艺人。'}</span>}{artist?.contract.type === 'distribution' && <span>发行授权约：艺人分成 {(artist.contract.royalty * 100).toFixed(0)}%。</span>}</div>
+              <div className="notice" style={{ marginTop: 8 }}>单份实体/数字售价与制作成本、多碟规格、渠道批发折扣与官网 D2C 溢价都会影响每张利润。标准单碟 CD 按各年代真实零售价建议（约 $12–16）；总时长超过 80 分钟等超长专辑自动按多碟套装计价：每多一张碟只加收单碟价的 28%（2CD ×1.28、3CD ×1.56），不会出现 $25 的单张 CD。{artist && (artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured') && <span>当前艺人合约：{artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'indentured' ? '卖身契' : '唱片约'}，预付金回收进度 {fmtMoney(artist.contract.recouped)} / {fmtMoney(artist.contract.advance)}{artist.contract.type === 'indentured' ? '（含全部收入交叉回收）' : ''}；{artist.contract.publishingShare > 0 ? `公司词曲版权分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%。` : '词曲版权归艺人。'}</span>}{artist?.contract.type === 'distribution' && <span>发行授权约：艺人分成 {(artist.contract.royalty * 100).toFixed(0)}%。</span>}</div>
             </div>
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 15 }}>💡 提升利润的建议</div>
@@ -1155,7 +1155,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             </div>
             <div className="notice small" style={{ marginTop: 8 }}>🔒 {rel.launched ? '以上为本作正式发行时锁定的发行方案。' : '本作尚未上线：在上方调整后点击「应用定价与版本修改」即可生效；上线后锁定。'}促销请使用「✨ 特别企划 → 打折」、渠道投放与营销活动（它们属于发行后的营销支出，不改变作品定价）。</div>
             <div className="tiny muted" style={{ marginTop: 8 }}>本年度流媒体付费/广告/视频单次分成：付费 ${streamRates(year).paid.toFixed(4)} / 广告 ${streamRates(year).ad.toFixed(4)} / 视频 ${streamRates(year).video.toFixed(4)}（随平台与年份变化）。</div>
-            {artist && <div className="notice" style={{ marginTop: 8 }}>艺人当前合约：{artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'recording' ? '唱片约' : artist.contract.type === 'management' ? '经纪约' : '发行授权约'}（艺人版税 {(artist.contract.royalty * 100).toFixed(1)}%）。</div>}
+            {artist && <div className="notice" style={{ marginTop: 8 }}>艺人当前合约：{artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'recording' ? '唱片约' : artist.contract.type === 'management' ? '经纪约' : artist.contract.type === 'indentured' ? '卖身契' : '发行授权约'}（艺人版税 {(artist.contract.royalty * 100).toFixed(1)}%）。</div>}
           </div>
         </div>
       )}

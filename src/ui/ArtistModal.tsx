@@ -280,11 +280,11 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
             <div className="kv">
               <span className="k">签约周 / 到期</span><span className="v">{a.joinedYear} 年签 · 约至 {Math.floor(a.contract.endAbsWeek / 52)} 年前后（剩余 {Math.max(0, Math.round((a.contract.endAbsWeek - s.date.absWeek) / 52 * 10) / 10)} 年）</span>
               <span className="k">预付金</span><span className="v">{fmtMoney(a.contract.advance)}</span>
-              <span className="k">已回收（从版税抵扣）</span><span className="v">{fmtMoney(a.contract.recouped)} / {fmtMoney(a.contract.advance)}</span>
+              <span className="k">{a.contract.type === 'indentured' ? '已回收（版税 + 全部收入交叉抵押）' : '已回收（从版税抵扣）'}</span><span className="v">{fmtMoney(a.contract.recouped)} / {fmtMoney(a.contract.advance)}</span>
               <span className="k">艺人录音版税</span><span className="v">{a.contract.type === 'distribution' ? `艺人分成 ${(a.contract.royalty * 100).toFixed(0)}%` : a.contract.type === 'management' ? '—' : `${(a.contract.royalty * 100).toFixed(1)}%`}</span>
               <span className="k">公司词曲版权分成</span><span className="v">{a.contract.publishingShare > 0 ? `${(a.contract.publishingShare * 100).toFixed(0)}%` : '不享有（归艺人）'}</span>
               <span className="k">公司商务/经纪分成</span><span className="v">{a.contract.bookingShare > 0 ? `${(a.contract.bookingShare * 100).toFixed(0)}%` : '仅经纪约/全约有效'}</span>
-              <span className="k">母带归属</span><span className="v">{a.contract.type === 'distribution' ? '艺人保留母带（离队后可重录风险低）' : '公司持有母带'}</span>
+              <span className="k">母带归属</span><span className="v">{a.contract.type === 'distribution' ? '艺人保留母带（离队后可重录风险低）' : a.contract.type === 'indentured' ? '公司永久持有母带（离队后 7 年内不得重录）' : '公司持有母带'}</span>
               <span className="k">合约专辑承诺</span><span className="v">{commit.hasCommitment ? `已交付 ${commit.delivered} / 共 ${commit.required} 张原创录音室专辑 · 还欠 ${commit.left} 张` : '无专辑承诺（旧版合约，或经纪约/发行授权约）'}</span>
               <span className="k">累计为公司带来</span><span className="v">{fmtMoney(a.contract.totalEarned ?? 0)}</span>
             </div>
@@ -299,6 +299,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
             )}
             <div className="small muted" style={{ marginTop: 8 }}>词曲版权池 = 唱片收入 × 10%；其中公司分成比例归公司，其余计入成本支付给创作方。唱片约/全约的预付金会先从艺人版税中抵扣直至回收完成（recouped）。</div>
             {(a.contract.type === 'distribution' || a.contract.type === 'management') && <div className="notice blue" style={{ marginTop: 8 }}>{a.contract.type === 'management' ? '经纪约：不能为 TA 开启音乐企划，只能接商务通告、巡演与周边（巡演按分成抽佣）。' : '发行授权约：艺人对唱片收入分成 55–72%，但巡演由艺人自理，公司无巡演经营权。'}</div>}
+            {a.contract.type === 'indentured' && <div className="notice warn" style={{ marginTop: 8 }}>📜 <b>卖身契（苛刻长约）</b>：公司永久持有母带与录音版权，享有唱片 + 词曲（最高 85%）+ 商务/巡演/周边/粉丝/代言全部收入分成；艺人版税仅 3–8%。预付金从艺人全部收入（版税与词曲/经纪/巡演/周边/代言/粉丝等艺人份额）<b>交叉回收</b>，回收后才向艺人支付版税。合约期内艺人快乐 / 忠诚每周缓慢下滑；提前解约/离队需支付 <b>2.6× 惩罚性赎买金</b>（专辑豁免 2.0×），离队后 <b>7 年内不得重录旧作</b>。</div>}
           </div>
           <div className="col">
             <div className="card flat">
@@ -343,7 +344,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
             )}
             <div className="card flat">
               <div className="card-title">💔 赎买 / 解约</div>
-              <div className="small">当艺人不开心、忠诚过低或另有公司挖角时，可能有人出资<b>赎买合约</b>（全约最贵、经纪约最便宜、发行授权约最低）。你也可以主动放人。</div>
+              <div className="small">当艺人不开心、忠诚过低或另有公司挖角时，可能有人出资<b>赎买合约</b>（卖身契最贵 2.6×、全约 1.5×、唱片约 1.2×、经纪约 0.7×、发行授权约最低 0.45×）。你也可以主动放人；卖身契艺人的赎买价还包含惩罚性倍率。</div>
               {commit.left > 0 ? (
                 <div className="notice warn small" style={{ marginTop: 8 }}>⛔ 合约仍欠 {commit.left} 张录音室专辑：不能主动赎买/单方面解约；请先履行、续签新约，或用上方「谈判豁免」由对方补偿后解约。艺人主动提出的赎买则会包含未完成专辑的补偿金。</div>
               ) : (
@@ -359,7 +360,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
                   </div>
                 </>
               )}
-              <div className="tiny muted" style={{ marginTop: 6 }}>若创作型歌手带着“公司持有母带”离队，未来可能发起重录旧专辑（重录旧作式反击），分流旧作收入。经纪约/发行授权约的赎买价最低。</div>
+              <div className="tiny muted" style={{ marginTop: 6 }}>若创作型歌手带着“公司持有母带”离队，未来可能发起重录旧专辑（重录旧作式反击），分流旧作收入；卖身契离队后 7 年内受重录限制，不会发起重录。经纪约/发行授权约的赎买价最低。</div>
             </div>
           </div>
         </div>
@@ -597,7 +598,7 @@ function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeo
     <Modal title={<span className="row" style={{ gap: 8 }}><Avatar look={a.look} size={40} /><span>{a.name}</span><span className="chip gold">已离队</span></span>}
       sub={`${a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · ${GENRE_MAP[a.genre]?.name} · 原合约 ${CONTRACT_LABEL[a.contract.type]}${leftYear ? ` · ${leftYear} 年离队` : ''} · 只读档案`}
       icon="" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约期间发行的作品母带与录音版权仍归公司所有。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div>{owns && <button className="btn" onClick={() => { onClose(); openModal({ type: 'compilation', kind: 'greatest', artistId: a.id }); }}>📀 发行精选集</button>}<button className="btn ghost" onClick={onClose}>关闭</button></>}>
+      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约 / 卖身契期间发行的作品母带与录音版权仍归公司所有。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div>{owns && <button className="btn" onClick={() => { onClose(); openModal({ type: 'compilation', kind: 'greatest', artistId: a.id }); }}>📀 发行精选集</button>}<button className="btn ghost" onClick={onClose}>关闭</button></>}>
       <div className="col">
         <div className={`notice ${owns ? 'good' : ''}`}>
           {owns

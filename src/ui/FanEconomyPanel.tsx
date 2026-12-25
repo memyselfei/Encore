@@ -22,7 +22,7 @@ export function FanEconomyPanel() {
   const { state, perform } = useStore();
   const s = state!;
   const year = s.date.year;
-  const owned = s.artists.filter((a) => a.contract?.type === 'full360' || a.contract?.type === 'management');
+  const owned = s.artists.filter((a) => a.contract?.type === 'full360' || a.contract?.type === 'management' || a.contract?.type === 'indentured');
   const [artistId, setArtistId] = useState(owned[0]?.id ?? '');
   const artist = owned.find((a) => a.id === artistId) ?? owned[0];
   const sf = artist?.superfan;
@@ -128,7 +128,7 @@ export function FanEconomyPanel() {
           <select className="input small" style={{ padding: '4px 8px', width: 'auto', maxWidth: 300 }} value={artist.id} onChange={(e) => setArtistId(e.target.value)}>
             {owned.map((a) => <option key={a.id} value={a.id}>{a.name} · 死忠 {fmtNum(a.diehardFans)} · 粉圈口碑 {Math.round(a.fandomRep ?? 55)}</option>)}
           </select>
-          <span className="tiny muted">超级粉丝池约 <b>{fmtNum(pool)}</b> 人（死忠 × {pct(pool / Math.max(1, artist.diehardFans))}，受粉圈口碑影响）· 公司分成 {pct(share)}（{artist.contract.type === 'management' ? '经纪约 15%' : '全约 bookingShare'}）{touring ? ' · 巡演进行中' : ''}</span>
+          <span className="tiny muted">超级粉丝池约 <b>{fmtNum(pool)}</b> 人（死忠 × {pct(pool / Math.max(1, artist.diehardFans))}，受粉圈口碑影响）· 公司分成 {pct(share)}（{artist.contract.type === 'management' ? '经纪约 15%' : artist.contract.type === 'indentured' ? '卖身契 bookingShare' : '全约 bookingShare'}）{touring ? ' · 巡演进行中' : ''}</span>
         </div>
         <div className="grid g4" style={{ gap: 8, marginBottom: 8 }}>
           <div className="kpi"><div className="k">付费会员</div><div className="v">{mem?.active ? fmtNum(mem.members) : '—'}</div><div className="s">{mem?.active ? `${FAN_TIERS.find((t) => t.id === mem.tierId)?.short} · ${FAN_CHANNELS.find((c) => c.id === mem.channelId)?.short}` : '尚未开通会员俱乐部'}</div></div>

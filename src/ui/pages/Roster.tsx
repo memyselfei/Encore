@@ -41,7 +41,7 @@ export function RosterPage() {
                   <div className="row wrap" style={{ gap: 6 }}><span className="artist-name">{a.name}</span><StatusBadge artist={a} small /></div>
                   <div className="tiny muted">{a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · {(a.gender === 'm' ? '男' : a.gender === 'f' ? '女' : '') ? `${a.gender === 'm' ? '男' : '女'} · ` : ''}{GENRE_MAP[a.genre]?.name}{a.secondaryGenre ? ` / ${GENRE_MAP[a.secondaryGenre]?.name}` : ''} · 年龄 {a.age}</div>
                   <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
-                    <span className={`chip ${a.contract.type === 'full360' ? 'red' : a.contract.type === 'recording' ? 'blue' : a.contract.type === 'management' ? 'gold' : 'green'}`}>{CONTRACT_LABEL[a.contract.type]}</span>
+                    <span className={`chip ${a.contract.type === 'indentured' ? 'red' : a.contract.type === 'full360' ? 'red' : a.contract.type === 'recording' ? 'blue' : a.contract.type === 'management' ? 'gold' : 'green'}`}>{CONTRACT_LABEL[a.contract.type]}</span>
                     {(() => {
                       const c = albumCommitmentOf(a, s.date.absWeek);
                       if (!c.hasCommitment) return null;

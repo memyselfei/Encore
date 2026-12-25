@@ -55,7 +55,7 @@ export function ToursPage() {
           <div className="grid g4" style={{ marginBottom: 14 }}>
             <div className="kpi"><div className="k">进行中 / 已排定巡演</div><div className="v">{active.length} 轮</div><div className="s">排练或演出中</div></div>
             <div className="kpi"><div className="k">历史总观众</div><div className="v">{fmtNum(totalAttendance)}</div><div className="s">人次</div></div>
-            <div className="kpi"><div className="k">公司巡演累计净利</div><div className="v">{fmtMoney(totalProfit)}</div><div className="s">按合约分成（全约/经纪约由公司经营）</div></div>
+            <div className="kpi"><div className="k">公司巡演累计净利</div><div className="v">{fmtMoney(totalProfit)}</div><div className="s">按合约分成（全约/经纪约/卖身契由公司经营）</div></div>
             <div className="kpi"><div className="k">已收官巡演</div><div className="v">{history.filter((x) => x.status === 'completed').length} 轮</div><div className="s">历史平均评分 {history.length ? (history.reduce((t, x) => t + x.avgRating, 0) / history.length).toFixed(0) : '—'}</div></div>
           </div>
 
@@ -71,7 +71,7 @@ export function ToursPage() {
             📀 <b>现场专辑 / 现场 DVD 怎么发行？</b>在「筹办新巡演」时可预先选好<b>录制场</b>（第 N 场 · 某个场馆）与影像档位；开演后也可在巡演实时操盘的「录制场次」里随时更改。该场真实表现（逐场评分 / 上座率 / 现场口碑 / 姿态）会同时决定 <b>现场专辑</b> 与 <b>现场 DVD</b> 的质量：① 录制场演完后，在巡演卡片点「🎤 用录制场制作现场专辑」，整理完成后到「制作企划」直接筹备发行（现场专辑<b>不打单、不走回归企划</b>）；② 巡演收官后，在下方巡演历史点「📀 衍生现场 DVD」，选择档位与附加内容制作，下周自动发行并进入各市场影像榜（VHS / DVD / 蓝光）。若巡演结束后才发现没选录制场，也可在巡演历史里补选录制场（从已演场次中挑一场），再衍生 DVD。
           </div>
           <div className="notice" style={{ marginTop: 8 }}>
-            💡 <b>巡演规则</b>：5 种规格（俱乐部/剧院/体育馆/体育场/驻场）；舞美 1–10 档各有成本、票价溢价、现场评分与吸引力；可自定场次、票价、制作规格、嘉宾（none / 同厂牌新人 / 大牌）、排练周数与延迟开局。每周结算上座、票房、周边、评分、粉丝转化与状态，体力过低或严重状态会临时取消场次。仅<b>全约(360)</b>与<b>经纪约</b>由公司经营巡演并按合约分成；唱片约/发行授权约的巡演由艺人自理，公司无经营权。可勾选海外地区：当地欢迎度与口味决定海外站加成，选中的地区会加入真实当地场馆（如日本武道馆、东京巨蛋、大阪京瓷巨蛋、首尔 KSPO Dome、伦敦 The O2、温布利球场等）；有当地合作/分公司更可进一步提升号召力。去日本巡演还会涨「卖气」。
+            💡 <b>巡演规则</b>：5 种规格（俱乐部/剧院/体育馆/体育场/驻场）；舞美 1–10 档各有成本、票价溢价、现场评分与吸引力；可自定场次、票价、制作规格、嘉宾（none / 同厂牌新人 / 大牌）、排练周数与延迟开局。每周结算上座、票房、周边、评分、粉丝转化与状态，体力过低或严重状态会临时取消场次。仅<b>全约(360)</b>、<b>经纪约</b>与<b>卖身契</b>由公司经营巡演并按合约分成；唱片约/发行授权约的巡演由艺人自理，公司无经营权。可勾选海外地区：当地欢迎度与口味决定海外站加成，选中的地区会加入真实当地场馆（如日本武道馆、东京巨蛋、大阪京瓷巨蛋、首尔 KSPO Dome、伦敦 The O2、温布利球场等）；有当地合作/分公司更可进一步提升号召力。去日本巡演还会涨「卖气」。
           </div>
         </>
       )}
@@ -483,7 +483,7 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
   }, [artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, venuePlan, name, purpose, vocalMode, sponsorId, recIdx, dvdTier, effPricingMode, dynamicCap, effFanPresale, effFaceResale, effAllIn]);
   const fc = useMemo(() => artist && params && scheduleOk ? forecastTour(s, artist, params) : null, [s, artist?.id, params, scheduleOk]);
 
-  if (!artist) return <Modal title="筹办新巡演" onClose={onClose}><div className="empty">还没有可筹办巡演的艺人。请先签约艺人（唱片约/发行授权约艺人巡演由艺人自理，公司无经营权）。</div></Modal>;
+  if (!artist) return <Modal title="筹办新巡演" onClose={onClose}><div className="empty">还没有可筹办巡演的艺人。请先签约艺人（唱片约/发行授权约艺人巡演由艺人自理，公司无经营权；全约/经纪约/卖身契可经营）。</div></Modal>;
 
   const pickTier = (t: TourTier) => {
     setTier(t);
@@ -526,7 +526,7 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
       <div className="grid" style={{ gridTemplateColumns: '1.1fr .9fr', gap: 16 }}>
         <div className="col">
           <div className="field">
-            <label>选择艺人（仅全约(360) / 经纪约由公司经营巡演，并享有合约分成）</label>
+            <label>选择艺人（仅全约(360) / 经纪约 / 卖身契由公司经营巡演，并享有合约分成）</label>
             <div className="row wrap" style={{ gap: 6 }}>
               {s.artists.map((a) => {
                 const ok = canCompanyTour(a);
@@ -536,7 +536,7 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
               })}
             </div>
             {!canCompanyTour(artist) && <div className="notice warn small">该艺人签的是唱片约/发行授权约，巡演由艺人自理，公司没有巡演经营权与分成。</div>}
-            {eligible.length === 0 && <div className="tiny muted">目前没有可经营的艺人：唱片约/发行授权约的巡演由艺人自己办。签全约(360)或经纪约后可由公司筹办。</div>}
+            {eligible.length === 0 && <div className="tiny muted">目前没有可经营的艺人：唱片约/发行授权约的巡演由艺人自己办。签全约(360)、经纪约或卖身契后可由公司筹办。</div>}
           </div>
 
           <div>
@@ -778,7 +778,7 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 14 }}>🎯 当前艺人巡演条件</div>
             <div className="kv">
-              <span className="k">合约类型</span><span className="v">{artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'management' ? '经纪约' : '唱片约/发行授权约（不可经营）'}</span>
+              <span className="k">合约类型</span><span className="v">{artist.contract.type === 'full360' ? '全约(360)' : artist.contract.type === 'management' ? '经纪约' : artist.contract.type === 'indentured' ? '卖身契' : '唱片约/发行授权约（不可经营）'}</span>
               <span className="k">公司分成</span><span className="v">{((artist.contract.bookingShare ?? 0) * 100).toFixed(0)}%</span>
               <span className="k">知名度 / 粉丝</span><span className="v">{Math.round(artist.fame)} · {fmtFans(artist.fans)}（死忠 {fmtFans(artist.diehardFans)}）</span>
               <span className="k">体力 / 压力</span><span className="v">{Math.round(artist.energy)} / {Math.round(artist.stress)}</span>
@@ -807,7 +807,7 @@ function MerchView({ onOpenCreate }: { onOpenCreate: (artistId?: string) => void
         <div className="kpi"><div className="k">周边产品线</div><div className="v">{s.merch.length} 条</div><div className="s">含已售罄/结束</div></div>
         <div className="kpi"><div className="k">累计售出</div><div className="v">{fmtNum(totalSold)} 件</div><div className="s">签名海报 / T 恤 / 小卡 / 彩胶礼盒…</div></div>
         <div className="kpi"><div className="k">累计销售流水</div><div className="v">{fmtMoney(totalRev)}</div><div className="s">公司按合约分成入账</div></div>
-        <div className="kpi"><div className="k">公司分成比例</div><div className="v">全约 {Math.round((s.artists[0] ? merchShareFor({ ...s.artists[0], contract: { ...s.artists[0].contract, type: 'full360' } }) : 0.3) * 100)}%</div><div className="s">经纪约 15% · 其余合约无周边经营权</div></div>
+        <div className="kpi"><div className="k">公司分成比例</div><div className="v">全约 {Math.round((s.artists[0] ? merchShareFor({ ...s.artists[0], contract: { ...s.artists[0].contract, type: 'full360' } }) : 0.3) * 100)}%</div><div className="s">经纪约 15% · 卖身契同全约 · 其余合约无周边经营权</div></div>
       </div>
       {lines.length === 0 && <div className="empty" style={{ marginBottom: 14 }}>还没有上架周边。点击右上角「上架周边产品」：自定价格与备货库存（预付成本、库存有风险），按死忠、巡演、节日、口碑与定价弹性每周结算销量。</div>}
       <div className="grid g3">
@@ -866,7 +866,7 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
   const s = useStore((st) => st.state)!;
   const { perform, toast } = useStore();
   const year = s.date.year;
-  const eligible = s.artists.filter((a) => a.contract.type === 'full360' || a.contract.type === 'management');
+  const eligible = s.artists.filter((a) => a.contract.type === 'full360' || a.contract.type === 'management' || a.contract.type === 'indentured');
   const [artistId, setArtistId] = useState<string>(initialArtistId && eligible.some((a) => a.id === initialArtistId) ? initialArtistId : (eligible[0]?.id ?? s.artists[0]?.id ?? ''));
   const artist = s.artists.find((a) => a.id === artistId);
   const [productId, setProductId] = useState<string>('poster');
@@ -902,10 +902,10 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
       footer={<><div className="grow small muted">预付备货成本 <b>{fmtMoney(upfront)}</b> · 售罄流水 {fmtMoney(revenueAtSellout)} · 公司分成 {(share * 100).toFixed(0)}%（约 {fmtMoney(revenueAtSellout * share)}，未扣平台/生产成本）</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={!can.ok || s.label.cash < upfront || !(artist.contract.type === 'full360' || artist.contract.type === 'management')} onClick={submit}>上架销售（预付 {fmtMoney(upfront)}）</button></>}>
       <div className="col">
         <div>
-          <div className="section-label" style={{ marginTop: 0 }}>选择艺人（全约(360) 与 经纪约由公司经营周边；其余合约无周边经营权）</div>
+          <div className="section-label" style={{ marginTop: 0 }}>选择艺人（全约(360)、经纪约与卖身契由公司经营周边；其余合约无周边经营权）</div>
           <div className="row wrap" style={{ gap: 6 }}>
             {s.artists.map((a) => {
-              const ok = a.contract.type === 'full360' || a.contract.type === 'management';
+              const ok = a.contract.type === 'full360' || a.contract.type === 'management' || a.contract.type === 'indentured';
               return <button key={a.id} className={`pick-card ${artistId === a.id ? 'sel' : ''} ${ok ? '' : 'disabled'}`} style={{ padding: '5px 9px' }} disabled={!ok} onClick={() => { setArtistId(a.id); setName(''); setPrice(Math.round(suggestedMerchPrice(s, a, product))); setStock(suggestedMerchStock(s, a, product, { limited })); }}>
                 <div className="row" style={{ gap: 6 }}><Avatar look={a.look} size={24} /><div><div className="pick-title" style={{ fontSize: 12 }}>{a.name}</div><div className="tiny muted">死忠 {fmtFans(a.diehardFans)} · 分成 {(merchShareFor(a) * 100).toFixed(0)}%{a.tourId ? ' · 巡演中' : ''}</div></div></div>
               </button>;
@@ -939,7 +939,7 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
         </div>
         <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => { const v = e.target.checked; setLimited(v); setStock(suggestedMerchStock(s, artist, product, { limited: v })); }} /> 限量发售（稀缺性提高购买欲与价格容忍，并按产品加粉圈口碑：+{product.limitedBonusRep}；销售窗口 6 周，比常规 10 周更短）</label>
         <div className="notice">
-          ⚠️ {artist.contract.type === 'management' ? `经纪约：公司按 15% 抽成。` : artist.contract.type === 'full360' ? `全约(360)：公司按商务分成 ${(share * 100).toFixed(0)}% 拿销售款。` : `该艺人合约（唱片约/发行授权约）没有周边经营权，无法上架。`}
+          ⚠️ {artist.contract.type === 'management' ? `经纪约：公司按 15% 抽成。` : artist.contract.type === 'full360' || artist.contract.type === 'indentured' ? `${artist.contract.type === 'indentured' ? '卖身契' : '全约(360)'}：公司按商务分成 ${(share * 100).toFixed(0)}% 拿销售款。` : `该艺人合约（唱片约/发行授权约）没有周边经营权，无法上架。`}
           {!can.ok ? ` ${can.reason}` : ''} 定价过高会拉低需求弹性；备货过多会积压库存，过少则可能提前售罄——售罄产品线会暂停剩余销售周数并播报售罄，可在「巡演与周边」卡片上直接补货（沿用原剩余窗口，按上架成本预付）。
         </div>
       </div>
