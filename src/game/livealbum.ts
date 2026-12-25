@@ -10,6 +10,7 @@ import { hasTrait } from './artists';
 import { genSongTitle, type NameLang } from './names';
 import { randomCover } from './avatar';
 import { GENRE_MAP } from './genres';
+import { ensureVocalCondition } from './vocal';
 
 export function liveAlbumEligible(s: GameState, tour: Tour): { ok: boolean; reason?: string; log?: TourShowLog } {
   if (tour.liveAlbumProjectId) return { ok: false, reason: '这轮巡演已经制作过现场专辑（每轮巡演一次）' };
@@ -43,15 +44,18 @@ export function createLiveAlbumProject(s: GameState, rng: Rng, tourId: string, o
   s.label.cash -= cost; s.label.totalCosts += cost;
 
   const venue = log.venue ?? tour.venues?.[log.dateIndex] ?? '演唱会现场';
+  const vocalCond = ensureVocalCondition(artist);
+  const vocalPerf = log.vocalMode === 'live' ? (vocalCond >= 75 ? 2 : vocalCond >= 55 ? 0 : vocalCond >= 35 ? -5 : -10) : log.vocalMode === 'half' && vocalCond < 40 ? -2 : 0;
   const perfMod = clamp(
     (log.rating - 72) * 0.32
     + (log.vocalMode === 'live' ? 4 : log.vocalMode === 'half' ? -1 : -7)
+    + vocalPerf
     + (log.incident ? -4 : 0)
     + clamp((log.capacityFill - 0.8) * 12, -3, 3)
     + (hasTrait(artist, 'bandsoul') ? 1.5 : 0) + (hasTrait(artist, 'perfectionist') ? 1 : 0),
     -20, 14,
   );
-  const vocalLabel = log.vocalMode === 'live' ? '全开麦真唱' : log.vocalMode === 'half' ? '半开麦' : '假唱争议';
+  const vocalLabel = log.vocalMode === 'live' ? (vocalCond < 40 ? '全开麦真唱（倒嗓硬唱）' : '全开麦真唱') : log.vocalMode === 'half' ? '半开麦' : '假唱争议';
   const incidentLabel = log.incident === 'lipsync_caught' ? ' · ⚠️ 假唱被抓' : log.incident === 'half_exposed' ? ' · ⚠️ 半开麦穿帮' : log.incident === 'slack_viral' ? ' · ⚠️ 划水视频疯传' : '';
 
   // 1) 曲目池：艺人已发行作品（优先热门/高质曲目）+ 现场首唱新歌 1–2 首

@@ -1,7 +1,7 @@
 /* 作品独立页：单曲模板（流派/发行日期/收听/MV点击/周销量总销量/电台/走势/成本收入盈利/奖项/年榜十年榜总榜/认证）与专辑模板（销量与榜单/乐评/成本收入盈利/认证） */
 import React, { useState } from 'react';
 import { useStore, reportResult } from '../../store';
-import { workHonors, releaseKindLabel, albumHonors } from '../../game/era';
+import { workHonors, releaseKindLabel, albumHonors, albumTrackChartRows } from '../../game/era';
 import { GENRE_MAP } from '../../game/genres';
 import { REGIONS, isReleasedOverseas, overseasRegionsOf } from '../../game/global';
 import { sparkIcon, trackGenreOf } from '../../game/trackmeta';
@@ -178,7 +178,7 @@ function Kpi({ k, v, s, tone }: { k: string; v: React.ReactNode; s?: React.React
 }
 
 export function WorkPage() {
-  const { state, activeReleaseId, setPage, openModal, openArtistEra, perform, toast } = useStore();
+  const { state, activeReleaseId, setPage, openModal, openArtistEra, openWork, perform, toast } = useStore();
   const [coverEdit, setCoverEdit] = useState(false);
   const [trendN, setTrendN] = useState(26);
   const [weeklyOpen, setWeeklyOpen] = useState(false);
@@ -198,6 +198,7 @@ export function WorkPage() {
   const isSingle = rel.kind === 'single';
   const honors = workHonors(s, rel);
   const albHon = !isSingle ? albumHonors(s, rel) : null;
+  const trackRows = !isSingle ? albumTrackChartRows(s, rel) : [];
   const promoChk = isSingle ? canPromotePromoSingle(s, rel) : { ok: false, reason: '' };
   const termChk = isSingle ? canTerminateSinglePromo(s, rel) : { ok: false, reason: '' };
   const dateInfo = rel.launched
@@ -392,6 +393,32 @@ export function WorkPage() {
               <div className="tiny muted">逐台查看 51 家格式电台 + 自有联播台的加播状态、本周播放、听众、拍台次数与最近结果。</div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* r96：专辑曲目 Hot 100 成绩（含自行入榜收录曲：不列入发行栏，但专辑内可查每首在榜 / peak / 在榜周数） */}
+      {!isSingle && rel.launched && trackRows.length > 0 && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="card-title">🎵 专辑曲目 Hot 100 成绩 <span className="more">正式单曲 + 无需电台凭下载 / 流媒体自行入榜的专辑收录曲；自行入榜曲目不列入「发行」栏、不占正式打单名额</span></div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="plain">
+              <thead><tr><th>#</th><th>曲目</th><th>身份</th><th className="right">本周在榜</th><th className="right">最高</th><th className="right">在榜周数</th><th>近期走势</th></tr></thead>
+              <tbody>
+                {trackRows.map((r) => (
+                  <tr key={r.trackId}>
+                    <td className="mono">{r.trackNo}</td>
+                    <td><b>{r.title}</b>{r.releaseId && <button className="btn tiny ghost" style={{ marginLeft: 6 }} onClick={() => openWork(r.releaseId!)}>单曲页 →</button>}</td>
+                    <td>{r.source === 'cut' ? <span className="chip gold">📈 自行入榜</span> : r.source === 'single' ? <span className="chip blue">正式单曲</span> : <span className="tiny muted">未入榜</span>}</td>
+                    <td className="right mono">{r.lastPos ? `#${r.lastPos}` : r.recurrent ? 'Recurrent' : '—'}</td>
+                    <td className="right mono">{r.peak ? `#${r.peak}` : '—'}</td>
+                    <td className="right mono">{r.weeks || '—'}</td>
+                    <td className="tiny muted mono">{r.run.length ? r.run.map((p) => `#${p}`).join(' → ') : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="tiny muted" style={{ marginTop: 6 }}>下载 / 流媒体时代（2005 起数字销量、2013 起流媒体），专辑收录曲即使从未作为单曲发行、没有电台派台，只要自身质量与热度够强也能自行进入 Hot 100；它们只在这里与榜单里显示，不会出现在「发行与打单」列表。</div>
         </div>
       )}
 

@@ -19,6 +19,7 @@ import { statusOf } from '../game/status';
 import { forecastCareer } from '../game/forecast';
 import { BOSS_AGENT_CAP, officeDef } from '../game/staff';
 import { dollarScale } from '../game/eras';
+import { ensureVocalCondition, vocalStateInfo } from '../game/vocal';
 import { Avatar, AvatarEditor, Modal, Tabs, Seg, Bar, BarRow, StatusBadge, Stars, fmtMoney, fmtFans, fmtNum, CoverArt } from './components';
 import { CONTRACT_LABEL, CONTRACT_DESC, POLICY_LABEL, POLICY_DESC, ASSIGN_LABEL, DEFAULT_LOOK } from './labels';
 import { REGIONS, regionFansOf, regionPopOf, regionTaste, regionScale, BRANCH_DEF, PARTNER_DEF } from '../game/global';
@@ -151,6 +152,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <div className="card-title" style={{ fontSize: 14 }}>生涯统计</div>
               <div className="kv">
                 <span className="k">在团周数 / 发行</span><span className="v">{a.history.weeks} 周 · {(a.history.singlesReleased ?? 0)} 单曲 / {(a.history.albumsReleased ?? 0)} 专辑</span>
+              <span className="k">嗓音状况</span><span className="v">{vocalStateInfo(a).label} · {Math.round(ensureVocalCondition(a))}/100 <span className="tiny muted">（{vocalStateInfo(a).desc} 巡演全开麦 / 密集演出、药物成瘾、酗酒、失眠与作息不规律会加速倒嗓；休养、长假或戒断可恢复；可改用半开麦 / 预录保嗓，影响现场评分与现场专辑质量）</span></span>
                 <span className="k">冠军单曲 / Top10 单曲</span><span className="v">{(a.history.no1Singles ?? 0)} 首 · {(a.history.top10Singles ?? 0)} 首</span>
                 <span className="k">最佳单曲 / 专辑名次</span><span className="v">{a.history.bestSinglePeak ? `#${a.history.bestSinglePeak}` : '—'} / {a.history.bestAlbumPeak ? `#${a.history.bestAlbumPeak}` : '—'}</span>
                 <span className="k">获奖 / 累计收入</span><span className="v">{(a.history.awards ?? 0)} 项 · {fmtMoney(a.history.totalRevenue ?? 0)}</span>

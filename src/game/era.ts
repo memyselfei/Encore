@@ -336,4 +336,27 @@ export function albumHonors(s: GameState, rel: Release): AlbumHonorsInfo | null 
   return { trackTotal, chartedTracks, no1, top3, top5, top10, allTracksCharted, badges };
 }
 
+export interface AlbumTrackChartRow {
+  trackId: string; trackNo: number; title: string; source: 'single' | 'cut' | null;
+  lastPos: number | null; peak: number | null; weeks: number; totalPoints: number; releaseId?: string; recurrent?: boolean; run: number[];
+}
+/** r96：专辑页每首曲目的 Hot 100 明细（正式单曲 + 无需电台自行入榜的专辑收录曲；自行入榜曲目不占发行栏） */
+export function albumTrackChartRows(s: GameState, rel: Release): AlbumTrackChartRow[] {
+  if (rel.kind !== 'album' || rel.editionType || rel.compilation || rel.category === 'dvd') return [];
+  const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  if (!proj || proj.type === 'single' || proj.variant === 'live') return [];
+  return (proj.tracks ?? []).map((tr, i) => {
+    const sr = s.releases.find((r) => r.kind === 'single' && r.launched && !r.editionType && r.projectId === rel.projectId && r.trackIds[0] === tr.id);
+    const cut = rel.albumCutChart?.[tr.id];
+    const peakCandidates = [sr?.peakSingle, cut?.peak].filter((x): x is number => x != null);
+    const peak = peakCandidates.length ? Math.min(...peakCandidates) : null;
+    const source: 'single' | 'cut' | null = sr && sr.peakSingle != null ? 'single' : cut && cut.peak != null ? 'cut' : sr ? 'single' : null;
+    const lastPos = sr ? (sr.recurrent ? null : sr.lastSinglePos ?? null) : (cut && !cut.recurrent ? cut.lastPos ?? null : null);
+    const weeks = Math.max(sr?.weeksOnChart ?? 0, cut?.weeks ?? 0);
+    const totalPoints = (sr?.totalPoints ?? 0) + (cut?.totalPoints ?? 0);
+    const run = (sr?.chartRun ?? []).map((x) => x.pos).slice(-8);
+    return { trackId: tr.id, trackNo: tr.trackNo ?? i + 1, title: tr.title, source, lastPos, peak, weeks, totalPoints, releaseId: sr?.id, recurrent: sr ? !!sr.recurrent : !!cut?.recurrent, run };
+  });
+}
+
 export type { AccumEntry, AllTimeEntry };

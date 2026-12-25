@@ -20,6 +20,7 @@ import {
   producerFee, projectWeeklyBill, projectWeeks, rollOpenEndedTrack, unsingledTracks, isTrackSingled, type CreateProjectParams,
 } from './projects';
 import { albumCommitmentOf, albumWaiverPrice, applyIndenturedMoraleDrain, contractRecordingBlocker, recoupAdvanceFromAncillary } from './contracts';
+import { weeklyVocalDrift } from './vocal';
 import { makeSongwriters, ensureSongwriters } from './credits';
 import {
   applyAwardEffects, buildDecadeArchive, buildYearArchive, checkReinventionOnRelease, computeWeeklyCharts,
@@ -1790,6 +1791,10 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   if (artist.happiness > 80) artist.stress = clamp(artist.stress - 0.8, 0, 100);
   // r94：卖身契压榨——长期被抽走全部收入的艺人不满累积，快乐/忠诚每周缓慢流失（快乐过低会拖垮状态、创作与续约）
   applyIndenturedMoraleDrain(artist);
+  const vocalDrift = weeklyVocalDrift(s, artist);
+  if (vocalDrift.damagedNow) {
+    news(s, `🩹 ${artist.name} 出现倒嗓 / 声带受损`, 'bad', `${artist.name} 的嗓音状况降至 ${Math.round(artist.vocalCondition ?? 0)}：年龄增长 / 高强度巡演 / 烟酒成瘾或作息不规律让声带撑不住——全开麦现场评分与演唱会号召力下滑。可安排休养、长假或声带手术疗程；也可参考 Celine / Madonna 改半开麦或不开麦保嗓、Britney / Beyoncé 预录或半开麦配高难度舞蹈。`, 'player', '🩹');
+  }
   artist.energy = clamp(artist.energy, 0, 100);
 }
 

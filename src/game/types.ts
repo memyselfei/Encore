@@ -307,6 +307,7 @@ export interface Artist {
   fans: number;   // 核心粉丝数（总盘 = 死忠 + 路人）
   diehardFans: number; // 死忠粉数量（粉丝盘核心，决定首周实销、收藏品购买与巡演转化）
   booking?: ActiveBooking | null; // 进行中的经纪通告
+  vocalCondition?: number; // r96：嗓音状况 0–100（旧存档缺省按年龄/压力初始化；倒嗓影响巡演与现场专辑）
   fanClub?: string; // 粉丝团昵称（趣味文本）
   promoCycle?: PromoCycle | null; // 当前打单期
   leftAbsWeek?: number; // 离队周（进入 alumni 后）

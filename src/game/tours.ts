@@ -14,6 +14,7 @@ import { GENRES } from './genres';
 import type { WorldAgg } from './releases';
 import { BASE_TASTE, BRANCH_DEF, PARTNER_DEF, REGION_MARKETING_LEVELS, bumpRegionPop, regionDef, regionPopOf, regionScale, regionTaste } from './global';
 import { getVenuePool } from './venues';
+import { ensureVocalCondition, vocalLiveModifier } from './vocal';
 import { roleStaff } from './roles';
 import { contractExitBlocker, recoupAdvanceFromAncillary } from './contracts';
 
@@ -303,6 +304,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
     return 1;
   })();
   const vmF = VOCAL_MODES[params.vocalMode ?? 'live'];
+  const vocF = vocalLiveModifier(artist, params.vocalMode ?? 'live');
   const purposeF = params.purpose ?? 'era';
   if (purposeF === 'farewell') {
     const eb = contractExitBlocker(artist, s.date.absWeek);
@@ -311,7 +313,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   const purposeFillF = purposeF === 'independent' ? 0.84 : purposeF === 'farewell' ? 1.3 : (hasRecentWork(s, artist) ? 1.1 : 0.94);
   const purposeCostF = purposeF === 'independent' ? 0.8 : 1;
   if (purposeF === 'farewell' && !(artist.age >= 42 || artist.fame >= 55)) { fa.error = '隐退 Farewell 巡演需要艺人年满 42 岁或知名度 ≥ 55（传奇级谢幕）'; return fa; }
-  let ratingEst = stageStats.stage * 0.34 + stageStats.vocal * 0.22 + prodRatingMod(params.productionLevel) + params.rehearsalWeeks * 3 + ((artist.chemistry ?? 82) - 70) * 0.15 + 10 + 22 + vmF.ratingMod;
+  let ratingEst = stageStats.stage * 0.34 + stageStats.vocal * 0.22 + prodRatingMod(params.productionLevel) + params.rehearsalWeeks * 3 + ((artist.chemistry ?? 82) - 70) * 0.15 + 10 + 22 + vmF.ratingMod + vocF.ratingMod;
   ratingEst = clamp(ratingEst, 25, 96);
   let fillSum = 0, attTotal = 0, grossT = 0, ticketT = 0, merchT = 0, costT = 0;
   // r73：票务写实累计（与实际结算共用 planTicketingWeek / settleTourWeek）
@@ -618,9 +620,10 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const settled = tPlan ? settleTourWeek({ ticketFaceGross: ticketRev, merchGross: merchRev, year, tier: tour.tier }) : null;
     const gross = ticketRev + merchRev;
 
-    // 现场评分
+    const voc = vocalLiveModifier(artist, tour.vocalMode ?? 'live');
+    // 现场评分（r96：结合艺人嗓音状况——倒嗓时全开麦扣分、半开麦 / 预录保底；对应 Celine / Madonna 保嗓、Britney / Beyoncé 预录）
     const baseRate = stats.stage * 0.34 + stats.vocal * 0.22 + prodRatingMod(tour.productionLevel) + tour.rehearsalWeeks * 3 + ((artist.chemistry ?? 82) - 70) * 0.15 + 10 + 22 - w * 0.5
-      + (artist.energy < 35 ? -6 : 0) + (severe ? -5 : 0) + vm.ratingMod;
+      + (artist.energy < 35 ? -6 : 0) + (severe ? -5 : 0) + vm.ratingMod + voc.ratingMod;
     // 逐场记录：每场独立评分、实时巡演口碑（EMA）、演出姿态抓包事件
     const showCountWk = Math.max(1, showDates);
     const perShowAttendance = attendance / showCountWk;

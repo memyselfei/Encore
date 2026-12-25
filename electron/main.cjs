@@ -3,6 +3,23 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
+// r96 稳定性优化：关闭硬件加速（规避部分显卡驱动 / 远程桌面 / 低端机上的白屏、卡死与 GPU 进程崩溃），并只允许单实例运行
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-gpu-compositing');
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+app.on('second-instance', () => {
+  try {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  } catch { /* ignore */ }
+});
+
 const isDev = !app.isPackaged;
 let mainWindow = null;
 
@@ -127,7 +144,21 @@ function registerIpc() {
   }));
 }
 
+let rendererRecoveries = 0;
+function recoverRenderer(reason) {
+  try {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (rendererRecoveries >= 3) return;
+    rendererRecoveries += 1;
+    setTimeout(() => {
+      try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reload(); } catch { /* ignore */ }
+    }, 700);
+  } catch { /* ignore */ }
+  void reason;
+}
+
 function createWindow() {
+  rendererRecoveries = 0;
   mainWindow = new BrowserWindow({
     width: 1480,
     height: 920,
@@ -145,7 +176,16 @@ function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  let shown = false;
+  const showOnce = () => { if (shown) return; shown = true; try { mainWindow && mainWindow.show(); } catch { /* ignore */ } };
+  mainWindow.once('ready-to-show', showOnce);
+  // 兜底：某些机器 ready-to-show 事件可能不触发 → 5 秒后强制显示，避免“打开后黑屏/像死机”
+  setTimeout(showOnce, 5000);
+  // r96：渲染进程无响应 / 崩溃 / 加载失败时自动重载恢复（最多 3 次），避免游戏卡死
+  mainWindow.on('unresponsive', () => recoverRenderer('unresponsive'));
+  mainWindow.webContents.on('render-process-gone', () => recoverRenderer('render-process-gone'));
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => { if (isMainFrame) recoverRenderer('did-fail-load ' + code + ' ' + desc); });
+  mainWindow.webContents.on('did-finish-load', () => { rendererRecoveries = 0; });
 
   const devUrl = process.env.ENCORE_DEV_URL;
   if (devUrl) {
