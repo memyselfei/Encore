@@ -2,8 +2,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.css';
+import './theme-v87.css';
 
-try { document.documentElement.dataset.theme = localStorage.getItem('encore-theme') === 'dark' ? 'dark' : 'light'; } catch { /* ignore */ }
+try { document.documentElement.dataset.theme = localStorage.getItem('encore-ui-theme') === 'light' ? 'light' : 'dark'; } catch { /* ignore */ }
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

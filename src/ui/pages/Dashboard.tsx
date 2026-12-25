@@ -79,7 +79,7 @@ export function DashboardPage() {
       <div className="dash-era-art" style={{ backgroundImage: `url(./art/era_${eraDecade}.png)` }} title={`${eraDecade}s 年代画卷 · 点击打开音乐播放器与画集`} onClick={() => { playSfx('camera'); openModal({ type: 'music', tab: 'art' }); }}>
         <div className="dash-era-art-cap"><span className="chip gold">{eraDecade}s 年代画卷</span> <b>{era.name}</b> <span className="tiny">· {era.tagline}</span></div>
       </div>
-      <div className="hero" style={{ background: `linear-gradient(128deg, ${era.theme.heroFrom} 0%, ${era.theme.heroTo} 100%)` }}>
+      <div className="hero" style={{ ['--hero-a' as any]: era.theme.heroFrom, ['--hero-b' as any]: era.theme.heroTo }}>
         <svg className="hero-deco" viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="none" stroke="#fff" strokeWidth="2" /><circle cx="100" cy="100" r="70" fill="none" stroke="#fff" strokeWidth="1.4" /><circle cx="100" cy="100" r="46" fill="none" stroke="#fff" strokeWidth="1.2" /><circle cx="100" cy="100" r="20" fill="#fff" opacity=".45" /></svg>
         <div className="hero-top">🎼 {s.date.year} 年 · 第 {s.date.week} 周 · {era.name} <span style={{ opacity: .7 }}>| {era.tagline}</span></div>
         <h1>{myNo1Single ? `《${myNo1Single.title}》正在登顶 ${era.singleChartName}！` : myNo1Album ? `《${myNo1Album.title}》登顶 ${era.albumChartName}！` : `${era.singleChartName} 冠军：${topS?.title ?? '—'}`}</h1>

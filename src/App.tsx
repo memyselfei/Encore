@@ -37,13 +37,18 @@ const AUTO_OPTS = [
 function VinylIcon({ color }: { color?: string }) {
   return (
     <svg className="brand-vinyl" viewBox="0 0 48 48" role="img" aria-label="厂牌唱片徽标">
-      <circle cx="24" cy="24" r="23" fill="#0f0b08" />
-      <circle cx="24" cy="24" r="20" fill="none" stroke="#3a2c22" strokeWidth="1" />
-      <circle cx="24" cy="24" r="16" fill="none" stroke="#33261d" strokeWidth="1" />
-      <circle cx="24" cy="24" r="12" fill="none" stroke="#2e2219" strokeWidth="1" />
-      <circle cx="24" cy="24" r="8.5" fill={color || '#c8412d'} />
-      <circle cx="24" cy="24" r="3" fill="#f4d28a" />
-      <circle cx="24" cy="24" r="1.2" fill="#17120e" />
+      <defs>
+        <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#9b7bff" />
+          <stop offset="0.55" stopColor="#5b7cfa" />
+          <stop offset="1" stopColor="#22d3ee" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="44" height="44" rx="14" fill="url(#brandGrad)" />
+      <circle cx="24" cy="24" r="13.5" fill="rgba(255,255,255,.12)" stroke="rgba(255,255,255,.35)" strokeWidth="1.2" />
+      <circle cx="24" cy="24" r="8.8" fill="#0a0f1e" opacity=".86" />
+      <circle cx="24" cy="24" r="3.2" fill={color || '#ffffff'} />
+      <circle cx="24" cy="24" r="1.2" fill="#0a0f1e" />
     </svg>
   );
 }
@@ -83,7 +88,7 @@ function TopBar({ onMenu, theme, onToggleTheme }: { onMenu: () => void; theme: '
       </button>
       <button className="btn small ghost theme-toggle" onClick={onToggleTheme} title={theme === 'dark' ? '切换到浅色主题' : '切换到夜间模式'}>{theme === 'dark' ? '☀️' : '🌙'}<span className="theme-label">{theme === 'dark' ? '浅色' : '夜间'}</span></button>
       {pending > 0 && (
-        <button className="btn small" style={{ background: '#f6dcd4', borderColor: 'rgba(178,58,44,.4)', color: '#9c3620' }} onClick={() => useStore.getState().openWindow('inbox')}>
+        <button className="btn small pending-pill" onClick={() => useStore.getState().openWindow('inbox')}>
           📨 {pending} 件待决事件
         </button>
       )}
@@ -135,7 +140,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }}>🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }}>📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }}>🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-24 · r86</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r87</div>
       </div>
     </div>
   );
@@ -416,9 +421,9 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [splash, setSplash] = useState<boolean>(() => { try { return sessionStorage.getItem('encore-splash-done') !== '1'; } catch { return true; } });
   const dismissSplash = () => { setSplash(false); try { sessionStorage.setItem('encore-splash-done', '1'); } catch { /* ignore */ } useAudio.getState().unlock(); if (useStore.getState().screen !== 'menu') playSfx('whoosh'); };
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return localStorage.getItem('encore-theme') === 'dark' ? 'dark' : 'light'; } catch { return 'light'; } });
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => { try { return localStorage.getItem('encore-ui-theme') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; } });
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
-  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('encore-theme', theme); } catch { /* ignore */ } }, [theme]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('encore-ui-theme', theme); } catch { /* ignore */ } }, [theme]);
 
   useEffect(() => { void boot(); }, []);
   useEffect(() => { primeAudioUnlock(); }, []);
@@ -502,7 +507,7 @@ export default function App() {
   };
 
   return (
-    <div className={`app ${drawerOpen ? 'drawer-open' : ''}`} style={{ ['--accent' as any]: era.theme.accent, ['--accent-2' as any]: era.theme.accent2, ['--gold' as any]: era.theme.gold, ['--label-color' as any]: state.label.color || era.theme.accent }}>
+    <div className={`app ${drawerOpen ? 'drawer-open' : ''}`} style={{ ['--era-accent' as any]: era.theme.accent, ['--era-accent-2' as any]: era.theme.accent2, ['--era-gold' as any]: era.theme.gold, ['--label-color' as any]: state.label.color || era.theme.accent }}>
       <Sidebar onNavigate={() => setDrawerOpen(false)} theme={theme} onToggleTheme={toggleTheme} />
       {drawerOpen && <div className="drawer-mask" onClick={() => setDrawerOpen(false)} />}
       <div className="main">

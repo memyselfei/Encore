@@ -85,14 +85,26 @@ export function ChartsPage() {
     }
     return null;
   };
-  const pctOf = (cur: number | null | undefined, prev: number | null | undefined): { text: string; dir: 'up' | 'down' | 'flat' | 'none' } => {
-    if (cur == null || !Number.isFinite(cur) || prev == null || !Number.isFinite(prev)) return { text: '—', dir: 'none' };
-    if (prev <= 0) return cur > 0 ? { text: 'NEW', dir: 'up' } : { text: '—', dir: 'none' };
+  const pctOf = (cur: number | null | undefined, prev: number | null | undefined): { text: string; dir: 'up' | 'down' | 'flat' | 'none'; mag: number } => {
+    if (cur == null || !Number.isFinite(cur) || prev == null || !Number.isFinite(prev)) return { text: '—', dir: 'none', mag: 0 };
+    if (prev <= 0) return cur > 0 ? { text: 'NEW', dir: 'up', mag: 0 } : { text: '—', dir: 'none', mag: 0 };
     const r = Math.round(((cur - prev) / prev) * 100);
-    if (r === 0) return { text: '0%', dir: 'flat' };
-    return { text: `${r > 0 ? '+' : ''}${r}%`, dir: r > 0 ? 'up' : 'down' };
+    if (r === 0) return { text: '0%', dir: 'flat', mag: 0 };
+    return { text: `${r > 0 ? '+' : ''}${r}%`, dir: r > 0 ? 'up' : 'down', mag: Math.abs(r) };
   };
-  const PctTd = ({ info }: { info: { text: string; dir: string } }) => <td className={`right mono bb-pct bb-pct-${info.dir}`}>{info.text}</td>;
+  const PctTd = ({ info, tone }: { info: { text: string; dir: string; mag?: number }; tone?: string }) => {
+    const mag = info.mag ?? 0;
+    const hi = info.dir === 'up' || info.dir === 'down' ? (mag >= 30 ? ' bb-pct-hi' : mag >= 10 ? ' bb-pct-mid' : '') : '';
+    return <td className={`right mono bb-pct bb-pct-${info.dir}${hi}${tone ? ` bb-pct-tone-${tone}` : ''}`}>{info.text}</td>;
+  };
+  const fmtSheet = (v: number | null | undefined, digits = 1): string => {
+    if (v == null || !Number.isFinite(v)) return '—';
+    const a = Math.abs(v);
+    if (a >= 1e9) return `${(v / 1e9).toFixed(digits)}b`;
+    if (a >= 1e6) return `${(v / 1e6).toFixed(digits)}m`;
+    if (a >= 1e3) return `${(v / 1e3).toFixed(digits)}k`;
+    return `${Math.round(v)}`;
+  };
 
 
   return (
@@ -124,7 +136,7 @@ export function ChartsPage() {
                   ? (meta ? `销量 ${fmtNum(meta.units)} · 电台 ${meta.airplay.toFixed(0)}M听众 · 流媒 ${fmtStreams(meta.streamsTotal)}` : '点击查看详情')
                   : (meta ? `消费量 ${fmtNum(meta.chartUnits ?? meta.equivalentUnits ?? meta.units)} · 实销 ${fmtNum(meta.units)}${meta.sea ? ` · SEA ${fmtNum(meta.sea)}` : ''}${meta.tea ? ` · TEA ${fmtNum(meta.tea)}` : ''}` : '点击查看详情');
                 return (
-                  <div key={r.id} className="podium-card" style={{ background: i === 0 ? 'linear-gradient(135deg,#8f2f1c,#d0703b)' : i === 1 ? 'linear-gradient(135deg,#3c3a44,#7a7280)' : 'linear-gradient(135deg,#6e4526,#b17a45)' }} onClick={() => setDetail(r)} title="点击查看详情">
+                  <div key={r.id} className="podium-card" style={{ background: i === 0 ? 'linear-gradient(135deg,#4c1d95 0%,#6d4aff 46%,#0ea5e9 100%)' : i === 1 ? 'linear-gradient(135deg,#0f172a 0%,#334155 52%,#0e7490 100%)' : 'linear-gradient(135deg,#78350f 0%,#b45309 52%,#f59e0b 100%)' }} onClick={() => setDetail(r)} title="点击查看详情">
                     <span className="rank-bg">#{i + 1}</span>
                     <CoverArt cover={r.cover} title={r.title} artist={r.artist} size={84} />
                     <div className="info">
@@ -163,17 +175,17 @@ export function ChartsPage() {
                 </select>
               </div>
             </div>
-            <div style={{ maxHeight: '62vh', overflowY: 'auto', overflowX: 'auto' }}>
-              <table className="chart-table bb-table">
+            <div className="bb-table-wrap" style={{ maxHeight: '62vh', overflowY: 'auto', overflowX: 'auto' }}>
+              <table className={`chart-table bb-table ${tab === 'single' ? 'bb-table-single' : 'bb-table-album'}`}>
                 <thead>
                   <tr>
-                    <th style={{ width: 44 }}>名次</th><th style={{ width: 52 }}>±</th><th style={{ minWidth: 230 }}>{tab === 'single' ? '歌曲' : '专辑'}</th>
-                    <th className="right" title="本周综合点数（各指标按年代折算单位之和）">点数</th><th className="right" title="较上周点数变化百分比">%</th><th className="right" title="在榜最高名次">最高</th><th className="right" title="Weeks on Chart 在榜周数">在榜</th>
+                    <th style={{ width: 48 }} className="bb-th-rank">名次</th><th style={{ width: 46 }} className="bb-th-move">±</th><th style={{ minWidth: 240 }} className="bb-song-head">{tab === 'single' ? (<><span className="bb-head-song-label">歌曲</span><span className="bb-head-brand"><span className="bb-head-logo">♪</span><span>@encorecharts</span></span></>) : '专辑'}</th>
+                    <th className="right bb-th-points" title="本周综合点数（各指标按年代折算单位之和）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
                     {tab === 'single' ? (<>
-                      <th className="right bb-col-sales" title="单曲销量（实体 + 数字，来自榜单周指标）">销量</th><th className="right bb-col-sales" title="销量较上周变化">%</th>
-                      <th className="right bb-col-streams" title="全平台流媒体播放总量">流媒体</th><th className="right bb-col-streams" title="流媒体较上周变化">%</th>
-                      <th className="right bb-col-airplay" title="电台听众（百万）">电台</th><th className="right bb-col-airplay" title="电台听众较上周变化">%</th>
-                      <th className="right bb-col-units" title="销量 + 流媒体按年代折算后的等效单位">折算单位</th>
+                      <th className="right bb-col-sales bb-th-sales" title="单曲销量（实体 + 数字，来自榜单周指标）">销量</th><th className="right bb-col-sales bb-th-pct" title="销量较上周变化">%</th>
+                      <th className="right bb-col-streams bb-th-streams" title="全平台流媒体播放总量">流媒体</th><th className="right bb-col-streams bb-th-pct" title="流媒体较上周变化">%</th>
+                      <th className="right bb-col-airplay bb-th-airplay" title="电台听众（百万）">电台</th><th className="right bb-col-airplay bb-th-pct" title="电台听众较上周变化">%</th>
+                      <th className="right bb-col-units bb-th-units" title="销量 + 流媒体按年代折算后的等效单位">折算单位</th>
                     </>) : (<>
                       <th className="right bb-col-sales" title="专辑纯销量（实体 + 数字）">实销</th><th className="right bb-col-sales" title="实销较上周变化">%</th>
                       <th className="right bb-col-streams" title="Streaming Equivalent Albums：流媒体折算专辑等价单位">SEA</th><th className="right bb-col-streams" title="流媒体折算较上周变化（按总流媒体同比）">%</th>
@@ -196,38 +208,38 @@ export function ChartsPage() {
                       : (m ? ((m.chartUnits && m.chartUnits > 0) ? m.chartUnits : (m.equivalentUnits && m.equivalentUnits > 0 ? m.equivalentUnits : m.units)) : null);
                     return (
                       <tr key={r.id} className={`clickable bb-row bb-row-${dir} ${r.isPlayer ? 'mine' : ''} ${r.pos === 1 ? 'top1' : ''}`} onClick={() => setDetail(r)}>
-                        <td><span className="rank-num">{r.pos}</span></td>
+                        <td className="bb-rank-cell"><span className="rank-num">{r.pos}</span></td>
                         <td className="mono small bb-move">
                           {r.lastPos == null ? <span className="bb-new-tag">NEW</span> : r.pos < r.lastPos ? <span className="mv up">+{r.lastPos - r.pos}</span> : r.pos > r.lastPos ? <span className="mv down">-{r.pos - r.lastPos}</span> : <span className="mv same">=</span>}
                         </td>
-                        <td>
+                        <td className="bb-song-cell">
                           <div className="track-cell">
                             <CoverArt cover={r.cover} title={r.title} artist={r.artist} size={42} />
                             <div style={{ minWidth: 0 }}>
-                              <div className="tt">{r.title}{r.isPlayer && <span className="chip red" style={{ fontSize: 10, padding: '0 5px', marginLeft: 5 }}>旗下</span>}</div>
+                              <div className="tt">{r.title}{r.isPlayer && <span className="chip red bb-mine-tag" style={{ fontSize: 10, padding: '0 5px', marginLeft: 5 }}>旗下</span>}</div>
                               <div className="ta">{r.artist}{r.labelName ? ` · ${r.labelName}` : ''}</div>
                             </div>
                           </div>
                         </td>
                         <td className="right mono b bb-points">{fmtNum(r.points)}</td>
-                        <PctTd info={ptsPct} />
-                        <td className="right mono small b">{r.peak}</td>
-                        <td className="right mono small">{r.weeks}</td>
+                        <PctTd info={ptsPct} tone="points" />
+                        <td className={`right mono small b bb-peak-cell ${r.peak === r.pos ? 'bb-peak-new' : ''} ${dir === 'new' ? 'bb-peak-debut' : ''}`}>{r.peak}</td>
+                        <td className="right mono small bb-woc-cell">{r.weeks}</td>
                         {tab === 'single' ? (<>
-                          <td className="right mono bb-num bb-col-sales">{m ? fmtCompact(m.units) : '—'}</td>
-                          <PctTd info={m ? salesPct : { text: '—', dir: 'none' }} />
-                          <td className="right mono bb-num bb-col-streams">{m ? fmtCompact(m.streamsTotal) : '—'}</td>
-                          <PctTd info={m ? streamsPct : { text: '—', dir: 'none' }} />
+                          <td className="right mono bb-num bb-col-sales">{m ? fmtSheet(m.units) : '—'}</td>
+                          <PctTd info={m ? salesPct : { text: '—', dir: 'none', mag: 0 }} tone="sales" />
+                          <td className="right mono bb-num bb-col-streams">{m ? fmtSheet(m.streamsTotal) : '—'}</td>
+                          <PctTd info={m ? streamsPct : { text: '—', dir: 'none', mag: 0 }} tone="streams" />
                           <td className="right mono bb-num bb-col-airplay">{m ? `${m.airplay.toFixed(1)}m` : '—'}</td>
-                          <PctTd info={m ? airplayPct : { text: '—', dir: 'none' }} />
-                          <td className="right mono b bb-num bb-col-units">{m && unitsCur != null ? fmtCompact(unitsCur) : '—'}</td>
+                          <PctTd info={m ? airplayPct : { text: '—', dir: 'none', mag: 0 }} tone="airplay" />
+                          <td className="right mono b bb-num bb-col-units">{m && unitsCur != null ? fmtSheet(unitsCur) : '—'}</td>
                         </>) : (<>
                           <td className="right mono bb-num bb-col-sales">{m ? fmtCompact(m.units) : '—'}</td>
-                          <PctTd info={m ? salesPct : { text: '—', dir: 'none' }} />
+                          <PctTd info={m ? salesPct : { text: '—', dir: 'none', mag: 0 }} tone="sales" />
                           <td className="right mono bb-num bb-col-streams">{m ? fmtCompact(m.sea ?? 0) : '—'}</td>
-                          <PctTd info={m ? streamsPct : { text: '—', dir: 'none' }} />
+                          <PctTd info={m ? streamsPct : { text: '—', dir: 'none', mag: 0 }} tone="streams" />
                           <td className="right mono bb-num bb-col-airplay">{m ? fmtCompact(m.tea ?? 0) : '—'}</td>
-                          <PctTd info={{ text: '—', dir: 'none' }} />
+                          <PctTd info={{ text: '—', dir: 'none', mag: 0 }} tone="airplay" />
                           <td className="right mono b bb-num bb-col-units">{m && unitsCur != null ? fmtCompact(unitsCur) : '—'}</td>
                         </>)}
                       </tr>
