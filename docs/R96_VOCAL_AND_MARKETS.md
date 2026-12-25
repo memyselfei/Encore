@@ -48,4 +48,8 @@
   - 构建 `vite build` 通过：`index-CWzvXcHL.js`（3,170,483 B）/ `index-8crnGPvh.css`（139,452 B）；Windows 打包 `release/Encore-win32-x64`：**209 文件 / 2099.2 MB**（含 Electron 稳定性加固）。
   - UI 巡检（`audit-r96-ui.cjs`）：**40 / 40 PASS**、console 0 error（规则百科含 r96 嗓音 / 全市场年代上限 / 专辑曲目成绩 + r95 / r94 等全部历史检查；页脚 r96）。iPad 适配巡检（`audit-r96-adapt.cjs`）：**ERRORS 0**。
   - exe CDP 冒烟通过：`./assets/index-CWzvXcHL.js`、`hasR96Copy=true`、`hasR95Copy=true`、`hasR94Copy=true`、`swV96=true`、`versionOk=true`（页脚 r96）、Electron IPC 存档正常；Electron 单实例 / 关闭硬件加速 / 自动恢复已启用。
-- 上线与 CI：待发布后回填。
+- 上线与 CI：
+  - 主体提交 `65db026`（r96 嗓音 / 全市场年代上限 / 专辑曲目成绩 / Electron 稳定性；API 推送 `77209d4`，`main` 已同步）。
+  - GitHub Actions：Pages `51796532673` **success**；推送触发的自动 iOS `51796532938` 已取消；手动 iOS（`workflow_dispatch`，`macos-15-intel`）`51796571813` **success**。
+  - 线上校验 `check-online-r96.cjs` **132 / 132 PASS**：线上 `assets/index-CWzvXcHL.js` 3,170,483 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v96`。
+  - IPA：`release/Encore-unsigned-ipa-r96/Encore-unsigned.ipa`，**38,918,458 B**，SHA256 `440776EF4E1EFF2BC98081D69886E9EDB7F172CBAB7AE8F4FF691C7A598A53D8`；`1.96.0 (96)`，包内 r96 文案检查 **132 / 132 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
