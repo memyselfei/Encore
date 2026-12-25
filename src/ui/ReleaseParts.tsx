@@ -998,7 +998,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <TrendChart
                 labels={fullHist.map((h) => `${h.year}·W${h.week}`)} height={140} invertY yMinZero={false} showDetail={false}
                 series={[{ name: `${chartLabel} 名次`, color: '#b5442c', values: fullRanks, rank: true, fmt: (v) => `#${Math.round(v)}` }]}
-                valueFmt={(v) => `#${Math.round(v)}`} emptyText="尚未上榜（未上榜周在走势数字中合并显示为 OUT×N）。"
+                valueFmt={(v) => `#${Math.round(v)}`} emptyText="尚未上榜（未上榜周在走势数字中合并显示为单个 OUT）。"
               />
             ) : <div className="empty">在榜周数还太少，暂无走势曲线。</div>}
             <SequenceLine tokens={fullRanks} label="走势" collapseOver={isSingle ? 999999 : 100} head={20} tail={20} />
@@ -1009,7 +1009,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <span className="chip gold">最高 #{isSingle ? (rel.peakSingle ?? '—') : (rel.peakAlbum ?? '—')}</span>
               <span className="chip">当前 {chartLabel} {chartPos ? `#${chartPos}` : rel.recurrent ? '已转 Recurrent' : '未上榜'}</span>
             </div>
-            <div className="tiny muted" style={{ marginTop: 6 }}>折线越高 = 名次越高；未上榜周在曲线上留空，走势数字合并显示为 OUT×N（不逐周重复，专辑超过 100 周只显示前 20 与后 20 周）；周度记录里未上榜记为「—」。当前 {chartLabel} {chartPos ? `#${chartPos}` : rel.recurrent ? '已转 Recurrent' : '未上榜'}；后劲取决于：热度维持、电台 momentum、宣传投放、特别企划与节日档期。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>折线越高 = 名次越高；未上榜周在曲线上留空，走势数字合并显示为单个 OUT（不逐周重复，专辑超过 100 周只显示前 20 与后 20 周）；周度记录里未上榜记为「—」。当前 {chartLabel} {chartPos ? `#${chartPos}` : rel.recurrent ? '已转 Recurrent' : '未上榜'}；后劲取决于：热度维持、电台 momentum、宣传投放、特别企划与节日档期。</div>
             {rel.recurrent && <div className="notice" style={{ marginTop: 8 }}>🔁 已转 Recurrent：退出主榜但持续有长尾销售收入。再次大力宣传也难回主榜（节日主题除外，每年 11–12 月自动回归）。</div>}
           </div>
           <div className="card flat" style={{ padding: 12 }}>

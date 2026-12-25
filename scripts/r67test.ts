@@ -254,8 +254,8 @@ function runCatalogChart(year: number, week: number) {
 /* ============================== 7) 非名次走势序列：— 不折叠 OUT ============================== */
 {
   const rankDefault = collapseRankTokens([2, null, 'OUT', undefined, 5]);
-  check('默认名次序列保持 r66 行为：连续缺失/OUT 合并为 OUT×3，不破坏既有走势展示',
-    rankDefault.map((x) => x.text).join('-') === '2-OUT×3-5' && rankDefault[1].out && rankDefault[1].count === 3,
+  check('默认名次序列保持 r66/r99 行为：连续缺失/OUT 合并为单个 OUT（count=3，不显示 OUT×3），不破坏既有走势展示',
+    rankDefault.map((x) => x.text).join('-') === '2-OUT-5' && rankDefault[1].out && rankDefault[1].count === 3,
     { tokens: rankDefault.map((x) => x.text) });
   const nonRank = collapseRankTokens([10, null, undefined, 0, '', 25], undefined, false);
   check('非名次序列（rank=false）：缺失显示 — 且逐个保留不折叠、不标 out；0 是有效值保留为 0',

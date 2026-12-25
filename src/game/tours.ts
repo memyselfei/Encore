@@ -256,7 +256,7 @@ export function forecastTour(s: GameState, artist: Artist, params: Omit<TourPara
   const year = s.date.year;
   const scale = dollarScale(year);
   const dates = clamp(Math.round(params.totalDates), def.minDates, def.maxDates);
-  const spw = def.showsPerWeek;
+  const spw = clamp(Math.round(params.showsPerWeek ?? def.showsPerWeek), 1, 4);
   const weeksTotal = Math.ceil(dates / spw);
   const suggested = suggestedTicketPrice(params.tier, year, artist, params.productionLevel);
   const warnings: string[] = [];
@@ -450,7 +450,8 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
   if (!tcfgRes.ok) return { ok: false, error: tcfgRes.error };
   const tcfg = tcfgRes.cfg;
   const dates = customVenuePlan.length > 0 ? planDates : clamp(Math.round(params.totalDates), def.minDates, def.maxDates);
-  const totalWeeks = Math.ceil(dates / def.showsPerWeek);
+  const spw = clamp(Math.round(params.showsPerWeek ?? def.showsPerWeek), 1, 4);
+  const totalWeeks = Math.ceil(dates / spw);
   // 选择同厂牌暖场新人
   let supportArtistId: string | undefined;
   let supportName: string | undefined;
@@ -496,7 +497,7 @@ export function createTour(s: GameState, rng: Rng, params: TourParams): { ok: bo
     totalAttendance: 0, totalCapacity: def.capacity * dates, totalGross: 0, totalCost: 0, companyRevenue: 0, companyProfit: 0,
     ratingSum: 0, ratingCount: 0, avgRating: 0, lastRating: 0, cancelledShows: 0, weeklyLog: [], demandBase: computeTourDemand(s, artist),
     tourMultBase: 1,
-    vocalMode: params.vocalMode ?? 'live', liveRep: 62, showLogs: [], sponsor: tourSponsorById(params.sponsor?.id, year), ticketHistory: [{ absWeek: s.date.absWeek, price: Math.max(1, params.ticketPrice) }],
+    vocalMode: params.vocalMode ?? 'live', showsPerWeek: spw, liveRep: 62, showLogs: [], sponsor: tourSponsorById(params.sponsor?.id, year), ticketHistory: [{ absWeek: s.date.absWeek, price: Math.max(1, params.ticketPrice) }],
     purpose,
     recorded: params.recordedShowIndex != null,
     recordedShowIndex: params.recordedShowIndex != null ? clamp(Math.round(params.recordedShowIndex), 0, dates - 1) : undefined,
@@ -566,14 +567,15 @@ export function processTours(s: GameState, rng: Rng, report: FinanceReport, worl
     const purposeFill = purpose === 'independent' ? 0.84 : purpose === 'farewell' ? 1.3 : (hasRecentWork(s, artist) ? 1.1 : 0.94);
     const purposeCost = purpose === 'independent' ? 0.8 : 1;
     const purposeBuzz = purpose === 'farewell' ? 2.2 : purpose === 'independent' ? 0.5 : 1.15;
-    const datesThisWeek = Math.min(tour.totalDates - tour.datesDone, def.showsPerWeek);
+    const spwWeek = clamp(Math.round(tour.showsPerWeek ?? def.showsPerWeek), 1, 4);
+    const datesThisWeek = Math.min(tour.totalDates - tour.datesDone, spwWeek);
     if (datesThisWeek <= 0) { finishTour(s, tour, artist); continue; }
 
     // 取消场次判定：体力过低或严重状态
     let cancelled = 0;
     const severe = (artist.conditions ?? []).some((c) => c.tone === 'bad' && (c.id === 'burnout' || c.id === 'depression' || c.id === 'addiction' || c.id === 'vocal_damage'));
     if ((artist.energy < 16 || (severe && rng.chance(0.3))) && tour.weeksDone > 0) {
-      cancelled = datesThisWeek >= 2 ? 1 : 1;
+      cancelled = datesThisWeek >= 2 ? 1 : 0; // r99 修复：原本 ? 1 : 1 导致单场周也会被取消 1 场；2 场周最多取消 1 场，1 场周仅在体力 <8 时取消
       if (datesThisWeek === 1 && artist.energy < 8) cancelled = 1;
     }
     const showDates = Math.max(0, datesThisWeek - cancelled);

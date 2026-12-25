@@ -77,7 +77,7 @@ const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
 {
   const a = collapseRankTokens([2, 3, null, null, null, 5, undefined, '', 'OUT', 7]);
   const b = collapseRankTokens([null, null]);
-  check('collapseRankTokens：连续未上榜合并为单个 OUT×N（含 null/undefined/空串/OUT），不连续 OUT 分开计数', a.map((x) => x.text).join('-') === '2-3-OUT×3-5-OUT×3-7' && b.length === 1 && b[0].text === 'OUT×2' && b[0].count === 2 && a[2].start === 2 && !a[0].out && a[2].out, { a: a.map((x) => x.text), b: b.map((x) => x.text) });
+  check('collapseRankTokens：连续未上榜合并为单个 OUT（不再显示 OUT×N；含 null/undefined/空串/OUT），count 仍记录连续周数，不连续 OUT 分开计数', a.map((x) => x.text).join('-') === '2-3-OUT-5-OUT-7' && b.length === 1 && b[0].text === 'OUT' && b[0].count === 2 && a[2].start === 2 && a[2].count === 3 && !a[0].out && a[2].out, { a: a.map((x) => x.text), b: b.map((x) => x.text) });
 }
 
 console.log(fails === 0 ? `\nR66 AUDIT PASS (${oks} checks)` : `\nR66 AUDIT FAIL (${fails} failed / ${oks} ok)`);

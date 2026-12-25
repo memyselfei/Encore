@@ -462,6 +462,7 @@ export interface Tour {
   tourMultBase: number;
   fanGainNote?: string;
   vocalMode?: TourVocalMode; // 演出姿态（真唱/半开麦/假唱/划水）
+  showsPerWeek?: number; // r99：巡演密度（每周演出场次 1–4，缺省按场馆档位）
   liveRep?: number; // 实时巡演口碑 0-100（逐场 EMA 演化，影响后续场次）
   showLogs?: TourShowLog[]; // 逐场记录（每场评分/上座/口碑变化/新闻事件）
   sponsor?: TourSponsor | null; // 巡演赞助商
@@ -706,6 +707,7 @@ export interface TourParams {
   venuePlan?: { regionId: string; venue: string; shows: number }[]; // r36：自选场馆排期；每个地区使用当地场馆库，可同一场馆多场
   name?: string;
   vocalMode?: TourVocalMode; // 演出姿态（默认 live）
+  showsPerWeek?: number; // r99：巡演密度（每周演出场次 1–4；缺省按场馆档位）
   sponsor?: TourSponsor | null; // 巡演赞助商
   purpose?: TourPurpose; // 巡演性质（默认 era）
   recordedShowIndex?: number; // 预定录制场次

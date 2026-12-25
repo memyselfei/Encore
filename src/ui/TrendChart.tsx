@@ -225,7 +225,7 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
               <span className="trend-detail-title" style={{ color: primarySeries.color }}>{detailTitle ?? (seqSeries ? '名次序列' : primarySeries.name)}</span>
               {chartWeeksCount != null && <span className="chip gold" style={{ fontSize: 10.5, padding: '1px 7px' }}>在榜 {chartWeeksCount} 周</span>}
             </div>
-            <div className="trend-seq trend-seq-fill" title="逐周数据（连续未上榜合并为 OUT×N，不逐周重复）">
+            <div className="trend-seq trend-seq-fill" title="逐周数据（连续未上榜合并为一个 OUT，不逐周重复）">
               {(() => {
                 const toks: { start: number; text: string; out: boolean }[] = [];
                 let i = 0;
@@ -235,8 +235,7 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
                   if (out && primarySeries.rank) {
                     let j = i + 1;
                     while (j < labels.length) { const nv = primarySeries.values[j]; if (nv == null || !Number.isFinite(nv)) j++; else break; }
-                    const n = j - i;
-                    toks.push({ start: i, text: n > 1 ? `OUT×${n}` : 'OUT', out: true });
+                    toks.push({ start: i, text: 'OUT', out: true });
                     i = j;
                   } else {
                     const raw = out ? '—' : primarySeries.rank ? String(Math.round(v as number)) : (primarySeries.fmt ? primarySeries.fmt(v as number) : ((primarySeries.axis === 'right' ? rf : lf)(v as number))).replace(/^\$/, '');
@@ -275,7 +274,7 @@ export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, 
   peak?: number | null; // r89：官方最高名次；未传时取名次序列里的最小值
 }) {
   type SeqTok = { text: string; out: boolean; ellipsis: boolean; count?: number };
-  // r66：连续「未上榜 / OUT」合并成一个 OUT×N token，不再逐周重复 OUT；r67：非名次序列缺失显示 — 不折叠
+  // r66/r99：连续「未上榜 / OUT」合并成一个 OUT token（只显示一个 OUT，不逐周重复）；r67：非名次序列缺失显示 — 不折叠
   const norm: SeqTok[] = collapseRankTokens(tokens, undefined, rank).map((tk) => ({ text: tk.text, out: tk.out, ellipsis: false, count: tk.count }));
   let parts: SeqTok[] = norm;
   if (norm.length > collapseOver) {

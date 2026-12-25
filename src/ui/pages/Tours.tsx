@@ -220,7 +220,7 @@ function ActiveTourCard({ tour }: { tour: Tour }) {
   const s = state!;
   const artist = s.artists.find((a) => a.id === tour.artistId);
   const def = TOUR_TIERS[tour.tier];
-  const nextVenues = tour.venues?.slice(tour.datesDone, Math.min(tour.totalDates, tour.datesDone + def.showsPerWeek)) ?? [];
+  const nextVenues = tour.venues?.slice(tour.datesDone, Math.min(tour.totalDates, tour.datesDone + (tour.showsPerWeek ?? def.showsPerWeek))) ?? [];
   const [open, setOpen] = useState(false);
   if (!artist) return null;
   const pctDone = tour.totalDates > 0 ? (tour.datesDone / tour.totalDates) * 100 : 0;
@@ -446,6 +446,7 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState<TourPurpose>('era');
   const [vocalMode, setVocalMode] = useState<TourVocalMode>('live');
+  const [showsPerWeek, setShowsPerWeek] = useState<number>(() => TOUR_TIERS[tier].showsPerWeek);
   const [sponsorId, setSponsorId] = useState<string>('');
 
   const def = TOUR_TIERS[tier];
@@ -476,11 +477,11 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
     if (!artist) return null;
     return {
       artistId: artist.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions,
-      venuePlan, name: name || undefined, purpose, vocalMode, sponsor: sponsorId ? ({ id: sponsorId } as any) : null,
+      venuePlan, name: name || undefined, purpose, vocalMode, showsPerWeek, sponsor: sponsorId ? ({ id: sponsorId } as any) : null,
       recordedShowIndex: recIdx, dvdTier: recIdx != null ? dvdTier : undefined,
       pricingMode: effPricingMode, dynamicCap, fanPresale: effFanPresale, faceResale: effFaceResale, allInPricing: effAllIn,
     };
-  }, [artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, venuePlan, name, purpose, vocalMode, sponsorId, recIdx, dvdTier, effPricingMode, dynamicCap, effFanPresale, effFaceResale, effAllIn]);
+  }, [artist?.id, tier, totalDates, ticketPrice, productionLevel, supportAct, rehearsalWeeks, startDelayWeeks, regions, venuePlan, name, purpose, vocalMode, showsPerWeek, sponsorId, recIdx, dvdTier, effPricingMode, dynamicCap, effFanPresale, effFaceResale, effAllIn]);
   const fc = useMemo(() => artist && params && scheduleOk ? forecastTour(s, artist, params) : null, [s, artist?.id, params, scheduleOk]);
 
   if (!artist) return <Modal title="筹办新巡演" onClose={onClose}><div className="empty">还没有可筹办巡演的艺人。请先签约艺人（唱片约/发行授权约艺人巡演由艺人自理，公司无经营权；全约/经纪约/卖身契可经营）。</div></Modal>;
@@ -633,7 +634,15 @@ function TourCreateModal({ initialArtistId, onClose }: { initialArtistId?: strin
             </div>
             <div className="field"><label>延迟开局（预约）</label>
               <div className="stepper"><button onClick={() => setStartDelayWeeks(Math.max(0, startDelayWeeks - 1))}>−</button><span>{startDelayWeeks} 周后</span><button onClick={() => setStartDelayWeeks(Math.min(26, startDelayWeeks + 1))}>＋</button></div>
-              <div className="tiny muted">预计约 {Math.ceil(Math.max(1, totalDates) / def.showsPerWeek)} 周演出 · 每周 {def.showsPerWeek} 场。</div>
+              <div className="tiny muted">预计约 {Math.ceil(Math.max(1, totalDates) / showsPerWeek)} 周演出 · 每周 {showsPerWeek} 场。</div>
+            </div>
+            <div className="field"><label>巡演密度（每周演出场次）</label>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {[1, 2, 3, 4].map((n) => (
+                  <button key={n} className={`btn small ${showsPerWeek === n ? 'primary' : ''}`} onClick={() => setShowsPerWeek(n)}>{n} 场/周</button>
+                ))}
+              </div>
+              <div className="tiny muted">预计约 {Math.ceil(Math.max(1, totalDates) / showsPerWeek)} 周演出；密集巡演（3–4 场/周）更耗体力与嗓音、更易触发取消场次，轻松档（1 场/周）更保嗓但战线更长；可结合半开麦 / 预录保嗓。</div>
             </div>
           </div>
           <div className="grid g3" style={{ gap: 10 }}>
@@ -899,7 +908,7 @@ function MerchCreateModal({ initialArtistId, onClose }: { initialArtistId?: stri
   };
   return (
     <Modal title="🧢 上架周边产品" sub="自定价格与备货库存：默认按粉丝盘建议备货；预付成本，卖不完有库存风险，售罄后可补货" icon="🧢" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">预付备货成本 <b>{fmtMoney(upfront)}</b> · 售罄流水 {fmtMoney(revenueAtSellout)} · 公司分成 {(share * 100).toFixed(0)}%（约 {fmtMoney(revenueAtSellout * share)}，未扣平台/生产成本）</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={!can.ok || s.label.cash < upfront || !(artist.contract.type === 'full360' || artist.contract.type === 'management')} onClick={submit}>上架销售（预付 {fmtMoney(upfront)}）</button></>}>
+      footer={<><div className="grow small muted">预付备货成本 <b>{fmtMoney(upfront)}</b> · 售罄流水 {fmtMoney(revenueAtSellout)} · 公司分成 {(share * 100).toFixed(0)}%（约 {fmtMoney(revenueAtSellout * share)}，未扣平台/生产成本）</div><button className="btn ghost" onClick={onClose}>取消</button><button className="btn primary" disabled={!can.ok || s.label.cash < upfront || !(artist.contract.type === 'full360' || artist.contract.type === 'management' || artist.contract.type === 'indentured')} onClick={submit}>上架销售（预付 {fmtMoney(upfront)}）</button></>}>
       <div className="col">
         <div>
           <div className="section-label" style={{ marginTop: 0 }}>选择艺人（全约(360)、经纪约与卖身契由公司经营周边；其余合约无周边经营权）</div>

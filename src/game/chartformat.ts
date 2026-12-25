@@ -1,4 +1,4 @@
-/* r66：走势名次序列格式化工具（纯函数）——连续未上榜合并为单个 OUT×N，避免逐周重复 OUT
+/* r66/r99：走势名次序列格式化工具（纯函数）——连续未上榜合并为单个 OUT（不显示 OUT×N，也不逐周重复），count 仍记录连续周数
  * r67：非名次序列（rank=false）缺失值只显示「—」，不折叠成 OUT（例如热度/收入等指标序列）。 */
 export interface CollapsedRankToken { text: string; out: boolean; count: number; start: number }
 
@@ -26,7 +26,7 @@ export function collapseRankTokens(
       if (out.length && out[out.length - 1].out) {
         const prev = out[out.length - 1];
         prev.count += 1;
-        prev.text = `OUT×${prev.count}`;
+        // r99：连续 OUT 只显示一个 OUT（不再显示 OUT×N）
       } else {
         out.push({ text: 'OUT', out: true, count: 1, start: i });
       }

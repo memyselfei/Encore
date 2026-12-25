@@ -140,9 +140,29 @@ export function assignAgent(d: GameState, artistId: string, staffId: string | nu
   return ok(`${a.name} 改由老板亲自直管。`);
 }
 
-export function renameArtist(d: GameState, artistId: string, name: string): void {
+/** r99：艺人改名（有代价）——需支付更名费（随知名度上涨），并承受认知重建损失：知名度、话题度、口碑与粉丝下滑 */
+export function renameArtist(d: GameState, artistId: string, name: string): ActionResult & { cost?: number } {
   const a = findArtistById(d, artistId);
-  if (a && name.trim()) { a.name = name.trim(); if (a.members[0]) a.members[0].name = a.members[0].name; }
+  if (!a) return fail('找不到艺人');
+  const nm = String(name ?? '').trim();
+  if (!nm) return fail('名字不能为空');
+  if (nm === a.name) return fail('新旧艺名相同，无需改名');
+  if (nm.length > 24) return fail('艺名太长了（最多 24 个字符）');
+  const fee = Math.round((8000 + (a.fame ?? 30) * 260) * dollarScale(d.date.year) / 500) * 500;
+  if (d.label.cash < fee) return fail(`现金不足：给 ${a.name} 改名需要更名费 $${fee.toLocaleString()}`);
+  d.label.cash -= fee; d.label.totalCosts += fee;
+  const old = a.name;
+  a.name = nm;
+  if (a.members[0] && a.members[0].name === old) a.members[0].name = nm;
+  const fameLoss = Math.min(6, Math.max(1, Math.round((a.fame ?? 30) * 0.05)));
+  a.fame = clamp((a.fame ?? 30) - fameLoss, 0, 100);
+  a.buzz = clamp((a.buzz ?? 20) - 8, 0, 100);
+  a.publicRep = clamp((a.publicRep ?? 55) - 1, 0, 100);
+  a.fandomRep = clamp((a.fandomRep ?? 55) - 1.5, 0, 100);
+  const fanLoss = Math.round((a.fans ?? 0) * 0.02);
+  a.fans = Math.max(100, Math.round((a.fans ?? 0) * 0.98));
+  news(d, `🎭 艺人改名：${old} → ${nm}`, 'info', `${old} 正式改用新艺名「${nm}」（更名费 $${fee.toLocaleString()}）：乐迷、电台与平台需要重新建立认知——知名度 -${fameLoss}、话题度 -8、公共口碑 -1、粉圈口碑 -1.5、粉丝 -2%（约 ${fanLoss.toLocaleString()} 人）。`, 'player', '🎭');
+  return { ok: true, cost: fee, message: `已更名「${old}」→「${nm}」：更名费 $${fee.toLocaleString()}，知名度 -${fameLoss}、话题度 -8、口碑与粉丝 -2%（损失约 ${fanLoss.toLocaleString()} 粉丝）` };
 }
 export function updateArtistLook(d: GameState, artistId: string, look: AvatarLook, memberId?: string): void {
   const a = findArtistById(d, artistId);

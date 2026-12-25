@@ -59,7 +59,7 @@ import { recordFinanceWeekly } from './finreport';
 import { applyPersonaToArtist, personaName } from './artistplus';
 import { processIdolShow, processManufacturing } from './companyplus';
 import { effectiveAcquiredIncome, processAcquisitions } from './acquisition';
-import { regionBranchWeeklyCost, suggestOverseasRegions } from './global';
+import { clampRegionCumUnits, regionBranchWeeklyCost, suggestOverseasRegions } from './global';
 import { projectGenres, trackGenreOf } from './trackmeta';
 import { applySpecial, putSingleOnSale, SPECIAL_KINDS, suspendSingleSale } from './specials';
 import { gaffeProne, refreshArtistStatuses } from './status';
@@ -311,8 +311,17 @@ export function healStuckProjects(s: GameState): void {
   // 旧存档修复：此前公司累计销量 label.totalUnits 从未随作品销量累加（保持 0）或旧导入存档出现 NaN，导致制造升级门槛永远无法达成；
   // 先修复非有限数作品累计值，再按「全球累计销量（美国 + 海外各地区）」回填，并修正非法制造等级。
   for (const r of s.releases ?? []) {
+    const kind: 'album' | 'single' = r.kind === 'single' ? 'single' : 'album';
+    const ry = r.releaseYear || s.date.year;
     if (!Number.isFinite(r.totalUnits)) {
       r.totalUnits = (r.history ?? []).reduce((t, h) => t + (Number.isFinite(h.units) ? h.units : 0), 0);
+    }
+    // r99 修复：旧版软上限曾让英国等市场累计销量滚到几千万——读档时按发行年上限归一，修复历史显示并防止后续基数失真
+    r.totalUnits = clampRegionCumUnits(r.totalUnits, 'us', kind, ry);
+    if (r.regionCumUnits) {
+      for (const rid of Object.keys(r.regionCumUnits)) {
+        r.regionCumUnits[rid] = clampRegionCumUnits(r.regionCumUnits[rid], rid, kind, ry);
+      }
     }
   }
   if (s.mfgLevel != null) {

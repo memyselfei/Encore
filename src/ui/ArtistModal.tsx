@@ -78,7 +78,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <Avatar look={lookDraft && lookDraft.memberId === (a.members[0]?.id ?? '') ? lookDraft.look : a.look} size={130} />
               <div className="row" style={{ gap: 6, justifyContent: 'center', marginTop: 8 }}>
                 <input className="input small" style={{ width: 140, padding: '4px 8px' }} value={nameDraft ?? a.name} onChange={(e) => setNameDraft(e.target.value)} />
-                <button className="btn tiny" disabled={nameDraft == null || !nameDraft.trim() || nameDraft === a.name} onClick={() => { perform((d) => renameArtist(d, a.id, nameDraft!)); setNameDraft(null); toast('已更名', 'good'); }}>改名</button>
+                <button className="btn tiny" title="改名需支付更名费，并导致知名度/话题/口碑/粉丝损失" disabled={nameDraft == null || !nameDraft.trim() || nameDraft === a.name} onClick={() => { const nm = (nameDraft ?? '').trim(); if (!nm || nm === a.name) return; const r: any = perform((d) => renameArtist(d, a.id, nm)); if (r?.ok) { setNameDraft(null); toast(r.message ?? '已更名', 'good'); } else toast(r?.error ?? '改名失败', 'bad'); }}>改名（有损失）</button>
               </div>
               <div className="tiny muted" style={{ marginTop: 6 }}>{a.careerTitle} · {(a.gender === 'm' ? '男' : a.gender === 'f' ? '女' : '') ? `${a.gender === 'm' ? '男' : '女'} · ` : ''}年龄 {a.age} 岁 · 潜力 {Math.round(a.growth)}</div>
               {isTeenIdol(a) && <div className="row wrap" style={{ gap: 4, justifyContent: 'center', marginTop: 5 }}><span className="chip red" title="电台 DJ 不爱放青少年偶像的歌：电台听众 ×0.72、电台 momentum 目标 -0.07；单曲更依赖粉丝盘">🎀 青少年偶像 · 电台 DJ 不爱放（电台听众 ×0.72）</span></div>}

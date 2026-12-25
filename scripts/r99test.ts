@@ -1,7 +1,8 @@
 /* r99：每年专辑/单曲市场销量波动 + 当红 Feat. 合作加成（One Sweet Day 效应：销量不一定高，但电台/流媒体/榜单点数强） */
-import { newGame } from '../src/game/sim';
+import { newGame, healStuckProjects } from '../src/game/sim';
 import { annualMarketVariation, hotFeatBoost } from '../src/game/eras';
 import { listenerFatigueMult } from '../src/game/releases';
+import { clampRegionCumUnits, regionCapSaturation, regionSalesCap } from '../src/game/global';
 let fails = 0, oks = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { if (cond) oks++; else fails++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${extra === undefined ? '' : ' :: ' + JSON.stringify(extra)}`); };
 
@@ -30,5 +31,23 @@ check('歌曲听腻退热：发行 6 周内系数 1；第 20 周高热歌曲（h
   && listenerFatigueMult({ weeksSinceRelease: 20, heat: 90 } as any) < listenerFatigueMult({ weeksSinceRelease: 20, heat: 40 } as any)
   && listenerFatigueMult({ weeksSinceRelease: 100, heat: 100 } as any) >= 0.35,
   { wk4: listenerFatigueMult({ weeksSinceRelease: 4, heat: 95 } as any), wk20hot: +listenerFatigueMult({ weeksSinceRelease: 20, heat: 90 } as any).toFixed(3), wk20cool: +listenerFatigueMult({ weeksSinceRelease: 20, heat: 40 } as any).toFixed(3), floor: +listenerFatigueMult({ weeksSinceRelease: 100, heat: 100 } as any).toFixed(3) });
+/* 市场累计销量：旧版英国 8800 万修复 + 饱和后不断货（只保留约 2% 长尾，不把其他市场硬砍成 0） */
+{
+  const ukCap97 = regionSalesCap('uk', 'album', 1997);
+  const euCap97 = regionSalesCap('europe', 'album', 1997);
+  const usCap97 = regionSalesCap('us', 'album', 1997);
+  const clampedUk = clampRegionCumUnits(88_000_000, 'uk', 'album', 1997);
+  const clampedSmall = clampRegionCumUnits(12_345, 'uk', 'album', 1997);
+  const satAtCap = regionCapSaturation(ukCap97, ukCap97);
+  const satOverCap = regionCapSaturation(ukCap97 * 20, ukCap97);
+  const gFix = newGame({ companyName: 'r99-cap', color: '#333333', logo: 0, startYear: 1997, difficulty: 'sandbox', seed: 9902 });
+  gFix.releases.push({ id: 'rel_cap99', kind: 'album', releaseYear: 1997, totalUnits: 120_000_000, history: [], regionCumUnits: { uk: 88_000_000, europe: 99_000_000 }, regionCumRevenue: {}, launched: false } as any);
+  healStuckProjects(gFix);
+  const fixed = gFix.releases.find((r) => r.id === 'rel_cap99')!;
+  check('市场累计封顶按发行年锁定：1997 英国专辑累计 8800 万 → 归一为当年英国上限；美国累计同样封顶；旧存档读档自动修复；饱和后长尾 2% 永不为 0',
+    clampedUk === ukCap97 && clampedSmall === 12_345 && satAtCap > 0.019 && satAtCap < 0.021 && satOverCap === satAtCap
+    && fixed.totalUnits === usCap97 && fixed.regionCumUnits!.uk === ukCap97 && fixed.regionCumUnits!.europe === euCap97,
+    { ukCap97, euCap97, usCap97, clampedUk, satAtCap, fixedUs: fixed.totalUnits, fixedUk: fixed.regionCumUnits!.uk, fixedEu: fixed.regionCumUnits!.europe });
+}
 console.log(`\n==== r99 结果：${oks} PASS / ${fails} FAIL ====`);
 if (fails > 0) process.exit(1);

@@ -142,12 +142,19 @@ export function regionWeeklyCap(regionId: string, kind: 'album' | 'single', year
   return Math.max(500, Math.round(cap * ratio * regionPurchasingPower(regionId, year)));
 }
 
-/** r98：累计销量接近上限时的平滑衰减——永远保留至少约 10% 长尾（绝不硬清零断货）：0%→1，50%→约 0.59，75%→约 0.35，90%→约 0.18，≥100%→0.106 */
+/** r99 修复：累计销量接近/达到市场上限时的平滑衰减（渐近逼近，永不清零）——0%→1、50%→约 0.43、90%→约 0.075、达到/超过上限后仍保留约 2% 长尾；累计落账另由 clampRegionCumUnits 封顶，避免旧版英国累计滚到 8800 万，也不会像硬封顶那样让市场直接断货归零 */
 export function regionCapSaturation(already: number, cap: number): number {
   if (!(cap > 0)) return 1;
   const r = Math.max(0, Math.min(1, already / cap));
-  const left = Math.max(0.05, 1 - r);
-  return Math.pow(left, 0.75);
+  return 0.02 + 0.98 * Math.pow(1 - r, 1.25);
+}
+
+/** r99：累计销量封顶到市场历史上限（按作品发行年锁定上限；仅用于落账/旧存档修复，不用于把本周销量硬砍成 0） */
+export function clampRegionCumUnits(units: number, regionId: string, kind: 'album' | 'single', releaseYear: number): number {
+  if (!Number.isFinite(units)) return 0;
+  const v = Math.max(0, units);
+  const cap = regionSalesCap(regionId, kind, releaseYear);
+  return cap > 0 ? Math.min(cap, v) : v;
 }
 
 // r55：数值索引与年份表缓存（regionDef / regionScale / regionFanPool 在海外结算与地区榜高频调用）
@@ -518,16 +525,19 @@ export function computeOverseas(
       units *= Math.max(0.18, Math.pow(0.72, yrsLeft));
       streamRev *= Math.max(0.18, Math.pow(0.72, yrsLeft));
     }
-    // r98：全市场软上限（按购买力）：只做平滑衰减 + 单周软顶，绝不按剩余额度硬清零断货——每周仍有 10%+ 长尾，20+ 周后随热度 / 榜单点数自然出榜
+    // r99：按作品发行年锁定该市场的历史上限与购买力（不能用当前年份，否则 1998 年卖 860 万张的日本专辑到 2020 年会突然被 200 万张的新上限压死）
     {
-      const cap = regionSalesCap(r.id, input.isAlbum ? 'album' : 'single', year);
+      const capYear = release.releaseYear || year;
+      const kind: 'album' | 'single' = input.isAlbum ? 'album' : 'single';
+      const cap = regionSalesCap(r.id, kind, capYear);
       const already = Math.max(0, release.regionCumUnits?.[r.id] ?? 0);
       const soft = regionCapSaturation(already, cap);
-      const pp = regionPurchasingPower(r.id, year);
+      const pp = regionPurchasingPower(r.id, capYear);
       units *= soft * pp;
       streamRev *= soft * pp;
-      const wkCap = regionWeeklyCap(r.id, input.isAlbum ? 'album' : 'single', year);
+      const wkCap = regionWeeklyCap(r.id, kind, capYear);
       if (units > wkCap) { const ratio = units > 0 ? wkCap / units : 0; units = wkCap; streamRev *= ratio; }
+      // r99 修复：不再用「剩余额度」把本周销量硬砍成 0（旧存档累计已超上限时会整市场断货）；累计值在落账时 clampRegionCumUnits 封顶，每周保留约 2% 长尾
     }
     unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
     if (op?.mode === 'partner') { unitRev *= PARTNER_DEF.revenueShare; streamRev *= PARTNER_DEF.revenueShare; }
