@@ -78,4 +78,8 @@
   - 构建 `vite build` 通过：`index-vFoAeJ3A.js`（3,098,859 B）/ `index-8crnGPvh.css`（139,452 B）；Windows 打包 `release/Encore-win32-x64`：**209 文件 / 2099.1 MB**。
   - UI 巡检 **40 / 40 PASS**、console 0 error（含 r90 规则百科新增条目；r89 真实 1960 流程走势 / 对手详情 / 出榜规则继续全部通过）；iPad 适配巡检 **ERRORS 0**。
   - exe CDP 冒烟通过：`./assets/index-vFoAeJ3A.js`、`hasR90Copy=true`、`hasR89Copy=true`、`hasR87Copy..R52Copy=true`、`swV90=true`、`versionOk=true`（页脚 r90）、Electron IPC 存档正常。
-  - GitHub Actions / 线上校验 / IPA：交付后回填。
+- 上线与 CI：
+  - 主体提交 `0c62930`（r90：Recurrent 周次级时间线 + Top 50 回榜 + 格莱美写实化），`main` 已同步。
+  - GitHub Actions：Pages `51739046816` **success**；推送触发的自动 iOS `51739046781` 已取消；手动 iOS（`workflow_dispatch`）`51739088150` **success**。
+  - 线上校验 `check-online-r90.cjs` **79 / 79 PASS**：线上 `assets/index-vFoAeJ3A.js` 3,098,859 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v90`（旧 v89 已清除）。
+  - IPA：`release/Encore-unsigned-ipa-r90/Encore-unsigned.ipa`，**38,891,924 B**，SHA256 `09AD63563BA6495A664A417BDE581C26B27521AED13904EE35DDF500F7763814`；`1.90.0 (90)`，包内 r90 文案检查 **76 / 76 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
