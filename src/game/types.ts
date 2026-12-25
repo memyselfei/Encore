@@ -1508,7 +1508,7 @@ export interface AwardsSeason {
   announcedWeek: number;
   nominations: AwardNomination[];
   skipped: { bodyName: string; category: string; reason: string }[];
-  // r65：ATRL Grammys 式两阶段——先公布长名单（每类最多 10 位），再由长名单投票产生 5 位最终提名
+  // r65：ATRL Grammys 式两阶段——先公布长名单（每类最多 10 位），再由长名单投票产生 5 位最终提名（r92：格莱美四大通类 2019 起 8 位）
   longlists?: AwardNomination[];
   nominationsAnnounced?: boolean; // false = 仅长名单已公布、提名投票进行中；缺省/true = 提名已公布
   snubs?: string[]; // 长名单第 6+ 名 / 高热度却未获提名的遗珠

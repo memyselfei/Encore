@@ -166,7 +166,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }} title="音乐播放器 · OST 与画集">🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }} title="规则百科与帮助">📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }} title="保存并返回主菜单">🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r91</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r92</div>
       </div>
     </aside>
   );
@@ -213,7 +213,7 @@ function AwardsCeremony({ awards, year }: { awards: YearAwards; year: number }) 
       )}
       <div className="row wrap" style={{ alignItems: 'center' }}>
         <button className="btn primary" onClick={revealAll} disabled={allOpen}>✉️ 按顺序揭晓全部奖项</button>
-        <span className="tiny muted">也可以逐个拆信封：先看 5 位提名，再揭晓获奖者。{allOpen ? '（已全部揭晓）' : ''}</span>
+        <span className="tiny muted">也可以逐个拆信封：先看提名名单（5 位；格莱美四大通类 2019 起 8 位），再揭晓获奖者。{allOpen ? '（已全部揭晓）' : ''}</span>
       </div>
       {shows.length === 0 && <div className="empty">今年没有任何奖项进入终审（合格参评不足或颁奖礼尚未创立）。</div>}
       {bodies.map((body) => {

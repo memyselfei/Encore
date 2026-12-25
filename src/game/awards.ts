@@ -1,6 +1,6 @@
 /* r64：颁奖季与年度盛典（参考 Recording Academy / Billboard / ATRL 讨论）
  * 设计要点：
- * 1) 先资格筛选（作品/口碑/商业/最低参评数量）→ 第一轮投票公布 5 个提名 → 终审投票 → 年末颁奖礼；
+ * 1) 先资格筛选（作品/口碑/商业/最低参评数量）→ 第一轮投票公布 5 位提名（r92：2019 起格莱美四大通类按官方规则扩至 8 位）→ 终审投票 → 年末颁奖礼；
  *    合格参评不足 5 件/位的类别直接空缺（不再“见者有份、随便乱发”）。
  * 2) 学院派（格莱美）看口碑 + 年度成绩 + 公关；粉丝向（VMA）看视觉/粉丝热度；AMA 看纯商业成绩。
  * 3) 提名公布后由玩家在赛季中看到提名；年末按同一份提名做终审投票，允许爆冷（非领跑者夺冠）。
@@ -46,6 +46,7 @@ interface Cand {
   debutYear?: number;
   priorGrammyNominations: number;
   trackCount?: number;
+  durationSec?: number; // r92：专辑总时长（秒）——格莱美年度专辑格式门槛：≥5 首且 ≥15 分钟，或 ≥30 分钟不限曲目数
   isEp?: boolean;
   aiOk?: boolean; // r78：格莱美 AI 资格（false = 全 AI / 仿声翻唱 / 人类贡献不足）
 }
@@ -113,6 +114,41 @@ function isAwardAlbum(rel: Release | undefined, project?: ReturnType<typeof find
   if (rel.category === 'dvd' || rel.category === 'live' || rel.category === 'remix') return false;
   if (project && project.type === 'single') return false;
   return true;
+}
+
+/** r92：格莱美「专辑」格式门槛（69th Grammy Rulebook / Recording Academy FAQ）：
+ *  至少 5 首不同曲目且总时长 ≥15 分钟，或总时长 ≥30 分钟（不限曲目数）。
+ *  旧存档 / 对手无曲目元数据时按标准专辑处理；有曲目数但无时长时按每首约 3:20（200 秒）估算。 */
+export function grammyAlbumFormatOk(trackCount?: number, durationSec?: number): boolean {
+  if (trackCount == null && durationSec == null) return true;
+  const n = Math.max(0, trackCount ?? 0);
+  const dur = durationSec != null && durationSec > 0 ? durationSec : n * 200;
+  return (n >= 5 && dur >= 15 * 60) || dur >= 30 * 60;
+}
+
+/** r92：格莱美四大通类（年度专辑 / 年度制作 / 年度歌曲 / 最佳新人）提名数——第 61 届（2019）起由 5 位扩至 8 位。 */
+export function grammyGeneralNomineeCount(year: number): number {
+  return year >= 2019 ? 8 : 5;
+}
+
+/** r92：最佳新人「最多可报名 4 次」的近似资格窗——首次正式发行须在近 4 个资格年内（含当年）。 */
+export function grammyBnaWindowOk(debutYear: number | undefined, year: number): boolean {
+  return debutYear != null && year - debutYear >= 0 && year - debutYear <= 3;
+}
+
+/** r92：最佳新人最低作品量——至少 1 张合格专辑，或累计至少 5 首单曲 / 曲目（69th Rulebook：five singles/tracks or one album）。 */
+export function grammyBnaBodyOk(albumCount: number, singleCount: number, trackCount = 0): boolean {
+  return albumCount >= 1 || singleCount >= 5 || trackCount >= 5;
+}
+
+function releaseAlbumDurationSec(project: ReturnType<typeof findProjectById>, release: Release | undefined): number | undefined {
+  if (project?.tracks?.length) {
+    const sum = project.tracks.reduce((t, x) => t + (Number.isFinite(x.durationSec) ? x.durationSec : 0), 0);
+    if (sum > 0) return sum;
+  }
+  if (release?.totalDurationSec && release.totalDurationSec > 0) return release.totalDurationSec;
+  const n = project?.tracks?.length ?? release?.trackIds?.length ?? 0;
+  return n > 0 ? n * 200 : undefined;
 }
 
 /** 从年度累计与发行库整理合格候选 */
@@ -189,7 +225,9 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       kind, name: entry.title, artistName, artistId, labelId, labelName, isPlayer,
       releaseId: release?.id, rivalId: entry.rivalId, genre, pointsNorm, peak, weeks, acclaim, campaign, fanScore,
       mvWeeks, videoStreams, videoSkew, isVideo: hasMv, priorGrammyNominations: priorNom,
-      trackCount: project?.tracks?.length ?? (release?.trackIds?.length ?? undefined), isEp: project?.type === 'ep', aiOk,
+      trackCount: project?.tracks?.length ?? (release?.trackIds?.length ?? undefined),
+      durationSec: kind === 'album' && isPlayer && release ? releaseAlbumDurationSec(project, release) : undefined,
+      isEp: project?.type === 'ep', aiOk,
     };
     const map = kind === 'single' ? singleMap : albumMap;
     if (!map.has(cand.key)) map.set(cand.key, cand);
@@ -223,7 +261,8 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
         key, kind: 'album', name: rel.title, artistName: artist?.name ?? 'Unknown', artistId: rel.artistId, labelId: 'PLAYER', labelName: s.label.name, isPlayer: true,
         releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 3 : 0,
         fanScore: fanScoreForPlayerArtist(artist) * 0.75, mvWeeks: 0, videoStreams: 0, videoSkew: 0, isVideo: false,
-        trackCount: project?.tracks?.length ?? rel.trackIds?.length, isEp: project?.type === 'ep', priorGrammyNominations: artist?.history?.grammyNominations ?? 0,
+        trackCount: project?.tracks?.length ?? rel.trackIds?.length, durationSec: releaseAlbumDurationSec(project, rel),
+        isEp: project?.type === 'ep', priorGrammyNominations: artist?.history?.grammyNominations ?? 0,
         aiOk: rel.ai ? aiGrammyEligible(rel.ai, year) : true,
       };
       albumMap.set(key, cand);
@@ -260,6 +299,24 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
     const prev = firstReleaseYear.get(r.artistId);
     if (prev == null || r.releaseYear < prev) firstReleaseYear.set(r.artistId, r.releaseYear);
   }
+  // r92：最佳新人资格按 69th Rulebook 校准——此前「必须当年首次发行」过严（真实规则允许近 4 个资格年内首次发行、此前未获格莱美提名、
+  // 累计 ≥5 首单曲/曲目或 ≥1 张合格专辑的艺人；同一艺人最多可报名 4 次）。
+  const bodyCache = new Map<string, { albumOk: number; singles: number; tracks: number }>();
+  const bodyOfWork = (artistId: string) => {
+    const hit = bodyCache.get(artistId); if (hit) return hit;
+    let albumOk = 0, singles = 0, tracks = 0;
+    for (const rel of s.releases) {
+      if (rel.artistId !== artistId || !rel.launched || rel.editionType || rel.category === 'dvd' || rel.compilation) continue;
+      if (rel.kind === 'single') { singles += 1; tracks += 1; continue; }
+      const p = rel.projectId ? findProjectById(s, rel.projectId) : undefined;
+      const n = p?.tracks?.length ?? rel.trackIds?.length ?? 0;
+      tracks += n;
+      if (grammyAlbumFormatOk(n > 0 ? n : undefined, releaseAlbumDurationSec(p, rel))) albumOk += 1;
+    }
+    const out = { albumOk, singles, tracks };
+    bodyCache.set(artistId, out);
+    return out;
+  };
   const newArtists: Cand[] = [];
   for (const a of artistMap.values()) {
     if (a.isPlayer && a.artistId) {
@@ -267,22 +324,26 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       a.debutYear = fy;
       const artist = findArtistById(s, a.artistId);
       a.priorGrammyNominations = artist?.history?.grammyNominations ?? 0;
-      if (fy === year && a.priorGrammyNominations === 0) newArtists.push(a);
+      const body = bodyOfWork(a.artistId);
+      if (grammyBnaWindowOk(fy, year) && a.priorGrammyNominations === 0 && grammyBnaBodyOk(body.albumOk, body.singles, body.tracks)) newArtists.push(a);
     } else if (a.artistId) {
       const ra = findRivalArtist(s, a.artistId);
       a.debutYear = ra?.debutYear ?? year;
-      if (a.debutYear === year) newArtists.push(a);
+      if (grammyBnaWindowOk(a.debutYear, year)) newArtists.push(a);
     }
   }
   for (const a of s.artists) {
-    if ((firstReleaseYear.get(a.id) ?? year) === year && (a.history.grammyNominations ?? 0) === 0) {
+    const fy = firstReleaseYear.get(a.id) ?? year;
+    if (grammyBnaWindowOk(fy, year) && (a.history.grammyNominations ?? 0) === 0) {
       const has = newArtists.some((x) => x.artistId === a.id);
-      if (!has && s.releases.some((r) => r.artistId === a.id && r.launched && r.releaseYear === year && !r.editionType)) {
+      const body = bodyOfWork(a.id);
+      const hasYearRelease = s.releases.some((r) => r.artistId === a.id && r.launched && r.releaseYear === year && !r.editionType && r.category !== 'dvd');
+      if (!has && hasYearRelease && grammyBnaBodyOk(body.albumOk, body.singles, body.tracks)) {
         const aiOkNew = s.releases.some((r) => r.artistId === a.id && r.launched && r.releaseYear === year && !r.editionType && (!r.ai || aiGrammyEligible(r.ai, year)));
         newArtists.push({
           key: `artist:${a.id}`, kind: 'artist', name: a.name, artistName: a.name, artistId: a.id, labelId: 'PLAYER', labelName: s.label.name, isPlayer: true,
           pointsNorm: 0, peak: null, weeks: 0, acclaim: 62, campaign: 0, fanScore: fanScoreForPlayerArtist(a), mvWeeks: 0, videoStreams: 0, videoSkew: 0, isVideo: false,
-          debutYear: year, priorGrammyNominations: 0, aiOk: aiOkNew,
+          debutYear: fy, priorGrammyNominations: 0, aiOk: aiOkNew,
         });
       }
     }
@@ -355,24 +416,27 @@ export function buildAwardsNominations(s: GameState, year: number): {
 
   // ---------- 格莱美大奖（学院派，1959 起） ----------
   if (year >= GRAMMY_FROM) {
-    // r83：格莱美更苛刻——更高学院口碑门槛 + 必须有真实榜单成绩（或极高口碑），且年度专辑至少 6 首曲目
-    const gAlbums = cs.albums.filter((c) => c.aiOk !== false && c.acclaim >= 64 && (c.weeks >= 2 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80) && (c.trackCount == null || c.trackCount >= 6));
-    addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.32 + c.campaign * 0.5), gAlbums.length,
-      '年度专辑 Album of the Year：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 6 首曲目，学院口碑 ≥ 64 且需有榜单成绩（在榜 ≥ 2 周或最高 ≤ #30）或口碑 ≥ 80；2027 起录音学院规则将「新录制内容」门槛从 75% 降至 66%');
+    // r83 / r92：格莱美更苛刻——更高学院口碑门槛 + 必须有真实榜单成绩（或极高口碑）；
+    // 年度专辑格式按 69th Rulebook：≥5 首不同曲目且总时长 ≥15 分钟，或总时长 ≥30 分钟不限曲目数（不再用「至少 6 首」的一刀切）
+    // 四大通类（年度专辑 / 年度制作 / 年度歌曲 / 最佳新人）自第 61 届（2019）起提名由 5 位扩至 8 位。
+    const gNomN = grammyGeneralNomineeCount(year);
+    const gAlbums = cs.albums.filter((c) => c.aiOk !== false && c.acclaim >= 64 && (c.weeks >= 2 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80) && grammyAlbumFormatOk(c.trackCount, c.durationSec));
+    addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.32 + c.campaign * 0.5, gNomN), gAlbums.length,
+      `年度专辑 Album of the Year：当年发行的正式专辑/EP（不含精选、现场、混音、豪华版）；专辑格式须至少 5 首不同曲目且总时长 ≥15 分钟，或总时长 ≥30 分钟（不限曲目数）；学院口碑 ≥ 64 且需有榜单成绩（在榜 ≥ 2 周或最高 ≤ #30）或口碑 ≥ 80；2027 起新录制内容门槛 75% → 66%；${year >= 2019 ? '第 61 届起通类 8 位提名' : '5 位提名'}`);
 
     // 年度制作 Record of the Year：表彰录音制作整体（歌手/制作人/工程师/混音师），更偏学院口碑，商业表现只是门槛
     const gRecords = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 60 && (c.weeks >= 2 || c.pointsNorm >= 12 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80));
-    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.52 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.48 + c.campaign * 0.5, 5), gRecords.length,
-      '年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 2 周或年度榜成绩显著（pointsNorm ≥ 12）或最高 ≤ #30 或学院口碑 ≥ 80，且口碑 ≥ 60；重制作质感与学院口碑，区别于侧重词曲创作的年度歌曲');
+    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.52 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.48 + c.campaign * 0.5, gNomN), gRecords.length,
+      `年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 2 周或年度榜成绩显著（pointsNorm ≥ 12）或最高 ≤ #30 或学院口碑 ≥ 80，且口碑 ≥ 60；重制作质感与学院口碑，区别于侧重词曲创作的年度歌曲；${year >= 2019 ? '第 61 届起通类 8 位提名' : '5 位提名'}`);
 
     // 年度歌曲 Song of the Year：表彰词曲创作，学院口碑与词曲完成度权重最高
     const gSingles = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 62 && (c.weeks >= 3 || (c.peak != null && c.peak <= 20) || c.acclaim >= 82));
-    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.72 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.28 + c.campaign * 0.5), gSingles.length,
-      '年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 3 周或最高 ≤ #20 或学院口碑 ≥ 82，且口碑 ≥ 62；更看重词曲创作而非商业热度');
+    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.72 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.28 + c.campaign * 0.5, gNomN), gSingles.length,
+      `年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 3 周或最高 ≤ #20 或学院口碑 ≥ 82，且口碑 ≥ 62；更看重词曲创作而非商业热度；${year >= 2019 ? '第 61 届起通类 8 位提名' : '5 位提名'}`);
 
     const gNew = cs.newArtists.filter((c) => c.aiOk !== false && c.acclaim >= 55 && (c.weeks >= 2 || c.pointsNorm >= 8 || c.acclaim >= 78));
-    addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.50 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.40 + c.fanScore * 0.10 + c.campaign * 0.5, 5), gNew.length,
-      '最佳新人 Best New Artist：当年首次发行正式作品、此前未获格莱美提名的新艺人；口碑 ≥ 55 且在榜 ≥ 2 周 / 年度榜成绩显著 / 口碑 ≥ 78（2026/2027 规则放宽：同一艺人最多可报名 4 次，但不代表已获提名者可再次入围）');
+    addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.50 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.40 + c.fanScore * 0.10 + c.campaign * 0.5, gNomN), gNew.length,
+      `最佳新人 Best New Artist：当年有正式发行、此前未获格莱美提名；首次发行在近 4 个资格年内（对应同一艺人最多可报名 4 次）；至少 1 张合格专辑或累计 5 首单曲 / 曲目；口碑 ≥ 55 且在榜 ≥ 2 周 / 年度榜成绩显著 / 口碑 ≥ 78；${year >= 2019 ? '第 61 届起通类 8 位提名' : '5 位提名'}`);
 
     const genrePoints = new Map<GenreId, number>();
     for (const c of [...cs.albums, ...cs.singles]) {
@@ -467,7 +531,7 @@ export function publishAwardsLonglistNews(s: GameState, season: AwardsSeason): v
   const leadLines = grammy.slice(0, 4).map((l) => `${l.category}长名单 #1：${l.nominees[0]?.name ?? '—'}`).join('；');
   news(s, `📜 ${season.year} 颁奖季长名单公布：ATRL Grammys 式两阶段投票开启${playerLong ? `，旗下 ${playerLong} 项进入长名单` : '，旗下无人进入长名单'}`,
     playerLong ? 'good' : 'info',
-    `${leadLines}。格莱美等颁奖礼先公布每类最多 10 位的长名单（合格参评不足 5 件/位仍空缺），会员将在长名单中投票选出 5 位最终提名；提名将于第 49 周公布，年末终审颁奖。`,
+    `${leadLines}。格莱美等颁奖礼先公布每类最多 10 位的长名单（合格参评不足 5 件/位仍空缺），会员将在长名单中投票选出最终 5 位提名（格莱美四大通类自 2019 年第 61 届起为 8 位）；提名将于第 49 周公布，年末终审颁奖。`,
     'player', '📜');
 }
 

@@ -1380,7 +1380,7 @@ export function advanceWeek(state: GameState): GameState {
   profMark('3_rivals', __t); __t = profStart();
   // 8) 周榜结算 + 打单期新鲜度 + 奖项外记录
   const __t3 = profStart();
-  // r65：第 44 周公布长名单（ATRL Grammys 式两阶段：长名单投票 → 第 49 周公布 5 位最终提名 → 年末终审）
+  // r65：第 44 周公布长名单（ATRL Grammys 式两阶段：长名单投票 → 第 49 周公布最终提名；r92：格莱美四大通类 2019 起 8 位 → 年末终审）
   if (week >= 44 && year >= 1959) {
     const lw = ensureAwardsLonglists(s, year);
     if (lw.created) {
@@ -1972,7 +1972,7 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
     2023: '英国 Official Charts 专辑榜 2023-01 起官方视频流同权计入 SEA-2（音频与视频流合并取最高 16 首，前 2 首中和为其余均值）。',
     2024: '官方音乐视频流正式计入 Billboard 200 的 SEA 折算（付费 1250 / 广告支持与视频 3750 = 1 张）。',
     2026: '2026 新规（2026-01-17 起）：Luminate 将付费/广告流权重比收窄至 1:2.5——付费流 100 次 = 1 单位、广告流 250 次 = 1 单位、程序化被动流 400 次 = 1 单位；YouTube 因权重分歧自 2026-01 底暂停报送数据，视频流暂不计入 Hot 100。专辑 SEA：付费 1000 次 / 广告音频 2500 次 = 1 张（视频流同样暂不计入）。',
-    2027: '2027 新规（2027-01-16 起）：Billboard 与 YouTube 和解，YouTube 恢复报送；付费/广告流权重比由 1:2.5 收窄至 1:1.5——付费流 100 次、广告流 150 次、视频流 150 次、程序化被动流 250 次 = 1 单位。专辑 SEA：付费 1100 次 / 广告与视频 1650 次 = 1 张。',
+    2027: '2027 新规（2027-01-16 起）：Billboard 与 YouTube 和解，YouTube 恢复报送；付费/广告流权重比由 1:2.5 收窄至 1:1.5——付费流 100 次、广告流 150 次、视频流 150 次、程序化被动流 250 次 = 1 单位。专辑 SEA：付费 1000 次 / 广告与视频 1500 次 = 1 张。',
   };
   if (ruleNews[newYear]) news(s, `📊 ${newYear} 年榜单与折算规则更新`, 'era', ruleNews[newYear], 'world', '📊');
 }

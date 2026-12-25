@@ -1,7 +1,7 @@
 /* 金曲年代 ENCORE — Service Worker（PWA 离线缓存，供 iPad / 平板「添加到主屏幕」后离线运行）
  * 策略：页面导航 network-first（在线总是拿最新版，离线回退缓存）；同源静态资源（Vite 带 hash 的 assets）cache-first；
  * 跨域请求（联网 AI 封面等）不拦截、不缓存。 */
-const CACHE = 'encore-shell-v91';
+const CACHE = 'encore-shell-v92';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

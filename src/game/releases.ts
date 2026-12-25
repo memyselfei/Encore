@@ -2548,7 +2548,7 @@ export function computeAlbumChart(
   const mode = albumModeFor(year);
   if (mode === 'pure') return { chartUnits: pureUnits, tea: 0, sea: 0 };
   const tea = digitalSingleSales / 10;
-  // r67：统一走 eras.albumSeaUnits（单一事实来源）——2027 年按 Billboard 2027 修正比例（付费 1100 / 广告与视频 1650）。
+  // r67：统一走 eras.albumSeaUnits（单一事实来源）——2027 年按 Billboard 2027 规则（r92 精确校准：付费 1000 / 广告与视频 1500）。
   // 此前此处 2026+ 全部沿用 1000/2500，与 albumSeaUnits 和规则说明不一致（2027 年 YouTube 回归后视频也应按 2027 规则计）。
   const sea = albumSeaUnits(year, {
     paid: linked.paid + albumOwn.paid,

@@ -1,7 +1,7 @@
 /* r67 回归：真实榜单历史补完 + RIAA 认证时间线 + 认证里程碑反馈 + 非名次走势序列
  * 1) RIAA 规则纯函数：单曲 2013 起 100 流/单位、2016 起 150；专辑 2016 前只计销量×多碟，2016 起 + TEA(10:1)+SEA(1500:1)
  * 2) RIAA 认证单位：官方面向点播流（付费/广告/视频）计入、程序化被动流不计、零值/NaN 安全
- * 3) computeAlbumChart：2026 视频不计（1000/2500）、2027 修正（1100/1650 且视频回归），并与 albumSeaUnits 全年代一致
+ * 3) computeAlbumChart：2026 视频不计（1000/2500）、2027 精确校准（r92：1000/1500 且视频回归），并与 albumSeaUnits 全年代一致
  * 4) Billboard 200 目录专辑规则：1991-05-25 至 2009-11-28 期间超过 18 个月 + 跌出前 100 + 无在播单曲则退出主榜
  * 5) 榜单结算集成：限制期老专辑被剔除（同艺人有在榜单曲豁免、恰好 78 周不剔除），2010 年不限制
  * 6) 认证里程碑反馈：专辑周结算实际走 RIAA 口径、达到金唱片时带来知名度/话题度/幸福感与粉丝脉冲
@@ -77,12 +77,12 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
   const sea27 = albumSeaUnits(2027, allStreams);
   check('2026 专辑榜 SEA：付费 1000 / 广告音频 2500，视频流不计（1,000,000/1000 + 1,500,000/2500 = 1,600）',
     near(r26.sea, 1_600) && near(r26.sea, sea26) && near(r26.chartUnits, 5_000 + 12_000 + 1_600), { sea: r26.sea, chartUnits: r26.chartUnits, sea26 });
-  check('2027 专辑榜 SEA：付费 1100 / 广告与视频 1650，YouTube 恢复报送（1,000,000/1100 + 2,000,000/1650 ≈ 2,121.21）且 computeAlbumChart=albumSeaUnits',
-    near(r27.sea, 1_000_000 / 1100 + 2_000_000 / 1650, 1e-5) && near(r27.sea, sea27) && r27.sea > r26.sea + 500
+  check('2027 专辑榜 SEA（r92 精确校准）：付费 1000 / 广告与视频 1500，YouTube 恢复报送（1,000,000/1000 + 2,000,000/1500 ≈ 2,333.33）且 computeAlbumChart=albumSeaUnits',
+    near(r27.sea, 1_000_000 / 1000 + 2_000_000 / 1500, 1e-5) && near(r27.sea, sea27) && r27.sea > r26.sea + 500
     && near(r27.chartUnits, 5_000 + 12_000 + sea27), { sea27: r27.sea, expect: sea27, chartUnits: r27.chartUnits, sea26 });
   const videoOnly26 = computeAlbumChart(2026, 0, 0, { paid: 0, ad: 0, video: 30_000, weighted: 0 }, { paid: 0, ad: 0, video: 0, programmed: 0, total: 0, weighted: 0 }, 1);
   const videoOnly27 = computeAlbumChart(2027, 0, 0, { paid: 0, ad: 0, video: 30_000, weighted: 0 }, { paid: 0, ad: 0, video: 0, programmed: 0, total: 0, weighted: 0 }, 1);
-  check('视频流回归对比：仅 3 万视频流 2026 年折 0 张、2027 年折 30,000/1650≈18.18 张 SEA', near(videoOnly26.sea, 0) && near(videoOnly27.sea, 30_000 / 1650), { sea26: videoOnly26.sea, sea27: +videoOnly27.sea.toFixed(4) });
+  check('视频流回归对比：仅 3 万视频流 2026 年折 0 张、2027 年折 30,000/1500=20 张 SEA', near(videoOnly26.sea, 0) && near(videoOnly27.sea, 30_000 / 1500), { sea26: videoOnly26.sea, sea27: +videoOnly27.sea.toFixed(4) });
 
   let allMatch = true;
   const mismatches: unknown[] = [];
@@ -245,9 +245,9 @@ function runCatalogChart(year: number, week: number) {
     n90.includes('无目录专辑') && n95.includes('1991-05-25') && n95.includes('18 个月') && n09.includes('2009-12-05')
     && n10.includes('无 Recurrent') && n10.includes('回榜'),
     { n90, n95, n09, n10 });
-  check('专辑规则说明：保留 2026 1000/2500 视频暂不计与 2027 1100/1650 视频回归口径，并继续附带目录规则说明',
+  check('专辑规则说明：保留 2026 1000/2500 视频暂不计与 2027 1000/1500 视频回归口径（r92 精确校准），并继续附带目录规则说明',
     n26.includes('1000') && n26.includes('2500') && n26.includes('YouTube') && n26.includes('2026 新规')
-    && n27.includes('1100') && n27.includes('1650') && n27.includes('2027 新规') && n27.includes('无 Recurrent'),
+    && n27.includes('1000') && n27.includes('1500') && n27.includes('2027 新规') && n27.includes('无 Recurrent'),
     { n26, n27 });
 }
 

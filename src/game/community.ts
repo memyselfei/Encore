@@ -348,7 +348,7 @@ function processSurvivorWeek(s: GameState, c: CommunityState, rng: Rng, absWeek:
   }
 }
 
-/** r65：ATRL Grammys 长名单公布楼（第 44 周；每类最多 10 位，下一阶段投票选出 5 位最终提名） */
+/** r65：ATRL Grammys 长名单公布楼（第 44 周；每类最多 10 位，下一阶段投票选出 5 位最终提名；r92：格莱美四大通类 2019 起 8 位） */
 export function postAwardsLonglistThread(s: GameState, season: AwardsSeason): void {
   const longlists = season.longlists ?? [];
   if (!longlists.length) return;
@@ -363,7 +363,7 @@ export function postAwardsLonglistThread(s: GameState, season: AwardsSeason): vo
   const lines = grammy.slice(0, 5).map((l) => `${l.category}（${l.nominees.length} 位）：${l.nominees.map((n) => n.isPlayer ? `【${n.name}】` : n.name).join(' / ')}`);
   addThread(s, 'arena',
     `【ATRL Grammys ${season.year}】长名单公布楼：每类最多 10 位，${playerLong.length ? `旗下 ${playerLong.length} 项入围长名单` : '旗下无人进长名单'}`,
-    `ATRL Grammys 式两阶段投票开始：第 44 周先公布每类长名单（最多 10 位），会员在长名单里投票选出最终 5 位提名。\n${lines.join('\n') || '本届无足够参评作品'}\n${playerLong.length ? `【旗下长名单】${playerLong.join('；')}。` : '【旗下】长名单查无此人，粉丝已经在 Base 开帖质问评审。'}\n第 49 周公布最终提名，年末颁奖礼揭晓；先别半场开香槟。`,
+    `ATRL Grammys 式两阶段投票开始：第 44 周先公布每类长名单（最多 10 位），会员在长名单里投票选出最终 5 位提名（格莱美四大通类自 2019 年第 61 届起为 8 位）。\n${lines.join('\n') || '本届无足够参评作品'}\n${playerLong.length ? `【旗下长名单】${playerLong.join('；')}。` : '【旗下】长名单查无此人，粉丝已经在 Base 开帖质问评审。'}\n第 49 周公布最终提名，年末颁奖礼揭晓；先别半场开香槟。`,
     rng, {
       badge: playerLong.length ? 'boom' : 'hot',
       replies: rng.int(80, 240),
@@ -408,7 +408,7 @@ export function postAwardsNominationThread(s: GameState, season: AwardsSeason): 
   const snubTxt = (season.snubs ?? []).slice(0, 3).join('；');
   addThread(s, 'arena',
     `【Awards ${season.year}】颁奖季提名公布楼：长名单投票结束，${playerNoms.length ? `旗下入围 ${playerNoms.length} 项` : '旗下颗粒无收'}`,
-    `${season.year} 颁奖季提名公布（从长名单投票产生 5 位最终提名；年度制作 / 年度歌曲分家）：\n${grammy.slice(0, 5).map(lead).join('\n') || '格莱美本届无足够参评作品'}\n${playerNoms.length ? `【旗下提名】${playerNoms.join('；')}。` : '【旗下】本届没有作品进入提名，Base 已经在开嘲“陪跑厂牌”。'}${snubTxt ? `\n【遗珠】${snubTxt}。` : ''}${skipped ? `\n因合格参评不足而空缺：${skipped}。` : ''}\n终审投票现在开始，年末颁奖礼揭晓；论坛传统：先锁提名楼，等典礼后挖坟。`,
+    `${season.year} 颁奖季提名公布（从长名单投票产生最终 5 位提名，格莱美四大通类 2019 起 8 位；年度制作 / 年度歌曲分家）：\n${grammy.slice(0, 5).map(lead).join('\n') || '格莱美本届无足够参评作品'}\n${playerNoms.length ? `【旗下提名】${playerNoms.join('；')}。` : '【旗下】本届没有作品进入提名，Base 已经在开嘲“陪跑厂牌”。'}${snubTxt ? `\n【遗珠】${snubTxt}。` : ''}${skipped ? `\n因合格参评不足而空缺：${skipped}。` : ''}\n终审投票现在开始，年末颁奖礼揭晓；论坛传统：先锁提名楼，等典礼后挖坟。`,
     rng, {
       badge: playerNoms.length ? 'boom' : 'hot',
       replies: rng.int(90, 280),

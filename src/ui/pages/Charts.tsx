@@ -354,7 +354,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>专辑榜（{era.albumChartName}）</div>
           <div className="small">{albumRuleNoteFor(year)}</div>
-          <div className="small muted" style={{ marginTop: 6 }}>历年 SEA / TEA 口径：2014–2017 点播音频 1500 次 = 1 张；2018–2023 付费音频 1250 / 广告音频 3750 = 1 张；2024–2025 官方视频流按广告档计入（3750）；2026 付费 1000 / 广告音频 2500 = 1 张（YouTube 暂停报送，视频不计）；2027 付费 1100 / 广告与视频 1650 = 1 张（YouTube 恢复报送）；TEA 始终 10 首数字单曲 = 1 张；程序化被动播放与 UGC 不计入。目录专辑规则：1991-05-25 至 2009-11-28 期间，发行超过 18 个月（&gt;78 周）、跌出前 100 且无在播/在榜单曲的老专辑退出主榜；2009-12-05 起取消，Billboard 200 无 Recurrent 强制转出，旧专辑可凭实际消费量回榜长卖。</div>
+          <div className="small muted" style={{ marginTop: 6 }}>历年 SEA / TEA 口径：2014–2017 点播音频 1500 次 = 1 张；2018–2023 付费音频 1250 / 广告音频 3750 = 1 张；2024–2025 官方视频流按广告档计入（3750）；2026 付费 1000 / 广告音频 2500 = 1 张（YouTube 暂停报送，视频不计）；2027 付费 1000 / 广告与视频 1500 = 1 张（YouTube 恢复报送）；TEA 始终 10 首数字单曲 = 1 张；程序化被动播放与 UGC 不计入。目录专辑规则：1991-05-25 至 2009-11-28 期间，发行超过 18 个月（&gt;78 周）、跌出前 100 且无在播/在榜单曲的老专辑退出主榜；2009-12-05 起取消，Billboard 200 无 Recurrent 强制转出，旧专辑可凭实际消费量回榜长卖。</div>
         </div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>Recurrent（旧作转出主榜）规则</div>

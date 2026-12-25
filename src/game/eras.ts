@@ -1136,7 +1136,7 @@ export function albumSeaUnits(year: number, s: { paid: number; ad: number; video
   if (year <= 2023) return s.paid / 1250 + s.ad / 3750; // 2018 新规：付费音频 1250 / 广告音频 3750
   if (year <= 2025) return s.paid / 1250 + (s.ad + s.video) / 3750; // 2024–2025：官方视频流计入（按广告档）
   if (year === 2026) return s.paid / 1000 + s.ad / 2500; // 2026：YouTube 暂停报送，视频流不计；付费 1000 / 广告音频 2500
-  return s.paid / 1100 + (s.ad + s.video) / 1650; // 2027：YouTube 回归，按 Billboard 2027 新规约付费 1100 / 广告与视频 1650
+  return s.paid / 1000 + (s.ad + s.video) / 1500; // 2027：YouTube 回归；Billboard 2026-11-09 公告：1 专辑单位 = 1,000 付费订阅流 或 1,500 广告支持 / 官方视频流
 }
 
 /** 计算某张专辑的榜单消费量（用于排名） */
@@ -1161,7 +1161,7 @@ export function albumRuleNoteFor(year: number): string {
   else if (year <= 2023) note = '专辑消费量 = 纯专辑销量 + TEA（10 首数字单曲 = 1 张）+ SEA（付费订阅音频流 1250 次 = 1 张；广告支持音频流 3750 次 = 1 张；视频与被动播放不计入）';
   else if (year <= 2025) note = '专辑消费量 = 纯专辑销量 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1250 次 = 1 张；广告支持流与官方视频流 3750 次 = 1 张；程序化被动播放不计入）';
   else if (year === 2026) note = '2026 新规：专辑消费量 = 纯实销 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1000 次 / 广告音频流 2500 次 = 1 张；YouTube 暂停报送，视频流暂不计入；程序化被动播放不计入）';
-  else note = '2027 新规：专辑消费量 = 纯实销 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1100 次 / 广告与视频流 1650 次 = 1 张；YouTube 恢复报送）';
+  else note = '2027 新规：专辑消费量 = 纯实销 + TEA（10 首数字单曲 = 1 张）+ SEA（付费流 1000 次 / 广告与视频流 1500 次 = 1 张；YouTube 恢复报送）';
   if (year >= 1991 && year <= 2008) note += '；1991-05-25 起执行目录专辑规则：发行超过 18 个月的专辑跌出前 100 且无在播单曲时退出 Billboard 200';
   else if (year === 2009) note += '；2009-11-28 后取消目录专辑限制（2009-12-05 榜期起旧专辑重新可凭消费量回榜）';
   else if (year >= 2010) note += '；2009-12-05 起目录专辑限制取消：Billboard 200 无 Recurrent 强制转出，旧专辑凭实际消费量可回榜并长卖';

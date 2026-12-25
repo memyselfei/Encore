@@ -97,7 +97,7 @@ export function DashboardPage() {
 
       {season && seasonLongOnly && (season.longlists?.length ?? 0) > 0 && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-title">📜 {year} 颁奖季 · 长名单公布 <span className="more">ATRL Grammys 式两阶段：第 44 周长名单 → 第 49 周 5 位最终提名 → 年末终审颁奖（还剩 {Math.max(0, 49 - s.date.week)} 周公布提名）</span></div>
+          <div className="card-title">📜 {year} 颁奖季 · 长名单公布 <span className="more">ATRL Grammys 式两阶段：第 44 周长名单 → 第 49 周最终提名（5 位；格莱美四大通类 2019 起 8 位）→ 年末终审颁奖（还剩 {Math.max(0, 49 - s.date.week)} 周公布提名）</span></div>
           <div className="grid g2" style={{ gap: 10 }}>
             {(season.longlists ?? []).filter((l) => l.body === 'grammy').slice(0, 6).map((l) => (
               <div key={l.id} className="card flat" style={{ padding: '8px 10px' }}>
@@ -113,7 +113,7 @@ export function DashboardPage() {
             ))}
           </div>
           {(season.skipped?.length ?? 0) > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>📭 已确定空缺：{season.skipped.map((x) => `${x.bodyName}「${x.category}」`).join('、')}（合格参评不足 5 件/位）。</div>}
-          <div className="tiny muted" style={{ marginTop: 6 }}>长名单只是入围候选：第 49 周会员从长名单投票选出每类 5 位最终提名（落选者为遗珠），年末颁奖礼终审拆信封；年度制作与年度歌曲分家——前者表彰录音制作整体，后者表彰词曲创作。</div>
+          <div className="tiny muted" style={{ marginTop: 6 }}>长名单只是入围候选：第 49 周会员从长名单投票选出每类 5 位最终提名（格莱美四大通类自 2019 年第 61 届起为 8 位；落选者为遗珠），年末颁奖礼终审拆信封；年度制作与年度歌曲分家——前者表彰录音制作整体，后者表彰词曲创作。</div>
         </div>
       )}
 
@@ -125,7 +125,7 @@ export function DashboardPage() {
               <div key={nom.id} className="card flat" style={{ padding: '8px 10px' }}>
                 <div className="small"><b>{nom.bodyName}「{nom.category}」</b></div>
                 <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.65 }}>
-                  {nom.nominees.slice(0, 5).map((n, i) => (
+                  {nom.nominees.slice(0, 8).map((n, i) => (
                     <span key={`${n.name}_${i}`} className={n.isPlayer ? 'accent b' : ''}>
                       {i > 0 ? ' · ' : ''}{i === 0 ? '领跑 ' : ''}{n.isPlayer ? '🌟 ' : ''}{n.name}
                     </span>
