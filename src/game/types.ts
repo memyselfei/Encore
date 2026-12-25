@@ -766,7 +766,7 @@ export interface Track {
   fillerUnlocked?: boolean;       // r62：已通过「翻红」或「回炉重制」扶正，解锁单曲发行资格
   fillerBreakoutAbsWeek?: number; // r62：自然翻红发生的绝对周（Base 社区开帖用）
   fillerReworked?: boolean;       // r62：经由回炉重制（而非自然翻红）解锁
-  feat?: { name: string; artistId?: string; bonusQ: number; bonusH: number; fee: number; external?: boolean }; // 合唱/Feat 嘉宾
+  feat?: { name: string; artistId?: string; bonusQ: number; bonusH: number; fee: number; external?: boolean; collabType?: 'feat' | 'duet' | 'and' }; // 合唱/Feat 嘉宾（feat.=客串 15% / duet=对唱 50% / and=& 联合署名 30%）
   isRemixVersion?: boolean; // 预录 Remix 版（随单曲发行或作为混音专辑素材）
   remixStyle?: string;
   theme?: string; // r49：独立录制的歌曲收进合集专辑时保留自己的主题（取消专辑退回待发行时还原）

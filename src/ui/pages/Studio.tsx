@@ -564,18 +564,26 @@ function FeatPickerModal({ project, track, onClose }: { project: Project; track:
   const s = useStore((st) => st.state)!;
   const { perform, toast } = useStore();
   const cands = featCandidates(s, project.artistId);
-  const apply = (featId: string | null) => {
-    const res = perform((d) => setTrackFeatAction(d, project.id, track.id, featId) as any);
-    if (res && res.ok !== false) { toast(res.message ?? '已更新 Feat.', 'good'); onClose(); }
-    else toast((res && res.error) || '设置 Feat. 失败', 'bad');
+  const [collabType, setCollabType] = React.useState<'feat' | 'duet' | 'and'>(track.feat?.collabType ?? 'feat');
+  const feeMult = collabType === 'duet' ? 1.4 : collabType === 'and' ? 1.2 : 1;
+  const apply = (featId: string | null, ct: 'feat' | 'duet' | 'and' = collabType) => {
+    const res = perform((d) => setTrackFeatAction(d, project.id, track.id, featId, ct) as any);
+    if (res && res.ok !== false) { toast(res.message ?? '已更新合作', 'good'); onClose(); }
+    else toast((res && res.error) || '设置合作失败', 'bad');
   };
   return (
     <Modal title={`🤝 安排 Feat. 合唱 · 《${track.title}》`} sub={`当前：${track.feat ? `Feat. ${track.feat.name}` : '无合作嘉宾'} · 可在未发行前为专辑/单曲里的任意歌曲单独安排或取消 Feat.`} icon="🤝" size="wide" onClose={onClose}
       footer={<><div className="grow small muted">同一首歌只能有一位 Feat. 嘉宾；专辑里可以选择哪些歌 Feat.、哪些歌不 Feat.。取消 Feat. 会退回已加的质量/抓耳加成（不退还邀请费）。</div>{track.feat && <button className="btn ghost" onClick={() => apply(null)}>取消当前 Feat.</button>}<button className="btn" onClick={onClose}>关闭</button></>}>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
+        {([['feat', '🎤 Feat. 客串（分成 15%）'], ['duet', '🎭 Duet 对唱（分成 50%）'], ['and', '🤝 & 联合署名（分成 30%）']] as const).map(([id, lbl]) => (
+          <button key={id} className={`btn small ${collabType === id ? 'primary' : ''}`} onClick={() => setCollabType(id)}>{lbl}</button>
+        ))}
+        <span className="tiny muted" style={{ alignSelf: 'center' }}>合作费用 ×{feeMult} · 合作方分走艺人版税：{collabType === 'duet' ? '50%' : collabType === 'and' ? '30%' : '15%'}（均需现金）</span>
+      </div>
       <div className="grid g2" style={{ gap: 8, maxHeight: 430, overflowY: 'auto' }}>
         {cands.map((c) => (
           <div key={c.id} className={`pick-card ${track.feat?.name === c.name ? 'sel' : ''}`} style={{ cursor: 'pointer', padding: '8px 10px' }} onClick={() => apply(c.id)}>
-            <div className="row between"><span className="pick-title" style={{ fontSize: 13 }}>{c.external ? '🌍 ' : '🎤 '}{c.name}</span><span className="chip gold">{fmtMoney(c.fee)}</span></div>
+            <div className="row between"><span className="pick-title" style={{ fontSize: 13 }}>{c.external ? '🌍 ' : '🎤 '}{c.name}</span><span className="chip gold">{fmtMoney(Math.round(c.fee * feeMult / 50) * 50)}</span></div>
             <div className="tiny muted" style={{ marginTop: 2 }}>{c.external ? '外援嘉宾' : '旗下艺人'} · {c.note}</div>
             <div className="row wrap" style={{ gap: 4, marginTop: 4 }}><span className="chip green" style={{ fontSize: 10 }}>质量 +{c.bonusQ}</span><span className="chip green" style={{ fontSize: 10 }}>抓耳 +{c.bonusH}</span><span className="chip blue" style={{ fontSize: 10 }}>跨粉丝导流 / 话题加成</span></div>
           </div>

@@ -8,7 +8,7 @@ import {
   CHANNELS, CHANNEL_MAP, CH_LEVEL_FRAC, EDITION_LABEL, FORMAT_MAP, PRICE_TIER_LABEL, allTimeCoefficient, albumModeFor, albumSeaUnits,
   availableChannels, availableFormats, buildPointsBreakdown, channelAvailable, channelCost, channelDesc, channelName,
   channelStrength, conversionRows, dollarScale, formatAvailable, formatCost, formatDemand, formatPrice, formulaFor,
-  genreFitLabel, refsFor, refPointScale, specialAvailable, streamMixFor, streamRates, suggestFormats, weightedStreams,
+  genreFitLabel, refsFor, refPointScale, specialAvailable, streamMixFor, streamRates, suggestFormats, weightedStreams, annualMarketVariation, hotFeatBoost,
 } from './eras';
 import { riaaCertUnitsFor } from './riaa';
 import { GENRE_MAP, genreFit } from './genres';
@@ -703,7 +703,8 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const singleMvCost = plannedMvsCost(s, singlePlanned);
   if (singleMvCost > 0 && s.label.cash < singleMvCost) return { ok: false, error: `现金不足：预拍 MV 需要 $${singleMvCost.toLocaleString()}` };
   const br = project.type === 'single' && project.bundledRemix ? project.bundledRemix : undefined;
-  const relTitle = (track as any).feat ? `${track.title} (feat. ${(track as any).feat.name})` : track.title;
+  const ftAny = (track as any).feat;
+  const relTitle = ftAny ? (ftAny.collabType === 'duet' ? `${track.title} (duet with ${ftAny.name})` : ftAny.collabType === 'and' ? `${track.title} & ${ftAny.name}` : `${track.title} (feat. ${ftAny.name})`) : track.title;
   const rel = baseRelease(s, 'single', {
     artistId: artist.id, projectId: project.id, trackIds: [track.id], title: relTitle, genre: track.genre ?? project.genre,
     formats, prices, streaming, salesPlan, onSale, limited: salesPlan === 'wide' ? !!cfg.limited : false,
@@ -1849,6 +1850,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   let salesPotential = 0;
   if (!isAlbum) {
     const track = project?.tracks.find((t) => t.id === release.trackIds[0]);
+    const featFx = hotFeatBoost(s, artist, track, year);
+    const concurrentSingles = s.releases.filter((r) => r.id !== release.id && r.kind === 'single' && r.artistId === artist.id && r.launched && !r.editionType && !r.recurrent && (s.date.absWeek - r.releaseAbsWeek) <= 16 && !r.soldCatalog).length;
+    const cannibalFx = singleCannibalMult(concurrentSingles);
     const hook = track?.hook ?? 65;
     const quality = track?.quality ?? 65;
     // r64：质量/抓耳的差距被放大——低质作品不再靠保底卖出像样数字，高质作品优势更明显
@@ -1876,7 +1880,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // r42：电台封杀期间正式电台全部停播（逐台零播放，因此 airplay 归零，与逐台听众合计保持严格一致）
     const airplayMult = (1 + 0.04 * ownedRadio) * (1 + 0.015 * (s.friendlyStations ?? 0)) * (banned ? 0 : 1) * (1 + (criticLift - 1) * 0.8) * (isHoliday ? 1 + 0.5 * season : 1) * world.airplayMult * explicitRadioMult * headBonus.revenueMult * fatigueMult
       * ownedRadioPref.airplayMult * (teenIdol ? 0.72 : 1) * (countryFamily ? 1.16 : 1) * (0.65 + 0.7 * radioRepOf(artist) / 100);
-    const airplay = refs.airplay * 0.56 * Math.pow(fameIdx, 1.08) * Math.pow(appealIdx, 0.9) * release.radioMomentum * Math.pow(heatIdx, 0.35) * genreF * radioFitF * chartBoost * airplayMult * rng.range(0.94, 1.06);
+    const airplay = refs.airplay * 0.56 * Math.pow(fameIdx, 1.08) * Math.pow(appealIdx, 0.9) * release.radioMomentum * Math.pow(heatIdx, 0.35) * genreF * radioFitF * chartBoost * airplayMult * rng.range(0.94, 1.06) * featFx.radioMult * cannibalFx;
 
     // 流媒体（2013+ 且开启流媒体）
     const streamOn = year >= 2013 && release.streaming;
@@ -1895,7 +1899,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         year, wk, kind: 'single', quality, hook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
         streaming: release.streaming, discovery: release.discovery, launched: true,
       });
-      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04) * (aiWeek?.streamMult ?? 1));
+      streamsTotal = Math.max(0, (core + tail) * viralMult * rng.range(0.94, 1.06) * (1 + discBoost.total) * (1 + clamp((release.usRadio?.ferment ?? 0) / 100, 0, 1) * 0.04) * (aiWeek?.streamMult ?? 1)) * featFx.streamMult * listenerFatigueMult(release) * cannibalFx;
       const alloc = allocateStreams(year, streamsTotal, release.distChannels, mix, streamCtxBase);
       streamsPaid = alloc.paid; streamsAd = alloc.ad; streamsProgrammed = alloc.programmed; streamsVideo = alloc.video;
       streamsTotal = alloc.total;
@@ -1925,7 +1929,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     let rawSales = refs.sales * 0.58 * Math.pow(fameIdx, 1.15) * appealIdx * heatIdx * Math.pow(fanIdx, 0.5) * decay * genreF * affIdx * imprintB
       * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift * genreSeason * world.salesMult * chartBoost * firstWeekMult
       * (1 - pressure) * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.08 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.16) * fanPresale * rng.range(0.92, 1.08)
-      * (countryFamily ? 0.9 : 1) * (rapFamily ? 1.06 : 1);
+      * (countryFamily ? 0.9 : 1) * (rapFamily ? 1.06 : 1) * featFx.salesMult * annualMarketVariation(year, 'single') * listenerFatigueMult(release) * cannibalFx;
     // r98：美国本土单曲销量软上限（购买力 + 平滑衰减 + 周软顶，绝不断货清零）
     const usSingCap = regionSalesCap('us', 'single', year);
     const usSingUsed = release.totalUnits ?? 0;
@@ -2008,7 +2012,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.58) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36) * fanPresaleA
       * (1 + singlePromoLift)
       * decay * funnelFactor * preBoost * genreF * affIdx * imprintB * baseMult * edSales * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift
-      * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.45) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07) * albumLegacyFadeMult(artist);
+      * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.45) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07) * albumLegacyFadeMult(artist) * annualMarketVariation(year, 'album');
     // r98：美国本土专辑销量软上限（购买力 + 平滑衰减 + 周软顶，绝不断货清零）
     const usAlbCap = regionSalesCap('us', 'album', year);
     const usAlbUsed = release.totalUnits ?? 0;
@@ -2292,7 +2296,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   // 版税与预付金回收 & 词曲版权
   const grossRecordRevenue = salesRevenue + streamRevenue;
   const royaltyRate = artist.contract.type === 'management' ? 0 : artist.contract.royalty;
-  let royaltyOwed = grossRecordRevenue * royaltyRate;
+  const collabTrack = project?.tracks.find((t) => t.id === release.trackIds[0]);
+  const collabType = collabTrack?.feat?.collabType ?? 'feat';
+  const collabShare = collabTrack?.feat ? (collabType === 'duet' ? 0.5 : collabType === 'and' ? 0.3 : 0.15) : 0;
+  const collabCost = grossRecordRevenue * royaltyRate * collabShare;
+  let royaltyOwed = grossRecordRevenue * royaltyRate * (1 - collabShare);
   const recoupable = artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured';
   if (recoupable && royaltyOwed > 0) {
     const room = Math.max(0, artist.contract.advance - artist.contract.recouped);
@@ -2311,7 +2319,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if (credit.producerPoints > 0) creditCost += grossRecordRevenue * (credit.producerPoints / 100);
     if (credit.writerSource === 'pool_share') creditCost += pubPool * clamp(credit.writerShare ?? 1, 0, 1);
   }
-  const royaltyCost = royaltyOwed + (pubPool - companyPubShare) + creditCost;
+  const royaltyCost = royaltyOwed + (pubPool - companyPubShare) + creditCost + collabCost;
   // r81：全成本口径应计版税——艺人版税按全额计提，不因预付金抵扣（recoupment）而消失；词曲池与制作人点数同样计入
   const royaltyAccrued = grossRecordRevenue * royaltyRate + (pubPool - companyPubShare) + creditCost;
   royaltyPaid = royaltyOwed;
@@ -2497,13 +2505,16 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // 一旦登顶就永远不掉，新人专辑也能霸榜一年）；同时发行 6 周后新作效应消退、热度留存率逐步下降。
     const chartGain = lastPos == null ? 0 : lastPos === 1 ? 4 : lastPos <= 5 ? 2.6 : lastPos <= 10 ? 1.8 : lastPos <= 20 ? 0.9 : lastPos <= 40 ? 0.3 : 0;
     const radioGain = clamp(release.radioMomentum, 0, 1.2) * (year < 2013 ? 1.7 : 0.85);
-    const ageHeatFade = Math.min(0.11, Math.max(0, wk - 6) * 0.0028);
-    const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.015 : 0) + (hasTrait(artist, 'slowburn') ? 0.01 : 0) + (countryFamily ? 0.03 : 0) - ageHeatFade, 0.6, 0.94);
+    // r99：歌曲也会听腻退热——发行 6 周后新鲜感流失加快，高热歌曲叠加“听腻”折减；即使热度仍高，流媒体/销量也会随歌龄衰减
+    const fatigueAge = Math.max(0, wk - 6);
+    const ageHeatFade = Math.min(0.2, fatigueAge * 0.0055 + Math.max(0, release.heat - 70) * 0.0012);
+    const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.015 : 0) + (hasTrait(artist, 'slowburn') ? 0.01 : 0) + (countryFamily ? 0.03 : 0) - ageHeatFade, 0.42, 0.94);
+    const listenerFatiguePenalty = !isAlbum && wk > 8 ? Math.min(11, (wk - 8) * 0.5 + Math.max(0, release.heat - 60) * 0.08) : 0;
     // r91：打单维持专辑热度——同企划在宣单曲按当周名次 / 热度 / 电台每周为专辑补热（单曲退热后补热随之消失）
     if (isAlbum && !release.editionType && !release.compilation && release.category !== 'dvd') {
       singleHeatSupport = albumSingleHeatSupport(s, release, absWeek);
     }
-    let newHeat = release.heat * retention + cEff.heatGain + chartGain + radioGain + (release.viralBoost?.heatBoost ?? 0) + (inCycle ? 0.9 : 0) + platformDiscovery * 10 + singleHeatSupport + ((artist.buzz ?? 20) - 20) * 0.012 - (fatigueVal > 65 ? 0.6 : 0);
+    let newHeat = release.heat * retention + cEff.heatGain + chartGain + radioGain + (release.viralBoost?.heatBoost ?? 0) + (inCycle ? 0.9 : 0) + platformDiscovery * 10 + singleHeatSupport + ((artist.buzz ?? 20) - 20) * 0.012 - listenerFatiguePenalty - (fatigueVal > 65 ? 0.6 : 0);
     if (wk === 0 && rev && rev.mediaScore >= 78) newHeat += 3;
     if (release.reissueGlow) newHeat += 5;
     release.heat = clamp(newHeat, 0, 100);
@@ -2844,6 +2855,20 @@ export function albumLegacyFadeMult(artist: Artist): number {
   if (artist.age >= 34 && dieRatio < 0.18) return 0.80;
   if (artist.age >= 30 && dieRatio < 0.22) return 0.88;
   return 1;
+}
+
+/** r99：同艺人同时打多首歌会互相分流（内部打架 / 资源摊薄）——同时在打 1 首无影响，2 首 ×0.88、3 首 ×0.76，最低 0.70 */
+export function singleCannibalMult(concurrentCount: number): number {
+  return concurrentCount <= 0 ? 1 : Math.max(0.7, 1 - 0.12 * concurrentCount);
+}
+
+/** r99：歌曲听腻 / 退热系数（发行 6 周后随歌龄衰减，热度越高听腻越快；最低 0.35） */
+export function listenerFatigueMult(release: Release): number {
+  const wk = Math.max(0, release.weeksSinceRelease ?? 0);
+  if (wk <= 6) return 1;
+  const ageFade = Math.max(0.35, 1 - (wk - 6) * 0.014);
+  const overheat = (Math.max(0, (release.heat ?? 0) - 70) / 100) * Math.max(0, wk - 4) * 0.009;
+  return Math.max(0.35, ageFade - overheat);
 }
 
 export function startOrUpdateCycle(s: GameState, release: Release, artist: Artist, ctx: { absWeek: number }): void {

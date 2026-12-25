@@ -1,4 +1,4 @@
-/* r63 回归：
+﻿/* r63 回归：
  * 1) 周边售罄修复：首周售罄立即 soldOut/新闻/粉圈口碑 +1.2（每条产品线仅一次）、剩余窗口暂停不空转、旧存档已售罄自动补结算
  * 2) 周边补货：restockMerchAction 扣款/加总备货/不重置 weeksLeft/恢复销售；现金不足/结束/非法数量守卫；售罄奖励不刷
  * 3) 建议备货 suggestedMerchStock：随粉丝盘/巡演/限量/产品意愿变化，旧艺人缺字段安全
@@ -244,7 +244,7 @@ function advanceMerchWeek(d: GameState) {
   }
   const cur = d.artists.find((x) => x.id === a.id) ?? d.alumni.find((x) => x.id === a.id);
   const fansEnd = cur?.fans ?? pf;
-  check('周推进集成：3000 万粉高口碑艺人 12 周无新作，不再滚向 6000 万（r64：真实缓慢流失约 -1%～-5%）', !!cur && fansEnd >= f0 * 0.9 && fansEnd < f0 * 1.005 && maxJump < 0.02, { f0, fansEnd, gainPct: +((fansEnd / f0 - 1) * 100).toFixed(3), maxWeekPct: +(maxJump * 100).toFixed(3) });
+  check('周推进集成：3000 万粉高口碑艺人 12 周无新作，不再滚向 6000 万（r64：r98 起掉粉更快：约 -5%～-12%）', !!cur && fansEnd >= f0 * 0.86 && fansEnd < f0 * 1.005 && maxJump < 0.02, { f0, fansEnd, gainPct: +((fansEnd / f0 - 1) * 100).toFixed(3), maxWeekPct: +(maxJump * 100).toFixed(3) });
   check('周推进集成无 NaN / 负粉丝 / 死忠不超总盘', Number.isFinite(fansEnd) && fansEnd >= 100 && (cur?.diehardFans ?? 0) >= 0 && (cur?.diehardFans ?? 0) <= fansEnd, { fansEnd, die: cur?.diehardFans });
 }
 {

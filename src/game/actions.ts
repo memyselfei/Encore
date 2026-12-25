@@ -522,8 +522,8 @@ export function renameAlbumCollectionAction(d: GameState, projectId: string, tit
 }
 
 /** 为某首歌选择 / 取消 Feat. 嘉宾 */
-export function setTrackFeatAction(d: GameState, projectId: string, trackId: string, featId: string | null): ActionResult & { cost?: number } {
-  const res = setTrackFeat(d, projectId, trackId, featId);
+export function setTrackFeatAction(d: GameState, projectId: string, trackId: string, featId: string | null, collabType: 'feat' | 'duet' | 'and' = 'feat'): ActionResult & { cost?: number } {
+  const res = setTrackFeat(d, projectId, trackId, featId, collabType);
   if (!res.ok) return fail(res.error ?? '设置 Feat. 失败');
   return { ok: true, message: res.message, cost: res.cost };
 }

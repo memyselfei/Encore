@@ -1,4 +1,4 @@
-# 金曲年代 ENCORE — 唱片公司经营模拟
+﻿# 金曲年代 ENCORE — 唱片公司经营模拟
 
 以 **Billboard 榜单** 为核心的原创唱片公司经营模拟游戏（Windows 桌面版，Electron + React + TypeScript）。
 从 1950–2020 任一年份创立公司，一路经营到 2030 年代之后，体验从留声机、电台、实体唱片、MTV、iTunes 到流媒体与短视频的完整音乐产业变迁。
@@ -208,7 +208,7 @@ npm run test:region # 地区榜、卖气、地区合作/分公司、现实场馆
 - 说明：旧存档此前已被滚动清理/裁剪的历史周无法恢复；新存档自 2020 之后每一年都会在年末自动归档完整周榜。
 
 ## iPad 侧载版（Capacitor iOS 工程 + 云端未签名 IPA）
-- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.97.0 (97)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r97 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配（r49 重做）：竖屏 744×1133 顶栏两行（第二行推进控件铺满整行）+ 抽屉侧栏 + 底部标签栏、制作企划页头按钮网格重排、独立窗口压紧；横屏 1133×744 恢复 196px 固定紧凑侧栏 + 单行顶栏 + 全高页面窗口（不再误用抽屉 + 底部标签栏）、横屏压紧顶栏与主菜单双列主视觉；安全区适配。
+- `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`、显示名「金曲年代」、最低 iOS 16，版本 1.99.0 (99)；已替换 App 图标与启动图（`scripts/make-ios-assets.cjs`），并补齐共享 Scheme `App.xcscheme`。最新 r99 `dist`（含画卷；云端 IPA 不含约 1.7GB WAV 配乐，原因见 `docs/IPAD_SIDELOAD.md`）已同步进 `ios/App/App/public/`；推送后由 macOS CI 自动执行 `npx cap sync ios` 同步最新代码。已针对 **iPad mini 7（8.3 英寸，竖屏 744×1133 / 横屏 1133×744 CSS px）** 做专属适配（r49 重做）：竖屏 744×1133 顶栏两行（第二行推进控件铺满整行）+ 抽屉侧栏 + 底部标签栏、制作企划页头按钮网格重排、独立窗口压紧；横屏 1133×744 恢复 196px 固定紧凑侧栏 + 单行顶栏 + 全高页面窗口（不再误用抽屉 + 底部标签栏）、横屏压紧顶栏与主菜单双列主视觉；安全区适配。
 - `.github/workflows/ios-unsigned.yml`：GitHub Actions（`macos-26` 运行器，Node 24 + Xcode 26.6 兼容 Capacitor 9；2026-12-19 原 `xcode-27` 预览镜像托管队列长时间无法分配被取消，已切回稳定镜像）自动 `npm ci → npm run build:ipad → npx cap sync ios → xcodebuild（关闭签名）→ 打包 Payload/App.app 为 Encore-unsigned.ipa`，在运行页 Artifacts 下载。无需本地 Mac。
 - Windows 侧载：Sideloadly + iTunes/Apple Devices + 免费 Apple ID（7 天有效，到期重签不丢存档；需在 iPad 开启开发者模式并信任证书）。完整图文步骤见 `docs/IPAD_SIDELOAD.md`。
 - 备选：有 Mac 时直接用 Xcode 打开 `ios/App/App.xcodeproj` 选择 Personal Team 运行到 iPad；或直接用在线 PWA 版 https://memyselfei.github.io/Encore/ （iPad Safari → 添加到主屏幕，无需电脑签名、不过期、自动更新）。

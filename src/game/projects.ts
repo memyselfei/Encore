@@ -289,7 +289,10 @@ export function featCandidates(s: GameState, mainArtistId: string): FeatCandidat
 }
 
 /** 给某首歌安排 / 取消 Feat. 嘉宾（仅未发行企划且未打单的曲目可改） */
-export function setTrackFeat(s: GameState, projectId: string, trackId: string, featId: string | null): { ok: boolean; error?: string; message?: string; cost?: number } {
+export function collabSplitShare(type: 'feat' | 'duet' | 'and' | undefined): number {
+  return type === 'duet' ? 0.5 : type === 'and' ? 0.3 : 0.15;
+}
+export function setTrackFeat(s: GameState, projectId: string, trackId: string, featId: string | null, collabType: 'feat' | 'duet' | 'and' = 'feat'): { ok: boolean; error?: string; message?: string; cost?: number } {
   const project = s.projects.find((p) => p.id === projectId);
   if (!project) return { ok: false, error: '找不到企划' };
   if (project.status === 'abandoned') return { ok: false, error: '企划已放弃' };
@@ -309,14 +312,18 @@ export function setTrackFeat(s: GameState, projectId: string, trackId: string, f
   const artist = s.artists.find((a) => a.id === project.artistId);
   const cand = featCandidates(s, project.artistId).find((x) => x.id === featId);
   if (!cand) return { ok: false, error: '找不到该合作嘉宾' };
-  if (cand.artistId && cand.artistId === project.artistId) return { ok: false, error: '不能和自己 Feat.' };
-  if (s.label.cash < cand.fee) return { ok: false, error: `现金不足：邀请 ${cand.name} Feat. 需要 $${cand.fee.toLocaleString()}` };
-  s.label.cash -= cand.fee; s.label.totalCosts += cand.fee; project.totalCost += cand.fee;
+  if (cand.artistId && cand.artistId === project.artistId) return { ok: false, error: '不能和自己合作' };
+  const cType = collabType === 'duet' ? 'duet' : collabType === 'and' ? 'and' : 'feat';
+  const feeMult = cType === 'duet' ? 1.4 : cType === 'and' ? 1.2 : 1;
+  const finalFee = Math.round(cand.fee * feeMult / 50) * 50;
+  const sharePct = cType === 'duet' ? '50%（对唱平分）' : cType === 'and' ? '30%（联合署名 &）' : '15%（客串 Feat.）';
+  if (s.label.cash < finalFee) return { ok: false, error: `现金不足：邀请 ${cand.name} 合作需要 $${finalFee.toLocaleString()}` };
+  s.label.cash -= finalFee; s.label.totalCosts += finalFee; project.totalCost += finalFee;
   track.quality = Math.round(clamp(track.quality + cand.bonusQ, 10, 99));
   track.hook = Math.round(clamp(track.hook + cand.bonusH, 10, 99));
-  track.feat = { name: cand.name, artistId: cand.artistId, bonusQ: cand.bonusQ, bonusH: cand.bonusH, fee: cand.fee, external: cand.external };
+  track.feat = { name: cand.name, artistId: cand.artistId, bonusQ: cand.bonusQ, bonusH: cand.bonusH, fee: finalFee, external: cand.external, collabType: cType };
   syncBundledRemixTitle(project);
-  track.note = `${track.note ?? ''} 🤝 Feat. ${cand.name}：${cand.note}（质量 +${cand.bonusQ} / 抓耳 +${cand.bonusH}）。`;
+  track.note = `${track.note ?? ''} 🤝 ${cType === 'duet' ? 'Duet 对唱' : cType === 'and' ? '& 联合' : 'Feat. 客串'} ${cand.name}：${cand.note}（质量 +${cand.bonusQ} / 抓耳 +${cand.bonusH}，分成 ${sharePct}）。`;
   project.notes.push({ absWeek: s.date.absWeek, year: s.date.year, week: s.date.week, text: `🤝 《${track.title}》邀请 ${cand.name} 跨刀 Feat.：${cand.note}（花费 $${cand.fee.toLocaleString()}，质量 +${cand.bonusQ} / 抓耳 +${cand.bonusH}）。` });
   if (project.notes.length > 60) project.notes.shift();
   if (cand.artistId) {
@@ -325,12 +332,16 @@ export function setTrackFeat(s: GameState, projectId: string, trackId: string, f
   } else if (artist) {
     artist.buzz = clamp((artist.buzz ?? 25) + 3, 0, 100);
   }
-  return { ok: true, cost: cand.fee, message: `《${track.title}》已确定与 ${cand.name} 合唱 Feat.（花费 $${cand.fee.toLocaleString()}：质量 +${cand.bonusQ}、抓耳 +${cand.bonusH}）` };
+  return { ok: true, cost: finalFee, message: `《${track.title}》已确定与 ${cand.name} 合作（${cType === 'duet' ? 'Duet 对唱' : cType === 'and' ? '& 联合署名' : 'Feat. 客串'}，花费 $${finalFee.toLocaleString()}：质量 +${cand.bonusQ}、抓耳 +${cand.bonusH}；合作方分走艺人版税 ${sharePct}）` };
 }
 
 /** 曲目显示名（含 Feat.） */
-export function trackDisplayTitle(t: { title: string; feat?: { name: string } }): string {
-  return t.feat ? `${t.title} (feat. ${t.feat.name})` : t.title;
+export function trackDisplayTitle(t: { title: string; feat?: { name: string; collabType?: 'feat' | 'duet' | 'and' } }): string {
+  if (!t.feat) return t.title;
+  const ct = t.feat.collabType ?? 'feat';
+  if (ct === 'duet') return `${t.title} (duet with ${t.feat.name})`;
+  if (ct === 'and') return `${t.title} & ${t.feat.name}`;
+  return `${t.title} (feat. ${t.feat.name})`;
 }
 
 /** 单曲主曲目改名/改 Feat. 后，同步预录 Remix 版标题 */

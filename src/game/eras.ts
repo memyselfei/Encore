@@ -1,5 +1,5 @@
 /* 年代规则：榜单公式（按年份平滑过渡）、市场参考值、历史总榜系数、发行格式、宣传渠道、特别企划 */
-import { ChannelId, EraTheme, GenreId, EditionType, FormatId, SpecialId } from './types';
+import { ChannelId, EraTheme, GenreId, EditionType, FormatId, SpecialId, Artist, GameState, Track } from './types';
 import { evalCurve, clamp } from './rng';
 import type { PointsPart, Release, WeekMetrics } from './types';
 
@@ -245,6 +245,42 @@ export function rollTrackDuration(rng: { range: (a: number, b: number) => number
   const shape = opts.filler ? 0.82 : opts.single ? 0.94 : 1;
   const v = base * gf * shape * rng.range(0.76, 1.24);
   return Math.round(Math.max(90, Math.min(opts.single ? 420 : 600, v)));
+}
+
+/** r99：每年市场销量波动（不同年份专辑/单曲销量不一样；含历史大事件：2001 实体下滑、2008 金融危机、2020 流媒体爆发等） */
+const MARKET_EVENT_YEARS: Record<number, number> = { 1959: 1.04, 1964: 1.06, 1978: 0.94, 1982: 0.94, 1991: 1.03, 1998: 1.05, 2000: 1.04, 2001: 0.94, 2003: 0.93, 2008: 0.91, 2009: 0.93, 2014: 0.92, 2016: 0.96, 2020: 1.06, 2021: 0.97, 2023: 1.03, 2026: 0.97 };
+export function annualMarketVariation(year: number, kind: 'album' | 'single' = 'album'): number {
+  const y = Math.round(year);
+  const seed = y * (kind === 'album' ? 12.9898 : 78.233);
+  const h = Math.abs(Math.sin(seed) * 43758.5453) % 1;
+  const base = 0.92 + h * 0.16; // 年度确定性波动 0.92–1.08（专辑 / 单曲两套不同序列）
+  const ev = MARKET_EVENT_YEARS[y] ?? 1;
+  return Math.round(Math.min(1.14, Math.max(0.84, base * ev)) * 1000) / 1000;
+}
+
+/** r99：当红合作加成（One Sweet Day 效应）——feat 当红歌手大幅拉升电台 / 流媒体与榜单点数，但专辑单曲销量本身不一定暴涨 */
+export function hotFeatBoost(s: GameState, _artist: Artist, track: Track | undefined, _year: number): { radioMult: number; streamMult: number; salesMult: number; hot: boolean; featName?: string } {
+  if (!track || !track.feat) return { radioMult: 1, streamMult: 1, salesMult: 1, hot: false };
+  const f = track.feat;
+  let hot = false;
+  if (f.artistId) {
+    const pa = s.artists.find((a) => a.id === f.artistId);
+    if (pa) {
+      hot = (pa.fame ?? 0) >= 65 || s.releases.some((r) => r.artistId === pa.id && r.launched && r.releaseAbsWeek >= s.date.absWeek - 52 && ((r.kind === 'single' && (r.peakSingle ?? 999) <= 25) || (r.kind === 'album' && (r.peakAlbum ?? 999) <= 10)));
+    } else {
+      hot = s.rivals.activeSingles.some((r) => r.artistId === f.artistId && !r.ended) || s.rivals.activeAlbums.some((r) => r.artistId === f.artistId && !r.ended);
+    }
+  } else {
+    hot = ((f.bonusQ ?? 0) + (f.bonusH ?? 0) >= 4) || (f.fee ?? 0) >= 15000;
+  }
+  if (hot) {
+    const ct = f.collabType ?? 'feat';
+    const m = ct === 'duet' ? { radioMult: 1.28, streamMult: 1.16, salesMult: 1.0 } : ct === 'and' ? { radioMult: 1.25, streamMult: 1.14, salesMult: 1.0 } : { radioMult: 1.22, streamMult: 1.12, salesMult: 1.0 };
+    return { ...m, hot: true, featName: f.name };
+  }
+  const ct2 = f.collabType ?? 'feat';
+  const coldM = ct2 === 'duet' ? { radioMult: 1.08, streamMult: 1.05, salesMult: 1.01 } : ct2 === 'and' ? { radioMult: 1.07, streamMult: 1.045, salesMult: 1.01 } : { radioMult: 1.06, streamMult: 1.04, salesMult: 1.01 };
+  return { ...coldM, hot: false, featName: f.name };
 }
 
 /** 折算流媒体点数（r95）：把 weightedStreams 按当年付费流除数折算为 Hot 100 点数单位 */

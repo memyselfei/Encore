@@ -289,7 +289,9 @@ export function processPressing(s: GameState, rng: Rng, report?: FinanceReport):
       // 不在工厂已排满时继续堆单：全厂在途量最多保留约 2 周全球产能（此前只按本作在途算，N 张作品会各自排到 2 周产能）
       const pendingRoom = Math.max(0, capacity * 2 - factoryPending);
       if (pipeline < target * 0.92 && pendingRoom >= 100) {
-        const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, 500_000);
+        // r99 修复：去掉自动补货每批 50 万张的硬上限——按目标水位与全厂可用产能在途空间（capacity*2 - factoryPending）决定补货量
+        const maxQty = Math.max(100, Math.floor(pendingRoom / 50) * 50);
+        const qty = clamp(Math.ceil(Math.min(target - pipeline, pendingRoom) / 50) * 50, 100, maxQty);
         const fee = mfgSetupFee(s);
         // r47：自动补货的开机排产费记入当周财报（制造费用 / 唱片事业部）；周终统一结算现金
         const availCash = s.label.cash + (report ? report.revenueTotal - report.costTotal : 0);
