@@ -2,7 +2,7 @@
  * 1) 写实粉丝增长：addFans 不再双重计算倍率；体量饱和与负向衰减正常
  * 2) 发行周粉丝增长公式（releaseWeeklyFanRate）：未上榜微增、上榜/高位才涨粉，单周硬上限 3.5%
  * 3) 新人发行实测：普通宣传 + 未上榜单曲不再指数级滚粉 / 不会「突然爆红」
- * 4) 巡演 / 商务通告 / 宣传涨粉收敛与知名度递减、整年无新作缓慢回落
+ * 4) 巡演 / 商务通告 / 宣传涨粉收敛与知名度递减、空窗期人气退热（r91 更新预期）
  * 5) 乐坛地位：「爆红」需真实热作或话题支撑；稳固一线艺人在专辑空档期不掉回「小有名气」；「过气」有合理空窗期
  * 6) CD 专辑写实定价：标准单碟各年代区间、多碟套装 ×1.28/碟、CD+DVD 特典价、数字单曲 99 美分→1.29
  * 7) 引擎集成：超长专辑自动 2CD 默认价 ≤ $22（不是 $25+）、定价预测师提示倍数
@@ -140,17 +140,17 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
     return { dfame: a.fame - f0, fansPct: (a.fans / fans0 - 1) * 100 };
   };
   const low = runBooking(25), high = runBooking(85);
-  // 注：两人本周都没有新作，fame 还会各自按无新作衰减 -0.03 / -0.05，因此只看相对差值（通告本身约 +0.096 vs +0.038）
-  check('商务通告知名度递减：25 知名度新人增量明显高于 85 知名度巨星（差值 ≥ 0.05）', low.dfame > 0.04 && low.dfame < 0.09 && high.dfame > -0.03 && high.dfame < 0.01 && low.dfame - high.dfame > 0.05, { low, high });
+  // r91：知名度改为「人气退热」模型——85 知名度巨星在没有新作 / 演出的空窗期，即使接通告也会按缺口向基本盘回落（每周约 −1）；25 知名度新人通告仍能涨知名度且缓慢向均衡值回升
+  check('商务通告知名度：25 知名度新人小幅上升（通告 + 渐近基本盘），85 知名度空窗巨星同期按人气退热回落（净值约 −1.0，远低于新人）', low.dfame > 0.08 && low.dfame < 0.18 && high.dfame < -0.8 && high.dfame > -1.3 && low.dfame - high.dfame > 0.9, { low, high });
   check('商务通告每周涨粉收敛（新人约 0.2%–0.75%/周；巨星叠加无新作衰减，仍远低于旧版综艺 1.1%–1.2%/周）', low.fansPct > 0.05 && low.fansPct < 0.75 && high.fansPct < 0.75, { low, high });
 
-  // 一整年无新作：知名度缓慢回落（但不至于一年掉光）
+  // r91：一整年无新作 / 无演出：知名度像作品热度一样向「基本盘」退热（26 周约 −15，不再是旧 r58 的 −1.3；也不会一年掉光，仍高于基本盘）
   const d = baseWorld(5812, 2000);
   const a = addArtist(d, { fame: 70, fans: 3_000_000, diehardFans: 600_000, policy: 'rest', assignment: 'rest', peakTier: 3 });
   a.statusId = 'superstar';
   const f0 = a.fame;
   for (let i = 0; i < 26; i++) advanceWeek(d);
-  check('超过一年没有新作：知名度缓慢回落（26 周约 -0.8 至 -1.5）', a.fame < f0 - 0.5 && a.fame > f0 - 2.0, { before: +f0.toFixed(2), after: +a.fame.toFixed(2) });
+  check('没有新作 / 演出 / 通告的空窗期：知名度按人气退热明显回落（26 周约 −15，远高于基本盘 ~32，不会一年掉光）', a.fame < f0 - 10 && a.fame > f0 - 22 && a.fame > 40, { before: +f0.toFixed(2), after: +a.fame.toFixed(2) });
 }
 
 /* ============================== 5) 乐坛地位 ============================== */

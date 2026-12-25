@@ -133,6 +133,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
               <div className="bar-row" style={{ marginTop: 6 }}><span className="lbl">公众疲劳</span><Bar value={a.fatigue ?? 0} color={(a.fatigue ?? 0) > 68 ? '#b23a2c' : '#7b6c5c'} /><span className="val">{Math.round(a.fatigue ?? 0)}</span></div>
               <div className="tiny muted">超过 68 会掉公众口碑并打折首周热度/销量/巡演上座；休整度假可消退</div>
               <div className="tiny" style={{ marginTop: 6 }}>知名度 <b>{Math.round(a.fame)}</b> / 100 {a.radioBanWeeks ? <span className="bad">· 📵 电台封杀剩余 {a.radioBanWeeks} 周</span> : null} {(a.mediaPenaltyWeeks ?? 0) > 0 ? <span className="bad">· 📰 媒体冷遇剩余 {a.mediaPenaltyWeeks} 周</span> : null} {(a.manufactured ?? 0) > 30 ? <span className="bad">· 🎭 包装依赖度 {Math.round(a.manufactured ?? 0)}（露馅风险）</span> : null}</div>
+              <div className="tiny muted" style={{ marginTop: 3 }}>r91：知名度 / 人气会像作品热度一样退热——空窗期（无新作、无在制企划、无演出）向基本盘回落；发片、打单、巡演、通告与代言维持人气。</div>
             </div>
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 14 }}>艺人偏好与底线</div>

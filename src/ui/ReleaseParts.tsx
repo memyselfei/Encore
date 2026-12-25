@@ -249,7 +249,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
           </div>
           {isFollowUp && (
             <div className="notice small" style={{ marginBottom: 10 }}>
-              🎵 <b>后续打单曲：</b>从已发行的《{project.title}》里选一首尚未打单的曲目发单曲。正式上线当周：专辑热度 +6、销量加成 3 周 +12%、企划蓄水 funnel +3.5%（之后每周 ×0.95 衰减，持续为专辑销量与流媒体引流）；单曲活跃期还会按榜单名次、热度与电台持续为专辑引流（海外按当地发行与曲风口味单独计算）。每首歌只能打单一次；上线前可在「已定档待上线企划」里取消方案。
+              🎵 <b>后续打单曲：</b>从已发行的《{project.title}》里选一首尚未打单的曲目发单曲。正式上线当周：专辑热度 +6、销量加成 3 周 +12%、企划蓄水 funnel +3.5%（之后每周 ×0.95 衰减，持续为专辑销量与流媒体引流）；单曲活跃期还会按榜单名次、热度与电台持续为专辑引流并<b>每周为专辑补热、维持专辑热度</b>（单曲越红补得越多，单曲退热后补热随之下降；海外按当地发行与曲风口味单独计算）。每首歌只能打单一次；上线前可在「已定档待上线企划」里取消方案。
             </div>
           )}
           {mode === 'single' && project.type !== 'single' && !albumReleased && !isLiveAlbum && (() => {

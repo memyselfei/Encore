@@ -1679,6 +1679,64 @@ export function nextArtistBuzz(buzz: number, topActiveHeat: number, luckyRoll = 
   return clamp(buzz * 0.84 + hitBuzzFloor + (luckyRoll < 0.04 ? 1.2 : 0), 0, 100);
 }
 
+/** r91：艺人人气/知名度也会退热——与单曲 / 专辑热度同一套逻辑（热力学均衡模型）。
+ *  - 基本盘（legacy）：死忠盘、粉丝规模、乐坛巅峰档位、历史冠单 / Top10 / 奖项、作品目录厚度——决定退热后的下限（最高 55）；
+ *  - 当红支撑（activity）：近两年活跃作品的热度与榜位（越新权重越高，退热后衰减归零）+ 巡演 / 通告 / 打单期 / 代言 / 话题度；
+ *  - 均衡值 equilibrium = 基本盘 + 当红支撑（上限 96）：名气高于它时按缺口比例退热，低于它时缓慢回升。
+ *  没有新作、没有演出与曝光的空窗期，知名度会像作品热度一样明显回落，而不是只涨不跌。 */
+export interface ArtistFameEquilibrium {
+  equilibrium: number; legacy: number; activity: number;
+  parts: { legacy: number; releases: number; tour: number; booking: number; cycle: number; endorse: number; buzz: number };
+}
+export function artistFameEquilibrium(s: GameState, artist: Artist): ArtistFameEquilibrium {
+  const absNow = s.date.absWeek;
+  const h = artist.history;
+  const diehard = Math.max(0, artist.diehardFans ?? 0);
+  const fans = Math.max(0, artist.fans ?? 0);
+  const no1 = h?.no1Singles ?? 0, top10 = h?.top10Singles ?? 0, awards = h?.awards ?? 0;
+  const catalogN = (h?.singlesReleased ?? 0), catalogA = (h?.albumsReleased ?? 0);
+  const legacy = Math.min(55,
+    4
+    + Math.min(22, Math.sqrt(diehard / 1000) * 0.6)
+    + Math.min(10, Math.max(0, Math.log10(1 + fans) - 4) * 2.4)
+    + Math.min(12, (artist.peakTier ?? 0) * 2.6)
+    + Math.min(8, no1 * 0.9 + top10 * 0.12)
+    + Math.min(4, awards * 0.18)
+    + Math.min(4, catalogN * 0.04 + catalogA * 0.14),
+  );
+  // 当红作品支撑：近两年（104 周）发行的作品，按热度 + 上周榜位综合，8 周内满权重，之后按 34 周时间常数衰减
+  let top1 = 0, top2 = 0;
+  for (const r of s.releases) {
+    if (r.artistId !== artist.id || !r.launched || r.editionType || r.soldCatalog) continue;
+    const age = absNow - r.releaseAbsWeek;
+    if (age < 0 || age > 104) continue;
+    const ageW = age <= 8 ? 1 : Math.exp(-(age - 8) / 34);
+    const heatF = clamp((r.heat ?? 0) / 100, 0, 1);
+    const pos = r.kind === 'album' ? r.lastAlbumPos : r.lastSinglePos;
+    const posW = pos == null ? 0 : pos === 1 ? 0.28 : pos <= 10 ? 0.22 : pos <= 40 ? 0.12 : pos <= 100 ? 0.04 : 0;
+    const score = 52 * (Math.pow(heatF, 1.05) + posW * 0.55) * ageW;
+    if (score > top1) { top2 = top1; top1 = score; } else if (score > top2) top2 = score;
+  }
+  const releaseSupport = top1 + top2 * 0.28;
+  const tour = artist.tourId ? 8 : 0;
+  const booking = artist.booking ? 4 : 0;
+  const cyc = artist.promoCycle;
+  const cycle = cyc ? 6 * clamp((cyc.freshness ?? 0) / 100, 0, 1) : 0;
+  const endorsements = (s.endorsements?.active ?? []).filter((e) => e.artistId === artist.id && (e.weeksLeft ?? 0) > 0).length;
+  const endorse = Math.min(6, endorsements * 2.5);
+  const buzz = Math.min(5, Math.max(0, (artist.buzz ?? 0) - 28) * 0.12);
+  const activity = releaseSupport + tour + booking + cycle + endorse + buzz;
+  const equilibrium = clamp(legacy + activity, 0, 96);
+  return { equilibrium, legacy, activity, parts: { legacy, releases: releaseSupport, tour, booking, cycle, endorse, buzz } };
+}
+
+/** r91：艺人人气单周漂移纯函数——高于均衡值按缺口 2%/周退热（半衰期约 34 周），低于均衡值时缓慢回升（有活动支撑 0.6%/周，空窗 0.2%/周） */
+export function nextArtistFame(fame: number, equilibrium: number, hasSupport = true): number {
+  if (fame > equilibrium) return clamp(fame - (fame - equilibrium) * 0.02, 0, 100);
+  if (fame < equilibrium) return clamp(fame + (equilibrium - fame) * (hasSupport ? 0.006 : 0.002), 0, 100);
+  return clamp(fame, 0, 100);
+}
+
 function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   const absNow = s.date.absWeek;
   // r66：艺人话题度（buzz）由「衰减 + 在宣热作支撑」共同决定——当红单曲/专辑仍在高热度期时，艺人持续留在公众话题里；
@@ -1686,9 +1744,15 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   const activeHotReleases = s.releases.filter((r) => r.artistId === artist.id && r.launched && !r.editionType && !r.soldCatalog && absNow - r.releaseAbsWeek <= 30);
   const topActiveHeat = activeHotReleases.reduce((mx, r) => Math.max(mx, r.heat), 0);
   artist.buzz = nextArtistBuzz(artist.buzz ?? 25, topActiveHeat, rng.next());
-  // r58：一整年没有新作时，知名度缓慢回落——名气来自持续的作品与曝光，而不是只涨不跌的累积值
+  // r91：知名度像作品热度一样会退热——每周向「基本盘 + 当红作品 / 演出支撑」的均衡值回归（取代 r58 每年仅 -1.5~-2.6 的象征性回落）
+  // 正在录制 / 已定档待发不算空窗（新作在制期间不扣名气，避免「进棚两周先掉一圈名气」）；其它时间按均衡值演化
+  const hasWorkInProgress = s.projects.some((p) => p.artistId === artist.id && p.status === 'recording')
+    || s.releases.some((r) => r.artistId === artist.id && !r.launched && !r.editionType && !r.soldCatalog);
+  const feq = artistFameEquilibrium(s, artist);
+  artist.fame = hasWorkInProgress && artist.fame > feq.equilibrium
+    ? artist.fame
+    : nextArtistFame(artist.fame, feq.equilibrium, feq.activity > 1);
   const hasRecentRelease = s.releases.some((r) => r.artistId === artist.id && r.launched && !r.editionType && absNow - r.releaseAbsWeek <= 52);
-  if (!hasRecentRelease && artist.fame > 8) artist.fame = clamp(artist.fame - (artist.fame > 60 ? 0.05 : 0.03), 0, 100);
   artist.publicRep = clamp((artist.publicRep ?? 55) + (52 - (artist.publicRep ?? 55)) * 0.004, 0, 100);
   artist.fandomRep = clamp((artist.fandomRep ?? 55) + (55 - (artist.fandomRep ?? 55)) * 0.003, 0, 100);
   // r64：电台口碑缓慢回归中性 50（长期无电台经营不会永远吃老本，也不会永远背锅）

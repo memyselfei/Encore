@@ -56,7 +56,7 @@ export function RosterPage() {
                 </div>
               </div>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <span className="chip">知名度 {Math.round(a.fame)}</span>
+                <span className="chip" title="r91：知名度 / 人气也会退热——空窗期（无新作、无演出、无在制企划）会向基本盘回落；发片、打单、巡演、通告、代言维持人气">知名度 {Math.round(a.fame)}</span>
                 <span className="chip">总粉 {fmtFans(a.fans)}</span>
                 <span className="chip red">死忠 {fmtFans(a.diehardFans)}</span>
                 <span className="chip" title="当前周期新鲜度 / 状态">😀 {Math.round(a.happiness)} · ⚡ {Math.round(a.energy)} · 😰 {Math.round(a.stress)}</span>

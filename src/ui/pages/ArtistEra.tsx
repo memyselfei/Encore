@@ -79,7 +79,7 @@ export function ArtistEraPage() {
               {artist.reinvention && <span className="chip purple">🔄 转型中</span>}
             </div>
             <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
-              <span className="chip">知名度 {Math.round(artist.fame)}</span>
+              <span className="chip" title="r91：知名度 / 人气像作品热度一样会退热——空窗期向基本盘回落；发片、打单、巡演、通告、代言维持人气，在录企划与定档待发不算空窗">知名度 {Math.round(artist.fame)}</span>
               <span className="chip">总粉 {fmtFans(era.fans)}</span>
               <span className="chip red">死忠 {fmtFans(era.diehard)}（{dieShare.toFixed(0)}%）</span>
               <span className="chip">公众口碑 {Math.round(artist.publicRep)}</span>
@@ -91,6 +91,7 @@ export function ArtistEraPage() {
               <span className="chip">方针 {POLICY_LABEL[artist.policy]}{artist.policy === 'manual' ? ` · ${ASSIGN_LABEL[artist.assignment]}` : ''}</span>
               {agent && <span className="chip">经纪人 {agent.name} <Stars n={agent.skill} size={10} /></span>}
             </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>🔥 r91：知名度 / 人气会像作品热度一样退热——空窗期向「基本盘」回落；发片、打单（同企划单曲还会为专辑补热维持热度）、巡演、通告与代言可维持 / 抬升人气；在录企划与定档待发不算空窗。</div>
             {(artist.conditions?.length ?? 0) > 0 && <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>{conds.map((c) => <span key={c.id} className="tag" title={c.desc}>{c.icon}{c.name}</span>)}</div>}
           </div>
           <div className="col" style={{ gap: 6, minWidth: 180 }}>

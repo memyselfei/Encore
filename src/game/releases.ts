@@ -1356,6 +1356,60 @@ export function albumSinglePromoLift(s: GameState, album: Release, absWeek: numb
   return albumSinglePromoLiftDetail(s, album, absWeek).totalPct / 100;
 }
 
+/** r91：同企划单曲为专辑「维持热度」的逐周明细——打单不只是卖专辑，也是在给专辑续热度。
+ *  单曲在榜 / 热度高 / 电台强时每周为专辑补热（单曲越红补得越多）；单曲退热或停打后补热自然减小，专辑热度随之回落。
+ *  装备与先行曲 / 后续打单曲 / 同企划单曲均可计入；合计上限 +11 热度/周。 */
+export interface AlbumHeatSupportItem {
+  releaseId: string; title: string; role: 'pre' | 'promo' | 'single'; pos: number | null; heat: number; ageWeeks: number;
+  strength: number;      // 0–1 当周单曲强度（名次 / 热度 / 电台）
+  contribution: number;  // 每周为专辑补充的热度点数
+}
+export function albumSingleHeatSupportDetail(s: GameState, album: Release, absWeek: number): { total: number; items: AlbumHeatSupportItem[] } {
+  if (!album.projectId || album.editionType || album.compilation || album.category === 'dvd') return { total: 0, items: [] };
+  const raw: { r: Release; strength: number; recency: number; age: number; score: number }[] = [];
+  for (const r of s.releases) {
+    if (r.kind !== 'single' || !r.launched || r.editionType || r.soldCatalog) continue;
+    if (r.projectId !== album.projectId || r.id === album.id) continue;
+    const age = absWeek - r.releaseAbsWeek;
+    if (age < 0 || age > 78) continue;
+    const pos = r.lastSinglePos;
+    const posScore = pos == null ? 0 : pos === 1 ? 1 : pos <= 5 ? 0.88 : pos <= 10 ? 0.74 : pos <= 20 ? 0.56 : pos <= 40 ? 0.36 : pos <= 100 ? 0.16 : 0;
+    const heatScore = clamp((r.heat ?? 0) / 100, 0, 1) * 0.86;
+    const airScore = clamp((r.metrics?.airplay ?? 0) / 45, 0, 1) * 0.24;
+    const strength = clamp(Math.max(posScore, heatScore + airScore), 0, 1);
+    if (strength <= 0.04) continue;
+    const recency = age <= 10 ? 1 : Math.exp(-(age - 10) / 42);
+    const score = strength * recency;
+    if (score <= 0.03) continue;
+    raw.push({ r, strength, recency, age, score });
+  }
+  if (raw.length === 0) return { total: 0, items: [] };
+  raw.sort((a, b) => b.score - a.score);
+  const weights = [1, 0.55, 0.3, 0.15];
+  const items: AlbumHeatSupportItem[] = [];
+  let rawTotal = 0;
+  for (let i = 0; i < raw.length && i < 4; i++) {
+    const { r, strength, recency, age, score } = raw[i];
+    const contribution = 6.2 * score * weights[i];
+    if (contribution < 0.05) continue;
+    rawTotal += contribution;
+    items.push({
+      releaseId: r.id, title: r.title, role: r.singleRole === 'pre' ? 'pre' : r.singleRole === 'promo' ? 'promo' : 'single',
+      pos: r.lastSinglePos, heat: Math.round(r.heat ?? 0), ageWeeks: Math.max(0, age),
+      strength: Math.round(strength * 1000) / 1000, contribution: Math.round(contribution * 10) / 10,
+    });
+  }
+  const total = clamp(rawTotal, 0, 11);
+  if (rawTotal > 0 && total < rawTotal) {
+    const scale = total / rawTotal;
+    for (const it of items) it.contribution = Math.round(it.contribution * scale * 10) / 10;
+  }
+  return { total, items };
+}
+export function albumSingleHeatSupport(s: GameState, album: Release, absWeek: number): number {
+  return albumSingleHeatSupportDetail(s, album, absWeek).total;
+}
+
 /** r60：汇总某张专辑/EP 企划的「先行曲蓄水」与「后续打单曲」状态，供 UI / 预测提示使用。
  *  - preSingles：已发行的先行曲（singleRole='pre'），它们的销量/热度/榜单/电台每周累积成 funnel，并叠加 preHype；
  *  - followUps：专辑上线后打出的后续单曲（singleRole='promo'）；
@@ -1392,14 +1446,16 @@ export function albumFunnelBreakdown(s: GameState, project: Project | undefined 
  *  - salesBoost：后续单曲上线 / 特别版本等带来的短期销量加成。 */
 export function albumPromoLinkSummary(s: GameState, album: Release): {
   funnel: AlbumFunnelBreakdown;
-  lastWeek: { absWeek: number; year: number; week: number; promoLiftPct: number; streamLiftPct: number; funnelLiftPct: number; preHypeLiftPct: number; items: AlbumPromoItem[]; detailAvailable: boolean } | null;
+  lastWeek: { absWeek: number; year: number; week: number; promoLiftPct: number; streamLiftPct: number; funnelLiftPct: number; preHypeLiftPct: number; items: AlbumPromoItem[]; detailAvailable: boolean; heatSupport: number | null } | null;
   live: { totalPct: number; streamPct: number; items: AlbumPromoItem[] };
+  liveHeat: { total: number; items: AlbumHeatSupportItem[] };
   cycle: { freshness: number; weeksIn: number; singlesReleased: number; preSingles: number } | null;
   salesBoost: { weeksLeft: number; mult: number; label: string } | null;
 } {
   const project = album.projectId ? findProjectById(s, album.projectId) : undefined;
   const funnel = albumFunnelBreakdown(s, project);
   const live = albumSinglePromoLiftDetail(s, album, s.date.absWeek);
+  const liveHeat = albumSingleHeatSupportDetail(s, album, s.date.absWeek);
   const hist = album.history ?? [];
   const last = hist.length ? hist[hist.length - 1] : null;
   let lastWeek: ReturnType<typeof albumPromoLinkSummary>['lastWeek'] = null;
@@ -1413,6 +1469,7 @@ export function albumPromoLinkSummary(s: GameState, album: Release): {
       promoLiftPct, streamLiftPct: Math.round(promoLiftPct * 0.5 * 10) / 10,
       funnelLiftPct: last.funnelLiftPct ?? 0, preHypeLiftPct: last.preHypeLiftPct ?? 0,
       items: detail.items, detailAvailable: hasFields,
+      heatSupport: last.heatSupport ?? null,
     };
   }
   const artist = findArtistById(s, album.artistId);
@@ -1421,7 +1478,7 @@ export function albumPromoLinkSummary(s: GameState, album: Release): {
     ? { freshness: Math.round(cycRaw.freshness * 10) / 10, weeksIn: cycRaw.weeksIn, singlesReleased: cycRaw.singlesReleased, preSingles: cycRaw.preSingles }
     : null;
   return {
-    funnel, lastWeek, live, cycle,
+    funnel, lastWeek, live, liveHeat, cycle,
     salesBoost: album.salesBoost ? { weeksLeft: album.salesBoost.weeksLeft, mult: album.salesBoost.mult, label: album.salesBoost.label } : null,
   };
 }
@@ -2362,6 +2419,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   if (isAlbum) project && (project.preHype = clamp(project.preHype, 0, 32));
 
   // 热度演化（使用上周榜单名次；名次由 charts 步骤回写）
+  let singleHeatSupport = 0;
   if (!isHoliday || season > 0.01) {
     // 热度不是永动机：榜单名次只提供有限的热度回流（此前 #1 每周 +12 热度，配合 0.82+ 留存率把热度锁死在 100，
     // 一旦登顶就永远不掉，新人专辑也能霸榜一年）；同时发行 6 周后新作效应消退、热度留存率逐步下降。
@@ -2369,7 +2427,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const radioGain = clamp(release.radioMomentum, 0, 1.2) * (year < 2013 ? 1.7 : 0.85);
     const ageHeatFade = Math.min(0.11, Math.max(0, wk - 6) * 0.0028);
     const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.015 : 0) + (hasTrait(artist, 'slowburn') ? 0.01 : 0) + (countryFamily ? 0.03 : 0) - ageHeatFade, 0.6, 0.94);
-    let newHeat = release.heat * retention + cEff.heatGain + chartGain + radioGain + (release.viralBoost?.heatBoost ?? 0) + (inCycle ? 0.9 : 0) + platformDiscovery * 10 + ((artist.buzz ?? 20) - 20) * 0.012 - (fatigueVal > 65 ? 0.6 : 0);
+    // r91：打单维持专辑热度——同企划在宣单曲按当周名次 / 热度 / 电台每周为专辑补热（单曲退热后补热随之消失）
+    if (isAlbum && !release.editionType && !release.compilation && release.category !== 'dvd') {
+      singleHeatSupport = albumSingleHeatSupport(s, release, absWeek);
+    }
+    let newHeat = release.heat * retention + cEff.heatGain + chartGain + radioGain + (release.viralBoost?.heatBoost ?? 0) + (inCycle ? 0.9 : 0) + platformDiscovery * 10 + singleHeatSupport + ((artist.buzz ?? 20) - 20) * 0.012 - (fatigueVal > 65 ? 0.6 : 0);
     if (wk === 0 && rev && rev.mediaScore >= 78) newHeat += 3;
     if (release.reissueGlow) newHeat += 5;
     release.heat = clamp(newHeat, 0, 100);
@@ -2384,6 +2446,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       promoLiftPct: Math.round(albumPromoLiftFrac * 1000) / 10,
       funnelLiftPct: Math.round(albumFunnelLiftFrac * 1000) / 10,
       preHypeLiftPct: Math.round(albumPreHypeLiftFrac * 1000) / 10,
+      heatSupport: Math.round(singleHeatSupport * 10) / 10,
     } : {}),
   };
   release.history.push(rec);

@@ -1030,6 +1030,7 @@ export interface ReleaseWeekRecord {
   promoLiftPct?: number;   // 同企划先行曲 / 后续打单曲本周引流加成
   funnelLiftPct?: number;  // 先行曲蓄水 funnel 当周加成
   preHypeLiftPct?: number; // 先行预热 preHype 首周加成
+  heatSupport?: number;    // r91：同企划活跃单曲本周为专辑维持的热度（点数/周）
 }
 
 export interface ReviewInfo {
