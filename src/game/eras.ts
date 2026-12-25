@@ -233,6 +233,20 @@ export function streamMixFor(year: number): { paid: number; ad: number; video: n
 }
 
 /** 按年代权重加权的等效流媒体（付费=1；2018–2025 广告/视频 0.67、被动 0.5；2026+ 广告/视频 0.4、被动 0.25） */
+/** r97：曲目时长随年代变化（秒）。1950s 45 转单曲约 2:15、1970s–80s 专辑迈向 3:30–4:00、1990s CD 时代 4:00+、2020s 流媒体 / 短视频时代回落到 ~3:00 */
+export const TRACK_DURATION_ERA: [number, number][] = [[1950, 138], [1960, 150], [1970, 190], [1980, 225], [1990, 250], [2000, 235], [2010, 225], [2015, 208], [2020, 185], [2040, 180]];
+
+/** 生成符合年代（与曲风 / 单曲 / filler 修正）的曲目时长（秒） */
+export function rollTrackDuration(rng: { range: (a: number, b: number) => number }, year: number, genre?: GenreId, opts: { filler?: boolean; single?: boolean } = {}): number {
+  const base = evalCurve(TRACK_DURATION_ERA, year);
+  const shortGenres = ['hiphop', 'trap', 'pop', 'rnb', 'kpop', 'jpop', 'citypop', 'synthpop', 'reggaeton'];
+  const longGenres = ['classical', 'jazz', 'metal', 'rock', 'progrock', 'edm', 'house', 'disco', 'punk', 'grunge'];
+  const gf = genre && shortGenres.includes(genre) ? 0.94 : genre && longGenres.includes(genre) ? 1.10 : 1;
+  const shape = opts.filler ? 0.82 : opts.single ? 0.94 : 1;
+  const v = base * gf * shape * rng.range(0.76, 1.24);
+  return Math.round(Math.max(90, Math.min(opts.single ? 420 : 600, v)));
+}
+
 /** 折算流媒体点数（r95）：把 weightedStreams 按当年付费流除数折算为 Hot 100 点数单位 */
 export function streamPointsFor(streamsWeighted: number, year: number): number {
   const sd = streamDivisors(year);

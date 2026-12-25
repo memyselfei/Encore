@@ -2003,10 +2003,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // r66：专辑首周粉丝预售基本盘更明显（实体收藏/预购），流媒体时代略低
     const fanPresaleA = fanPresaleBoost(artist, year, wk, true);
     const albumHeatIdx = 0.08 + 0.92 * clamp(release.heat, 0, 100) / 100;
-    pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.82) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36) * fanPresaleA
+    pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.58) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36) * fanPresaleA
       * (1 + singlePromoLift)
       * decay * funnelFactor * preBoost * genreF * affIdx * imprintB * baseMult * edSales * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift
-      * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.3) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07);
+      * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.45) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07) * albumLegacyFadeMult(artist);
     // r96：美国本土专辑销量上限（按年代曲线）
     const usAlbCap = regionSalesCap('us', 'album', year);
     pureSalesBase = Math.min(pureSalesBase, Math.max(0, usAlbCap - (release.totalUnits ?? 0)));
@@ -2831,6 +2831,15 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
     news(s, `《${release.title}》正式发行`, 'info', `${artist.name} 推出新作《${release.title}》（${launchDate}）。`, 'player', '🎵');
   }
   void isHoliday;
+}
+
+/** r97：名气≠专辑销量——后期名气仍在但死忠盘 / 购专意愿萎缩的大牌，专辑实销额外折减（Britney 后期知名度仍高但专辑卖不动） */
+export function albumLegacyFadeMult(artist: Artist): number {
+  const dieRatio = clamp((artist.diehardFans ?? 0) / Math.max(1, artist.fans ?? 1), 0, 1);
+  if (artist.age >= 42 && dieRatio < 0.14) return 0.70;
+  if (artist.age >= 34 && dieRatio < 0.18) return 0.80;
+  if (artist.age >= 30 && dieRatio < 0.22) return 0.88;
+  return 1;
 }
 
 export function startOrUpdateCycle(s: GameState, release: Release, artist: Artist, ctx: { absWeek: number }): void {

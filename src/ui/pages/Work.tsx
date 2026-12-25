@@ -399,10 +399,10 @@ export function WorkPage() {
       {/* r96：专辑曲目 Hot 100 成绩（含自行入榜收录曲：不列入发行栏，但专辑内可查每首在榜 / peak / 在榜周数） */}
       {!isSingle && rel.launched && trackRows.length > 0 && (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="card-title">🎵 专辑曲目 Hot 100 成绩 <span className="more">正式单曲 + 无需电台凭下载 / 流媒体自行入榜的专辑收录曲；自行入榜曲目不列入「发行」栏、不占正式打单名额</span></div>
+          <div className="card-title">🎵 专辑曲目 Hot 100 成绩 <span className="more">正式单曲 + 无需电台凭下载 / 流媒体自行入榜的专辑收录曲；自行入榜曲目不列入「发行」栏、不占正式打单名额 · 新增 RYM 式 5 分制用户评分</span></div>
           <div style={{ overflowX: 'auto' }}>
             <table className="plain">
-              <thead><tr><th>#</th><th>曲目</th><th>身份</th><th className="right">本周在榜</th><th className="right">最高</th><th className="right">在榜周数</th><th>近期走势</th></tr></thead>
+              <thead><tr><th>#</th><th>曲目</th><th>身份</th><th className="right">本周在榜</th><th className="right">最高</th><th className="right">在榜周数</th><th className="right" title="RYM 式 5 分制用户评分（满分 5.00，两位小数）">用户评分（5 分制）</th></tr></thead>
               <tbody>
                 {trackRows.map((r) => (
                   <tr key={r.trackId}>
@@ -412,7 +412,7 @@ export function WorkPage() {
                     <td className="right mono">{r.lastPos ? `#${r.lastPos}` : r.recurrent ? 'Recurrent' : '—'}</td>
                     <td className="right mono">{r.peak ? `#${r.peak}` : '—'}</td>
                     <td className="right mono">{r.weeks || '—'}</td>
-                    <td className="tiny muted mono">{r.run.length ? r.run.map((p) => `#${p}`).join(' → ') : '—'}</td>
+                    <td className="right mono" title="RYM 式 5 分制用户评分（按曲目质量 / 抓耳与专辑用户口碑换算，显示两位小数，如 3.06）"><b>★ {r.userScore5.toFixed(2)}</b><span className="tiny muted"> / 5</span></td>
                   </tr>
                 ))}
               </tbody>

@@ -1,7 +1,7 @@
 /** 限定组合：临时把 2–4 位旗下艺人组成一个限定组合，在活动期内录制合作单曲（全球同步发行）。 */
 import type { GameState, Project, SpecialUnit, Track } from './types';
 import { clamp, type Rng } from './rng';
-import { dollarScale } from './eras';
+import { dollarScale, rollTrackDuration } from './eras';
 import { news } from './releases';
 import { FAN_CAP } from './artists';
 import { genSongTitle } from './names';
@@ -73,7 +73,7 @@ export function recordUnitSingle(d: GameState, rng: Rng, unitId: string, titleIn
   const quality = Math.round(clamp(54 + (avg('writing') + avg('vocal')) * 0.2 + rng.range(-4, 9), 38, 96));
   const hook = Math.round(clamp(52 + (avg('charm') + avg('stage')) * 0.22 + rng.range(-4, 10), 38, 96));
   const track: Track = {
-    id: `tk${d.seq++}`, title, trackNo: 1, quality, hook, durationSec: rng.int(185, 265),
+    id: `tk${d.seq++}`, title, trackNo: 1, quality, hook, durationSec: rollTrackDuration(rng, d.date.year, genre, { single: true }),
     note: `限定组合「${u.name}」${members.map((a) => a.name).join(' × ')} 合作曲，成员人气叠加。`,
   };
   const project: Project = {

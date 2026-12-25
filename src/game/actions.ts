@@ -4,7 +4,7 @@ import {
   ProjectApproach, ProjectType, Release, ReleaseAiInfo, RoleId, SalesPlan, SpecialId, StaffMember, TourTier, Track,
 } from './types';
 import { Rng, clamp, round, stateRng } from './rng';
-import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor } from './eras';
+import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, rollTrackDuration } from './eras';
 import { GENRES, GENRE_MAP } from './genres';
 import { APPROACHES, IMPRINT_ARCHETYPES, OFFICES, REINVENTION_ARCHETYPES, STUDIO_TIERS, THEMES } from './content';
 import {
@@ -1671,7 +1671,7 @@ function buildAiFinishedSingle(d: GameState, rng: ReturnType<typeof stateRng>, a
     preSinglesReleased: 0, tempoLabel: '', moodLabel: '',
   };
   const track: Track = {
-    id: `tk${d.seq++}`, title: opts.title, trackNo: 1, quality: q, hook: h, durationSec: rng.int(146, 228),
+    id: `tk${d.seq++}`, title: opts.title, trackNo: 1, quality: q, hook: h, durationSec: rollTrackDuration(rng, d.date.year, artist.genre, { single: true }),
     note: opts.note, genre: artist.genre, genreMix: [artist.genre], producerId: producer?.id, producerName: producer?.name,
     spark: opts.spark, sparkTier: 0, sparkNote: opts.sparkNote, addedAbsWeek: d.date.absWeek, aiGenerated: true,
   };

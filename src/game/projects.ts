@@ -1,7 +1,7 @@
 /* 音乐制作：制作人、录音棚、制作方式、企划创建与完成（曲目生成） */
 import { Artist, FinanceReport, GameState, GenreId, Producer, Project, ProjectApproach, ProjectType, Release, Track, VaultTrack } from './types';
 import { Rng, clamp, round } from './rng';
-import { dollarScale } from './eras';
+import { dollarScale, rollTrackDuration } from './eras';
 import { availableGenres, GENRE_MAP, genreAvailable, genreFit } from './genres';
 import { APPROACH_MAP, APPROACHES, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { hasTrait } from './artists';
@@ -794,7 +794,7 @@ export function rollProjectTrack(s: GameState, rng: Rng, project: Project, artis
     trackNo: project.tracks.length + 1,
     quality,
     hook,
-    durationSec: rng.int(148, 285),
+    durationSec: rollTrackDuration(rng, s.date.year, primaryGenre, { single: project.type === 'single' }),
     note: hl.join('，') + '。' + (spark ? ' ' + spark.note : ''),
     genre: primaryGenre,
     genreMix: trackMix,
@@ -1303,7 +1303,7 @@ export function batchProduceFiller(s: GameState, rng: Rng, projectId: string, co
     const title = genSongTitle(rng, { used, lang, genre: p.genre });
     used.add(title);
     const t: Track = {
-      id: `tk${s.seq++}`, title, trackNo: p.tracks.length + 1, quality: q, hook: h, durationSec: rng.int(132, 236),
+      id: `tk${s.seq++}`, title, trackNo: p.tracks.length + 1, quality: q, hook: h, durationSec: rollTrackDuration(rng, s.date.year, p.genre, { filler: true }),
       note: rolled.gem
         ? `🎼 量产 filler · 意外捡到宝：写歌营按模板交出的非主打意外有记忆点（${rng.pick(['副歌钩子比预期抓人', '词曲咬合意外顺滑', '编曲有灵气，不像流水线', '旋律落点很舒服'])}）；仍标为 filler，但乐评不再把它当凑数曲。`
         : `🎼 量产 filler：${rng.pick(flavors)}。`,

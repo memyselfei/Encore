@@ -339,13 +339,17 @@ export function albumHonors(s: GameState, rel: Release): AlbumHonorsInfo | null 
 export interface AlbumTrackChartRow {
   trackId: string; trackNo: number; title: string; source: 'single' | 'cut' | null;
   lastPos: number | null; peak: number | null; weeks: number; totalPoints: number; releaseId?: string; recurrent?: boolean; run: number[];
+  userScore5: number; // r97：RYM 式 5 分制用户评分（两位小数，如 3.06）
 }
 /** r96：专辑页每首曲目的 Hot 100 明细（正式单曲 + 无需电台自行入榜的专辑收录曲；自行入榜曲目不占发行栏） */
 export function albumTrackChartRows(s: GameState, rel: Release): AlbumTrackChartRow[] {
   if (rel.kind !== 'album' || rel.editionType || rel.compilation || rel.category === 'dvd') return [];
   const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
   if (!proj || proj.type === 'single' || proj.variant === 'live') return [];
-  return (proj.tracks ?? []).map((tr, i) => {
+  const tracks = proj.tracks ?? [];
+  const avgAppeal = tracks.length ? tracks.reduce((t, x: any) => t + ((x.quality ?? 65) * 0.55 + (x.hook ?? 65) * 0.45), 0) / tracks.length : 65;
+  const albumUser = rel.review?.userScore;
+  return tracks.map((tr, i) => {
     const sr = s.releases.find((r) => r.kind === 'single' && r.launched && !r.editionType && r.projectId === rel.projectId && r.trackIds[0] === tr.id);
     const cut = rel.albumCutChart?.[tr.id];
     const peakCandidates = [sr?.peakSingle, cut?.peak].filter((x): x is number => x != null);
@@ -355,7 +359,14 @@ export function albumTrackChartRows(s: GameState, rel: Release): AlbumTrackChart
     const weeks = Math.max(sr?.weeksOnChart ?? 0, cut?.weeks ?? 0);
     const totalPoints = (sr?.totalPoints ?? 0) + (cut?.totalPoints ?? 0);
     const run = (sr?.chartRun ?? []).map((x) => x.pos).slice(-8);
-    return { trackId: tr.id, trackNo: tr.trackNo ?? i + 1, title: tr.title, source, lastPos, peak, weeks, totalPoints, releaseId: sr?.id, recurrent: sr ? !!sr.recurrent : !!cut?.recurrent, run };
+    // RYM 式 5 分制用户评分：以专辑用户评分（1–9.9 换算 0.5–4.95）为基准，按曲目质量/抓耳相对专辑均值的差值加减，保留两位小数
+    const trAny: any = tr;
+    const appeal = (trAny.quality ?? 65) * 0.55 + (trAny.hook ?? 65) * 0.45;
+    const rawScore = albumUser != null && albumUser > 0
+      ? albumUser / 2 + ((appeal - avgAppeal) / 100) * 2.2
+      : 0.7 + (appeal / 100) * 3.8;
+    const userScore5 = Math.round(Math.min(5, Math.max(0.5, rawScore)) * 100) / 100;
+    return { trackId: tr.id, trackNo: tr.trackNo ?? i + 1, title: tr.title, source, lastPos, peak, weeks, totalPoints, releaseId: sr?.id, recurrent: sr ? !!sr.recurrent : !!cut?.recurrent, run, userScore5 };
   });
 }
 

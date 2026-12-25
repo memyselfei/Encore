@@ -3,7 +3,7 @@
  */
 import type { GameState, GenreId, Project, Tour, TourShowLog, Track } from './types';
 import { clamp, type Rng } from './rng';
-import { dollarScale } from './eras';
+import { dollarScale, rollTrackDuration } from './eras';
 import { news } from './releases';
 import { THEMES, THEME_MAP, STUDIO_TIERS } from './content';
 import { hasTrait } from './artists';
@@ -84,7 +84,7 @@ export function createLiveAlbumProject(s: GameState, rng: Rng, tourId: string, o
     const g = rng.pick(freshGenres);
     const baseQ = clamp(46 + (artist.stats.vocal + artist.stats.stage + artist.stats.charm + artist.stats.writing) / 8 + (artist.creativity - 50) * 0.08 + perfMod + rng.range(-4, 5), 24, 96);
     const baseH = clamp(42 + (artist.stats.charm * 0.5 + artist.stats.vocal * 0.3 + artist.stats.stage * 0.2) / 2 + (artist.creativity - 50) * 0.08 + perfMod * 0.6 + rng.range(-5, 5), 22, 96);
-    newTracks.push({ title: genSongTitle(rng, { used: usedTitles, lang, genre: g }), quality: Math.round(baseQ), hook: Math.round(baseH), genre: g, durationSec: rng.int(170, 280), isNew: true });
+    newTracks.push({ title: genSongTitle(rng, { used: usedTitles, lang, genre: g }), quality: Math.round(baseQ), hook: Math.round(baseH), genre: g, durationSec: rollTrackDuration(rng, year, g), isNew: true });
     usedTitles.add(newTracks[newTracks.length - 1].title);
   }
   const setlist = [...pickReleased, ...newTracks];
