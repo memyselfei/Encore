@@ -312,6 +312,14 @@ export interface Artist {
   promoCycle?: PromoCycle | null; // 当前打单期
   leftAbsWeek?: number; // 离队周（进入 alumni 后）
   mastersWithCompany?: boolean; // 离队时母带是否仍归公司（创作型艺人可能重录旧作）
+  // r100：离开艺人实时状态（每周推进时更新；旧存档由 ensureAlumniLife 惰性初始化）
+  leftReason?: 'contract_expired' | 'buyout' | 'waived' | 'fired' | 'retired' | 'other';
+  retiredAbsWeek?: number; // 正式隐退周（Farewell 巡演收官或自然退休；隐退后永久不可回签）
+  alumniActivity?: 'free_agent' | 'independent' | 'hiatus' | 'signed_rival' | 'retired'; // 当前在做什么
+  alumniActivitySince?: number; // 当前状态开始周
+  alumniLastUpdateAbsWeek?: number; // 最近一次实时更新周
+  alumniRivalLabel?: string; // 已签约的对手厂牌名
+  alumniRivalUntil?: number; // 对手厂牌合约到期周
   // r74：词曲版权交易（出售公司持有的 publishingShare 份额后不再向公司支付词曲池分成；母带仍归公司）
   publishingSoldAbsWeek?: number;
   publishingSoldValue?: number;

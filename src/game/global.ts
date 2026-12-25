@@ -4,6 +4,7 @@ import { Rng, clamp, evalCurve } from './rng';
 import { genreFit } from './genres';
 import { dollarScale } from './eras';
 import { releaseGenreForMarket } from './trackmeta';
+import { albumRegionShapeRatio, type AlbumLongevityCtx } from './albumlegs';
 import { palateTaste, palateScore, regionGenreRanking } from './regionspalate';
 
 export interface RegionDef {
@@ -439,7 +440,7 @@ function singleRegionPromoLift(s: GameState, album: Release, regionId: string, y
 
 export function computeOverseas(
   s: GameState, artist: Artist, release: Release, year: number,
-  input: { usUnits: number; usSalesRevenue: number; usStreamRevenue: number; rng: Rng; isAlbum: boolean; physicalRevShare?: number },
+  input: { usUnits: number; usSalesRevenue: number; usStreamRevenue: number; rng: Rng; isAlbum: boolean; physicalRevShare?: number; albumLegCtx?: AlbumLongevityCtx | null },
 ): OverseasResult {
   const rng = input.rng;
   const hasPhysical = release.formats.some((f) => f === 'vinylLP' || f === 'cassetteAlbum' || f === 'cdAlbum' || f === 'cdvd' || f === 'vinyl45' || f === 'rpm78' || f === 'cassingle' || f === 'cdsingle' || f === 'vinylSingle');
@@ -518,6 +519,12 @@ export function computeOverseas(
       const promoMul = 1 + singleRegionPromoLift(s, release, r.id, year, projectSingles ?? []);
       profMark('ov_promo', __op);
       units *= promoMul; streamRev *= promoMul;
+    }
+    // r100：海外专辑按当地市场曲线换算长尾倍率（英国/欧洲更慢热耐卖、日本首周集中但经典长卖、韩国最首周化；流媒体时代整体更长尾）
+    if (input.isAlbum && input.albumLegCtx && !input.albumLegCtx.opts.holiday) {
+      const c = input.albumLegCtx;
+      const ratio = albumRegionShapeRatio(r.id, c.usParams, c.releaseYear, c.quality, c.wk, c.heat, c.opts);
+      units *= ratio; streamRev *= ratio;
     }
     // r99：离队艺人精选海外销量同样随离队年数衰减
     if (isBestOf && artist.leftAbsWeek != null) {

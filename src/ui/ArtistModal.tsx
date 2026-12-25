@@ -11,8 +11,9 @@ import { effectiveStats } from '../game/conditions';
 import {
   updateArtistLook, renameArtist, setArtistThemePref, setArtistPolicy, setArtistAutoProduce, setArtistAssignment,
   assignAgent, setArtistImprint, renewArtistAction, buyoutArtistAction, computeBuyoutPrice, startTreatmentAction,
-  startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction,
+  startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction, resignAlumniAction,
 } from '../game/actions';
+import { alumniLifeView, alumniResignCheck } from '../game/alumni';
 import { albumCommitmentOf, contractRecordingBlocker, albumWaiverPrice, extraAlbumNegotiationCost } from '../game/contracts';
 import { computeRenewalTerms, evaluateOffer, demandForType, TRAIT_MAP, isTeenIdol } from '../game/artists';
 import { statusOf } from '../game/status';
@@ -587,21 +588,53 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
   );
 }
 
-/* r57：离队艺人只读档案 */
+/* r100：离队艺人实时档案 + 回签（每周更新状态与关系） */
 function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeof useStore.getState>['state']>; a: Artist; onClose: () => void }) {
   const openModal = useStore((st) => st.openModal);
+  const perform = useStore((st) => st.perform);
+  const toast = useStore((st) => st.toast);
   const owns = !!a.mastersWithCompany;
   const rels = s.releases.filter((r) => r.artistId === a.id).sort((x, y) => y.releaseAbsWeek - x.releaseAbsWeek);
   const launched = rels.filter((r) => r.launched);
   const totalRev = rels.reduce((t, r) => t + (r.totalRevenue ?? 0), 0);
   const totalUnits = rels.reduce((t, r) => t + (r.totalUnits ?? 0), 0);
   const leftYear = a.leftAbsWeek != null ? s.startYear + Math.floor(a.leftAbsWeek / 52) : null;
+  const lv = alumniLifeView(s, a);
+  const chk = alumniResignCheck(s, a);
+  const toneClass = lv.tone === 'good' ? 'green' : lv.tone === 'bad' ? 'red' : lv.tone === 'gold' ? 'gold' : lv.tone === 'info' ? 'blue' : '';
+  const doResign = () => {
+    if (!chk.can) return;
+    if (!window.confirm(`回签 ${a.name}？\n\n合同：${chk.years} 年${CONTRACT_LABEL[chk.offer.type]} · 预付金 ${fmtMoney(chk.advance, false)} · 版税 ${(chk.royalty * 100).toFixed(1)}%${chk.albums > 0 ? ` · 专辑承诺 ${chk.albums} 张` : ''}\n\n回签后恢复为旗下艺人。`)) return;
+    const r: any = perform((d) => resignAlumniAction(d, a.id));
+    if (r?.ok) { toast(r.message ?? '回签成功', 'good'); onClose(); } else toast(r?.error ?? '回签失败', 'bad');
+  };
   return (
-    <Modal title={<span className="row" style={{ gap: 8 }}><Avatar look={a.look} size={40} /><span>{a.name}</span><span className="chip gold">已离队</span></span>}
-      sub={`${a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · ${GENRE_MAP[a.genre]?.name} · 原合约 ${CONTRACT_LABEL[a.contract.type]}${leftYear ? ` · ${leftYear} 年离队` : ''} · 只读档案`}
+    <Modal title={<span className="row" style={{ gap: 8 }}><Avatar look={a.look} size={40} /><span>{a.name}</span><span className={`chip ${toneClass}`}>{lv.icon} {lv.label}</span></span>}
+      sub={`${a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · ${GENRE_MAP[a.genre]?.name} · 原合约 ${CONTRACT_LABEL[a.contract.type]}${leftYear ? ` · ${leftYear} 年离队` : ''} · 实时状态每周更新`}
       icon="" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约 / 卖身契期间发行的作品母带与录音版权仍归公司所有。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div>{owns && <button className="btn" onClick={() => { onClose(); openModal({ type: 'compilation', kind: 'greatest', artistId: a.id }); }}>📀 发行精选集</button>}<button className="btn ghost" onClick={onClose}>关闭</button></>}>
+      footer={<><div className="grow small muted">{owns ? '全约 / 唱片约 / 卖身契期间发行的作品母带与录音版权仍归公司所有（离队 2 年内仍可打单，超 2 年进入目录期）。' : '按经纪约 / 发行授权约，母带与录音版权归艺人所有。'}</div>{owns && <button className="btn" onClick={() => { onClose(); openModal({ type: 'compilation', kind: 'greatest', artistId: a.id }); }}>📀 发行精选集</button>}<button className="btn primary" disabled={!chk.can} title={chk.can ? '' : chk.reasons.join('；')} onClick={doResign}>🤝 回签（{fmtMoney(chk.advance, false)}）</button><button className="btn ghost" onClick={onClose}>关闭</button></>}>
       <div className="col">
+        <div className="notice small">
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+            <b>{lv.icon} 当前状态：{lv.label}</b>
+            <span className="chip">已离队 {lv.weeksSinceLeft} 周</span>
+            <span className="chip">上次更新：{s.date.year} 年第 {s.date.week} 周</span>
+            {lv.activity === 'signed_rival' && <span className="chip red">合约还剩 {lv.rivalWeeksLeft} 周</span>}
+          </div>
+          <div style={{ marginTop: 4 }}>{lv.desc}</div>
+        </div>
+        <div className={`notice ${chk.can ? 'good' : ''}`}>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+            <b>{chk.can ? '✅ 现在可以回签' : '⛔ 当前不可回签'}</b>
+            <span className="chip">预计预付金 {fmtMoney(chk.advance, false)}</span>
+            <span className="chip">{chk.years} 年{CONTRACT_LABEL[chk.offer.type]}</span>
+            <span className="chip">艺人版税 {(chk.royalty * 100).toFixed(1)}%</span>
+            {chk.albums > 0 && <span className="chip">专辑承诺 {chk.albums} 张</span>}
+            {chk.advance > 0 && <span className="chip">当前现金 {fmtMoney(s.label.cash, false)}</span>}
+          </div>
+          {chk.reasons.length > 0 && <div className="small" style={{ marginTop: 5 }}>原因：{chk.reasons.join('；')}</div>}
+          {chk.can && <div className="tiny muted" style={{ marginTop: 4 }}>回签会立即支付预付金，恢复为旗下艺人并沿用原合约类型与新的年限/专辑承诺；对手厂牌可能在之后继续挖角，尽早决定。</div>}
+        </div>
         <div className={`notice ${owns ? 'good' : ''}`}>
           {owns
             ? <>🎼 <b>版权归属：母带与录音版权仍归公司所有。</b>已发行作品继续为公司产生销售收入，公司也可以继续制作精选集 / Remaster / 纪念版 / 混音专辑 / 影像作品，或在「公司与财务 → 曲库交易」中出售这部分曲库。如果 TA 是创作型歌手，未来可能重录旧作（不影响公司持有的原版母带）。</>
@@ -611,7 +644,13 @@ function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeo
           <div className="kpi"><div className="k">已发行 / 全部作品</div><div className="v">{launched.length} / {rels.length}</div><div className="s">单曲与专辑</div></div>
           <div className="kpi"><div className="k">历年累计收入</div><div className="v">{fmtMoney(totalRev)}</div><div className="s">这些作品为公司带来的唱片收入</div></div>
           <div className="kpi"><div className="k">累计销量</div><div className="v">{fmtNum(totalUnits)}</div><div className="s">含海外与流媒体折算</div></div>
-          <div className="kpi"><div className="k">知名度 / 粉丝</div><div className="v">{Math.round(a.fame)} · {fmtFans(a.fans)}</div><div className="s">离队时状态</div></div>
+          <div className="kpi"><div className="k">当前知名度 / 粉丝</div><div className="v">{Math.round(a.fame)} · {fmtFans(a.fans)}</div><div className="s">实时更新（非离队时快照）</div></div>
+        </div>
+        <div className="grid g4" style={{ gap: 8 }}>
+          <div className="kpi"><div className="k">死忠粉</div><div className="v">{fmtFans(a.diehardFans)}</div><div className="s">每周随近况变化</div></div>
+          <div className="kpi"><div className="k">快乐 / 忠诚</div><div className="v">{Math.round(a.happiness)} / {Math.round(a.loyalty)}</div><div className="s">低于 {18}/{14} 暂不愿回签（会缓慢修复）</div></div>
+          <div className="kpi"><div className="k">公众 / 粉圈口碑</div><div className="v">{Math.round(a.publicRep)} / {Math.round(a.fandomRep)}</div><div className="s">离队后保持</div></div>
+          <div className="kpi"><div className="k">乐坛地位</div><div className="v">{statusOf(a).label}</div><div className="s">原历史地位保留</div></div>
         </div>
         <div>
           <div className="section-label" style={{ marginTop: 0 }}>历年作品（{rels.length}）</div>

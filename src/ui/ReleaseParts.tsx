@@ -10,7 +10,7 @@ import {
 import {
   defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
   suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
-  albumFunnelBreakdown, releaseFullyLoadedPL, releaseDateInfo, defaultReleaseWeekday,
+  albumFunnelBreakdown, releaseFullyLoadedPL, releaseDateInfo, defaultReleaseWeekday, releasePromoWindow, releasePromoBlocker,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
 import { STUNTS, STUNT_MAP, STUNT_TIER_LABEL, STUNT_GOAL_LABEL, stuntStatus, stuntSupportsGoal, type StuntGoal } from '../game/stunts';
@@ -70,7 +70,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   const s = state;
   const project = s.projects.find((p) => p.id === projectId);
   const isLiveAlbum = !!project && project.variant === 'live';
-  const artist = project ? s.artists.find((a) => a.id === project.artistId) : undefined;
+  const artist = project ? (s.artists.find((a) => a.id === project.artistId) ?? s.alumni.find((a) => a.id === project.artistId)) : undefined;
   const year = s.date.year;
   const scale = dollarScale(year);
   const [mode, setMode] = useState<'single' | 'album'>(kind);
@@ -637,6 +637,9 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   const [stuntGoal, setStuntGoal] = useState<StuntGoal>('balanced');
   if (!s || !rel) return <Modal title="发行档案" onClose={onClose}><div className="empty">找不到该发行品。</div></Modal>;
   const year = s.date.year;
+  const promoWin = releasePromoWindow(s, rel);
+  const promoBlocker = releasePromoBlocker(s, rel);
+  const promoClosed = !promoWin.ok;
   const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
   const project = s.projects.find((p) => p.id === rel.projectId);
   const fullPL = releaseFullyLoadedPL(s, rel);
@@ -679,7 +682,12 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
           <button className="btn small ghost" onClick={() => { if (confirm(`取消已定档企划《${rel.title}》？\n未上线的发行方案会撤回（关联企划回到待发行；已投入费用不退回）。`)) { if (runPerform((d) => cancelScheduledReleaseAction(d, rel.id))) onClose(); } }}>🗑️ 取消定档企划</button>
         </div>
       )}
-      {rel.launched && <div className="tiny muted" style={{ marginBottom: 8 }}>🔒 本作已正式发行：定价、格式与版本配置已在发行前确定并锁定，不可改价；促销请用特别企划「打折」与营销活动。</div>}
+      {rel.launched && <div className="tiny muted" style={{ marginBottom: 8 }}>🔒 本作已正式发行：定价、格式与版本配置已在发行前确定并锁定，不可改价；促销请用特别企划「打折」与营销活动。{promoClosed && <b style={{ color: 'var(--danger-text)' }}> 📦 本作发行已超过 2 年（104 周），进入目录期：不能再打单投放、电台推广、特别企划/营销或发豪华版/改版；仍可正常销售、流媒体、发精选集与周年纪念版。</b>}</div>}
+      {rel.launched && promoClosed && !rel.soldCatalog && (
+        <div className="notice warn small" style={{ marginBottom: 10 }}>
+          📦 <b>目录期限制（发行超过 2 年）：</b>{promoBlocker ?? '发行已超过 2 年（104 周），不能再打单推广'}。目录期只读走势、销量长尾与财务；可继续发精选集、现场版、周年纪念版或在曲库交易中出售曲库。
+        </div>
+      )}
 
       {tab === 'control' && (<>
         {albumPromo && (
@@ -697,12 +705,12 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                     const singled = isTrackSingled(s, project!, t);
                     const lockedFiller = !!t.filler && !t.fillerUnlocked;
                     const fillerTag = t.filler && t.fillerUnlocked ? (t.fillerReworked ? '🎛️ 已回炉 · 可打单' : '🔥 翻红 filler · 可打单') : '';
-                    const statusTxt = lockedFiller ? '🎼 filler · 未扶正不可打单' : t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
+                    const statusTxt = promoClosed ? '发行已超 2 年 · 停止打单' : lockedFiller ? '🎼 filler · 未扶正不可打单' : t.fromReleaseId ? '旧作新收 · 已发单曲' : srel ? (srel.launched ? (srel.singleRole === 'pre' ? '先行单曲 · 已上线' : srel.singleRole === 'promo' ? '后续单曲 · 已上线' : '已打单') : '单曲已定档 · 待上线') : '已打单';
                     return (
-                      <button key={t.id} className={`btn tiny ${singled || lockedFiller ? 'ghost' : 'primary'}`} disabled={singled || lockedFiller}
-                        title={lockedFiller ? `《${t.title}》是量产 filler，尚未扶正：在专辑作品页可回炉重制，或等它随专辑热度自然翻红后解锁打单` : singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
+                      <button key={t.id} className={`btn tiny ${singled || lockedFiller || promoClosed ? 'ghost' : 'primary'}`} disabled={singled || lockedFiller || promoClosed}
+                        title={promoClosed ? `《${rel.title}》发行已超过 2 年（104 周），不能再从专辑曲目打单（可发精选集/周年纪念版）` : lockedFiller ? `《${t.title}》是量产 filler，尚未扶正：在专辑作品页可回炉重制，或等它随专辑热度自然翻红后解锁打单` : singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
                         onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id, lockTrack: true })}>
-                        {t.trackNo}. {t.title}{lockedFiller ? ` · ${statusTxt}` : singled ? ` · ${statusTxt}${fillerTag ? '（' + fillerTag + '）' : ''}` : ` · 🎵 发后续单曲${fillerTag ? '（' + fillerTag + '）' : ''}`}
+                        {t.trackNo}. {t.title}{promoClosed ? ` · ${statusTxt}` : lockedFiller ? ` · ${statusTxt}` : singled ? ` · ${statusTxt}${fillerTag ? '（' + fillerTag + '）' : ''}` : ` · 🎵 发后续单曲${fillerTag ? '（' + fillerTag + '）' : ''}`}
                       </button>
                     );
                   })}
@@ -822,7 +830,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   </select>
                   {rel.crossPromo && <span className="chip green">已设置：{rel.crossPromo.targetKind === 'release' ? s.releases.find((r) => r.id === rel.crossPromo!.targetId)?.title ?? '作品' : s.projects.find((p) => p.id === rel.crossPromo!.targetId)?.title ?? '企划'}</span>}
                 </div>
-                <div className="tiny muted" style={{ marginTop: 6 }}>豪华版（发行 8 周后，+3–5 首新曲）、现场版（6 周后，+8–12 首 Live，需舞台 ≥48 或知名度 ≥25）、周年纪念版（每 5 年，+4–8 首 Demo/混音）都会带动原版回温并再冲一次专辑榜。精选集在日本极受欢迎但伤卖气。</div>
+                <div className="tiny muted" style={{ marginTop: 6 }}>豪华版（发行 8 周后，+3–5 首新曲；<b>仅限发行 2 年内</b>）、改版（6 周后，+2–3 首新曲；<b>仅限发行 2 年内</b>）、现场版（6 周后，+8–12 首 Live，需舞台 ≥48 或知名度 ≥25）、周年纪念版（每 5 年，+4–8 首 Demo/混音）都会带动原版回温并再冲一次专辑榜。精选集在日本极受欢迎但伤卖气。</div>
                 {rel.compilation?.trackTitles && <div className="tiny muted" style={{ marginTop: 6 }}>收录曲目：{rel.compilation.trackTitles.join('、')}</div>}
                 {rel.albumSingleIds && rel.albumSingleIds.length > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>关联单曲：{rel.albumSingleIds.map((id) => s.releases.find((r) => r.id === id)?.title).filter(Boolean).join('、')}</div>}
               </div>
@@ -875,8 +883,8 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             本周合计投放费用 <b>{fmtMoney(campaignWeeklyCost(s, rel))}</b>。
           </div>
           <div className="row wrap">
-            <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={rel.campaign.auto} onChange={(e) => { perform((d) => setReleaseAutoCampaignAction(d, rel.id, e.target.checked)); toast(e.target.checked ? '已交由宣传主管/托管自动投放' : '已切换为手动投放', 'info'); }} /> 自动投放（宣传主管/托管维护）</label>
-            {!rel.campaign.auto && <button className="btn small" onClick={() => { tide.levels && Object.entries(tide.levels).forEach(([ch, lv]) => { perform((d) => setReleaseChannelAction(d, rel.id, ch as any, (lv ?? 0) as any)); }); toast(`已按预算建议配置投放（约 ${fmtMoney(tide.cost)} / 周）`, 'good'); }}>采纳建议配置（约 {fmtMoney(tide.cost)} / 周）</button>}
+            <label className="row small" style={{ gap: 6, cursor: promoClosed ? 'not-allowed' : 'pointer', opacity: promoClosed ? 0.5 : 1 }}><input type="checkbox" disabled={promoClosed} checked={rel.campaign.auto} onChange={(e) => { if (promoClosed) return; perform((d) => setReleaseAutoCampaignAction(d, rel.id, e.target.checked)); toast(e.target.checked ? '已交由宣传主管/托管自动投放' : '已切换为手动投放', 'info'); }} /> 自动投放（宣传主管/托管维护）</label>
+            {!rel.campaign.auto && <button className="btn small" disabled={promoClosed} onClick={() => { if (promoClosed) return; tide.levels && Object.entries(tide.levels).forEach(([ch, lv]) => { perform((d) => setReleaseChannelAction(d, rel.id, ch as any, (lv ?? 0) as any)); }); toast(`已按预算建议配置投放（约 ${fmtMoney(tide.cost)} / 周）`, 'good'); }}>采纳建议配置（约 {fmtMoney(tide.cost)} / 周）</button>}
             <span className="tiny muted">渠道可用性随年代变化：{s.date.year} 年可用 {availableChannels(year).length} 个渠道</span>
           </div>
           <div className="grid g2" style={{ gap: 10 }}>
@@ -890,7 +898,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   <div className="row between">
                     <div className="grow"><b className="small">{nm}</b> <span className="chip" style={{ marginLeft: 4 }}>强度 ×{st.toFixed(2)}</span>{tide.levels[ch] && !rel.campaign.auto && <span className="chip green" style={{ marginLeft: 4 }}>建议 {tide.levels[ch] === 1 ? '轻' : tide.levels[ch] === 2 ? '中' : '重'}档</span>}</div>
                     <div className="level-pills">
-                      {([0, 1, 2, 3] as const).map((n) => <button key={n} className={`level-pill ${lv === n ? 'on' : ''} ${n === 2 ? 'l2' : n === 3 ? 'l3' : ''}`} disabled={rel.campaign.auto} onClick={() => runPerform((d) => setReleaseChannelAction(d, rel.id, ch, n))}>{n === 0 ? '停' : n === 1 ? '轻' : n === 2 ? '中' : '重'}</button>)}
+                      {([0, 1, 2, 3] as const).map((n) => <button key={n} className={`level-pill ${lv === n ? 'on' : ''} ${n === 2 ? 'l2' : n === 3 ? 'l3' : ''}`} disabled={rel.campaign.auto || promoClosed} onClick={() => runPerform((d) => setReleaseChannelAction(d, rel.id, ch, n))}>{n === 0 ? '停' : n === 1 ? '轻' : n === 2 ? '中' : '重'}</button>)}
                     </div>
                   </div>
                   <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.5 }}>{descr}</div>
@@ -1195,6 +1203,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
         const ovRev = rel.metrics.overseasRevenue ?? 0;
         return (
           <div className="col">
+            {promoClosed && <div className="notice warn small">📦 <b>目录期限制：</b>本作发行已超过 2 年（104 周），不能再投放地区营销或当地合作推广（仍可追加发行地区，让旧作在更多市场上架销售）。</div>}
             <div className="notice small">
               📦 <b>发行地区</b>：🇺🇸 美国本土{overseasRegionsOf(rel).length ? ` + ${overseasRegionsOf(rel).map((id) => REGIONS.find((r) => r.id === id)?.name ?? id).join('、')}` : '（未发行任何海外地区）'}。未发行地区不产生销量、流媒体与当地榜单成绩；可在下方卡片付费「追加发行」，当地首周加成与地区榜周期从当地发行周重新计算。
             </div>
@@ -1248,9 +1257,9 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                       <span className="tiny muted">地区营销：</span>
                       {REGION_MARKETING_LEVELS.map((l) => {
                         const cost = Math.round(regionMarketingCost(l.level, year) * (1 - disc) / 100) * 100;
-                        return <button key={l.level} className="btn tiny" title={`${l.name}：${l.desc} 欢迎度 +${l.popGain}，未来 ${l.weeks} 周当地销量 +${Math.round(l.boost * 100)}%${disc ? `（已减免 ${Math.round(disc * 100)}%）` : ''}`} disabled={rel.soldCatalog} onClick={() => runPerform((d) => applyRegionMarketingAction(d, rel.id, r.id, l.level))}>{l.level === 1 ? '轻' : l.level === 2 ? '中' : '大'} {fmtMoney(cost)}</button>;
+                        return <button key={l.level} className="btn tiny" title={`${l.name}：${l.desc} 欢迎度 +${l.popGain}，未来 ${l.weeks} 周当地销量 +${Math.round(l.boost * 100)}%${disc ? `（已减免 ${Math.round(disc * 100)}%）` : ''}`} disabled={rel.soldCatalog || promoClosed} onClick={() => runPerform((d) => applyRegionMarketingAction(d, rel.id, r.id, l.level))}>{l.level === 1 ? '轻' : l.level === 2 ? '中' : '大'} {fmtMoney(cost)}</button>;
                       })}
-                      <button className="btn tiny teal" disabled={!artist || rel.soldCatalog || !!cdLeft} title={!artist ? '需要艺人仍在公司' : `与当地顶流歌手/厂牌/王牌节目合作（需当地欢迎度 ≥ 30）：大幅提升当地欢迎度与话题度，并让本作在当地获得 8 周大型推广${colDisc ? `；当前费用减免 ${Math.round(colDisc * 100)}%` : ''}`} onClick={() => runPerform((d) => regionCollabAction(d, artist!.id, r.id, rel.id))}>{cdLeft > 0 ? `合作冷却 ${cdLeft} 周` : `🤝 当地合作 ${fmtMoney(colCost)}`}</button>
+                      <button className="btn tiny teal" disabled={!artist || rel.soldCatalog || !!cdLeft || promoClosed} title={promoClosed ? '发行超过 2 年，不能再做当地合作推广' : !artist ? '需要艺人仍在公司' : `与当地顶流歌手/厂牌/王牌节目合作（需当地欢迎度 ≥ 30）：大幅提升当地欢迎度与话题度，并让本作在当地获得 8 周大型推广${colDisc ? `；当前费用减免 ${Math.round(colDisc * 100)}%` : ''}`} onClick={() => runPerform((d) => regionCollabAction(d, artist!.id, r.id, rel.id))}>{cdLeft > 0 ? `合作冷却 ${cdLeft} 周` : `🤝 当地合作 ${fmtMoney(colCost)}`}</button>
                     </div>}
                   </div>
                 );

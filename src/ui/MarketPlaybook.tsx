@@ -191,7 +191,8 @@ export function MarketPlaysPanel() {
   const candidates = useMemo(() => {
     const list = s.releases.filter((r) => {
       if (r.soldCatalog || r.category === 'dvd') return false;
-      if (!s.artists.some((a) => a.id === r.artistId)) return false;
+      // r100：母带仍归公司的离队艺人旧作也可继续投入市场打法（与现役艺人同权；母带归艺人的除外）
+      if (!s.artists.some((a) => a.id === r.artistId) && !(s.alumni ?? []).some((a) => a.id === r.artistId && a.mastersWithCompany)) return false;
       if (!r.launched) {
         const launchAbs = r.scheduledLaunchAbsWeek ?? (abs + 1);
         return launchAbs <= abs + 6; // 待发行/备货即将发行
@@ -205,7 +206,7 @@ export function MarketPlaysPanel() {
   }, [s.releases, s.artists, abs]);
   const sel = candidates.find((r) => r.id === releaseId) ?? candidates[0];
   const selId = sel?.id ?? '';
-  const artist = sel ? s.artists.find((a) => a.id === sel.artistId) : undefined;
+  const artist = sel ? (s.artists.find((a) => a.id === sel.artistId) ?? (s.alumni ?? []).find((a) => a.id === sel.artistId)) : undefined;
   const st = ensureMarketPlays(s);
   const plays = MARKET_PLAYS.filter((p) => filter === 'all' || p.market === filter);
   const opponents = sel ? duelOpponentCandidates(s, sel.kind === 'single' ? 'single' : 'album', 3) : [];
@@ -226,7 +227,7 @@ export function MarketPlaysPanel() {
           <select className="input small" style={{ padding: '5px 8px', width: 'auto', maxWidth: 560 }} value={selId} onChange={(e) => setReleaseId(e.target.value)} disabled={candidates.length === 0}>
             {candidates.length === 0 && <option value="">没有待发行或上线 26 周内（多数打法限 2 周内）的作品</option>}
             {candidates.map((r) => {
-              const a = s.artists.find((x) => x.id === r.artistId);
+              const a = s.artists.find((x) => x.id === r.artistId) ?? (s.alumni ?? []).find((x) => x.id === r.artistId);
               const launchAbs = r.scheduledLaunchAbsWeek ?? (abs + 1);
               const tag = !r.launched ? `⏳ 待发行（约第 ${Math.max(1, launchAbs - abs)} 周后）` : r.weeksSinceRelease === 0 ? '🆕 上线首周' : `上线第 ${r.weeksSinceRelease + 1} 周`;
               return <option key={r.id} value={r.id}>{tag} · {a?.name ?? '?'}《{r.title}》· {r.kind === 'single' ? '单曲' : '专辑'}{r.compilation?.kind === 'greatest' ? '（精选集）' : ''}{r.compilation?.kind === 'label' ? '（厂牌合辑）' : ''}</option>;

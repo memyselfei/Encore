@@ -31,6 +31,7 @@ import {
   findReleaseById, isTouringNow, launchRelease, news, processReleaseWeek, startOrUpdateCycle, updateCycles, suggestCampaign, competingPressure, companyLifetimeUnits,
   type ReleaseConfig, type WeekCtx, type WorldAgg,
   physicalCostMult, suggestedUnitPrice, unitCostFor, priceElasticityFactor, certLevelFromUnits, certLabelFromLevel, releaseAvgHook, PUB_RATE,
+  RELEASE_PROMO_WINDOW_WEEKS, releasePromoBlocker,
 } from './releases';
 import { computeRivalPoints, ensureRivalsUpgraded, initRivals, refreshRivals, rivalArtistName, rivalLabelOf } from './rivals';
 import { applyEffects, autoResolveEvents, resolveEventChoice, triggerWeeklyEvents } from './events';
@@ -59,6 +60,7 @@ import { recordFinanceWeekly } from './finreport';
 import { applyPersonaToArtist, personaName } from './artistplus';
 import { processIdolShow, processManufacturing } from './companyplus';
 import { effectiveAcquiredIncome, processAcquisitions } from './acquisition';
+import { ensureAlumniLife, processAlumniWeek } from './alumni';
 import { clampRegionCumUnits, regionBranchWeeklyCost, suggestOverseasRegions } from './global';
 import { projectGenres, trackGenreOf } from './trackmeta';
 import { applySpecial, putSingleOnSale, SPECIAL_KINDS, suspendSingleSale } from './specials';
@@ -267,6 +269,8 @@ function autoTourPass(s: GameState, rng: Rng): void {
 export function healStuckProjects(s: GameState): void {
   // r46：旧存档（8 家老厂牌时代）一次性迁移为随机数量的梯队竞争公司世界；新存档/已迁移存档无操作
   try { ensureRivalsUpgraded(s); } catch { /* 迁移失败不阻塞读档，推进周时 refreshRivals 会再次尝试 */ }
+  // r100：旧存档的离队艺人补齐实时状态基线（自由身 / 已隐退）
+  for (const a of s.alumni ?? []) ensureAlumniLife(s, a);
   for (const p of s.projects) {
     if (p.status === 'finished' && (p.type === 'single' ? !!(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !!p.releaseId)) p.status = 'released';
   }
@@ -663,7 +667,7 @@ function autoPromoPass(s: GameState, ctx: WeekCtx): void {
   const year = ctx.year;
   let budget = Math.max(0, s.automation.weeklyPromoBudget);
   const skill = roleStaff(s, 'promo')?.skill ?? 2;
-  const candidates = s.releases.filter((r) => !r.soldCatalog && (r.launched ? ((ctx.absWeek - r.releaseAbsWeek <= 34 || r.heat > 10) && ctx.absWeek - r.releaseAbsWeek <= 75) : r.releaseAbsWeek <= ctx.absWeek));
+  const candidates = s.releases.filter((r) => !r.soldCatalog && (r.launched ? ((ctx.absWeek - r.releaseAbsWeek <= 34 || r.heat > 10) && ctx.absWeek - r.releaseAbsWeek <= RELEASE_PROMO_WINDOW_WEEKS) : r.releaseAbsWeek <= ctx.absWeek));
   const prio = (r: Release): number => {
     const pos = r.kind === 'single' ? r.lastSinglePos : r.lastAlbumPos;
     let score = pos != null ? 100 - pos : 0;
@@ -675,6 +679,8 @@ function autoPromoPass(s: GameState, ctx: WeekCtx): void {
   candidates.sort((a, b) => prio(b) - prio(a));
   for (const rel of candidates) {
     if (!rel.campaign.auto) continue;
+    // r100：发行超过 2 年或母带不再归公司 → 自动投放立即停止并清空渠道档位
+    if (releasePromoBlocker(s, rel)) { rel.campaign.auto = false; rel.campaign.levels = {}; continue; }
     const artist = findArtistById(s, rel.artistId);
     // 若处于严重状态或体力过低，建议方案里已考虑 tv 等；这里再保守缩减投放
     const planBudget = Math.min(budget, s.automation.weeklyPromoBudget);
@@ -1279,6 +1285,8 @@ export function advanceWeek(state: GameState): GameState {
     }
     artist.history.weeks = (artist.history.weeks ?? 0) + 1;
   }
+  // r100：离队艺人实时状态演化（自由身 / 独立发展 / 休整 / 签约对手厂牌 / 隐退）
+  processAlumniWeek(s, rng);
 
   // 5) 录制项目推进（r57：同一艺人可同时排多个企划——按创建顺序逐个录制：队首正常推进并计入周成本/体力，其余「排队中」等待，不扣费不耗体力）
   const queueActiveArtists = new Set<string>();

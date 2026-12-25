@@ -5,7 +5,7 @@ import { Rng, clamp, makeRng } from './rng';
 import { dollarScale, genreFitLabel, refsFor, specialAvailable, specialCost, specialStrength, SPECIAL_MAP } from './eras';
 import { addCondition, conditionMods, effectiveStats, hasCondition } from './conditions';
 import { addFans, bumpRadioRep, hasTrait } from './artists';
-import { applySalesBoost, applyStreamBoost, emptyMetrics, findArtistById, findProjectById, findReleaseById, news, releaseAvgHook } from './releases';
+import { applySalesBoost, applyStreamBoost, emptyMetrics, findArtistById, findProjectById, findReleaseById, news, releaseAvgHook, releasePromoBlocker } from './releases';
 import { isArtistTouring } from './tours';
 import { genCreatorName, genRadioStation } from './names';
 
@@ -52,6 +52,8 @@ export function specialStatus(s: GameState, release: Release, spId: SpecialId): 
   const strength = specialStrength(spId, year);
   const base = { cost, cooldownLeft: cd, strength };
   if (!def) return { ok: false, reason: '未知操作', ...base };
+  const promoBlk = releasePromoBlocker(s, release);
+  if (promoBlk) return { ok: false, reason: promoBlk, ...base };
   if (!specialAvailable(spId, year)) {
     return { ok: false, reason: year < def.from ? `要到 ${def.from} 年才可用` : `该操作已过时（${def.to} 年后不再适用）`, ...base };
   }
@@ -389,6 +391,9 @@ function makeLocalRng(seed: number): Rng {
 export function setCampaignLevelManual(s: GameState, releaseId: string, ch: keyof Release['campaign']['levels'], level: 0 | 1 | 2 | 3): { ok: boolean; error?: string } {
   const rel = findReleaseById(s, releaseId);
   if (!rel) return { ok: false, error: '找不到发行品' };
+  // r100：发行超过 2 年的作品不能继续打单投放
+  const blk = releasePromoBlocker(s, rel);
+  if (blk) return { ok: false, error: blk };
   rel.campaign.levels[ch] = level;
   rel.campaign.auto = false;
   return { ok: true };
@@ -396,7 +401,9 @@ export function setCampaignLevelManual(s: GameState, releaseId: string, ch: keyo
 
 export function setCampaignAuto(s: GameState, releaseId: string, auto: boolean): void {
   const rel = findReleaseById(s, releaseId);
-  if (rel) rel.campaign.auto = auto;
+  if (!rel) return;
+  if (auto && releasePromoBlocker(s, rel)) { rel.campaign.auto = false; return; }
+  rel.campaign.auto = auto;
 }
 
 /** 上架 / 重新上架商业单曲（全面 or 限量；radio_first 首次上架享受“厚积薄发”加成） */

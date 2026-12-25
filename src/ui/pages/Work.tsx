@@ -20,7 +20,7 @@ import { activeRadioStationCount, usRadioStationUniverse } from '../../game/radi
 import { mvTierDef } from '../../game/mvdata';
 import { creditSummary } from '../../game/credits';
 import { albumPromoProject, isTrackSingled, trackSingleRelease, unsingledTracks, fillerReworkBlocker, fillerReworkCost } from '../../game/projects';
-import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail, albumSingleHeatSupportDetail, releaseFullyLoadedPL, canPromotePromoSingle, canTerminateSinglePromo, releaseDateInfo, defaultReleaseWeekday } from '../../game/releases';
+import { albumFunnelBreakdown, albumPromoLinkSummary, albumSinglePromoLiftDetail, albumSingleHeatSupportDetail, releaseFullyLoadedPL, canPromotePromoSingle, canTerminateSinglePromo, releaseDateInfo, defaultReleaseWeekday, releasePromoWindow, releasePromoBlocker } from '../../game/releases';
 import { aiReleaseBadges } from '../../game/aimusic';
 import type { GameState, Release } from '../../game/types';
 
@@ -30,6 +30,8 @@ const PROMO_ROLE_LABEL: Record<string, string> = { pre: '先行单曲', promo: '
 function AlbumPromoLinkCard({ s, rel }: { s: GameState; rel: Release }) {
   const { openModal, openWork } = useStore();
   const proj = rel.projectId ? s.projects.find((p) => p.id === rel.projectId) : undefined;
+  const promoWin = releasePromoWindow(s, rel);
+  const promoClosed = !promoWin.ok;
   if (!proj || proj.variant === 'live' || rel.editionType || rel.compilation || rel.category === 'dvd') return null;
   const sum = albumPromoLinkSummary(s, rel);
   const promoProj = albumPromoProject(s, rel);
@@ -112,7 +114,8 @@ function AlbumPromoLinkCard({ s, rel }: { s: GameState; rel: Release }) {
         </div>
       )}
       <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
-        {rel.launched && promoProj && (unsingled.length > 0
+        {rel.launched && promoClosed && <span className="chip" title={promoWin.reason}>📦 发行已满 2 年，停止后续打单</span>}
+        {rel.launched && !promoClosed && promoProj && (unsingled.length > 0
           ? <button className="btn small primary" onClick={() => openModal({ type: 'releaseWizard', projectId: promoProj.id, kind: 'single', trackId: unsingled[0].id })}>🎵 接着打下一首（剩 {unsingled.length} 首）</button>
           : <span className="chip">🎵 全部曲目已打单</span>)}
         {!rel.launched && unsingled.length > 0 && (
@@ -196,6 +199,9 @@ export function WorkPage() {
   }
   const artist = s.artists.find((a) => a.id === rel.artistId) ?? s.alumni.find((a) => a.id === rel.artistId);
   const isSingle = rel.kind === 'single';
+  const promoWin = releasePromoWindow(s, rel);
+  const promoBlocker = releasePromoBlocker(s, rel);
+  const promoClosed = !promoWin.ok;
   const honors = workHonors(s, rel);
   const albHon = !isSingle ? albumHonors(s, rel) : null;
   const trackRows = !isSingle ? albumTrackChartRows(s, rel) : [];
@@ -241,16 +247,27 @@ export function WorkPage() {
     <div>
       <div className="page-head">
         <button className="btn small ghost sw-hide-in-window" onClick={() => setPage('releases')}>← 发行与打单</button>
-        {artist && <button className="btn small" onClick={() => openArtistEra(artist.id)}>🎤 {artist.name} 的 Era 工作台</button>}
+        {artist && (artist.leftAbsWeek == null
+          ? <button className="btn small" onClick={() => openArtistEra(artist.id)}>🎤 {artist.name} 的 Era 工作台</button>
+          : <span className="chip gold" title={artist.mastersWithCompany ? '离队艺人：母带仍归公司，2 年内旧作仍可打单推广，超过 2 年进入目录期' : '离队且母带归艺人：公司不可再打单/特别版本'}>{artist.name} · 已离队{artist.mastersWithCompany ? '（母带归公司）' : '（母带归艺人）'}</span>)}
+        {promoClosed && <span className="chip" title={promoBlocker ?? promoWin.reason ?? ''}>📦 目录期 · 已停止打单</span>}
         <div className="grow" />
-        {promoProject && (promoUnsingled.length > 0
-          ? <button className="btn" title={`从《${rel.title}》尚未打单的曲目里选一首发后续单曲（还剩 ${promoUnsingled.length} 首）`} onClick={() => openModal({ type: 'releaseWizard', projectId: promoProject.id, kind: 'single', trackId: promoUnsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {promoUnsingled.length} 首）</button>
-          : <span className="chip">🎵 全部曲目已打单</span>)}
+        {promoProject && (promoClosed
+          ? <span className="chip" title={`发行已超过 2 年（104 周），不能再从专辑曲目打单；可发精选集或周年纪念版`}>📦 发行已满 2 年 · 停止打单</span>
+          : promoUnsingled.length > 0
+            ? <button className="btn" title={`从《${rel.title}》尚未打单的曲目里选一首发后续单曲（还剩 ${promoUnsingled.length} 首）`} onClick={() => openModal({ type: 'releaseWizard', projectId: promoProject.id, kind: 'single', trackId: promoUnsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {promoUnsingled.length} 首）</button>
+            : <span className="chip">🎵 全部曲目已打单</span>)}
         <button className="btn primary" onClick={() => openModal({ type: 'releaseDetail', releaseId: rel.id })}>🎛️ 发行档案（投放 / 特别企划 / 营销 / 数据）</button>
         <button className="btn small" onClick={() => { const t = window.prompt('输入新的作品名（自定义标题）', rel.title); if (t && t.trim() && t.trim() !== rel.title) { const r = perform((d) => updateReleaseMetaAction(d, rel.id, { title: t.trim() })); if (r && r.ok !== false) toast('作品已改名！', 'good'); else toast((r && r.error) || '改名失败', 'bad'); } }}>✏️ 改名</button>
         <button className="btn small" onClick={() => { setCoverEdit((v) => !v); setTab('ops'); }}>🎨 换封面（自定义）</button>
         <button className="btn small ghost" title="随机换一套封面" onClick={() => { const c = randomCover(makeRng((Date.now() % 99991) + Math.floor(Math.random() * 997))); const r = perform((d) => updateReleaseMetaAction(d, rel.id, { cover: c })); if (r && r.ok !== false) toast('已随机更换封面', 'good'); }}>🎲</button>
       </div>
+
+      {promoClosed && (
+        <div className="notice warn" style={{ marginBottom: 10 }}>
+          📦 <b>目录期（发行超过 2 年）：</b>{promoBlocker ?? promoWin.reason}。作品仍会继续销售、流媒体长尾与产生版税，也能发精选集 / 5 周年纪念版或出售曲库；但不能再做打单投放、特别企划、营销活动、电台推广或从专辑曲目打单。
+        </div>
+      )}
 
       <Tabs value={tab} onChange={(v) => setTab(v as any)} tabs={[
         { id: 'overview', label: '📋 作品概览' },
@@ -919,7 +936,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
           </table>
         </div>
       )}
-      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为 OUT×N，不逐周重复）。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
+      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为一个 OUT，不逐周重复）。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
     </Modal>
   );
 }
@@ -939,7 +956,8 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
   const isSingleInAlbum = rel.kind === 'single' && !!proj && proj.type !== 'single';
   const bonus = rel.bonusTracks ?? [];
   const br = proj?.bundledRemix;
-  const promoEligible = proj?.id === albumPromoProject(s, rel)?.id;
+  const promoClosed = !releasePromoWindow(s, rel).ok;
+  const promoEligible = proj?.id === albumPromoProject(s, rel)?.id && !promoClosed;
   if (tracks.length === 0 && !br && bonus.length === 0) return null;
   const genres = new Set(tracks.map((t) => t.genre ?? proj?.genre ?? rel.genre));
   const totalDur = tracks.reduce((t, x) => t + x.durationSec, 0) + (br?.durationSec ?? 0) + bonus.reduce((t, x) => t + x.durationSec, 0);

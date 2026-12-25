@@ -857,6 +857,13 @@ function finishTour(s: GameState, tour: Tour, artist: Artist): void {
     }
     news(s, `🕊️ 传奇谢幕：${artist.name} 在「${tour.name}」收官后宣布隐退`, 'era', `「${tour.name}」成为 ${artist.name} 舞台生涯的最后一舞：共 ${tour.totalDates} 场、累计观众 ${Math.round(tour.totalAttendance).toLocaleString()} 人次，平均现场评分 ${tour.avgRating.toFixed(0)}。即日起 ${artist.name} 正式隐退，不再发行新作与巡演，其作品成为乐坛传奇。`, 'player', '🕊️');
     artist.leftAbsWeek = s.date.absWeek;
+    artist.leftReason = 'retired';
+    artist.retiredAbsWeek = s.date.absWeek;
+    artist.alumniActivity = 'retired';
+    artist.alumniActivitySince = s.date.absWeek;
+    artist.alumniLastUpdateAbsWeek = s.date.absWeek;
+    artist.alumniRivalLabel = undefined;
+    artist.alumniRivalUntil = undefined;
     artist.promoCycle = null; artist.tourId = null; artist.booking = null;
     for (const st of s.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== artist.id);
     const idx = s.artists.indexOf(artist);

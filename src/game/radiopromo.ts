@@ -13,6 +13,7 @@ import { dollarScale } from './eras';
 import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
 import { roleStaff } from './roles';
 import { radioRepOf, bumpRadioRep } from './artists';
+import { findArtistById, releasePromoBlocker } from './releases';
 import {
   calloutResearch, radioFermentStep, radioFermentEffects, spinTierOf, stationSpinCap, recurrentSpinsFor,
   shouldMoveToRecurrent, shouldDropRecurrent, FERMENT_MATURE_THRESHOLD, STATION_MAX_SPINS, fermentLevel, type CalloutResult, type FermentLevelDef,
@@ -417,8 +418,10 @@ export function radioPromoStatus(s: GameState, rel: Release, pkgId: RadioVisitTi
   if (rel.kind !== 'single') return fail('仅美国单曲提供拍台与逐台表现（专辑不走单曲电台打单）');
   if (rel.soldCatalog) return fail('曲库已出售，无法再安排拍台');
   if (!rel.launched) return fail('单曲正式上线后才能安排拍台（含 radio_first 电台预热期）');
-  const artist = s.artists.find((a) => a.id === rel.artistId);
-  if (!artist) return fail('找不到旗下艺人（艺人已离开公司）');
+  const artist = findArtistById(s, rel.artistId);
+  if (!artist) return fail('找不到艺人');
+  const promoBlk = releasePromoBlocker(s, rel);
+  if (promoBlk) return fail(promoBlk);
   if ((artist.radioBanWeeks ?? 0) > 0) return fail(`艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无法安排拍台`);
   const curPlan = rel.usRadio?.plan;
   if (curPlan && curPlan.bookedWeekAbs === s.date.absWeek) return fail(`本周已预约拍台：${curPlan.label}（${curPlan.visitsTarget} 家），推进一周后结算；下周可再安排`);
@@ -474,7 +477,7 @@ export const RADIO_FERMENT_WEEKLY_BASE = 6500;
 
 export function radioFermentWeeklyCost(s: GameState, rel: Release): number {
   const year = s.date.year;
-  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const artist = findArtistById(s, rel.artistId);
   const fameMult = 1 + clamp((artist?.fame ?? 50) / 250, 0.2, 0.4);
   return Math.max(100, Math.round((RADIO_FERMENT_WEEKLY_BASE * dollarScale(year) * fameMult) / 100) * 100);
 }
@@ -495,7 +498,7 @@ export interface RadioFermentStatus {
 
 export function radioFermentStatus(s: GameState, rel: Release): RadioFermentStatus {
   const cost = radioFermentWeeklyCost(s, rel);
-  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const artist = findArtistById(s, rel.artistId);
   const plan = rel.usRadio?.fermentPlan ?? null;
   const active = !!plan && plan.weeksPaid < plan.maxWeeks;
   const ferment = clamp(Number.isFinite(rel.usRadio?.ferment) ? (rel.usRadio!.ferment as number) : 0, 0, 100);
@@ -508,7 +511,9 @@ export function radioFermentStatus(s: GameState, rel: Release): RadioFermentStat
   if (rel.kind !== 'single') return fail('仅美国单曲可开电台发酵计划（专辑不走单曲电台打单）');
   if (rel.soldCatalog) return fail('曲库已出售，无法再投放');
   if (!rel.launched) return fail('单曲上线后才能开始电台发酵（首周起安排持续打点）');
-  if (!artist) return fail('找不到旗下艺人');
+  if (!artist) return fail('找不到艺人');
+  const promoBlk = releasePromoBlocker(s, rel);
+  if (promoBlk) return fail(promoBlk);
   if ((artist.radioBanWeeks ?? 0) > 0) return fail(`艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周）`);
   if (active && base.weeksLeft <= 0) return fail('发酵计划已完成');
   return { ...base, ok: true };
@@ -638,7 +643,9 @@ function buyQuoteBlocker(s: GameState, rel: Release, artist: Artist | undefined,
   if (rel.kind !== 'single') return '仅美国单曲可购买电台（专辑不走单曲电台打单）';
   if (rel.soldCatalog) return '曲库已出售，无法再投放';
   if (!rel.launched) return '单曲上线后才能买播';
-  if (!artist) return '找不到旗下艺人';
+  if (!artist) return '找不到艺人';
+  const promoBlk = releasePromoBlocker(s, rel);
+  if (promoBlk) return promoBlk;
   if ((artist.radioBanWeeks ?? 0) > 0) return `艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无人敢收钱`;
   if (stations.length === 0) return '当前没有可买通的电台（均已处于买播期或格式未出现）';
   if (s.label.cash < cost) return `现金不足：买播需 $${Math.round(cost).toLocaleString()}（当前 $${Math.round(s.label.cash).toLocaleString()}）`;
@@ -648,7 +655,7 @@ function buyQuoteBlocker(s: GameState, rel: Release, artist: Artist | undefined,
 /** 打包买播报价：选取对歌曲最友好/听众最大的目标台（排除已买播期内台），计算总价与即时/每周曝光风险 */
 export function radioBuyQuote(s: GameState, rel: Release, pkgId: RadioBuyPackage): RadioBuyQuote {
   const def = RADIO_BUY_PACKAGE_MAP[pkgId] ?? RADIO_BUY_PACKAGES[0];
-  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const artist = findArtistById(s, rel.artistId);
   const abs = s.date.absWeek;
   const universe = usRadioStationUniverse(s);
   const free = universe.filter((st) => {
@@ -673,7 +680,7 @@ export function radioBuyQuote(s: GameState, rel: Release, pkgId: RadioBuyPackage
 
 /** 单台报价（逐台表展开时显示按钮） */
 export function radioBuyStationQuote(s: GameState, rel: Release, stationId: string): RadioBuyQuote {
-  const artist = s.artists.find((a) => a.id === rel.artistId);
+  const artist = findArtistById(s, rel.artistId);
   const st = usRadioStationUniverse(s).find((x) => x.id === stationId);
   const abs = s.date.absWeek;
   if (!st) {
@@ -713,11 +720,13 @@ function pushRadioNews(s: GameState, title: string, tone: 'good' | 'info' | 'bad
 export function buyRadioStations(d: GameState, rng: Rng, releaseId: string, stationIds: string[]): RadioBuyResult {
   const rel = d.releases.find((r) => r.id === releaseId);
   if (!rel) return { ok: false, error: '找不到作品' };
-  const artist = d.artists.find((a) => a.id === rel.artistId);
+  const artist = findArtistById(d, rel.artistId);
   if (rel.kind !== 'single') return { ok: false, error: '仅美国单曲可购买电台（专辑不走单曲电台打单）' };
   if (rel.soldCatalog) return { ok: false, error: '曲库已出售，无法再投放' };
   if (!rel.launched) return { ok: false, error: '单曲上线后才能买播' };
-  if (!artist) return { ok: false, error: '找不到旗下艺人' };
+  if (!artist) return { ok: false, error: '找不到艺人' };
+  const promoBlk = releasePromoBlocker(d, rel);
+  if (promoBlk) return { ok: false, error: promoBlk };
   if ((artist.radioBanWeeks ?? 0) > 0) return { ok: false, error: `艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无人敢收钱` };
   const abs = d.date.absWeek;
   const universe = usRadioStationUniverse(d);
@@ -1303,21 +1312,22 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   return { log, manualTrip: manualTrip ?? undefined, momentumBoost, fermentNews, buyScandal };
 }
 
-/** r45：清理无法结算的孤儿拍台预约（艺人已离开公司/被解约，或曲库已售）并原路退款；在 advanceWeek 开始时调用 */
+/** r45/r100：清理无法结算的孤儿拍台预约（艺人已离队且母带不归公司、曲库已售、或发行已超过 2 年打单窗口）并原路退款；在 advanceWeek 开始时调用。
+ *  注意：离队但母带仍归公司且发行在 2 年内的旧作仍可正常打单，不再被「艺人离队」一刀切取消电台计划。 */
 export function refundOrphanRadioPlans(s: GameState, report?: FinanceReport): number {
   let count = 0;
   for (const r of s.releases) {
-    const plan = r.usRadio?.plan;
-    if (plan && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) {
-      refundRadioPlan(s, r, plan, report);
+    const promoBlk = releasePromoBlocker(s, r);
+    if (r.usRadio?.plan && promoBlk) {
+      refundRadioPlan(s, r, r.usRadio.plan, report);
       r.usRadio!.plan = null;
       if (r.usRadio) r.usRadio.promotedUntilAbs = 0;
       count++;
     }
-    // r71：艺人离队 / 曲库已售时停止电台发酵计划扣费
-    if (r.usRadio?.fermentPlan && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) r.usRadio.fermentPlan = null;
-    // r72：艺人离队 / 曲库已售时清除残留的买播状态与调查热度（不再有在播台可撤，也不再发酵丑闻）
-    if (r.usRadio && (r.soldCatalog || !s.artists.some((a) => a.id === r.artistId))) {
+    // r71/r100：母带不再可用 / 曲库已售 / 超过 2 年目录期 → 停止电台发酵计划扣费
+    if (r.usRadio?.fermentPlan && promoBlk) r.usRadio.fermentPlan = null;
+    // r72/r100：同样情况下清除残留的买播状态与调查热度（不再有在播台可撤，也不再发酵丑闻）
+    if (r.usRadio && promoBlk) {
       if (r.usRadio.buyHeat) r.usRadio.buyHeat = 0;
       for (const p of Object.values(r.usRadio.stations ?? {})) {
         if (p.boughtUntilAbs != null) { delete p.boughtUntilAbs; delete p.boughtAtAbs; }

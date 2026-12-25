@@ -511,12 +511,12 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   check('电台池年代切换：已退出当前年代池的旧格式台自动停播清零（status=4）且不计在播', stale.status === 4 && stale.spins === 0 && stale.audienceM === 0 && stale.spinsPrev === 88 && res2.log.activeStations === activeRadioStationCount(rel) && res2.log.spins === (Object.values(rel.usRadio.stations).reduce((t, p) => t + (p.spins || 0), 0)), { stale, active: res2.log.activeStations });
 }
 
-/* ---------------- 10) r44：老歌休眠 → 付费拍台重新激活 4 周（结算周 + 3 周跟进），无免费延续 ---------------- */
+/* ---------------- 10) r44/r100：付费拍台跟进窗口（2 年打单窗口内可用；发行超过 2 年进入目录期不可再打单） ---------------- */
 {
   const d = makeGame(2020, 4280, 'pop');
   const rel = makeSingle(d, { launch: true });
   rel.campaign.auto = false; rel.campaign.levels = {};
-  // 手动把单曲设为 500 周前的沉睡老歌（热度 0、无投放、无临时加成）
+  // A) 500 周前沉睡老歌：超过 2 年打单窗口，不再活跃结算、也不能再预约拍台
   rel.releaseAbsWeek = d.date.absWeek - 500;
   rel.weeksSinceRelease = 500;
   rel.heat = 0; rel.soldCatalog = false; rel.launched = true; rel.isHoliday = false;
@@ -526,26 +526,32 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   ur.promotedUntilAbs = undefined; ur.plan = null;
   const hist0 = ur.history!.length, proc0 = ur.lastProcessedAbs, cw0 = ur.currentWeek!.absWeek;
   advanceWeek(d);
-  check('沉睡老歌（500 周前、热度 0、无投放/无预约）：不再每周活跃结算（历史/当前周冻结）', ur.history!.length === hist0 && ur.lastProcessedAbs === proc0 && ur.currentWeek!.absWeek === cw0, { hist: ur.history!.length, proc: ur.lastProcessedAbs, cw: ur.currentWeek!.absWeek });
+  check('超过 2 年的目录期老歌（500 周前、热度 0）：不再每周活跃结算（历史/当前周冻结）', ur.history!.length === hist0 && ur.lastProcessedAbs === proc0 && ur.currentWeek!.absWeek === cw0, { hist: ur.history!.length, proc: ur.lastProcessedAbs, cw: ur.currentWeek!.absWeek });
+  const stOld = radioPromoStatus(d, rel, 'regional');
+  const cashOld = d.label.cash;
+  const rbOld = A.scheduleUsRadioVisitAction(d, rel.id, 'regional');
+  check('r100：发行超过 2 年（104 周）不可再预约拍台/打单（拒绝且不扣费）', !stOld.ok && (stOld.reason ?? '').includes('超过 2 年') && !rbOld.ok && (rbOld.error ?? '').includes('超过 2 年') && d.label.cash === cashOld && !ur.plan, { stOld, rbOld });
+
+  // B) 仍在 2 年窗口内的老歌（90 周前）：可付费预约拍台，结算后保持 3 周跟进活跃窗口
+  rel.releaseAbsWeek = d.date.absWeek - 90;
+  rel.weeksSinceRelease = 90;
+  advanceWeek(d);
+  const histIntra = ur.history!.length;
   const q = radioVisitPackageQuote(d, 'regional');
   const cash0 = d.label.cash;
   const bookAbs = d.date.absWeek;
   const rb = A.scheduleUsRadioVisitAction(d, rel.id, 'regional');
-  check('沉睡老歌可付费预约拍台：立即扣费', rb.ok && d.label.cash === cash0 - q.cost && ur.plan?.bookedWeekAbs === bookAbs, { ok: rb.ok, err: rb.error, cost: q.cost });
+  check('仍在 2 年窗口内的老歌可付费预约拍台（老歌重拍）：立即扣费', rb.ok && d.label.cash === cash0 - q.cost && ur.plan?.bookedWeekAbs === bookAbs, { ok: rb.ok, err: rb.error, cost: q.cost });
   advanceWeek(d);
-  check('预约当周：老歌被重新激活并完成已付费拍台行程（manual / 4 家 / cost>0）', ur.history!.length === hist0 + 1 && ur.currentWeek?.absWeek === bookAbs && ur.currentWeek.trips.length === 1 && ur.currentWeek.trips[0].source === 'manual' && ur.currentWeek.trips[0].visitsDone === q.visits && ur.currentWeek.trips[0].cost === q.cost && (ur.totalVisits ?? 0) > 0, { hist: ur.history!.length, trips: ur.currentWeek?.trips.length });
+  check('预约当周：老歌完成已付费拍台行程（manual / 4 家 / cost>0）', ur.history!.length === histIntra + 1 && ur.currentWeek?.absWeek === bookAbs && ur.currentWeek.trips.length === 1 && ur.currentWeek.trips[0].source === 'manual' && ur.currentWeek.trips[0].visitsDone === q.visits && ur.currentWeek.trips[0].cost === q.cost, { hist: ur.history!.length, histIntra, trips: ur.currentWeek?.trips });
   check('付费拍台写入 3 周跟进活跃窗口（promotedUntilAbs = 结算周 + 3）', ur.promotedUntilAbs === bookAbs + 3, { promotedUntilAbs: ur.promotedUntilAbs, bookAbs });
-  const airplayBook = rel.metrics.airplay;
   let followOk = true;
   for (let i = 1; i <= 3; i++) {
     advanceWeek(d);
     const lg = ur.currentWeek!;
-    if (ur.history!.length !== hist0 + 1 + i || lg.absWeek !== bookAbs + i || lg.trips.length !== 0 || lg.visits !== 0 || (lg.cost ?? 0) !== 0 || !Number.isFinite(rel.metrics.airplay)) { followOk = false; console.log('  followup mismatch', i, ur.history!.length, lg.absWeek, lg.trips.length, lg.visits, lg.cost, rel.metrics.airplay); }
+    if (ur.history!.length !== histIntra + 1 + i || lg.absWeek !== bookAbs + i || lg.trips.length !== 0 || lg.visits !== 0 || (lg.cost ?? 0) !== 0 || !Number.isFinite(rel.metrics.airplay)) followOk = false;
   }
-  check('拍台后 3 周跟进期：老歌继续活跃结算（历史逐周 +1）、无未付费行程、数值有限', followOk, { hist: ur.history!.length, promotedUntilAbs: ur.promotedUntilAbs, airplayBook, airplayNow: rel.metrics.airplay });
-  const histAfterWindow = ur.history!.length; const procAfterWindow = ur.lastProcessedAbs;
-  advanceWeek(d);
-  check('跟进窗口结束后未再付费预约：老歌重新休眠（不再活跃结算，无免费延续）', ur.history!.length === histAfterWindow && ur.lastProcessedAbs === procAfterWindow, { hist: ur.history!.length, proc: ur.lastProcessedAbs });
+  check('拍台后 3 周跟进期：老歌继续活跃结算（历史逐周 +1）、无未付费行程、数值有限', followOk, { hist: ur.history!.length, promotedUntilAbs: ur.promotedUntilAbs });
   checkInvariants(d, rel, '老歌付费拍台跟进期');
 }
 

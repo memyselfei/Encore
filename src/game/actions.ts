@@ -15,7 +15,7 @@ import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, ad
 import { createLiveAlbumProject } from './livealbum';
 import {
   canCreateEdition, canCreateGreatestHits, canCreateLabelComp, canPromotePromoSingle, canTerminateSinglePromo, cancelScheduledRelease, createAlbumRelease, createCompilationRelease, createDeluxeRemixSingle, createEditionRelease, createSingleRelease,
-  defaultReleaseWeekday, findArtistById, findProjectById, findReleaseById, news, releaseDateInfo, releaseDateText, type ReleaseConfig,
+  defaultReleaseWeekday, findArtistById, findProjectById, findReleaseById, news, releaseDateInfo, releaseDateText, releasePromoBlocker, type ReleaseConfig,
 } from './releases';
 import { applySpecial, putSingleOnSale, setCampaignAuto as setCampaignAutoHelper, setCampaignLevelManual, setCrossPromo, setSingleLimitedMode, startClubCampaign, suspendSingleSale, type SpecialResult } from './specials';
 import { applyStunt, type StuntResult } from './stunts';
@@ -46,6 +46,7 @@ import { japanBaiqiOf } from './regioncharts';
 import { acquireTarget, dueDiligence, divestAcquisition } from './acquisition';
 import { upgradeManufacturing, startIdolShow, trainIdolGraduate, sendGraduateToScout } from './companyplus';
 import { changePersona, doAppearance, personaName } from './artistplus';
+import { alumniResignCheck } from './alumni';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
 import { pitchReleaseEditorial, toggleDiscoveryMode } from './streamingactions';
@@ -290,13 +291,62 @@ export function buyoutArtistAction(d: GameState, artistId: string): ActionResult
   return ok(`已收取 $${price.toLocaleString()} 赎买金，${artistName} 离队${ownsMasters ? '；已发行作品的母带与录音版权仍归公司' : ''}。`);
 }
 
+/** r100：回签离开艺人（实时状态允许 + 关系修复 + 阵容/经纪人位置 + 足够预付金） */
+export function resignAlumniAction(d: GameState, artistId: string): ActionResult {
+  const idx = d.alumni.findIndex((a) => a.id === artistId);
+  if (idx < 0) return fail('找不到该离队艺人');
+  const a = d.alumni[idx];
+  const chk = alumniResignCheck(d, a);
+  if (!chk.can) return fail(`暂时不能回签：${chk.reasons.join('；')}`);
+  const offer = chk.offer;
+  const pay = chk.advance;
+  if (d.label.cash < pay) return fail(`现金不足：回签需要预付金 $${pay.toLocaleString()}`);
+  d.label.cash -= pay; d.label.totalCosts += pay;
+  const type = offer.type;
+  const hasAlbumCommit = type === 'full360' || type === 'recording' || type === 'indentured';
+  a.contract = {
+    type, signedAbsWeek: d.date.absWeek, startYear: d.date.year, endAbsWeek: d.date.absWeek + Math.round(offer.years * 52),
+    advance: pay, royalty: type === 'management' ? 0 : offer.royalty,
+    publishingShare: hasAlbumCommit ? offer.publishingShare : 0,
+    bookingShare: type === 'full360' || type === 'management' || type === 'indentured' ? offer.bookingShare : 0,
+    recouped: 0, totalPaid: 0, totalEarned: 0,
+    albumsRequired: hasAlbumCommit ? Math.max(1, Math.round(offer.albums || 1)) : 0,
+    albumsDelivered: 0, albumDeliveryReleaseIds: [], overdueNotified: false,
+  };
+  // 从离开艺人档案恢复为现役旗下艺人
+  delete a.leftAbsWeek; delete a.leftReason; delete a.mastersWithCompany; delete a.retiredAbsWeek;
+  delete a.alumniActivity; delete a.alumniActivitySince; delete a.alumniLastUpdateAbsWeek; delete a.alumniRivalLabel; delete a.alumniRivalUntil;
+  a.status = 'active'; a.policy = 'manual'; a.promoCycle = null; a.tourId = null; a.booking = null; a.agentId = null;
+  a.joinedYear = d.date.year;
+  a.imprintId = (d.imprints.find((i) => i.isMain) ?? d.imprints[0])?.id ?? a.imprintId;
+  a.happiness = clamp((a.happiness ?? 50) + 8, 0, 100);
+  a.loyalty = clamp((a.loyalty ?? 50) + 6, 0, 100);
+  a.energy = Math.max(a.energy ?? 60, 60);
+  a.stress = clamp((a.stress ?? 30) - 8, 0, 100);
+  a.buzz = clamp((a.buzz ?? 20) + 5, 0, 100);
+  if (type === 'indentured') { a.happiness = clamp(a.happiness - 6, 0, 100); a.loyalty = clamp(a.loyalty - 4, 0, 100); }
+  const bossManaged = d.artists.filter((x) => !x.agentId).length;
+  const freeAgent = d.staff.find((st) => st.role === 'manager' && st.enabled && (st.assignedArtistIds?.length ?? 0) < (st.capacity ?? 3));
+  if (bossManaged < BOSS_AGENT_CAP) a.agentId = null;
+  else if (freeAgent) { a.agentId = freeAgent.id; freeAgent.assignedArtistIds = [...(freeAgent.assignedArtistIds ?? []), a.id]; }
+  d.artists.push(a);
+  d.alumni.splice(idx, 1);
+  refreshArtistStatuses(d, { silent: true });
+  const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约', indentured: '卖身契（苛刻长约）' }[type];
+  const reqAlbums = a.contract.albumsRequired ?? 0;
+  news(d, `🤝 ${a.name} 重返 ${d.label.name}`, 'good', `公司与前旗下艺人 ${a.name} 完成回签：${offer.years} 年${typeName}，预付金 $${pay.toLocaleString()}，艺人版税 ${(a.contract.royalty * 100).toFixed(1)}%${reqAlbums > 0 ? `，合约专辑承诺 ${reqAlbums} 张` : ''}。`, 'player', '🤝');
+  return ok(`${a.name} 已回签 ${offer.years} 年${typeName}（预付金 $${pay.toLocaleString()}${reqAlbums > 0 ? `，需交付 ${reqAlbums} 张原创录音室专辑` : ''}）！`);
+}
+
 /** 与 events.applyEffects 中的 artistLeave 相同的离队流程（避免循环依赖而内联） */
 function leaveArtistInternal(d: GameState, artistId: string): void {
   const idx = d.artists.findIndex((a) => a.id === artistId);
   if (idx < 0) return;
   const a = d.artists[idx];
   a.leftAbsWeek = d.date.absWeek;
+  a.leftReason = 'buyout';
   a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording' || a.contract.type === 'indentured';
+  a.retiredAbsWeek = undefined; a.alumniActivity = undefined; a.alumniActivitySince = undefined; a.alumniLastUpdateAbsWeek = undefined; a.alumniRivalLabel = undefined; a.alumniRivalUntil = undefined;
   a.promoCycle = null; a.tourId = null; a.booking = null;
   for (const p of d.projects) if (p.artistId === a.id && (p.status === 'recording' || p.status === 'finished')) p.status = 'abandoned';
   for (const st of d.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
@@ -648,7 +698,7 @@ export function releaseSingleAction(d: GameState, projectId: string, trackId: st
   if (!res.ok || !res.release) return fail(res.error ?? '发行失败');
   const rel = res.release;
   const project = findProjectById(d, projectId)!;
-  const artist = d.artists.find((a) => a.id === project.artistId);
+  const artist = findArtistById(d, project.artistId);
   const leadW = Math.max(0, (rel.scheduledLaunchAbsWeek ?? d.date.absWeek + 1) - d.date.absWeek - 1);
   const dateLbl = releaseDateText(d, rel);
   news(d, `📀 ${artist?.name ?? ''} 单曲《${rel.title}》整装待发`, 'info', `${rel.promotional ? '宣传单' : project.type !== 'single' ? (project.releaseId ? '后续单曲' : '先行单曲') : '单曲'}《${rel.title}》的发行方案已确定：${rel.salesPlan === 'wide' ? '全面首发' : rel.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${rel.promotional ? ' · 宣传单（不占正式打单名额 / 不派台，靠单曲自身成绩自行入榜）' : ''}${rel.limited ? ' · 限量控货' : ''}${rel.webStore ? ' · 官网 D2C 上架' : ''}${rel.signedEdition ? ' · 签名版' : ''}${rel.limitedEdition ? ' · 限量编号版' : ''}。定档 ${dateLbl} 发行${leadW > 0 ? `（${leadW} 周后）` : '（下周）'}，上线前可改期。`, 'player', '📀');
@@ -1149,6 +1199,8 @@ export function applyRegionMarketingAction(d: GameState, releaseId: string, regi
   const rd = regionDef(regionId);
   const artist = rel ? findArtistById(d, rel.artistId) : undefined;
   if (!rel || !rd || !artist) return fail('找不到作品或地区');
+  const promoBlk = releasePromoBlocker(d, rel);
+  if (promoBlk) return fail(promoBlk);
   if (level < 1 || level > 3) return fail('无效的投放档位');
   const def = REGION_MARKETING_LEVELS[level - 1];
   const opMk = d.regionOps?.[regionId];
@@ -1174,9 +1226,16 @@ export function applyRegionMarketingAction(d: GameState, releaseId: string, regi
 
 /** 当地合作企划：在地区欢迎度达到 30 后，与当地顶流歌手 / 厂牌 / 王牌节目合作，进一步打开市场 */
 export function regionCollabAction(d: GameState, artistId: string, regionId: string, releaseId?: string): ActionResult {
-  const artist = d.artists.find((a) => a.id === artistId);
+  const artist = findArtistById(d, artistId);
   const rd = regionDef(regionId);
   if (!artist || !rd) return fail('找不到艺人或地区');
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return fail('该艺人已离队且母带归艺人所有，无法再投入地区推广');
+  const targetRel = releaseId ? findReleaseById(d, releaseId) : undefined;
+  if (releaseId) {
+    if (!targetRel || targetRel.artistId !== artist.id) return fail('找不到对应作品');
+    const promoBlk = releasePromoBlocker(d, targetRel);
+    if (promoBlk) return fail(promoBlk);
+  }
   const pop = artist.regionPop?.[regionId] ?? 0;
   if (pop < 30) return fail(`在${rd.name}的欢迎度不足（需要 ≥ 30，当前 ${Math.round(pop)}）。先靠发片、地区营销或巡演把当地知名度打开。`);
   const key = `rc_${regionId}`;
@@ -1199,7 +1258,7 @@ export function regionCollabAction(d: GameState, artistId: string, regionId: str
   artist.publicRep = clamp((artist.publicRep ?? 55) + (taste >= 0.8 ? 1 : -1), 0, 100);
   artist.fandomRep = clamp((artist.fandomRep ?? 55) + 0.5, 0, 100);
   artist.fatigue = clamp((artist.fatigue ?? 10) + 2, 0, 100);
-  const rel = releaseId ? findReleaseById(d, releaseId) : undefined;
+  const rel = releaseId ? findReleaseById(d, releaseId) : targetRel;
   let boosted = '';
   if (rel && rel.artistId === artist.id) {
     rel.regionMarketing = { ...(rel.regionMarketing ?? {}), [regionId]: { level: 3, weeksLeft: 8 } };
@@ -1305,6 +1364,8 @@ export function reworkSingleAction(d: GameState, releaseId: string, mode: 'remix
   const artist = findArtistById(d, rel.artistId);
   if (!artist) return fail('找不到艺人');
   if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return fail('该艺人已离队且母带归艺人所有，公司无权再返工其作品');
+  const promoBlk = releasePromoBlocker(d, rel);
+  if (promoBlk) return fail(promoBlk);
   if (mode === 'remix' && d.date.year < 1978) return fail('Maxi Remix 冲榜盘（追加混音版本）从 1978 年前后才开始流行（当前年份尚早）');
   if (mode === 'feat' && d.date.year < 2000) return fail('找人 Feat. 重录是 2000 年代（00s）才流行起来的玩法（2000 年起可用）');
   if (mode === 'mv' && d.date.year < 1981) return fail('重拍 MV 要等音乐录影带时代（1981 年起）');

@@ -2,33 +2,82 @@
 import React, { useState } from 'react';
 import { useStore } from '../../store';
 import { GENRE_MAP } from '../../game/genres';
-import { Avatar, StatusBadge, fmtFans, Bar, Stars } from '../components';
+import { Avatar, StatusBadge, fmtFans, Bar, Stars, fmtMoney } from '../components';
 import { CONTRACT_LABEL } from '../labels';
 import { TRAIT_MAP } from '../../game/artists';
 import { albumCommitmentOf } from '../../game/contracts';
+import { alumniLifeView, alumniResignCheck } from '../../game/alumni';
+import { resignAlumniAction } from '../../game/actions';
 
 export function RosterPage() {
-  const { state, openModal, openArtistEra } = useStore();
+  const { state, openModal, openArtistEra, perform, toast } = useStore();
   const [showAlumni, setShowAlumni] = useState(false);
   if (!state) return null;
   const s = state;
   const list = showAlumni ? s.alumni : s.artists;
+  const resignable = s.alumni.filter((a) => alumniLifeView(s, a).activity !== 'retired' && alumniResignCheck(s, a).careerOk).length;
   return (
     <div>
       <div className="page-head">
         <div>
           <h2>🎤 旗下艺人</h2>
-          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案{showAlumni ? '；离队艺人可查看档案、母带版权归属与历年作品（全约 / 唱片约期间发行的作品母带仍归公司）' : ''}</div>
+          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案{showAlumni ? '；离开艺人实时更新近况（自由身 / 独立发展 / 休整 / 签约对手厂牌 / 隐退）并显示当前是否可以回签；回签后恢复为旗下艺人' : ''}</div>
         </div>
         <div className="grow" />
         <div className="seg">
           <button className={!showAlumni ? 'on' : ''} onClick={() => setShowAlumni(false)}>旗下艺人（{s.artists.length}）</button>
-          <button className={showAlumni ? 'on' : ''} onClick={() => setShowAlumni(true)}>离队艺人（{s.alumni.length}）</button>
+          <button className={showAlumni ? 'on' : ''} onClick={() => setShowAlumni(true)}>离开艺人（{s.alumni.length}{s.alumni.length > 0 ? ` · ${resignable} 可回签` : ''}）</button>
         </div>
       </div>
-      {list.length === 0 && <div className="empty">{showAlumni ? '还没有离队的艺人。' : '还没有签约艺人。去「星探与签约」签下第一位歌手吧！'}</div>}
+      {list.length === 0 && <div className="empty">{showAlumni ? '还没有离开的艺人。' : '还没有签约艺人。去「星探与签约」签下第一位歌手吧！'}</div>}
       <div className="grid g3">
         {list.map((a) => {
+          if (showAlumni) {
+            const lv = alumniLifeView(s, a);
+            const chk = alumniResignCheck(s, a);
+            const leftYear = a.leftAbsWeek != null ? s.startYear + Math.floor(a.leftAbsWeek / 52) : null;
+            const leftWeek = a.leftAbsWeek != null ? Math.floor(a.leftAbsWeek % 52) + 1 : null;
+            const toneClass = lv.tone === 'good' ? 'green' : lv.tone === 'bad' ? 'red' : lv.tone === 'gold' ? 'gold' : lv.tone === 'info' ? 'blue' : '';
+            const resignNow = chk.can;
+            return (
+              <div key={a.id} className="card artist-card" onClick={() => openModal({ type: 'artist', artistId: a.id })}>
+                <div className="artist-head">
+                  <Avatar look={a.look} size={62} />
+                  <div className="grow">
+                    <div className="row wrap" style={{ gap: 6 }}><span className="artist-name">{a.name}</span><span className={`chip ${toneClass}`}>{lv.icon} {lv.label}</span></div>
+                    <div className="tiny muted">{a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · {GENRE_MAP[a.genre]?.name}{a.secondaryGenre ? ` / ${GENRE_MAP[a.secondaryGenre]?.name}` : ''} · 原合约 {CONTRACT_LABEL[a.contract.type]}{leftYear ? ` · ${leftYear} 年第 ${leftWeek} 周离队` : ''}</div>
+                    <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
+                      <span className="chip">状态每周实时更新 · 已离队 {lv.weeksSinceLeft} 周</span>
+                      {a.mastersWithCompany ? <span className="chip gold" title="离队前全约/唱片约/卖身契发行的旧作母带仍归公司；2 年内仍可打单，超过 2 年进入目录期">母带归公司</span> : <span className="chip">母带归艺人</span>}
+                      {a.retiredAbsWeek != null && <span className="chip">已隐退</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <span className="chip">知名度 {Math.round(a.fame)}</span>
+                  <span className="chip">总粉 {fmtFans(a.fans)}</span>
+                  <span className="chip red">死忠 {fmtFans(a.diehardFans)}</span>
+                  <span className="chip" title="离队后的关系；低于门槛时暂不愿回签，休养/时间会缓慢修复">😀 {Math.round(a.happiness)} · 🤝 {Math.round(a.loyalty)}</span>
+                </div>
+                <div className="tiny" style={{ lineHeight: 1.55 }}>{lv.desc}</div>
+                <div className="notice small" style={{ padding: '6px 8px', marginTop: 2 }}>
+                  {resignNow ? (
+                    <span>✅ <b>现在可以回签：</b>预计预付金 <b>{fmtMoney(chk.advance, false)}</b> · {chk.years} 年{CONTRACT_LABEL[chk.offer.type]} · 版税 {(chk.royalty * 100).toFixed(1)}%{chk.albums > 0 ? ` · 专辑承诺 ${chk.albums} 张` : ''}</span>
+                  ) : (
+                    <span>⛔ <b>当前不可回签：</b>{chk.reasons.slice(0, 2).join('；')}{chk.reasons.length > 2 ? ' 等' : ''}</span>
+                  )}
+                </div>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  <button className="btn tiny primary" disabled={!resignNow} title={resignNow ? `回签 ${a.name}：立即支付预付金 ${fmtMoney(chk.advance, false)}` : chk.reasons.join('；')}
+                    onClick={(e) => { e.stopPropagation(); if (!resignNow) return; if (!window.confirm(`回签 ${a.name}？\n\n合同：${chk.years} 年${CONTRACT_LABEL[chk.offer.type]} · 预付金 ${fmtMoney(chk.advance, false)} · 艺人版税 ${(chk.royalty * 100).toFixed(1)}%${chk.albums > 0 ? ` · 专辑承诺 ${chk.albums} 张` : ''}\n\n回签后恢复为旗下艺人。`)) return; const r = perform((d) => resignAlumniAction(d, a.id)); if (r?.ok) toast(r.message ?? '回签成功', 'good'); else toast(r?.error ?? '回签失败', 'bad'); }}>
+                    🤝 回签（{fmtMoney(chk.advance, false)}）
+                  </button>
+                  <button className="btn tiny" onClick={(e) => { e.stopPropagation(); openModal({ type: 'artist', artistId: a.id }); }}>📂 实时档案</button>
+                  <span className="tiny muted" style={{ marginLeft: 'auto' }}>上次更新：{s.date.year} 年第 {s.date.week} 周</span>
+                </div>
+              </div>
+            );
+          }
           const imp = s.imprints.find((i) => i.id === a.imprintId);
           const cycle = a.promoCycle;
           const rel = s.releases.find((r) => r.id === cycle?.anchorReleaseId) ?? s.releases.filter((r) => r.artistId === a.id && r.launched).sort((x, y) => y.releaseAbsWeek - x.releaseAbsWeek)[0];

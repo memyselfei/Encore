@@ -1,0 +1,183 @@
+/* r100：专辑长卖曲线（常卖盘 / catalog legs）——按市场、年代与口碑质量校准专辑的「首周集中度 vs 长尾」
+ *
+ * 研究依据（论坛与行业资料，详见 docs/R100_ALBUM_LONGEVITY_AND_ALUMNI.md）：
+ *  - 美国 Billboard 200：Dark Side of the Moon 已 1,000 周（2026-12-12）、Legend 968、Journey GH 938、Metallica 861、Thriller 747；
+ *    1991-05-25 至 2009-11-28 曾执行目录专辑规则（发行 >18 个月且跌出 #100 且无在播单曲即退出主榜），2009-12-05 起取消——老专辑可凭实际消费回榜/长卖。
+ *  - Adele《21》：美国 2011 年 5.82M + 2012 年 4.41M（两年 10.23M，首周 352k 仅占约 3%），最终 14× Platinum；英国首周 208k、总 5M+（首周约 4%），57 周才到 400 万。
+ *  - 英国 Official Albums Chart：ABBA Gold 1,283 周、Queen Greatest Hits 1,237 周、Legend 1,264 周、Rumours 1,179 周；Top 100 允许 catalog 长卖。
+ *  - 日本 Oricon：首周集中度高（Distance 首周 300 万 / 累计 447 万；Billboard Japan 统计次年周均跌至首周 17.6%），但精选/经典长卖（Southern All Stars 593 周、Karisawa 545 周等 200+ 周专辑）。
+ *  - 韩国 Circle/Gaon：实体专辑高度首周/首月集中（粉丝冲首周、特典/签售），旧专多靠后续补货与收藏需求缓慢累积。
+ *  - 美国 streaming 时代：catalog（>18 个月）占专辑等效消费 2022-2023 约 72%，流媒体让老专辑长尾更厚。
+ *
+ * 实现：原「单指数衰减」只适合单曲/首周爆发；专辑改为两段混合：
+ *  - 前置段（front）：延续原衰减（首周/早期冲榜，受热度影响）；
+ *  - 常卖段（legs）：按市场/年代/质量/艺人盘决定的 catalog 长尾，每周按 legsBase 缓慢衰减，热度回落后仍保留销量；
+ *  - 混合比例 weight 越大越长卖；heatFloor 让 catalog 段在热度退潮后仍能出货。
+ */
+
+import { clamp } from './rng';
+
+export type AlbumLegsRegion = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
+
+export interface AlbumLegsOptions {
+  diehardRatio?: number; // 死忠占粉丝比 0–1
+  fame?: number; // 知名度 0–100
+  greatest?: boolean; // 精选集（长卖）
+  labelComp?: boolean; // 厂牌合集
+  holiday?: boolean; // 节日专辑（季节性强、平时慢卖）
+  live?: boolean; // 现场专辑
+  remix?: boolean; // 混音/舞曲专辑
+  dvd?: boolean; // 影像作品（销量口径极小）
+  merged?: boolean; // 已并入 Remaster / 周年纪念版长尾加成
+  countryFamily?: boolean; // 乡村/家族艺人长尾略高
+}
+
+export interface AlbumLongevityParams {
+  region: AlbumLegsRegion;
+  weight: number; // catalog 长尾占比（0–0.62；越大越常卖）
+  frontBase: number; // 前置段周留存（与旧公式同口径）
+  legsBase: number; // 常卖段周留存（越接近 1 越耐久）
+  streamingBoost: boolean; // 2013+ 高质量专辑第 2 周后 +5% 流媒体长尾（旧口径）
+}
+
+/** 各地区前置衰减基准（唱片时代 / 流媒体时代）——日本、韩国更首周集中；英国/欧洲更慢热耐卖 */
+const FRONT_BASE: Record<AlbumLegsRegion, { pre: number; stream: number }> = {
+  us: { pre: 0.916, stream: 0.955 },
+  uk: { pre: 0.930, stream: 0.962 },
+  europe: { pre: 0.926, stream: 0.960 },
+  japan: { pre: 0.900, stream: 0.947 },
+  korea: { pre: 0.870, stream: 0.928 },
+  latam: { pre: 0.920, stream: 0.958 },
+  anz: { pre: 0.927, stream: 0.960 },
+};
+
+/** 各地区常卖段初始占比基数 */
+const WEIGHT_BASE: Record<AlbumLegsRegion, number> = {
+  us: 0.13, uk: 0.20, europe: 0.18, japan: 0.13, korea: 0.06, latam: 0.15, anz: 0.17,
+};
+
+/** 各地区常卖段周留存基数 */
+const LEGS_BASE: Record<AlbumLegsRegion, number> = {
+  us: 0.9870, uk: 0.9890, europe: 0.9880, japan: 0.9895, korea: 0.9815, latam: 0.9855, anz: 0.9870,
+};
+
+export function albumLegsRegionOf(regionId: string): AlbumLegsRegion {
+  return (regionId in WEIGHT_BASE ? regionId : 'us') as AlbumLegsRegion;
+}
+
+/** 年代对常卖占比的修正：70–80 年代摇滚/流行专辑常卖；90 年代 CD 爆发略首周化；2018 后流媒体 catalog 长尾最厚 */
+function eraWeightAdj(year: number): number {
+  if (year < 1970) return 0.020;
+  if (year < 1990) return 0.045;
+  if (year < 2000) return 0.025;
+  if (year < 2010) return 0.000;
+  if (year < 2018) return 0.025;
+  return 0.085;
+}
+
+function eraLegsAdj(year: number): number {
+  if (year >= 2018) return 0.0045;
+  if (year >= 2013) return 0.0030;
+  if (year >= 1990) return 0.0005;
+  if (year >= 1970) return 0.0010;
+  return 0.0;
+}
+
+export function albumLongevityParams(
+  regionId: string,
+  releaseYear: number,
+  albumQuality: number,
+  opts: AlbumLegsOptions = {},
+): AlbumLongevityParams {
+  const region = albumLegsRegionOf(regionId);
+  const year = releaseYear;
+  const q = clamp(Number.isFinite(albumQuality) ? albumQuality : 65, 0, 100);
+  const qNorm = clamp((q - 58) / 32, 0, 1);
+  const fameN = clamp((opts.fame ?? 55) / 100, 0, 1);
+  const diehardN = clamp((opts.diehardRatio ?? 0.25) / 0.5, 0, 1.3);
+  const star = clamp(0.75 + 0.35 * fameN + 0.25 * diehardN, 0.72, 1.35);
+
+  // 常卖占比
+  let weight = (WEIGHT_BASE[region] + eraWeightAdj(year)) * (0.40 + 0.95 * qNorm) * star;
+  if (q >= 80) weight += 0.09 * qNorm * qNorm * star;
+  if (opts.greatest) weight += 0.12;
+  if (opts.labelComp) weight -= 0.05;
+  if (opts.live) weight -= 0.04;
+  if (opts.remix) weight -= 0.02;
+  if (opts.holiday) weight *= 0.5;
+  if (opts.dvd) weight *= 0.35;
+  weight = clamp(weight, 0.025, 0.62);
+
+  // 常卖段衰减速率
+  let legsBase = LEGS_BASE[region] + eraLegsAdj(year) + clamp((q - 65) * 0.00006, -0.0018, 0.0018);
+  if (opts.greatest) legsBase += 0.0015;
+  if (opts.holiday) legsBase += 0.0010;
+  if (opts.live) legsBase -= 0.0015;
+  if (opts.labelComp) legsBase -= 0.0010;
+  if (opts.remix) legsBase -= 0.0005;
+  if (opts.dvd) legsBase -= 0.0030;
+  legsBase = clamp(legsBase, 0.972, 0.9940);
+
+  // 前置段（沿用旧公式的年代/质量/合并版本加成）
+  const eraLegs = year >= 2013 ? 0.011 : 0;
+  const qualityLegs = clamp((q - 58) / 100, 0, 0.42) * (year >= 2013 ? 0.034 : 0.03);
+  const mergedLegs = opts.merged ? 0.008 : 0;
+  const countryLegs = opts.countryFamily ? 0.006 : 0;
+  const frontBase = (year >= 2013 ? FRONT_BASE[region].stream : FRONT_BASE[region].pre) + eraLegs + qualityLegs + mergedLegs + countryLegs;
+
+  const streamingBoost = year >= 2013 && q >= 76 && !opts.dvd;
+
+  return { region, weight, frontBase, legsBase, streamingBoost };
+}
+
+/** 专辑某周的相对销量系数（相对发行首周热度 100 时为 1）：
+ *  前置段仍吃当前热度（0.08 + 0.92×热度）；常卖段只受当前热度轻微影响（0.62 + 0.38×热度），
+ *  所以专辑热度退潮后 catalog 仍能稳定出货——不会像旧模型那样半年跌没。 */
+export function albumLongevityShapeAt(p: AlbumLongevityParams, weeks: number, heat: number): number {
+  const wk = Math.max(0, weeks);
+  const front = Math.pow(p.frontBase, Math.min(wk, 260)) * (wk > 2 && p.streamingBoost ? 1.05 : 1);
+  const legs = Math.pow(p.legsBase, Math.min(wk, 1040));
+  const h = clamp(heat, 0, 100) / 100;
+  const frontHeat = 0.08 + 0.92 * h;
+  const catalogHeat = 0.62 + 0.38 * h;
+  return (1 - p.weight) * front * frontHeat + p.weight * legs * catalogHeat;
+}
+
+export interface AlbumLongevityCtx {
+  releaseYear: number;
+  quality: number;
+  wk: number;
+  heat: number;
+  opts: AlbumLegsOptions;
+  usParams: AlbumLongevityParams;
+}
+
+/** 某市场相对美国同周的专辑长尾倍率（用于 computeOverseas：把美国口径的本周销量换算成当地市场曲线） */
+export function albumRegionShapeRatio(
+  regionId: string,
+  usParams: AlbumLongevityParams,
+  releaseYear: number,
+  albumQuality: number,
+  weeks: number,
+  heat: number,
+  opts: AlbumLegsOptions = {},
+): number {
+  const usShape = albumLongevityShapeAt(usParams, weeks, heat);
+  if (!(usShape > 1e-9)) return 1;
+  const rp = albumLongevityParams(regionId, releaseYear, albumQuality, opts);
+  const rShape = albumLongevityShapeAt(rp, weeks, heat);
+  return clamp(rShape / usShape, 0.35, 2.6);
+}
+
+/** 规则百科/UI 用的市场长卖标签 */
+export function albumLegsRegionNote(regionId: string): string {
+  switch (albumLegsRegionOf(regionId)) {
+    case 'us': return '美国：Billboard 200 长卖盘多（Thriller 747 周、Dark Side 1,000 周）；流媒体时代 catalog 占约 72%';
+    case 'uk': return '英国：Top 100 长期容纳经典老专（ABBA Gold 1,283 周、Queen GH 1,237 周），专辑后劲最长';
+    case 'europe': return '欧洲大陆：英式/欧陆长卖盘慢热，专辑榜长尾仅次于英国';
+    case 'japan': return '日本：首周高度集中（Distance 首周约 67%），但经典/精选极长卖（多张 Oricon 200+ 周）';
+    case 'korea': return '韩国：实体专辑最吃首周/首月（粉丝冲首周、特典签售），旧专长尾偏薄';
+    case 'latam': return '拉美：流媒体时代 catalog 长尾增强，实体时代偏首周型';
+    default: return '澳新：英语市场，长尾接近英国但规模较小';
+  }
+}

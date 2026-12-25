@@ -3,7 +3,7 @@ import { Artist, GameState, Release } from './types';
 import { clamp } from './rng';
 import { dollarScale } from './eras';
 import { addFans, hasTrait } from './artists';
-import { applySalesBoost, applyStreamBoost, findArtistById, findReleaseById, news } from './releases';
+import { applySalesBoost, applyStreamBoost, findArtistById, findReleaseById, news, releasePromoBlocker } from './releases';
 import { gaffeProne, statusOf } from './status';
 
 export type StuntTier = 'large' | 'medium' | 'small';
@@ -98,6 +98,8 @@ export function stuntStatus(s: GameState, release: Release, id: string): { ok: b
   const cd = stuntCooldownLeft(s, release, id);
   const base = { cost, cd };
   if (!def) return { ok: false, reason: '未知活动', ...base };
+  const promoBlk = releasePromoBlocker(s, release);
+  if (promoBlk) return { ok: false, reason: promoBlk, ...base };
   const year = s.date.year;
   if (year < def.from || year > def.to) return { ok: false, reason: year < def.from ? `要到 ${def.from} 年才成气候` : '该活动已过时', ...base };
   if (!def.target.includes(release.kind)) return { ok: false, reason: '不适用于该类型作品', ...base };

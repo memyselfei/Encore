@@ -7,7 +7,7 @@
 import type { Artist, GameState, GenreId, Release, RivalRelease } from './types';
 import { clamp, stateRng, type Rng } from './rng';
 import { dollarScale } from './eras';
-import { applySalesBoost, applyStreamBoost, createSingleRelease, news, findArtistById } from './releases';
+import { applySalesBoost, applyStreamBoost, createSingleRelease, news, findArtistById, releasePromoWindow } from './releases';
 import { addFans } from './artists';
 import { hasPhysicalFormat, japanBaiqiOf } from './regioncharts';
 import { bumpRegionPop, regionTaste, REGIONS } from './global';
@@ -1000,8 +1000,10 @@ export function marketPlayStatus(s: GameState, rel: Release, def: MarketPlayDef)
   if (rel.soldCatalog) return fail('曲库已出售，无法再投入宣传');
   // r57：母带仍归公司的离队艺人（全约 / 唱片约）作品照常可投入市场打法；母带归艺人的离队艺人不行
   const artist = findArtistById(s, rel.artistId);
-  if (!artist) return fail('找不到旗下艺人（艺人已离开公司）');
+  if (!artist) return fail('找不到艺人');
   if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return fail('该艺人已离队且母带归艺人所有，无法再投入市场打法');
+  const win = releasePromoWindow(s, rel);
+  if (!win.ok) return fail(win.reason ?? '发行已超过 2 年，不能再投入市场打法');
   if (priorUses >= maxUses) return fail(def.repeatable ? `本作品已追加 ${maxUses} 首单曲（达到上限）` : '本作品已经使用过该打法');
   if (cd > 0) return fail(`公司冷却中（还需 ${cd} 周）`);
   const extra = extraRequirement(s, rel, artist, def);

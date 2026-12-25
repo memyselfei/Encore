@@ -51,7 +51,7 @@ export function ReleasesPage() {
               const pr = r.pressing;
               return (
                 <button key={r.id} className="pick-card" onClick={() => openWork(r.id)}>
-                  <div className="row" style={{ gap: 8 }}><CoverArt cover={r.cover} title={r.title} size={40} /><div><div className="pick-title">{r.title}</div><div className="tiny muted">{s.artists.find((a) => a.id === r.artistId)?.name} · {r.kind === 'single' ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? '合辑' : r.category === 'live' ? '现场专辑' : r.category === 'remix' ? '混音专辑' : '专辑'} · 第 {weeksLeft} 周后发行{r.prepWeeks ? ` · 提前攒货 ${r.prepWeeks} 周` : ''}</div>{pr && (pr.pendingQty > 0 || pr.initialStock > 0) && <div className="tiny" style={{ color: 'var(--gold)', marginTop: 2 }}>🏭 首批 {fmtNum(pr.initialStock)} 张：已入库 {fmtNum(pr.stock)} 张{pr.pendingQty > 0 ? ` · 排产中 ${fmtNum(pr.pendingQty)} 张` : ' · 已备齐'}</div>}</div></div>
+                  <div className="row" style={{ gap: 8 }}><CoverArt cover={r.cover} title={r.title} size={40} /><div><div className="pick-title">{r.title}</div><div className="tiny muted">{(s.artists.find((a) => a.id === r.artistId) ?? s.alumni.find((a) => a.id === r.artistId))?.name} · {r.kind === 'single' ? '单曲' : r.editionType ? r.editionLabel : r.compilation ? '合辑' : r.category === 'live' ? '现场专辑' : r.category === 'remix' ? '混音专辑' : '专辑'} · 第 {weeksLeft} 周后发行{r.prepWeeks ? ` · 提前攒货 ${r.prepWeeks} 周` : ''}</div>{pr && (pr.pendingQty > 0 || pr.initialStock > 0) && <div className="tiny" style={{ color: 'var(--gold)', marginTop: 2 }}>🏭 首批 {fmtNum(pr.initialStock)} 张：已入库 {fmtNum(pr.stock)} 张{pr.pendingQty > 0 ? ` · 排产中 ${fmtNum(pr.pendingQty)} 张` : ' · 已备齐'}</div>}</div></div>
                 </button>
               );
             })}
@@ -130,7 +130,7 @@ export function ReleasesPage() {
             <div key={r.id} className="list-row" style={{ cursor: 'pointer' }} onClick={() => openWork(r.id)}>
               <span className="rank-num" style={{ fontSize: 16, width: 24 }}>{i + 1}</span>
               <CoverArt cover={r.cover} title={r.title} size={34} />
-              <div className="grow"><b className="small">{r.title}</b><div className="tiny muted">{s.artists.find((a) => a.id === r.artistId)?.name ?? '—'} · {r.kind === 'single' ? '单曲' : '专辑'}</div></div>
+              <div className="grow"><b className="small">{r.title}</b><div className="tiny muted">{(s.artists.find((a) => a.id === r.artistId) ?? s.alumni.find((a) => a.id === r.artistId))?.name ?? '—'} · {r.kind === 'single' ? '单曲' : '专辑'}</div></div>
               <div className="right"><div className="mono b small">{fmtMoney(r.totalRevenue)}</div><div className="tiny muted">销量 {fmtNum(r.totalUnits)}</div></div>
             </div>
           ))}
@@ -139,7 +139,7 @@ export function ReleasesPage() {
           <div className="card-title">🎯 在宣作品速览 <span className="more">点击卡片进入档案操盘</span></div>
           <div className="grid g2" style={{ gap: 8 }}>
             {all.filter((r) => r.launched && !r.recurrent && r.weeksSinceRelease <= 40).slice(0, 6).map((r) => {
-              const a = s.artists.find((x) => x.id === r.artistId);
+              const a = s.artists.find((x) => x.id === r.artistId) ?? s.alumni.find((x) => x.id === r.artistId);
               const pos = r.kind === 'single' ? r.lastSinglePos : r.lastAlbumPos;
               return (
                 <button key={r.id} className="pick-card" onClick={() => openWork(r.id)}>

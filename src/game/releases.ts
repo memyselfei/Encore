@@ -31,6 +31,7 @@ import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChanne
 import { imprintHeadBonus } from './staff';
 import { roleStaff } from './roles';
 import { computeOverseas, growRegionPopFromSales, REGIONS, regionSalesCap, regionWeeklyCap, regionCapSaturation, regionPurchasingPower, clampRegionCumUnits } from './global';
+import { albumLongevityParams, albumLongevityShapeAt, type AlbumLegsOptions, type AlbumLegsRegion, type AlbumLongevityCtx } from './albumlegs';
 import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
@@ -308,6 +309,8 @@ export function campaignEffects(s: GameState, release: Release, artist: Artist |
     cost: 0, heatGain: 0, salesMult: 0, radioPromo: 0, streamMult: 0, paidShareBonus: 0, videoShareBonus: 0,
     fansPct: 0, fameGain: 0, stress: 0, energy: 0, viralChance: 0, mvOn: false, tvOn: false, activeChannels: [],
   };
+  // r100：发行超过 2 年（104 周）进入目录期，停止一切打单/渠道投放效果与费用
+  if (release.launched && s.date.absWeek - release.releaseAbsWeek > RELEASE_PROMO_WINDOW_WEEKS) return effs;
   const promoStaffDiscount = Math.min(0.25, defaultPromoStaffSkill(s) * 0.05);
   const stats = artist ? effectiveStats(artist) : { vocal: 60, writing: 60, stage: 60, charm: 60 };
   const m = artist ? conditionMods(artist) : null;
@@ -545,10 +548,39 @@ export const PROMO_UPGRADE_MAX_PEAK = 40;
 /** 终止打单门槛：发行满 2 周且未上榜或最高名次低于 #60（成绩不好，拉闸止损 / 改称宣传单挽尊） */
 export const PROMO_TERMINATE_MIN_WEEKS = 2;
 export const PROMO_TERMINATE_MIN_PEAK = 60;
+/* =============================== r100：发行 2 年打单/豪华版窗口 =============================== */
+/** 发行后允许打单推广与发行豪华版/改版的窗口：2 年（104 周）。超过后进入目录期：仍可卖碟/流媒体/发精选/周年纪念，但不能再打单推广。 */
+export const RELEASE_PROMO_WINDOW_WEEKS = 104;
+
+export function releasePromoWindow(s: GameState, rel: Release): { ok: boolean; ageWeeks: number; weeksLeft: number; reason?: string } {
+  const ageWeeks = Math.max(0, s.date.absWeek - rel.releaseAbsWeek);
+  if (ageWeeks > RELEASE_PROMO_WINDOW_WEEKS) {
+    return { ok: false, ageWeeks, weeksLeft: 0, reason: `发行已超过 2 年（104 周，当前第 ${ageWeeks} 周），进入目录期，不能再打单推广` };
+  }
+  return { ok: true, ageWeeks, weeksLeft: Math.max(0, RELEASE_PROMO_WINDOW_WEEKS - ageWeeks) };
+}
+
+/** 打单/推广统一前置检查：曲库已售、离队且母带归艺人、发行超过 2 年 → 返回原因 */
+export function releasePromoBlocker(s: GameState, rel: Release): string | undefined {
+  if (rel.soldCatalog) return '曲库已出售，无法再投入推广';
+  const artist = findArtistById(s, rel.artistId);
+  if (!artist) return '找不到艺人';
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return '艺人已离队且母带归艺人所有，公司无权再推广其旧作';
+  const win = releasePromoWindow(s, rel);
+  if (!win.ok) return win.reason;
+  return undefined;
+}
+
+export function releasePromoAllowed(s: GameState, rel: Release): boolean {
+  return !releasePromoBlocker(s, rel);
+}
+
 export function canPromotePromoSingle(s: GameState, rel: Release): { ok: boolean; reason?: string } {
   if (rel.kind !== 'single') return { ok: false, reason: '只有单曲可以转正' };
   if (!rel.launched) return { ok: false, reason: '单曲尚未正式上线' };
   if (!rel.promotional) return { ok: false, reason: '不是宣传单' };
+  const blk = releasePromoBlocker(s, rel);
+  if (blk) return { ok: false, reason: blk };
   if (rel.peakSingle != null && rel.peakSingle <= PROMO_UPGRADE_MAX_PEAK) return { ok: true };
   return { ok: false, reason: `宣传单转正需先靠自身成绩打进 Hot 100 Top ${PROMO_UPGRADE_MAX_PEAK}（${rel.peakSingle != null ? `当前最高 #${rel.peakSingle}` : '尚未上榜'}）` };
 }
@@ -669,9 +701,10 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   if (!project) return { ok: false, error: '找不到企划' };
   if (project.status !== 'finished' && project.status !== 'released') return { ok: false, error: '企划尚未完成，不能发行单曲' };
   if (project.type !== 'single' && project.variant === 'live') return { ok: false, error: '现场专辑直接整体发行，不拆单曲打单' };
-  const artist = s.artists.find((a) => a.id === project.artistId);
+  const artist = findArtistById(s, project.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
   if (artist.contract.type === 'management') return { ok: false, error: '经纪约艺人没有唱片发行权' };
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return { ok: false, error: '艺人已离队且母带归艺人所有，公司无权再用其旧作打单' };
   const track = project.tracks.find((t) => t.id === trackId);
   if (!track) return { ok: false, error: '找不到该曲目' };
   if (track.singleReleaseId) return { ok: false, error: '这首歌已经作为单曲发行过了' };
@@ -685,6 +718,10 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
     if (!albumRel.launched) return { ok: false, error: '专辑已定档但尚未正式上线：等专辑发行后才能从专辑曲目选曲打后续单曲' };
   }
   const albumOut = project.type !== 'single' && !!albumRel?.launched;
+  if (albumOut && albumRel) {
+    const albumAge = Math.max(0, s.date.absWeek - albumRel.releaseAbsWeek);
+    if (albumAge > RELEASE_PROMO_WINDOW_WEEKS) return { ok: false, error: `《${albumRel.title}》发行已超过 2 年（104 周，当前第 ${albumAge} 周），不能再从专辑曲目打单；可发精选集或 5 周年纪念版` };
+  }
   const singleRole: Release['singleRole'] = project.type === 'single' ? 'standalone' : albumOut ? 'promo' : 'pre';
   const promotional = !!cfg.promotional;
   if (!promotional && singleRole === 'pre' && project.preSinglesReleased >= 3) return { ok: false, error: '先行单曲最多发行 3 首，该发专辑了！' };
@@ -858,12 +895,17 @@ export function canCreateEdition(s: GameState, original: Release, type: EditionT
   const project = findProjectById(s, original.projectId);
   const artist = findArtistById(s, original.artistId);
   if (!project || !artist) return { ok: false, reason: '找不到原始企划' };
+  if (artist.leftAbsWeek != null && !artist.mastersWithCompany) return { ok: false, reason: '艺人已离队且母带归艺人所有，公司无权再推出特别版本' };
+  const ageWeeks = Math.max(0, s.date.absWeek - original.releaseAbsWeek);
+  if (ageWeeks > RELEASE_PROMO_WINDOW_WEEKS && (type === 'deluxe' || type === 'repackage')) {
+    return { ok: false, reason: `专辑发行已超过 2 年（104 周，当前第 ${ageWeeks} 周），不能再推出${type === 'deluxe' ? '豪华版' : '改版专辑'}（可发精选集或 5 周年纪念版）` };
+  }
   const existing = s.releases.filter((r) => r.originalReleaseId === original.id);
   const scale = dollarScale(s.date.year);
   const year = s.date.year;
   if (type === 'deluxe') {
     if (existing.some((r) => r.editionType === 'deluxe')) return { ok: false, reason: '这张专辑已经推出过豪华版' };
-    if (s.date.absWeek - original.releaseAbsWeek < 8) return { ok: false, reason: '专辑发行满 8 周后才能推出豪华版（含未曝光新曲）' };
+    if (ageWeeks < 8) return { ok: false, reason: '专辑发行满 8 周后才能推出豪华版（含未曝光新曲）' };
     return { ok: true, cost: Math.round((editionCostBase('deluxe') + 3 * 8000 * artist.fame / 60) * scale / 500) * 500 };
   }
   if (type === 'live') {
@@ -875,7 +917,7 @@ export function canCreateEdition(s: GameState, original: Release, type: EditionT
   // r95：改版专辑（Repackage / 改版重发：加收 2–3 首新曲 + 新封面 + 重新宣传；销量/流媒体/榜单并入原版）
   if (type === 'repackage') {
     if (existing.some((r) => r.editionType === 'repackage')) return { ok: false, reason: '这张专辑已经改版过一次（每张专辑限 1 次改版）' };
-    if (s.date.absWeek - original.releaseAbsWeek < 6) return { ok: false, reason: '专辑发行满 6 周后才能推出改版（加入新曲 + 新封面重新发行）' };
+    if (ageWeeks < 6) return { ok: false, reason: '专辑发行满 6 周后才能推出改版（加入新曲 + 新封面重新发行）' };
     return { ok: true, cost: Math.round((editionCostBase('repackage') + 2 * 8000 * artist.fame / 60) * scale / 500) * 500 };
   }
   // anniversary
@@ -1948,6 +1990,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   let albumPromoLiftFrac = 0, albumFunnelLiftFrac = 0, albumPreHypeLiftFrac = 0;
   let albumStreams = { paid: 0, ad: 0, programmed: 0, video: 0, total: 0, weighted: 0 };
   let albumQuality = 65, albumHook = 65;
+  // r100：专辑长卖曲线上下文（美国主口径；海外在 computeOverseas 里按地区曲线换算倍率）
+  let albumLegCtx: AlbumLongevityCtx | null = null;
   if (isAlbum) {
     if (comp) { albumQuality = comp.avgQuality; albumHook = comp.avgHook; }
     else if (project) {
@@ -1959,14 +2003,26 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const appealIdx = clamp(Math.pow(Math.max(0.01, appealBase), 1.9), 0.02, 1.65);
     // r64：专辑质量差距同样放大，低分专辑难以靠“基本盘”保底
     const qualityIdx = clamp(Math.pow(albumQuality / 64, 1.3), 0.08, 1.6);
-    // 流媒体时代专辑磨榜：好专辑衰减更慢（深曲长尾，逆跌回榜）；Remaster/纪念版并入原版后永久获得长尾加成
-    // 专辑衰减：流媒体时代（2013+）有长尾磨榜；流媒体之前专辑是典型的前置爆发——首周/早期见顶，随后每周约 -8% 左右衰减，
-    // 普通专辑半年左右基本跌出主榜，只有少数高质量经典能靠口碑慢磨（质量加成最高约 +1.3%/周）。
-    const eraLegs = year >= 2013 ? 0.011 : 0;
-    const qualityLegs = clamp((albumQuality - 58) / 100, 0, 0.42) * (year >= 2013 ? 0.034 : 0.03);
-    const mergedLegs = (release.versions ?? []).some((v) => v.type === 'remaster' || v.type === 'anniversary') ? 0.008 : 0;
-    const decayBase = year >= 2013 ? 0.955 : 0.916;
-    const decay = isHoliday ? 1 : Math.pow(decayBase + eraLegs + qualityLegs + mergedLegs + (countryFamily ? 0.006 : 0), Math.min(wk, 260)) * (wk > 2 && year >= 2013 && albumQuality >= 76 && release.category !== 'dvd' ? 1.05 : 1);
+    // r100：专辑两段式长卖曲线——前置冲榜段 + catalog 常卖段（按市场/年代/质量校准，见 albumlegs.ts）
+    // 普通新人/低质量专辑仍快速回落；高质量/大牌/经典专辑会有多年稳定长尾（Adele 21、Thriller、Dark Side、ABBA Gold 等）。
+    const mergedVersions = (release.versions ?? []).some((v) => v.type === 'remaster' || v.type === 'anniversary');
+    const legOpts: AlbumLegsOptions = {
+      diehardRatio: retailCtx.diehardRatio,
+      fame: artist.fame,
+      greatest: comp?.kind === 'greatest',
+      labelComp: comp?.kind === 'label',
+      holiday: isHoliday,
+      live: release.category === 'live' || release.editionType === 'live',
+      remix: release.category === 'remix',
+      dvd: release.category === 'dvd',
+      merged: mergedVersions,
+      countryFamily,
+    };
+    const legCapYear = release.releaseYear || year;
+    const usLegParams = albumLongevityParams('us', legCapYear, albumQuality, legOpts);
+    const albumShape = isHoliday ? 1 : albumLongevityShapeAt(usLegParams, wk, release.heat);
+    const decay = isHoliday ? 1 : albumShape / Math.max(0.05, heatIdx);
+    albumLegCtx = { releaseYear: legCapYear, quality: albumQuality, wk, heat: release.heat, opts: legOpts, usParams: usLegParams };
     // 电台 momentum（专辑）
     let target = 0.1 + 0.2 * fameIdx + 0.16 * (release.heat / 100) + cEff.radioPromo + 0.03 * ownedRadio + (inCycle ? 0.03 : 0)
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0012 + (touringNow ? 0.02 : 0) + (statusRadio - 1) * 0.2 + (explicitLv === 'explicit' ? -0.03 : 0)
@@ -2286,7 +2342,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const physRevSum = metrics.formats.reduce((t, f) => t + (isPhysicalFormat(f.formatId) ? f.revenue : 0), 0);
   const totRevSum = metrics.formats.reduce((t, f) => t + f.revenue, 0);
   const physicalRevShare = totRevSum > 0 ? clamp(physRevSum / totRevSum, 0, 1) : 1;
-  const overseas = computeOverseas(s, artist, release, year, { usUnits: metrics.units, usSalesRevenue: salesRevenue, usStreamRevenue: streamRevenue, rng, isAlbum, physicalRevShare });
+  const overseas = computeOverseas(s, artist, release, year, { usUnits: metrics.units, usSalesRevenue: salesRevenue, usStreamRevenue: streamRevenue, rng, isAlbum, physicalRevShare, albumLegCtx });
   metrics.overseasUnits = overseas.units;
   metrics.overseasRevenue = overseas.revenue;
   metrics.regions = overseas.regions.map((r) => ({ id: r.id, name: r.name, flag: r.flag, units: r.units, revenue: r.revenue, taste: r.taste }));
@@ -2381,8 +2437,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const clubExcluded = metrics.clubUnits ?? 0;
     const chartPureUnits = Math.max(0, metrics.units - clubExcluded);
     const { chartUnits, tea, sea } = computeAlbumChart(year, chartPureUnits, linkedTrackDigitalSales, linkedStreams, albumStreams, release.certMult ?? 1);
-    // r64：专辑同样按自然老化淡出（104 周后），避免无 Recurrent 规则年代出现几年不落榜的僵尸专辑；只影响榜单点数
-    const albumAgeMult = wk > 104 ? Math.pow(0.95, Math.min(320, wk - 104)) : 1;
+    // r100：移除「专辑 104 周后 ×0.95^周数」的强制衰老——现实中 Dark Side 1000 周、Thriller 747 周、Adele 21 549 周；
+    // 1991–2009 的目录专辑规则由 billboard200CatalogExcluded 处理，其余年代让真实销量/流媒体长尾与 200 名竞争自然决定在榜寿命
+    const albumAgeMult = 1;
     const albumAiOk = !release.ai || aiChartEligible(release.ai, year);
     metrics.chartUnits = albumAiOk ? chartUnits * albumAgeMult : 0;
     metrics.tea = tea;

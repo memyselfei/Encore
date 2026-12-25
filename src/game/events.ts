@@ -161,7 +161,9 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
             break;
           }
           a.leftAbsWeek = s.date.absWeek;
+          a.leftReason = a.leftReason ?? (eff.waivedAlbums ? 'waived' : 'contract_expired');
           a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording' || a.contract.type === 'indentured';
+          if (a.retiredAbsWeek == null) { a.alumniActivity = undefined; a.alumniActivitySince = undefined; a.alumniLastUpdateAbsWeek = undefined; a.alumniRivalLabel = undefined; a.alumniRivalUntil = undefined; }
           a.status = 'active';
           a.policy = 'manual';
           a.promoCycle = null;
