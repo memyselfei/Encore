@@ -125,4 +125,14 @@ export function recoupAdvanceFromAncillary(artist, companyRevenue, companyShare)
 
 ## 四、验证记录
 
-交付后回填（tsc / 快测 / 长测 / 构建 / UI 巡检 / iPad 适配 / Windows 打包 / CDP / CI / IPA / 线上校验）。
+- 本地验证：
+  - `tsc --noEmit` 通过；全部快测 **76 / 76 PASS**（新增 `r94test` 13 项：卖身契期望条款、接受度、签约、360 权利、惩罚性买断/豁免倍数、续约、交叉抵押纯函数、7 年重录禁令、每周士气流失与下限；r52–r93 全部回归通过）。
+  - 三项长测全部 PASS（`longtest 1990 40 390` Coverage 195/195、Anomalies none；`longtest 1958 35 389 partial` PASS；`autolong 1995 15 395` AUTO LONG PASS）。
+  - 构建 `vite build` 通过：`index-CiJPObAg.js`（3,132,063 B）/ `index-8crnGPvh.css`（139,452 B）；Windows 打包 `release/Encore-win32-x64`：**209 文件 / 2099.1 MB**。
+  - UI 巡检（`audit-r94-ui.cjs`）：**40 / 40 PASS**、console 0 error（规则百科含 r94 卖身契 + 交叉抵押 + r93 格莱美 2027 新类别等；r89–r94 全部检查通过）。iPad 适配巡检（`audit-r94-adapt.cjs`）：**ERRORS 0**。
+  - exe CDP 冒烟通过（`./assets/index-CiJPObAg.js`、`swV94=true`、`versionOk=true` 页脚 r94、Electron IPC 存档正常）。
+- 上线与 CI：
+  - 主体提交 `8f25967`（r94 卖身契合约；API 推送改写为 `59fd7cba`，`main` 已同步）。
+  - GitHub Actions：Pages `51789696535` **success**；推送触发的自动 iOS `51789696578` 已取消；手动 iOS（`workflow_dispatch`，`macos-15-intel`）`51789728296` **success**。
+  - 线上校验 `check-online-r94.cjs` **108 / 108 PASS**：线上 `assets/index-CiJPObAg.js` 3,132,063 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v94`。
+  - IPA：`release/Encore-unsigned-ipa-r94/Encore-unsigned.ipa`，**38,903,949 B**，SHA256 `86E6CC6E1AC8CF1CB02FEFFF59CAE1A8072049AA82FFC585EFC5D0CDCA2C89DC`；`1.94.0 (94)`，包内 r94 文案检查 **108 / 108 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
