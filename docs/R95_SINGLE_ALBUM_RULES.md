@@ -86,4 +86,9 @@
   - 构建 `vite build` 通过：`index-8jW69qnp.js`（3,158,893 B）/ `index-8crnGPvh.css`（139,452 B）；Windows 打包 `release/Encore-win32-x64`：**209 文件 / 2099.1 MB**。
   - UI 巡检（`audit-r95-ui.cjs`）：**40 / 40 PASS**、console 0 error（规则百科含 r95 发行与单曲新规 + r94 卖身契/交叉抵押 + r93 格莱美 2027 新类别等全部历史检查；页脚 r95）。iPad 适配巡检（`audit-r95-adapt.cjs`）：**ERRORS 0**。
   - exe CDP 冒烟通过：`./assets/index-8jW69qnp.js`、`hasR95Copy=true`、`hasR94Copy=true`、`hasR77..R52Copy=true`、`swV95=true`、`versionOk=true`（页脚 r95）、Electron IPC 存档正常。
-- 上线与 CI：待发布后回填。
+- 上线与 CI：
+  - 主体提交 `5479e58`（r95 发行日期 / 宣传单 / 自行入榜 / 专辑荣誉 / 改版 / 大牌难度 / AI 条款；API 推送 `363e8fc`，`main` 已同步）。
+  - GitHub Actions：Pages `51792885232` **success**；推送触发的自动 iOS `51792885167` 已取消；手动 iOS（`workflow_dispatch`，`macos-15-intel`）`51792924549` **success**。
+  - 线上校验 `check-online-r95.cjs` **118 / 118 PASS**：线上 `assets/index-8jW69qnp.js` 3,158,893 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v95`。
+  - IPA：`release/Encore-unsigned-ipa-r95/Encore-unsigned.ipa`，**38,913,871 B**，SHA256 `28DFB2B3873121DD0D89FF9E00B8B0E46EF54B11E533B42C9A34CFD2380B83F5`；`1.95.0 (95)`，包内 r95 文案检查 **118 / 118 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
+  - 后续反馈（r96 队列）：嗓音状况纳入艺人档案栏并与巡演 / 现场专辑联动；全市场（美/英/欧/日/韩/拉美/澳新）按年代变化的销量上限（日本不再是千万级、2000s 后半衰退）。
