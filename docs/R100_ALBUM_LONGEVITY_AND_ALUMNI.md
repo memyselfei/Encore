@@ -154,4 +154,15 @@
   - `longtest 1958 35 389 partial`：Anomalies none、Coverage 与旧轮一致；
   - `autolong 1995 15 395`：AUTO LONG PASS、异常 0。
 - UI 巡检：主审计 **42/42 PASS，console errors 0**（新增 r100.1 帮助条与榜单点数完整整数无 K/M 校验）；专项特性冒烟 **6/6 PASS，console errors 0**（2000 年电台时代向导默认 airplay-only、格式区隐藏、全面首发被拦截、敲定成功显示 airplay-only；离队爆红艺人卡片与实时档案显示热度期/动态/地位重算）。
-- 构建与交付见下方「r100.1 构建记录」。
+- 构建与交付见下方「六、r100.1 构建与交付记录」。
+
+## 六、r100.1 构建与交付记录（同轮不升版本号：1.100.0 (100) / 页脚 r100 / sw v100）
+
+- 远程提交：`6225d1e`（API 推送自本地提交 `521c8b8`；remote main 新树 `3cc6317a…`，与本地 HEAD 树一致）。
+- GitHub Pages：run **51835995082 success**；线上 `index.html` 引用 `assets/index-h4eeJrUQ.js`（**3,229,603 B**，SHA-256 `1A1589DFA91A688AA21283BB2AA63651B7D05E5BB024064D63BC99363210E423`）与 `assets/index-8crnGPvh.css`（139,452 B，SHA-256 `975FDB203A98D0B099EB5AB92BA9DE02C1A7344B4991667E7CFEA5104CD0CF95`）；`sw.js`=`encore-shell-v100`；在线 JS/CSS 与本地 dist 字节级 SHA-256 一致；在线检查 **154/154**（含 r100.1 全部新规则文案与 docs 文件名）。
+- 手动 iOS 未签名 IPA：push 自动 iOS run 51835995113 已取消，手动 `ios-unsigned.yml`（`runner=macos-15-intel`）run **51836031060 success**；
+  - `release/Encore-unsigned-ipa-r100.zip`：**38,939,602 B**，SHA-256 `3E38377BC6522CDA9600CDA0AFC0F546FA34942806E9532974C55EAC4521E949`；
+  - `release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`：**38,939,003 B**（zip 38,939,602 B），SHA-256 **`4B1C3D7B663AB48B7DACED92BCCEC41EF5E6275D3E0E591DCB803C92438232F8`**，58 个条目；Info.plist `CFBundleShortVersionString=1.100.0`、`CFBundleVersion=100`、`MinimumOSVersion=16.0`、Bundle ID `com.encore.labelgame`；
+  - IPA 内 `public/index.html` 引用 `assets/index-h4eeJrUQ.js` / `assets/index-8crnGPvh.css`，bundle SHA-256 与本地 dist 及 `ios/App/App/public` 完全一致（CSS 一致），`sw.js` 缓存名 `encore-shell-v100`；
+  - IPA 内 r100.1 规则串检查 **141/142**（唯一未命中为历史项「更新版 · 2026-12-25 · r97」旧页脚字符串，已不在新包中；含 r100.1 全部新文案）。
+- 本地 `dist/` 与 `ios/App/App/public/` 已同步为同一 bundle（旧 `index-DBcNKNrc.js` 已移除）；`dist/sw.js` 缓存保持 `encore-shell-v100`（不升版本），页面导航 network-first 确保在线/桌面更新即时生效。
