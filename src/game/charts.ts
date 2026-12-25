@@ -222,29 +222,35 @@ export interface RecurrentRule {
   note: string;
 }
 
-/** 各年代 Recurrent（旧作转出）规则：让主榜保持流动性；节日单曲永久豁免
- *  r64 按 Billboard 真实历史校准：
- *  - 1991-11-30 前 Hot 100 没有 Recurrent 规则，老歌靠热度自然下滑
- *  - 1991-11-30 启用 20 周/#20，1992 年春放宽为 20 周/#50（并沿用至 2015）
- *  - 2015-12-05 新增 52 周/#25；2025-10-25 改为 20/#50、26/#25、52/#10、78/#5 四档 */
-export function recurrentRuleFor(year: number): RecurrentRule {
-  if (year < 1991) {
+/** 各年代 Recurrent（旧作转出）规则：让主榜保持流动性；节日单曲永久豁免；仅「下滑中」歌曲触发
+ *  r64 按 Billboard 真实历史校准，r90 精确到年内周次（对照 Billboard 官方图表日期 / Talk of the Charts 规则史）：
+ *  - 1991-11-30 前（1991 年第 48 周前）Hot 100 没有 Recurrent 规则，老歌靠热度自然下滑
+ *  - 1991 年第 48 周（1991-11-30 榜期）启用 20 周/#20；1992 年 1 月改为 20 周/#40；1992 年春末（第 14 周）改为 20 周/#50 并沿用至 2015
+ *  - 2015-12-05（2015 年第 49 周）新增 52 周/#25；2025-10-25（2025 年第 45 周 · 2026 榜期首周）改为 20/#50、26/#25、52/#10、78/#5 四档
+ *  - week 省略时按第 52 周（该年年末规则）处理，兼容旧调用；主榜结算 / 规则弹窗 / 详情页都传具体周次
+ *  - 被转出的歌曲可在强到足以重新打进 Top 50 时回榜（2025 新规明文允许；回榜后再次下滑仍按同一套档位转出） */
+export function recurrentRuleFor(year: number, week?: number): RecurrentRule {
+  const w = week == null ? 52 : clamp(Math.round(week), 1, 52);
+  if (year < 1991 || (year === 1991 && w < 48)) {
     return { ageWeeks: 9999, belowPos: 0, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 9999, tiers: [], note: '1991-11-30 前 Hot 100 无 Recurrent 强制转出规则：老歌靠热度自然下滑，节日经典也可回榜' };
   }
   if (year === 1991) {
-    return { ageWeeks: 20, belowPos: 20, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 9999, note: '1991-11-30 新规：在榜满 20 周且低于 #20 转出（1992 年春改为 #50）' };
+    return { ageWeeks: 20, belowPos: 20, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 9999, note: '1991-11-30（1991 年第 48 周）新规：在榜满 20 周且低于 #20 转出（1992 年 1 月改为 #40，1992 年春改为 #50）' };
   }
-  if (year <= 2015) {
+  if (year === 1992 && w < 14) {
+    return { ageWeeks: 20, belowPos: 40, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 999, note: '1992 年 1 月规则：在榜满 20 周且低于 #40 转出（1992 年春改为 #50）' };
+  }
+  if (year < 2015 || (year === 2015 && w < 49)) {
     return { ageWeeks: 20, belowPos: 50, longWeeks: 9999, longBelowPos: 0, hardCapWeeks: 999, note: '1992–2015 规则：仅在榜满 20 周且低于 #50 转出；没有 52 周条款，长红热单可一直留在榜内' };
   }
-  if (year < 2025) {
-    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '2015-12-05 起规则：在榜满 20 周且低于 #50，或满 52 周且低于 #25 转出（仅限“下滑中”的歌曲）' };
+  if (year < 2025 || (year === 2025 && w < 45)) {
+    return { ageWeeks: 20, belowPos: 50, longWeeks: 52, longBelowPos: 25, hardCapWeeks: 999, note: '2015-12-05（第 49 周）起规则：在榜满 20 周且低于 #50，或满 52 周且低于 #25 转出（仅限“下滑中”的歌曲）' };
   }
-  // 2025-10-25 起 Billboard 新规：分档转出（低于 #5 满 78 周 / 低于 #10 满 52 周 / 低于 #25 满 26 周 / 低于 #50 满 20 周）
+  // 2025-10-25（2025 年第 45 周 · 2026 榜期首周）起 Billboard 新规：分档转出（低于 #5 满 78 周 / 低于 #10 满 52 周 / 低于 #25 满 26 周 / 低于 #50 满 20 周）
   return {
     ageWeeks: 20, belowPos: 50, longWeeks: 26, longBelowPos: 25, hardCapWeeks: 999,
     tiers: [{ weeks: 20, belowPos: 50 }, { weeks: 26, belowPos: 25 }, { weeks: 52, belowPos: 10 }, { weeks: 78, belowPos: 5 }],
-    note: '2025-10-25 起 Billboard 新规：在榜满 20 周且低于 #50、满 26 周且低于 #25、满 52 周且低于 #10、或满 78 周且低于 #5 即转出（仅限下滑中；节日单曲豁免）',
+    note: '2025-10-25（第 45 周 · 2026 榜期首周）起 Billboard 新规：在榜满 20 周且低于 #50、满 26 周且低于 #25、满 52 周且低于 #10、或满 78 周且低于 #5 即转出（仅限下滑中；节日单曲豁免）',
   };
 }
 
@@ -343,21 +349,16 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
     });
   }
   // Recurrent 规则：迭代排名，把满足“老歌转出”条件的非节日单曲移出主榜（玩家单曲标记 Recurrent，对手单曲结束）
-  const rule = recurrentRuleFor(year);
-  let activeCands = singleCands.filter((c) => {
-    if (c.row.isPlayer && c.row.releaseId) {
-      const rel = findReleaseById(s, c.row.releaseId);
-      if (rel?.recurrent && !rel.isHoliday) return false;
-    }
-    return true;
-  });
+  // r90：被转出的玩家单曲不再永久禁赛——若强到重新打进 Top 50 可回榜（回榜时清除 Recurrent）；#51–100 仍拦截
+  const rule = recurrentRuleFor(year, week);
+  let activeCands = singleCands;
   const isHolidayCand = (c: typeof activeCands[number]): boolean => {
     if (c.row.isPlayer && c.row.releaseId) return !!findReleaseById(s, c.row.releaseId)?.isHoliday;
     if (c.row.rivalId) return !!findRivalRelease(s, 'single', c.row.rivalId)?.isHoliday;
     return false;
   };
   let singles: ChartRow[] = [];
-  for (let pass = 0; pass < 8; pass++) {
+  for (let pass = 0; pass < 16; pass++) {
     activeCands.sort((a, b) => b.row.points - a.row.points);
     const ranked = activeCands.slice(0, SINGLE_ROWS);
     const remove = new Set<number>();
@@ -365,6 +366,11 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       if (isHolidayCand(c)) return;
       const weeksNow = c.weeks + 1;
       const posNow = i + 1;
+      // r90：Recurrent 歌曲回榜门槛——必须重新打进 Top 50（在 #51–100 名次段即使点数够也不回榜）
+      if (c.row.isPlayer && c.row.releaseId) {
+        const rel = findReleaseById(s, c.row.releaseId);
+        if (rel?.recurrent && !rel.isHoliday && posNow > 50) { remove.add(i); return; }
+      }
       // 乡村/ Americana/蓝草/洛卡比里：美国电台友好、不靠高位爆发但能磨榜，转 Recurrent 的门槛更晚
       const slowGrind = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(c.row.genre);
       const hardGate = slowGrind ? rule.hardCapWeeks + 12 : rule.hardCapWeeks;
@@ -390,7 +396,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       if (idx >= SINGLE_ROWS || !remove.has(idx)) return true;
       if (c.row.isPlayer && c.row.releaseId) {
         const rel = findReleaseById(s, c.row.releaseId);
-        if (rel) { rel.recurrent = true; rel.recurrentAbsWeek = absWeek; rel.lastSinglePos = null; }
+        if (rel) { if (!rel.recurrent) { rel.recurrent = true; rel.recurrentAbsWeek = absWeek; } rel.lastSinglePos = null; }
       } else if (c.row.rivalId) {
         const r = findRivalRelease(s, 'single', c.row.rivalId);
         if (r) { r.ended = true; r.points = 0; r.lastPos = null; }
@@ -446,7 +452,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   let activeAlbumCands = albumCands;
   const removedAlbumRivalIds = new Set<string>();
   if (albumCatalogRule.restricted) {
-    for (let pass = 0; pass < 8; pass++) {
+    for (let pass = 0; pass < 16; pass++) {
       activeAlbumCands.sort((a, b) => b.row.points - a.row.points);
       const ranked = activeAlbumCands.slice(0, ALBUM_ROWS);
       const remove = new Set<number>();
@@ -507,6 +513,8 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       if (rel.chartRun.length > 160) rel.chartRun.shift();
       const hr = rel.history[rel.history.length - 1];
       if (hr && hr.absWeek === absWeek) { hr.singlePos = row.pos; hr.points = Math.round(row.points); }
+      // r90：Recurrent 歌曲重新打进 Top 50 回榜成功 → 恢复正常在榜状态（若之后再次下滑，按当前年代档位再次转出）
+      if (rel.recurrent && !rel.isHoliday) { rel.recurrent = false; rel.recurrentAbsWeek = undefined; }
       if (artist) {
         if (firstNo1) {
           artist.history.no1Singles += 1;

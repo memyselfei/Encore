@@ -2,8 +2,8 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.8MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r89**（📈 对手厂牌在榜周数 / 走势修复 + 走势列 + peak 金色标注 + 出榜规则明示：修复 r54 索引缓存按长度失效导致所有对手歌曲永远在榜 1 周 / 没有涨跌 / 没有走势的 bug，改为长度 + 首尾 id 指纹；旧存档读档自动回放最近周榜重建对手在榜周数 / 最高名次 / 走势轨迹并重压包最近归档年；周榜新增「走势」迷你折线列（金点 = 最高名次）；详情页为玩家与对手作品统一展示名次曲线、走势数字与每周轨迹表，peak 用金色虚线 / 金点 /【方括号】标出；详情页显示 Billboard Recurrent 出榜规则（1991-11-30 前无强制转出等）；保留 r88 TopDeck / Studio Dock 排版、r87 Midnight Studio / Daylight Studio 双主题、@encorecharts 彩色单曲榜、r86 粉圈打投作战室、r85 正式音乐同步授权、r84 品牌代言与商务经纪、r83 跨年榜期与年榜等全部玩法）。
-> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.89.0 (89)，已替换 App 图标与启动图。
+> 项目里已经准备好（当前同步版本：**r90**（⚖️ 规则校准与纰漏修复：Billboard Recurrent 周次级时间线（1991 第 48 周前无 / 1991 第 48 周起 20 周#20 / 1992 第 14 周起 20 周#50 / 2015 第 49 周起加 52 周#25 / 2025 第 45 周起四档）；Recurrent 歌曲重新打进 Top 50 可回榜；格莱美公关只作用于被公关作品/艺人、对手学院资历加成、终审学院口碑权重提高 + 高斯噪声 + 同届分票/疲劳扣分，杜绝横扫；保留 r89 对手厂牌在榜周数 / 走势修复、走势列、peak 金色标注、旧存档修复、所有单曲名次序列、代言取消限制 + 带新人 + 降价、后续打单锁曲，以及 r88 TopDeck / Studio Dock 排版、r87 双主题、@encorecharts 彩色单曲榜、r86 粉圈打投作战室、r85 正式音乐同步授权、r84 品牌代言、r83 跨年榜期与年榜等全部玩法）。
+> - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.90.0 (90)，已替换 App 图标与启动图。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9）编译「未签名 .ipa」，不需要自己有 Mac。若 macos-26 托管容量不足长时间排队，可在 Actions 页手动 **Run workflow** 并把 `runner` 填为 **`macos-15-intel`**（r66/r67 实测约 5–8 分钟成功；`macos-14` 不支持 Capacitor 9 的 Xcode 版本）。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -13,7 +13,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r89）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r90）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 

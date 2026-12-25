@@ -198,12 +198,13 @@ const d = mk(2020, 8901);
   const r87 = recurrentRuleFor(1987);
   const r91 = recurrentRuleFor(1991);
   const r92 = recurrentRuleFor(1992);
-  const r15 = recurrentRuleFor(2015);
+  const r15 = recurrentRuleFor(2015, 10);
   const r16 = recurrentRuleFor(2016);
-  const r25 = recurrentRuleFor(2025);
+  const r25 = recurrentRuleFor(2025, 10);
+  const r25late = recurrentRuleFor(2025, 45);
   check('Recurrent 规则：1991-11-30 前无强制转出（1987 年长线低位在榜合规）', r87.ageWeeks === 9999 && r87.belowPos === 0 && r87.note.includes('无 Recurrent'), r87);
-  check('Recurrent 规则：1991 = 20 周 / 低于 #20；1992–2015 = 20 周 / 低于 #50', r91.ageWeeks === 20 && r91.belowPos === 20 && r92.ageWeeks === 20 && r92.belowPos === 50 && r15.belowPos === 50 && r15.longWeeks === 9999, { r91: r91.note, r92: r92.note, r15: r15.note });
-  check('Recurrent 规则：2016 起 20 周/#50 或 52 周/#25；2025 起四档（20/#50、26/#25、52/#10、78/#5）', r16.ageWeeks === 20 && r16.belowPos === 50 && r16.longWeeks === 52 && r16.longBelowPos === 25 && r25.tiers?.length === 4 && r25.tiers?.[3].weeks === 78 && r25.tiers?.[3].belowPos === 5, { r16: r16.note, r25: r25.tiers });
+  check('Recurrent 规则：1991 = 20 周 / 低于 #20；1992–2015 年初 = 20 周 / 低于 #50', r91.ageWeeks === 20 && r91.belowPos === 20 && r92.ageWeeks === 20 && r92.belowPos === 50 && r15.belowPos === 50 && r15.longWeeks === 9999, { r91: r91.note, r92: r92.note, r15: r15.note });
+  check('Recurrent 规则：2016 起 20 周/#50 或 52 周/#25；2025 第 45 周起四档（20/#50、26/#25、52/#10、78/#5），此前仍是旧两档', r16.ageWeeks === 20 && r16.belowPos === 50 && r16.longWeeks === 52 && r16.longBelowPos === 25 && r25.tiers == null && r25.longWeeks === 52 && r25late.tiers?.length === 4 && r25late.tiers?.[3].weeks === 78 && r25late.tiers?.[3].belowPos === 5, { r16: r16.note, r25early: r25.note, r25tiers: r25late.tiers });
 }
 
 console.log(`\n==== r89 结果：${oks} PASS / ${fails} FAIL ====`);

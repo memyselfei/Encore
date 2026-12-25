@@ -41,12 +41,13 @@ function hash01(str: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-/** r89：补位虚构条目也按 Billboard Recurrent 规则退出榜单（与 charts.ts 的 recurrentRuleFor 口径一致） */
-function fillerRecurrentBlocked(year: number, weeksNow: number, pos: number): boolean {
-  if (year < 1991) return false;
+/** r89：补位虚构条目也按 Billboard Recurrent 规则退出榜单（与 charts.ts 的 recurrentRuleFor(year, week) 周次级口径一致） */
+function fillerRecurrentBlocked(year: number, week: number, weeksNow: number, pos: number): boolean {
+  if (year < 1991 || (year === 1991 && week < 48)) return false;
   if (year === 1991) return weeksNow >= 20 && pos > 20;
-  if (year <= 2015) return weeksNow >= 20 && pos > 50;
-  if (year < 2025) return (weeksNow >= 20 && pos > 50) || (weeksNow >= 52 && pos > 25);
+  if (year === 1992 && week < 14) return weeksNow >= 20 && pos > 40;
+  if (year < 2015 || (year === 2015 && week < 49)) return weeksNow >= 20 && pos > 50;
+  if (year < 2025 || (year === 2025 && week < 45)) return (weeksNow >= 20 && pos > 50) || (weeksNow >= 52 && pos > 25);
   return (weeksNow >= 20 && pos > 50) || (weeksNow >= 26 && pos > 25) || (weeksNow >= 52 && pos > 10) || (weeksNow >= 78 && pos > 5);
 }
 
@@ -77,7 +78,7 @@ export function fillChartRows(s: GameState, realRows: ChartRow[], kind: 'single'
       const run = fillRuns[cand.id] ?? [];
       const weeksNow = run.length + 1;
       // r89：虚构条目也遵守各年代 Recurrent 规则（满 N 周且低于阈值后不再继续在榜）
-      if (fillerRecurrentBlocked(s.date.year, weeksNow, pos)) continue;
+      if (fillerRecurrentBlocked(s.date.year, s.date.week, weeksNow, pos)) continue;
       item = cand;
       weeks = weeksNow;
       peak = run.length ? Math.min(...run.map((x) => x.pos), pos) : pos;

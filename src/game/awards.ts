@@ -102,7 +102,8 @@ function playerReleaseAcclaim(rel: Release | undefined, year: number, grammyCamp
   const media = rel?.review?.mediaScore ?? 60;
   const user = (rel?.review?.userScore ?? 6.2) * 10;
   let ac = media * 0.84 + user * 0.16;
-  if (grammyCampaign && rel?.awardsPushYear === year) ac += 6;
+  // r90：格莱美公关加成下调（+6 → +3），不再让公关把学院口碑直接推高一个档位
+  if (grammyCampaign && rel?.awardsPushYear === year) ac += 3;
   return clamp(ac, 0, 100);
 }
 
@@ -162,8 +163,14 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
     const peak = entry.peak > 0 && entry.peak < 999 ? entry.peak : null;
     const weeks = entry.weeks ?? 0;
     const artist = isPlayer && entry.artistId ? findArtistById(s, entry.artistId) : undefined;
-    const campaign = isPlayer && release?.awardsPushYear === year ? 6 : 0;
-    const acclaim = isPlayer ? playerReleaseAcclaim(release, year, campaign > 0) : clamp(rivalRel?.acclaim ?? 64, 35, 98);
+    const campaign = isPlayer && release?.awardsPushYear === year ? 3 : 0;
+    // r90：对手学院资历加持——巨无霸/大型厂牌 + 有过热单的资深艺人更受录音学院青睐（rival.acclaim 基础值之外 +0–10）
+    const rivalArtist = !isPlayer && entry.artistId ? findRivalArtist(s, entry.artistId) : undefined;
+    const rivalLabel = !isPlayer && entry.labelId ? rivalLabelOf(s, entry.labelId) : undefined;
+    const rivalAcademyBoost = !isPlayer && rivalRel
+      ? Math.min(10, (rivalArtist?.tier ?? 0) * 2 + Math.min(4, (rivalArtist?.hits ?? 0) * 0.4) + (rivalLabel ? rivalLabel.prestige * 0.025 : 0))
+      : 0;
+    const acclaim = isPlayer ? playerReleaseAcclaim(release, year, campaign > 0) : clamp((rivalRel?.acclaim ?? 64) + rivalAcademyBoost, 35, 98);
     const fanScore = isPlayer ? fanScoreForPlayerArtist(artist) * 0.72 + clamp(Math.log10(1 + (release?.totalStreams ?? 0)) * 2.4, 0, 26) : fanScoreForRivalArtist(s, entry.artistId);
     const mvWeeks = isPlayer ? (release?.mvWeeks ?? 0) : (rivalRel ? Math.max(0, Math.round((rivalRel.strength ?? 0.5) * 6)) : 0);
     const videoStreams = isPlayer ? (release?.totalVideoStreams ?? 0) : (rivalRel ? (rivalRel.skew?.video ?? 0.15) * 2_000_000 : 0);
@@ -214,7 +221,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       const artist = findArtistById(s, rel.artistId);
       const cand: Cand = {
         key, kind: 'album', name: rel.title, artistName: artist?.name ?? 'Unknown', artistId: rel.artistId, labelId: 'PLAYER', labelName: s.label.name, isPlayer: true,
-        releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 6 : 0,
+        releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 3 : 0,
         fanScore: fanScoreForPlayerArtist(artist) * 0.75, mvWeeks: 0, videoStreams: 0, videoSkew: 0, isVideo: false,
         trackCount: project?.tracks?.length ?? rel.trackIds?.length, isEp: project?.type === 'ep', priorGrammyNominations: artist?.history?.grammyNominations ?? 0,
         aiOk: rel.ai ? aiGrammyEligible(rel.ai, year) : true,
@@ -231,7 +238,7 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       const artist = findArtistById(s, rel.artistId);
       const cand: Cand = {
         key, kind: 'single', name: rel.title, artistName: artist?.name ?? 'Unknown', artistId: rel.artistId, labelId: 'PLAYER', labelName: s.label.name, isPlayer: true,
-        releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 6 : 0,
+        releaseId: rel.id, genre: rel.genre, pointsNorm: 0, peak: null, weeks: 0, acclaim, campaign: rel.awardsPushYear === year ? 3 : 0,
         fanScore: fanScoreForPlayerArtist(artist) * 0.75, mvWeeks, videoStreams, videoSkew: 0.25, isVideo: hasMv,
         priorGrammyNominations: artist?.history?.grammyNominations ?? 0,
         aiOk: rel.ai ? aiGrammyEligible(rel.ai, year) : true,
@@ -350,21 +357,21 @@ export function buildAwardsNominations(s: GameState, year: number): {
   if (year >= GRAMMY_FROM) {
     // r83：格莱美更苛刻——更高学院口碑门槛 + 必须有真实榜单成绩（或极高口碑），且年度专辑至少 6 首曲目
     const gAlbums = cs.albums.filter((c) => c.aiOk !== false && c.acclaim >= 64 && (c.weeks >= 2 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80) && (c.trackCount == null || c.trackCount >= 6));
-    addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.32 + c.campaign * 0.8), gAlbums.length,
+    addNom('grammy', '格莱美大奖', '年度专辑', 'album', rankAndNominate(gAlbums, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.13) * 0.32 + c.campaign * 0.5), gAlbums.length,
       '年度专辑 Album of the Year：需为当年发行的正式专辑/EP（不含精选、现场、混音、豪华版），至少 6 首曲目，学院口碑 ≥ 64 且需有榜单成绩（在榜 ≥ 2 周或最高 ≤ #30）或口碑 ≥ 80；2027 起录音学院规则将「新录制内容」门槛从 75% 降至 66%');
 
     // 年度制作 Record of the Year：表彰录音制作整体（歌手/制作人/工程师/混音师），更偏学院口碑，商业表现只是门槛
     const gRecords = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 60 && (c.weeks >= 2 || c.pointsNorm >= 12 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80));
-    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.52 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.48 + c.campaign * 0.8, 5), gRecords.length,
+    addNom('grammy', '格莱美大奖', '年度制作', 'single', rankAndNominate(gRecords, (c) => c.acclaim * 0.52 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.08) * 0.48 + c.campaign * 0.5, 5), gRecords.length,
       '年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 2 周或年度榜成绩显著（pointsNorm ≥ 12）或最高 ≤ #30 或学院口碑 ≥ 80，且口碑 ≥ 60；重制作质感与学院口碑，区别于侧重词曲创作的年度歌曲');
 
     // 年度歌曲 Song of the Year：表彰词曲创作，学院口碑与词曲完成度权重最高
     const gSingles = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 62 && (c.weeks >= 3 || (c.peak != null && c.peak <= 20) || c.acclaim >= 82));
-    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.72 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.28 + c.campaign * 0.8), gSingles.length,
+    addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.72 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.28 + c.campaign * 0.5), gSingles.length,
       '年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 3 周或最高 ≤ #20 或学院口碑 ≥ 82，且口碑 ≥ 62；更看重词曲创作而非商业热度');
 
     const gNew = cs.newArtists.filter((c) => c.aiOk !== false && c.acclaim >= 55 && (c.weeks >= 2 || c.pointsNorm >= 8 || c.acclaim >= 78));
-    addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.50 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.40 + c.fanScore * 0.10 + c.campaign * 0.8, 5), gNew.length,
+    addNom('grammy', '格莱美大奖', '最佳新人', 'artist', rankAndNominate(gNew, (c) => c.acclaim * 0.50 + (c.pointsNorm * 0.5 + Math.min(100, c.weeks * 3) * 0.2 + c.fanScore * 0.3) * 0.40 + c.fanScore * 0.10 + c.campaign * 0.5, 5), gNew.length,
       '最佳新人 Best New Artist：当年首次发行正式作品、此前未获格莱美提名的新艺人；口碑 ≥ 55 且在榜 ≥ 2 周 / 年度榜成绩显著 / 口碑 ≥ 78（2026/2027 规则放宽：同一艺人最多可报名 4 次，但不代表已获提名者可再次入围）');
 
     const genrePoints = new Map<GenreId, number>();
@@ -374,7 +381,7 @@ export function buildAwardsNominations(s: GameState, year: number): {
     const topGenre = [...genrePoints.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     if (topGenre) {
       const genreArtists = cs.artists.filter((a) => a.aiOk !== false && a.genre === topGenre && a.acclaim >= 58 && (a.pointsNorm >= 6 || a.weeks >= 4));
-      addNom('grammy', '格莱美大奖', `最佳${GENRE_MAP[topGenre].name}艺人`, 'artist', rankAndNominate(genreArtists, (c) => c.acclaim * 0.56 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.24 + Math.min(100, c.weeks * 3) * 0.14) * 0.44 + c.campaign * 0.8), genreArtists.length,
+      addNom('grammy', '格莱美大奖', `最佳${GENRE_MAP[topGenre].name}艺人`, 'artist', rankAndNominate(genreArtists, (c) => c.acclaim * 0.56 + (c.pointsNorm * 0.62 + peakScore(c.peak) * 0.24 + Math.min(100, c.weeks * 3) * 0.14) * 0.44 + c.campaign * 0.5), genreArtists.length,
         `最佳${GENRE_MAP[topGenre].name}艺人：当年该流派年度榜综合成绩第一的流派，合格参评艺人需口碑 ≥ 58 且年度榜积分 ≥ 6 或在榜 ≥ 4 周`);
     } else {
       skipped.push({ bodyName: '格莱美大奖', category: '最佳流派艺人', reason: `未达最低 ${MIN_CANDIDATES} 件/位门槛（今年没有形成足够规模的流派作品），本届空缺` });
@@ -521,24 +528,34 @@ export function finalizeAwardsSeason(s: GameState, year: number): { shows: Award
   if (!season) season = createAwardsSeason(s, year);
   const rng = makeRng(hashSeed(`${s.seed}|${year}|final-vote`));
   const shows: AwardResult[] = [];
+  let playerGrammyWins = 0; // r90：同届格莱美「分票 / 审美疲劳」——已拿奖的旗下提名者后续类别加成递减
+  const isPushedNominee = (n: AwardNominee): boolean => {
+    if (!n.isPlayer) return false;
+    if (n.releaseId) { const r = s.releases.find((x) => x.id === n.releaseId); return !!r && r.awardsPushYear === year; }
+    if (n.artistId) return s.releases.some((r) => r.artistId === n.artistId && r.awardsPushYear === year);
+    return false;
+  };
   for (const nom of season.nominations) {
     const body = nom.body;
     const meta = ceremonyMeta(body, year, s.seed);
-    const playerCampaign = body === 'grammy' && s.releases.some((r) => r.awardsPushYear === year);
     const finals = nom.nominees.map((n, idx) => {
       const seed = n.seedScore ?? 50;
       const fan = clamp(n.fanScore ?? 55, 0, 100);
       const acclaim = n.acclaim ?? 60;
       let score: number;
       if (body === 'grammy') {
-        // r83：格莱美更苛刻——学院口碑权重提高、公关加成减弱、终审波动/爆冷幅度加大；商业人气不能单独保送获奖
-        score = seed * 0.72 + acclaim * 0.28 + (playerCampaign && n.isPlayer ? 1.5 : 0) + rng.range(-2.4, 2.4);
+        // r83 / r90：格莱美更苛刻——学院口碑权重提高、公关只对真正公关过的那首歌/那位艺人且大幅减弱、终审波动加大；
+        // 同一届已获奖的旗下提名者后续类别受「分票 / 疲劳」扣分，避免一家横扫全部通类；商业人气不能单独保送获奖。
+        const campaignBoost = isPushedNominee(n) ? 0.8 : 0;
+        const sweepFatigue = n.isPlayer ? Math.min(4.5, playerGrammyWins * 1.4) : 0;
+        score = seed * 0.60 + acclaim * 0.40 + campaignBoost - sweepFatigue + rng.gauss() * 2.8;
       } else {
         score = seed * 0.78 + fan * 0.22 + rng.range(-1.4, 1.4);
       }
       return { n, idx, score };
     }).sort((a, b) => b.score - a.score);
     const win = finals[0], run = finals[1];
+    if (body === 'grammy' && win.n.isPlayer) playerGrammyWins += 1;
     const seedLeader = nom.nominees[0];
     const winCand = s.releases.find((r) => r.id === win.n.releaseId);
     const isUpset = win.n !== seedLeader && win.idx > 0;

@@ -358,7 +358,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>Recurrent（旧作转出主榜）规则</div>
-          <div className="small">{recurrentRuleFor(year).note}；节日主题单曲豁免（每年 11–12 月自动回归）。1999 年前未发售商业单曲的电台歌不具 Hot 100 上榜资格；Billboard 200 没有单曲式 Recurrent 规则，仅在 1991-05-25 至 2009-11-28 执行过目录专辑（catalog）规则。</div>
+          <div className="small">{recurrentRuleFor(year, s.date.week).note}；节日主题单曲豁免（每年 11–12 月自动回归）；被转出的歌曲若重新打进 Top 50 可回榜（回榜后再次下滑仍按同年代档位转出）。1999 年前未发售商业单曲的电台歌不具 Hot 100 上榜资格；Billboard 200 没有单曲式 Recurrent 规则，仅在 1991-05-25 至 2009-11-28 执行过目录专辑（catalog）规则。</div>
         </div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>🇬🇧 英国 Official Charts 规则（r68 按官方规则）</div>
@@ -446,8 +446,9 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
     : (expandedRun?.values ?? []);
   const peakVal = Number.isFinite(row.peak) && row.peak > 0 && row.peak < 999 ? row.peak : null;
   const ruleYear = hasHist ? (hist[hist.length - 1].year ?? s.date.year) : s.date.year;
-  const outRule = recurrentRuleFor(ruleYear);
-  const isPreRecurrent = ruleYear < 1991;
+  const ruleWeek = hasHist ? (hist[hist.length - 1].week ?? s.date.week) : s.date.week;
+  const outRule = recurrentRuleFor(ruleYear, ruleWeek);
+  const isPreRecurrent = ruleYear < 1991 || (ruleYear === 1991 && ruleWeek < 48);
   // r89：对手厂牌作品的每周名次 / 点数轨迹表（周次换算为真实年份·周次；金底 = 最高名次）
   const rivalWeekTable = rivalRun.length > 0 ? (
     <div className="card flat" style={{ padding: 12 }}>
