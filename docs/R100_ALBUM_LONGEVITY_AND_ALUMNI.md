@@ -81,4 +81,5 @@
 - UI 巡检（Electron 1440×960 + 远程预览页）：**40/40 PASS，console errors 0**，页脚「更新版 · 2026-12-26 · r100」，规则百科含 r100 新规则。
 - `vite build`：`assets/index-DBcNKNrc.js` **3,210,414 B** + `assets/index-8crnGPvh.css` 139,452 B；`public/sw.js` 缓存版本 `encore-shell-v100`；`ios/App` 版本 **1.100.0 (100)**。
 - Windows 打包：`release/Encore-win32-x64` **209 文件 / 2,201,161,671 B（2,099.2 MB）**，`Encore.exe` 正常生成。
-- 线上 Pages / 手动 iOS 未签名 IPA 构建结果见 README 交付记录与 `docs/IPAD_SIDELOAD.md`。
+- 线上 Pages run **51826339308 success**：线上 JS `index-DBcNKNrc.js`（3,210,414 B）/ CSS `index-8crnGPvh.css`（139,452 B）与本地 SHA-256 完全一致；sw=`encore-shell-v100`；在线检查 143/144（唯一未命中为未打进 bundle 的 docs 文件名字符串，其余规则文案含 r100 全部命中）。
+- 手动 iOS 未签名 IPA run **51826373104 success**：`release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`，大小 **38,931,983 B**（zip 38,932,320 B），SHA-256 **`BFFD524F9E691338CF2E5391A4174BCC348292738A591740D7D866B86A490414`**，版本 1.100.0 (100)，bundle 与本地 dist / iOS public SHA-256 一致，IPA 内 r100 检查全部通过（仅旧 r97 页脚检查为历史项）。
