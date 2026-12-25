@@ -77,4 +77,8 @@
   - 构建 `vite build` 通过：`index-CPOH8yG7.js`（3,112,742 B）/ `index-8crnGPvh.css`（139,452 B）；Windows 打包 `release/Encore-win32-x64`：**209 文件 / 2099.1 MB**。
   - UI 巡检（`audit-r92-ui.cjs`）：**40 / 40 PASS**、console 0 error（规则百科含 r92 条目，榜单规则弹窗 2027 付费 1000 / 广告与视频 1500 已校验；r89–r91 全部检查保持通过）。iPad 适配巡检（`audit-r92-adapt.cjs`）：**ERRORS 0**。
   - exe CDP 冒烟通过：`./assets/index-CPOH8yG7.js`、`hasR92Copy=true`、`hasR91Copy=true`、`hasR90Copy=true`、`hasR89Copy..R52Copy=true`、`swV92=true`、`versionOk=true`（页脚 r92）、Electron IPC 存档正常。
-- 上线与 CI：交付后回填（GitHub Actions / 线上校验 / IPA）。
+- 上线与 CI：
+  - 主体提交 `b13517d`（r92：2027 专辑 SEA 精确校准 + 格莱美 8 位通类提名 + 年度专辑格式 / 最佳新人资格），`main` 已同步。
+  - GitHub Actions：Pages `51751647742` **success**；推送触发的自动 iOS `51751647802` 已取消；手动 iOS（`workflow_dispatch`，`macos-15-intel`）`51751682603` **success**。
+  - 线上校验 `check-online-r92.cjs` **95 / 95 PASS**：线上 `assets/index-CPOH8yG7.js` 3,112,742 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v92`（旧 v91 已清除）。
+  - IPA：`release/Encore-unsigned-ipa-r92/Encore-unsigned.ipa`，**38,897,013 B**，SHA256 `7385938B2AE3F98204A43D6D1D649DBF1073795A5FE162D4E5D2067F7100485D`；`1.92.0 (92)`，包内 r92 文案检查 **92 / 92 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
