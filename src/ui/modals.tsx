@@ -32,7 +32,7 @@ export function GameModals() {
     case 'customArtist': return <CustomArtistModal onClose={closeModal} />;
     case 'newProject': return <ProjectWizardModal initialArtistId={modal.artistId} initialVariant={modal.variant} onClose={closeModal} />;
     case 'era': return <EraPlanModal projectId={modal.projectId} onClose={closeModal} />;
-    case 'releaseWizard': return <ReleaseWizardModal projectId={modal.projectId} kind={modal.kind} trackId={modal.trackId} onClose={closeModal} />;
+    case 'releaseWizard': return <ReleaseWizardModal projectId={modal.projectId} kind={modal.kind} trackId={modal.trackId} lockTrack={modal.lockTrack} onClose={closeModal} />;
     case 'releaseDetail': return <ReleaseDetailModal releaseId={modal.releaseId} onClose={closeModal} />;
     case 'edition': return <EditionModal originalReleaseId={modal.originalReleaseId} onClose={closeModal} />;
     case 'compilation': return <CompilationModal kind={modal.kind} artistId={modal.artistId} onClose={closeModal} />;

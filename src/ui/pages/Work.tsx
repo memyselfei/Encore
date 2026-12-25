@@ -436,7 +436,7 @@ export function WorkPage() {
             <>
               {last8.length > 0 && (
                 <div className="card" style={{ marginBottom: 14 }}>
-                  <div className="card-title">📊 最近 {last8.length} 周销量 <span className="more">合计 {fmtNum(last8.reduce((t, h) => t + h.units, 0))}{tracks.length > 0 ? ` · 曲目 ${tracks.length} 首（完整曲目见「发行与操作」）` : ''}</span></div>
+                  <div className="card-title">📊 最近 {last8.length} 周销量 <span className="more">合计 {fmtNum(last8.reduce((t, h) => t + h.units, 0))}{tracks.length > 0 ? ` · 曲目 ${(rel.kind === 'single' ? (rel.trackIds?.length || 1) : tracks.length)} 首（完整曲目见「发行与操作」）` : ''}</span></div>
                   <div className="sales-bars" style={{ height: 150 }}>
                     {last8.map((h, i) => (
                       <div key={i} className="sales-bar-col" title={`${h.year}·W${h.week}：销量 ${fmtNum(h.units)}${(h.clubUnits ?? 0) > 0 ? `（含唱片俱乐部 ${fmtNum(h.clubUnits ?? 0)} 张）` : ''} · 名次 ${h.singlePos ? '#' + h.singlePos : h.albumPos ? '#' + h.albumPos : 'OUT'}`}>
@@ -826,7 +826,14 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
 function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
   const { openModal, perform } = useStore();
   const proj = s.projects.find((p) => p.id === rel.projectId);
-  const tracks = proj?.tracks ?? [];
+  // r89：单曲作品（含先行曲 / 后续打单曲）只展示这首歌本身，不再把所属专辑的全部曲目都列进单曲页
+  const allProjTracks = proj?.tracks ?? [];
+  const tracks = rel.kind === 'single'
+    ? (rel.trackIds?.length
+      ? allProjTracks.filter((t) => rel.trackIds.includes(t.id))
+      : allProjTracks.filter((t) => t.singleReleaseId === rel.id || t.title === rel.title))
+    : allProjTracks;
+  const isSingleInAlbum = rel.kind === 'single' && !!proj && proj.type !== 'single';
   const bonus = rel.bonusTracks ?? [];
   const br = proj?.bundledRemix;
   const promoEligible = proj?.id === albumPromoProject(s, rel)?.id;
@@ -836,6 +843,11 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
   return (
     <div className="card" style={{ marginTop: 14, marginBottom: 14 }}>
       <div className="card-title">🎵 曲目列表 <span className="more">{tracks.length}{br ? ' + 预录 Remix 1' : ''}{bonus.length ? ` + 附赠 ${bonus.length}` : ''} 首 · {genres.size} 种曲风 · 总时长约 {Math.round(totalDur / 60)} 分钟{br ? ` · 含预录 Remix 版《${br.title}》` : ''}</span></div>
+      {isSingleInAlbum && tracks.length > 0 && (
+        <div className="tiny muted" style={{ marginBottom: 8 }}>
+          📌 本作是单曲（{rel.singleRole === 'promo' ? '后续打单曲' : rel.singleRole === 'pre' ? '先行单曲' : '单曲'}），只收录《{tracks[0].title}》这一首；所属专辑《{proj!.title}》的其他曲目不属于本单曲。
+        </div>
+      )}
       {tracks.length === 0 && <div className="tiny muted">本作没有在企划里登记常驻曲目{br ? '，仅含预录 Remix 版' : ''}。</div>}
       <div className="tracklist-grid">
         {tracks.map((t) => {
@@ -865,7 +877,7 @@ function WorkTrackListCard({ s, rel }: { s: GameState; rel: Release }) {
                 <div className="tiny muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.producerName ? `制作人 ${t.producerName} · ` : ''}{t.note}</div>
               </div>
               {promoEligible && !singled && (!t.filler || t.fillerUnlocked) && (
-                <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id })}>🎵 以此曲打单</button>
+                <button className="btn tiny primary" style={{ flex: 'none' }} title={`从已发行的《${rel.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: proj!.id, kind: 'single', trackId: t.id, lockTrack: true })}>🎵 以此曲打单</button>
               )}
               {promoEligible && !singled && t.filler && !t.fillerUnlocked && (() => {
                 const block = fillerReworkBlocker(s, proj!.id, t.id);

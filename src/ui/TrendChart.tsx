@@ -16,7 +16,7 @@ export interface TrendSeries {
   rank?: boolean; // 名次序列：缺失值显示为 OUT（出榜）
 }
 
-export function TrendChart({ labels, series, height = 180, invertY = false, yMinZero = true, yMax, valueFmt, rightFmt, emptyText = '数据不足，暂无走势曲线', showDetail = true, detailTitle, detailWidth = 216, weeksOnChart, onOpen }: {
+export function TrendChart({ labels, series, height = 180, invertY = false, yMinZero = true, yMax, valueFmt, rightFmt, emptyText = '数据不足，暂无走势曲线', showDetail = true, detailTitle, detailWidth = 216, weeksOnChart, onOpen, peakValue }: {
   labels: string[];
   series: TrendSeries[];
   height?: number;
@@ -31,6 +31,7 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
   detailWidth?: number;
   weeksOnChart?: number; // 右侧明细显示的在榜周数（名次图；未传时按当前窗口内非空名次自动计数）
   onOpen?: () => void; // 点击走势图打开另一个菜单（如每周点数与情况弹窗）
+  peakValue?: number | null; // r89：名次序列的官方最高名次（peak）；传入后在图上用金色虚线 + 金点 +【】标出
 }) {
   const W = 720, H = height, ML = 56, MR = series.some((s) => s.axis === 'right') ? 56 : 16, MT = 12, MB = 26;
   const [hover, setHover] = useState<number | null>(null);
@@ -46,6 +47,19 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
   const primarySeries = seqSeries ?? series[0] ?? null;
   const shownOnChart = seqSeries ? seqSeries.values.filter((v) => v != null && Number.isFinite(v)).length : null;
   const chartWeeksCount = seqSeries ? (weeksOnChart ?? shownOnChart) : null;
+  // r89：peak 标注（仅名次序列）：优先用调用方传入的官方 peak；否则取窗口内最小名次
+  const peakInfo = useMemo(() => {
+    if (!seqSeries) return null;
+    let best = Infinity, bestIdx = -1;
+    seqSeries.values.forEach((v, i) => { if (v != null && Number.isFinite(v) && v < best) { best = v; bestIdx = i; } });
+    const declared = peakValue != null && Number.isFinite(peakValue) ? Math.round(peakValue) : null;
+    const target = declared ?? (best < Infinity ? Math.round(best) : null);
+    if (target == null) return null;
+    let idx = seqSeries.values.findIndex((v) => v != null && Number.isFinite(v) && Math.round(v) === target);
+    if (idx < 0) idx = bestIdx;
+    if (idx < 0) return null;
+    return { value: target, idx };
+  }, [seqSeries, peakValue]);
 
 
   const calc = useMemo(() => {
@@ -106,6 +120,7 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
             </span>
           );
         })}
+        {peakInfo && <span className="trend-peak-chip" title="最高名次（peak）在曲线上用金色虚线、金点与【方括号】标出">🏆 最高 #{peakInfo.value}{labels[peakInfo.idx] ? ` · ${labels[peakInfo.idx]}` : ''}</span>}
       </div>
       {!hasData ? <div className="empty" style={{ padding: 16 }}>{emptyText}</div> : (
         <div className="trend-with-detail">
@@ -137,6 +152,16 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
             {xTickIdx.map((i) => (
               <text key={i} x={xOf(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} fontSize="10.5" fill="var(--ink-3)">{labels[i]}</text>
             ))}
+            {/* r89：peak 金色水平线 + 标注 */}
+            {peakInfo && calc.left && (() => {
+              const py = yOf(peakInfo.value, seqSeries?.axis ?? 'left');
+              return (
+                <g pointerEvents="none">
+                  <line x1={ML} y1={py} x2={W - MR} y2={py} stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="5 4" opacity="0.82" />
+                  <text x={W - MR - 2} y={py < MT + 15 ? py + 13 : py - 5} textAnchor="end" fontSize="10.5" fontWeight="700" fill="#d97706">最高 #{peakInfo.value}</text>
+                </g>
+              );
+            })()}
             {/* 面积 + 折线 */}
             {series.map((s) => {
               const ax = s.axis ?? 'left';
@@ -160,6 +185,19 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
                 </g>
               );
             })}
+            {/* r89：peak 金点（在折线之上） */}
+            {peakInfo && seqSeries && (() => {
+              const v = seqSeries.values[peakInfo.idx];
+              if (v == null || !Number.isFinite(v)) return null;
+              const px = xOf(peakInfo.idx), py = yOf(v, seqSeries.axis ?? 'left');
+              return (
+                <g pointerEvents="none">
+                  <circle cx={px} cy={py} r="8.5" fill="#f59e0b" opacity="0.2" />
+                  <circle cx={px} cy={py} r="6.5" fill="none" stroke="#f59e0b" strokeWidth="1.4" opacity="0.85" />
+                  <circle cx={px} cy={py} r="4.2" fill="#f59e0b" stroke="#ffffff" strokeWidth="1.5" />
+                </g>
+              );
+            })()}
             {/* 悬停十字线 */}
             {hover != null && (
               <g pointerEvents="none">
@@ -206,12 +244,15 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
                     i += 1;
                   }
                 }
-                return toks.map((tok, ti) => (
-                  <React.Fragment key={tok.start}>
-                    {ti > 0 && <span className="seq-dash">-</span>}
-                    <span className={`seq-tok ${tok.out ? 'out' : ''} ${hover != null && tok.start === hover ? 'on' : ''}`} onMouseEnter={() => setHover(tok.start)}>{tok.text}</span>
-                  </React.Fragment>
-                ));
+                return toks.map((tok, ti) => {
+                  const isPeak = !!peakInfo && peakInfo.value != null && !tok.out && Math.abs(parseFloat(tok.text) - peakInfo.value) < 0.5;
+                  return (
+                    <React.Fragment key={tok.start}>
+                      {ti > 0 && <span className="seq-dash">-</span>}
+                      <span className={`seq-tok ${tok.out ? 'out' : ''} ${isPeak ? 'peak' : ''} ${hover != null && tok.start === hover ? 'on' : ''}`} title={isPeak ? `最高名次 #${peakInfo!.value}` : undefined} onMouseEnter={() => setHover(tok.start)}>{isPeak ? `【${tok.text}】` : tok.text}</span>
+                    </React.Fragment>
+                  );
+                });
               })()}
             </div>
           </div>
@@ -224,13 +265,14 @@ export function TrendChart({ labels, series, height = 180, invertY = false, yMin
 
 
 /* 名次序列文本：如 走势 2-6-3-OUT-3-OUT；单曲不省略，专辑超过 100 周时由调用方传入 collapseOver=100 只显示前 20 周与后 20 周 */
-export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, head = 20, tail = 20, rank = true }: {
+export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, head = 20, tail = 20, rank = true, peak }: {
   tokens: (number | string | null | undefined)[];
   label?: string;
   collapseOver?: number;
   head?: number;
   tail?: number;
   rank?: boolean;
+  peak?: number | null; // r89：官方最高名次；未传时取名次序列里的最小值
 }) {
   type SeqTok = { text: string; out: boolean; ellipsis: boolean; count?: number };
   // r66：连续「未上榜 / OUT」合并成一个 OUT×N token，不再逐周重复 OUT；r67：非名次序列缺失显示 — 不折叠
@@ -241,16 +283,34 @@ export function SequenceLine({ tokens, label = '走势', collapseOver = 999999, 
     parts = [...norm.slice(0, head), { text: `… 省略 ${omitted} 周 …`, out: false, ellipsis: true }, ...norm.slice(-tail)];
   }
   if (!parts.length) return null;
+  // r89：peak 用金色 +【方括号】标出（官方 peak 优先，其次取序列最小名次）
+  let peakNum: number | null = null;
+  if (rank) {
+    if (peak != null && Number.isFinite(peak)) peakNum = Math.round(peak);
+    else {
+      let best = Infinity;
+      for (const tk of norm) {
+        if (tk.out || tk.ellipsis) continue;
+        const n = parseFloat(tk.text);
+        if (Number.isFinite(n) && n < best) best = n;
+      }
+      if (best < Infinity) peakNum = Math.round(best);
+    }
+  }
   return (
     <div className="trend-seq-line">
       <span className="trend-seq-label">{label}</span>
       <span className="trend-seq-tokens">
-        {parts.map((p, i) => (
-          <React.Fragment key={i}>
-            {i > 0 && !p.ellipsis && !parts[i - 1].ellipsis && <span className="dash">-</span>}
-            {p.ellipsis ? <span className="ellipsis">{p.text}</span> : <span className={`tk ${p.out ? 'out' : ''}`}>{p.text}</span>}
-          </React.Fragment>
-        ))}
+        {parts.map((p, i) => {
+          const isPeak = peakNum != null && !p.out && !p.ellipsis && Math.abs(parseFloat(p.text) - peakNum) < 0.5;
+          return (
+            <React.Fragment key={i}>
+              {i > 0 && !p.ellipsis && !parts[i - 1].ellipsis && <span className="dash">-</span>}
+              {p.ellipsis ? <span className="ellipsis">{p.text}</span> : <span className={`tk ${p.out ? 'out' : ''} ${isPeak ? 'peak' : ''}`} title={isPeak ? `最高名次 #${peakNum}` : undefined}>{isPeak ? `【${p.text}】` : p.text}</span>}
+            </React.Fragment>
+          );
+        })}
+        {peakNum != null && <span className="seq-peak-tag" title="peak = 在榜最高名次">最高 #{peakNum}</span>}
       </span>
     </div>
   );

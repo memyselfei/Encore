@@ -829,6 +829,52 @@ html[data-theme] .app-v88 .dash-v88 .card { border-radius: 18px; }
   html[data-theme] .app-v88 .sw-body { padding: 10px 14px calc(90px + env(safe-area-inset-bottom, 0px)) 14px; }
 }
 
+/* ============================================================================
+   r89：走势与 peak 标注（@encorecharts 周榜迷你走势 / 详情页金色 peak / 出榜规则）
+   ============================================================================ */
+html[data-theme] .bb-table-wrap .bb-table { min-width: 1040px; }
+html[data-theme] .bb-table-wrap .bb-table thead th.bb-th-trend { min-width: 60px; padding-left: 3px; padding-right: 3px; white-space: nowrap; }
+html[data-theme] .bb-table-wrap .bb-trend-cell { text-align: center !important; padding: 4px 4px !important; width: 60px; min-width: 60px; }
+html[data-theme] .bb-table-wrap .bb-mini-trend { display: block; margin: 0 auto; overflow: visible; }
+html[data-theme] .bb-table-wrap .bb-mini-trend .trend-line { fill: none; stroke: #64748b; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+html[data-theme] .bb-table-wrap .bb-mini-trend .trend-last { fill: #0f172a; }
+html[data-theme] .bb-table-wrap .bb-mini-trend .trend-peak { fill: #f59e0b; stroke: #7c2d12; stroke-width: 1; }
+html[data-theme] .bb-table-wrap .bb-row-up .bb-mini-trend .trend-line { stroke: #0b8a43; }
+html[data-theme] .bb-table-wrap .bb-row-down .bb-mini-trend .trend-line { stroke: #d11f36; }
+html[data-theme] .bb-table-wrap .bb-row-new .bb-mini-trend .trend-line { stroke: #0284c7; }
+html[data-theme] .bb-table-wrap .bb-row-up .bb-mini-trend .trend-last { fill: #0b8a43; }
+html[data-theme] .bb-table-wrap .bb-row-down .bb-mini-trend .trend-last { fill: #d11f36; }
+html[data-theme] .bb-table-wrap .bb-row-new .bb-mini-trend .trend-last { fill: #0284c7; }
+html[data-theme] .bb-table-wrap .bb-trend-empty { color: #94a3b8; font-weight: 700; }
+html[data-theme] .bb-table-wrap .bb-table tbody tr.bb-row td.bb-trend-cell { background-color: inherit; }
+
+/* 详情页：peak 金色标注 */
+html[data-theme] .peak-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 1.5; white-space: nowrap;
+  color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 42%, transparent);
+}
+html[data-theme] .trend-peak-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 1.6; white-space: nowrap;
+  color: var(--gold); background: color-mix(in srgb, var(--gold) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+}
+html[data-theme] .seq-tok.peak {
+  color: var(--gold) !important;
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 55%, transparent);
+  border-radius: 4px; padding: 0 2px; font-weight: 850;
+}
+html[data-theme] .seq-peak-tag {
+  margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--line);
+  color: var(--gold); font-size: 10.5px; font-weight: 800; white-space: nowrap;
+}
+html[data-theme] table.plain tr.peak-row td { background: color-mix(in srgb, var(--gold) 11%, transparent) !important; }
+html[data-theme] table.plain tr.peak-row td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
+html[data-theme] .trend-seq-line .tk.peak { color: var(--gold); background: color-mix(in srgb, var(--gold) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 50%, transparent); border-radius: 4px; padding: 0 2px; font-weight: 850; }
+
 /* 小屏手机：进一步压缩顶栏 */
 @media (max-width: 620px) {
   html[data-theme] .app-v88 .top-brand .brand-sub { display: none; }

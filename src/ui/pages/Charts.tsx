@@ -1,9 +1,10 @@
 /* 榜单中心：周榜（单曲/专辑/地区榜）、规则与折算表、年榜、十年榜、历史总榜、我的纪录 */
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store';
-import type { AccumEntry, AllTimeEntry, ChartRow, RegionChartKind, Release, WeekMetrics } from '../../game/types';
+import type { AccumEntry, AllTimeEntry, ChartRow, GameState, RegionChartKind, Release, WeekMetrics } from '../../game/types';
 import { ERAS, eraForYear, formulaFor, formulaSummaryText, albumRuleNoteFor, allTimeCoeffLabel, allTimeCoefficient } from '../../game/eras';
-import { recurrentRuleFor } from '../../game/charts';
+import { recurrentRuleFor, metricsForRivalSingle } from '../../game/charts';
+import { absWeekToYearWeek, getUSArchivedYear } from '../../game/chartarchive';
 import { ukChartRulesNote } from '../../game/ukcharts';
 import { GENRE_MAP } from '../../game/genres';
 import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtMoney, fmtStreams, StatusBadge } from '../components';
@@ -40,6 +41,30 @@ export function ChartsPage() {
   // 最新一周直接使用实时榜单（带完整 metrics），归档周才用精简解码快照
   const isLiveSel = !!selRef && !selRef.archived && (selRef.absWeek === s.charts.lastWeekAbs || selRef.absWeek === s.date.absWeek);
   const selWeek = isLiveSel ? { absWeek: s.charts.lastWeekAbs ?? s.date.absWeek, year: s.date.year, week: s.date.week, singles: s.charts.lastSingles ?? [], albums: s.charts.lastAlbums ?? [] } : archivedSel;
+  // r89：查看归档周时，从相邻归档年（前一年 / 当年 / 后一年）回放每一首歌的名次序列，保证归档里的所有单曲也能看到自己的走势 / OUT 缺口
+  const archiveRunIndex = (() => {
+    const idx = new Map<string, { absWeek: number; pos: number; points: number }[]>();
+    if (isLiveSel || !selRef) return idx;
+    const ys = [selRef.year - 1, selRef.year, selRef.year + 1];
+    const seenW = new Set<number>();
+    const weeks: { absWeek: number; singles: ChartRow[]; albums: ChartRow[] }[] = [];
+    for (const y of ys) {
+      let ws: ReturnType<typeof getUSArchivedYear>;
+      try { ws = getUSArchivedYear(s, y); } catch { ws = undefined; }
+      if (!ws) continue;
+      for (const w of ws) if (!seenW.has(w.absWeek)) { seenW.add(w.absWeek); weeks.push(w); }
+    }
+    weeks.sort((a, b) => a.absWeek - b.absWeek);
+    for (const w of weeks) {
+      for (const row of [...(w.singles ?? []), ...(w.albums ?? [])]) {
+        if (!row?.id) continue;
+        let arr = idx.get(row.id);
+        if (!arr) idx.set(row.id, arr = []);
+        if (!arr.length || arr[arr.length - 1].absWeek !== w.absWeek) arr.push({ absWeek: w.absWeek, pos: row.pos, points: row.points });
+      }
+    }
+    return idx;
+  })();
   const retention = chartRetentionStats(s);
   const rows: ChartRow[] = tab === 'single' ? (selWeek?.singles ?? s.charts.lastSingles) : tab === 'album' ? (selWeek?.albums ?? s.charts.lastAlbums) : [];
   const qq = q.trim().toLowerCase();
@@ -81,9 +106,32 @@ export function ChartsPage() {
     if (rv?.run?.length) {
       const prevs = rv.run.filter((x) => x.absWeek < selAbsWeek);
       const ph = prevs[prevs.length - 1];
-      if (ph) return { points: ph.points };
+      if (ph) {
+        // r89：对手作品只存每周名次 + 点数；用同一套按年代折算公式反推上周销量 / 流媒体 / 电台，
+        // 让其他公司歌曲的 销量% / 流媒体% / 电台% 也能正常显示（与本周 metricsForRivalSingle 口径一致）。
+        try {
+          const yw = absWeekToYearWeek(s, ph.absWeek);
+          const pm = metricsForRivalSingle({ ...rv, points: ph.points }, yw.year);
+          return { points: ph.points, units: pm.units, streams: pm.streamsTotal, airplay: pm.airplay };
+        } catch { return { points: ph.points }; }
+      }
     }
     return null;
+  };
+  // r89：每个条目（玩家 / 对手厂牌 / 补位虚构 / 归档周）最近 12 周的走势名次（截至当前查看的周次）
+  const trendRunOfRow = (r: ChartRow): number[] => {
+    if (r.releaseId) {
+      const rel = s.releases.find((x) => x.id === r.releaseId);
+      const pr = (rel?.chartRun ?? []).filter((p) => p.absWeek <= selAbsWeek).map((p) => p.pos);
+      if (pr.length) return pr;
+    }
+    const rv = rivalOfRow(r);
+    const rvPos = (rv?.run ?? []).filter((p) => p.absWeek <= selAbsWeek).map((p) => p.pos);
+    if (rvPos.length) return rvPos;
+    const arc = archiveRunIndex.get(r.id);
+    const arcPos = (arc ?? []).filter((p) => p.absWeek <= selAbsWeek).map((p) => p.pos);
+    if (arcPos.length) return arcPos;
+    return (s.charts.fillRuns?.[r.id] ?? []).filter((p) => p.absWeek <= selAbsWeek).map((p) => p.pos);
   };
   const pctOf = (cur: number | null | undefined, prev: number | null | undefined): { text: string; dir: 'up' | 'down' | 'flat' | 'none'; mag: number } => {
     if (cur == null || !Number.isFinite(cur) || prev == null || !Number.isFinite(prev)) return { text: '—', dir: 'none', mag: 0 };
@@ -181,6 +229,7 @@ export function ChartsPage() {
                   <tr>
                     <th style={{ width: 48 }} className="bb-th-rank">名次</th><th style={{ width: 46 }} className="bb-th-move">±</th><th style={{ minWidth: 240 }} className="bb-song-head">{tab === 'single' ? (<><span className="bb-head-song-label">歌曲</span><span className="bb-head-brand"><span className="bb-head-logo">♪</span><span>@encorecharts</span></span></>) : '专辑'}</th>
                     <th className="right bb-th-points" title="本周综合点数（各指标按年代折算单位之和）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
+                    <th className="center bb-th-trend" title="最近 12 周名次走势（金色圆点 = 最高名次）">走势</th>
                     {tab === 'single' ? (<>
                       <th className="right bb-col-sales bb-th-sales" title="单曲销量（实体 + 数字，来自榜单周指标）">销量</th><th className="right bb-col-sales bb-th-pct" title="销量较上周变化">%</th>
                       <th className="right bb-col-streams bb-th-streams" title="全平台流媒体播放总量">流媒体</th><th className="right bb-col-streams bb-th-pct" title="流媒体较上周变化">%</th>
@@ -225,6 +274,15 @@ export function ChartsPage() {
                         <PctTd info={ptsPct} tone="points" />
                         <td className={`right mono small b bb-peak-cell ${r.peak === r.pos ? 'bb-peak-new' : ''} ${dir === 'new' ? 'bb-peak-debut' : ''}`}>{r.peak}</td>
                         <td className="right mono small bb-woc-cell">{r.weeks}</td>
+                        {(() => {
+                          const tv = trendRunOfRow(r);
+                          const tail = tv.slice(-12);
+                          return (
+                            <td className="bb-trend-cell" title={tail.length ? `近 ${tail.length} 周名次走势：${tail.join('-')} · 最高 #${r.peak}` : '暂无走势记录'}>
+                              <MiniTrend values={tail} peak={r.peak} />
+                            </td>
+                          );
+                        })()}
                         {tab === 'single' ? (<>
                           <td className="right mono bb-num bb-col-sales">{m ? fmtSheet(m.units) : '—'}</td>
                           <PctTd info={m ? salesPct : { text: '—', dir: 'none', mag: 0 }} tone="sales" />
@@ -245,7 +303,7 @@ export function ChartsPage() {
                       </tr>
                     );
                   })}
-                  {shown.length === 0 && <tr><td colSpan={14}><div className="empty">没有符合条件的条目。推进一周即可生成/更新榜单。</div></td></tr>}
+                  {shown.length === 0 && <tr><td colSpan={15}><div className="empty">没有符合条件的条目。推进一周即可生成/更新榜单。</div></td></tr>}
                 </tbody>
               </table>
             </div>
@@ -264,7 +322,7 @@ export function ChartsPage() {
       {tab === 'alltime' && <AllTimeCharts />}
       {tab === 'records' && <RecordsView />}
 
-      {detail && <ChartRowDetail row={detail} kind={tab === 'album' ? 'album' : 'single'} onClose={() => setDetail(null)} />}
+      {detail && <ChartRowDetail row={detail} kind={tab === 'album' ? 'album' : 'single'} onClose={() => setDetail(null)} runOverride={archiveRunIndex.get(detail.id)} />}
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
     </div>
   );
@@ -318,12 +376,111 @@ function RulesModal({ onClose }: { onClose: () => void }) {
 
 /* ------------------------------- 条目详情 ------------------------------- */
 
-function ChartRowDetail({ row, kind, onClose }: { row: ChartRow; kind: 'single' | 'album'; onClose: () => void }) {
+/** r89：周榜表格内的迷你走势（最近 12 周名次；名次越小越靠上，金点 = 最高名次） */
+function MiniTrend({ values, peak }: { values: number[]; peak?: number | null }) {
+  const vs = values.slice(-12);
+  if (!vs.length) return <span className="bb-trend-empty">—</span>;
+  const W = 54, H = 22, padX = 4, padY = 4;
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  const span = Math.max(1, hi - lo);
+  const xOf = (i: number) => (vs.length === 1 ? W / 2 : padX + (i / (vs.length - 1)) * (W - padX * 2));
+  const yOf = (v: number) => padY + ((v - lo) / span) * (H - padY * 2);
+  const pts = vs.map((v, i) => [xOf(i), yOf(v)] as const);
+  const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const peakVal = peak != null && Number.isFinite(peak) ? Math.min(peak, lo) : lo;
+  let pIdx = -1;
+  for (let i = vs.length - 1; i >= 0; i--) if (vs[i] === peakVal) { pIdx = i; break; }
+  if (pIdx < 0) pIdx = vs.indexOf(lo);
+  return (
+    <svg className="bb-mini-trend" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden>
+      {vs.length > 1 && <path className="trend-line" d={d} />}
+      <circle className="trend-last" cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2" />
+      {pIdx >= 0 && <circle className="trend-peak" cx={pts[pIdx][0]} cy={pts[pIdx][1]} r="2.9" />}
+    </svg>
+  );
+}
+
+/** r89：把「只在榜周有记录」的紧凑 run 展开为逐周序列，中间缺席 2–13 周补 null（走势数字显示 OUT，套用出榜 / 回榜规则） */
+function expandRunWeeks(s: GameState, run: { absWeek: number; pos: number; points: number }[]): { labels: string[]; values: (number | null)[] } {
+  const labels: string[] = [];
+  const values: (number | null)[] = [];
+  for (let i = 0; i < run.length; i++) {
+    const cur = run[i], prev = run[i - 1];
+    if (prev && cur.absWeek - prev.absWeek > 1 && cur.absWeek - prev.absWeek <= 13) {
+      for (let w = prev.absWeek + 1; w < cur.absWeek; w++) {
+        const yw = absWeekToYearWeek(s, w);
+        labels.push(`${yw.year}·W${yw.week}`);
+        values.push(null);
+      }
+    }
+    const yw = absWeekToYearWeek(s, cur.absWeek);
+    labels.push(`${yw.year}·W${yw.week}`);
+    values.push(cur.pos);
+  }
+  return { labels, values };
+}
+
+function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; kind: 'single' | 'album'; onClose: () => void; runOverride?: { absWeek: number; pos: number; points: number }[] }) {
   const s = useStore((st) => st.state)!;
   const rel = row.releaseId ? s.releases.find((r) => r.id === row.releaseId) : undefined;
   const artist = rel ? s.artists.find((a) => a.id === rel.artistId) : undefined;
   const m = row.metrics ?? rel?.metrics;
-  const run = rel?.chartRun ?? (s.rivals.activeSingles.concat(s.rivals.activeAlbums).find((x) => x.id === row.id || x.id === row.rivalId)?.run?.map((p) => ({ pos: p.pos })) ?? []);
+  const rivalRel = s.rivals.activeSingles.concat(s.rivals.activeAlbums).find((x) => x.id === row.id || x.id === row.rivalId);
+  // r89：保留轨迹来源——对手厂牌 run / 归档周回放 runOverride / 虚构补位单曲 fillRuns；所有单曲都有自己的名次序列
+  const rivalRun = rivalRel?.run?.length
+    ? rivalRel.run
+    : (runOverride?.length
+      ? runOverride
+      : ((s.charts.fillRuns?.[row.id] ?? (row.rivalId ? s.charts.fillRuns?.[row.rivalId] : undefined)) ?? []));
+  const isRivalTrack = !!rivalRel;
+  const run = rel?.chartRun ?? rivalRun.map((p) => ({ pos: p.pos, absWeek: p.absWeek, points: p.points }));
+  // r89：统一玩家（完整 weekly history）与对手 / 补位 / 归档（run 名次 + 点数轨迹，展开 OUT 缺口）的走势数据
+  const hist = rel?.history ?? [];
+  const hasHist = hist.length > 0;
+  const expandedRun = hasHist ? null : expandRunWeeks(s, rivalRun);
+  const trendLabels: string[] = hasHist
+    ? hist.map((h) => `${h.year}·W${h.week}`)
+    : (expandedRun?.labels ?? []);
+  const trendValues: (number | null)[] = hasHist
+    ? hist.map((h) => (kind === 'single' ? (h.singlePos ?? null) : (h.albumPos ?? null)))
+    : (expandedRun?.values ?? []);
+  const peakVal = Number.isFinite(row.peak) && row.peak > 0 && row.peak < 999 ? row.peak : null;
+  const ruleYear = hasHist ? (hist[hist.length - 1].year ?? s.date.year) : s.date.year;
+  const outRule = recurrentRuleFor(ruleYear);
+  const isPreRecurrent = ruleYear < 1991;
+  // r89：对手厂牌作品的每周名次 / 点数轨迹表（周次换算为真实年份·周次；金底 = 最高名次）
+  const rivalWeekTable = rivalRun.length > 0 ? (
+    <div className="card flat" style={{ padding: 12 }}>
+      <div className="card-title" style={{ fontSize: 15 }}>
+        🗓️ 每周名次与点数（{isRivalTrack ? '对手厂牌走势' : '走势记录'}）
+        <span className="more">共 {rivalRun.length} 周{peakVal != null ? ` · 金底 = 最高 #${peakVal}` : ''}</span>
+      </div>
+      <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+        <table className="plain">
+          <thead><tr><th>周次</th><th className="right">名次</th><th className="right">较上周</th><th className="right">点数</th><th className="right">点数变化</th></tr></thead>
+          <tbody>
+            {rivalRun.slice().reverse().map((p, idx, arr) => {
+              const prev = arr[idx + 1];
+              const consec = !!prev && p.absWeek === prev.absWeek + 1;
+              const yw = absWeekToYearWeek(s, p.absWeek);
+              const isPeak = peakVal != null && p.pos === peakVal;
+              const move = !prev ? 'NEW' : !consec ? 'RE' : p.pos < prev.pos ? `▲${prev.pos - p.pos}` : p.pos > prev.pos ? `▼${p.pos - prev.pos}` : '━';
+              const pct = consec && prev.points > 0 ? Math.round(((p.points - prev.points) / prev.points) * 100) : null;
+              return (
+                <tr key={p.absWeek} className={isPeak ? 'peak-row' : ''}>
+                  <td>{yw.year}·W{yw.week}</td>
+                  <td className="right mono b" style={isPeak ? { color: 'var(--gold)' } : undefined}>{isPeak ? `【#${p.pos}】` : `#${p.pos}`}</td>
+                  <td className={`right mono tiny ${move.startsWith('▲') ? 'good' : move.startsWith('▼') ? 'bad' : ''}`}>{move}</td>
+                  <td className="right mono">{fmtNum(p.points)}</td>
+                  <td className={`right mono tiny ${pct == null ? '' : pct > 0 ? 'good' : pct < 0 ? 'bad' : ''}`}>{pct == null ? '—' : `${pct > 0 ? '+' : ''}${pct}%`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  ) : null;
   return (
     <Modal title={`${kind === 'single' ? '🎵 单曲榜' : '💿 专辑榜'} #${row.pos} · ${row.title}`} sub={`${row.artist} · ${row.labelName} · ${GENRE_MAP[row.genre]?.name ?? row.genre}`} icon="📊" size="wide" onClose={onClose}
       footer={rel && row.isPlayer ? <button className="btn primary" onClick={() => { onClose(); useStore.getState().openModal({ type: 'releaseDetail', releaseId: rel.id }); }}>打开发行档案（打单 / 特别企划）→</button> : undefined}>
@@ -347,18 +504,27 @@ function ChartRowDetail({ row, kind, onClose }: { row: ChartRow; kind: 'single' 
             <div className="tiny muted">本周走势：{row.lastPos == null ? '新上榜' : row.pos < row.lastPos ? `上升 ${row.lastPos - row.pos} 位` : row.pos > row.lastPos ? `下降 ${row.pos - row.lastPos} 位` : '持平'}</div>
           </div>
           <div className="card flat" style={{ padding: 12 }}>
-            <div className="card-title" style={{ fontSize: 14 }}>在榜走势（名次 + 走势数字）</div>
-            {rel && rel.history.length > 1 ? (
+            <div className="card-title" style={{ fontSize: 14 }}>
+              在榜走势（名次 + 走势数字）
+              {peakVal != null && <span className="more"><span className="peak-chip">🏆 最高 #{peakVal}</span></span>}
+            </div>
+            {trendLabels.length > 1 ? (
               <TrendChart
-                labels={rel.history.map((h) => `${h.year}·W${h.week}`)} height={110} invertY yMinZero={false} showDetail={false}
-                series={[{ name: '名次', color: '#b5442c', values: rel.history.map((h) => (kind === 'single' ? (h.singlePos ?? null) : (h.albumPos ?? null))), rank: true, fmt: (v) => `#${Math.round(v)}` }]}
+                labels={trendLabels} height={116} invertY yMinZero={false} showDetail={false}
+                peakValue={peakVal}
+                series={[{ name: kind === 'single' ? 'Hot 100 名次' : '专辑榜名次', color: '#b5442c', values: trendValues, rank: true, fmt: (v) => `#${Math.round(v)}` }]}
                 valueFmt={(v) => `#${Math.round(v)}`} emptyText="尚未上榜"
               />
-            ) : run.length > 1 ? <Sparkline values={run.map((p) => p.pos)} invert width={220} height={70} strokeWidth={2.2} /> : <div className="tiny muted">数据不足。</div>}
-            {rel && rel.history.length > 0
-              ? <SequenceLine tokens={rel.history.map((h) => (kind === 'single' ? (h.singlePos ?? null) : (h.albumPos ?? null)))} label="走势" collapseOver={kind === 'album' ? 100 : 999999} head={20} tail={20} />
-              : run.length > 0 ? <SequenceLine tokens={run.map((p) => p.pos)} label="走势" collapseOver={kind === 'album' ? 100 : 999999} head={20} tail={20} /> : null}
-            <div className="tiny muted" style={{ marginTop: 4 }}>折线越高 = 名次越高（越接近 #1）；OUT = 当周出榜。</div>
+            ) : run.length > 0 ? <Sparkline values={run.map((p) => p.pos)} invert width={220} height={70} strokeWidth={2.2} /> : <div className="tiny muted">数据不足。</div>}
+            {trendLabels.length > 0 && (
+              <SequenceLine tokens={trendValues} label="走势" collapseOver={kind === 'album' && trendValues.length > 100 ? 100 : 999999} head={20} tail={20} peak={peakVal} />
+            )}
+            <div className="tiny muted" style={{ marginTop: 4 }}>
+              📈 折线越高 = 名次越高（越接近 #1）；OUT = 当周出榜 / 跌出前 100 后回榜会用 OUT 标出缺口；<b style={{ color: 'var(--gold)' }}>金色圆点 / 虚线 / 【方括号】= 最高名次 peak</b>。{!rel && <span> · {isRivalTrack ? '对手厂牌' : '补位虚构单曲'}走势保存名次与点数轨迹（销量 / 流媒体 / 电台按年代口径由点数反推，收入与海外明细不公开）。</span>}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 4 }}>
+              📉 出榜规则（{ruleYear}）：{outRule.note}。{isPreRecurrent ? '1991-11-30 前没有 Recurrent 强制转出——即使 peak 在 #50 之外，只要周点数仍够，就可以在榜超过 20 周（低位长线磨榜属规则允许）。' : '仅“下滑中”的歌曲触发 Recurrent；节日单曲豁免。'}
+            </div>
           </div>
         </div>
         <div className="col">
@@ -376,39 +542,32 @@ function ChartRowDetail({ row, kind, onClose }: { row: ChartRow; kind: 'single' 
                 </div>
               )}
               {(() => {
-                const hist = rel?.history ?? [];
                 const truncate = kind === 'album' && hist.length > 100;
                 const rows = !truncate ? hist.slice().reverse() : [...hist.slice(-20).reverse(), null, ...hist.slice(0, 20).reverse()];
-                if (hist.length === 0) {
-                  return run.length > 0 ? (
-                    <div className="card flat" style={{ padding: 12 }}>
-                      <div className="card-title" style={{ fontSize: 15 }}>🗓️ 每周点数与情况（走势图）</div>
-                      <div className="row wrap" style={{ gap: 5 }}>
-                        {run.slice(-24).map((p: any, i: number) => <span key={i} className="chip">第 {p.absWeek != null ? `${Math.floor(p.absWeek / 52) + 1} 年 W${(p.absWeek % 52) + 1}` : `第 ${i + 1} 周`} · 名次 #{p.pos}</span>)}
-                      </div>
-                      <div className="tiny muted" style={{ marginTop: 6 }}>对手厂牌作品仅保留名次轨迹（无点数与销量明细）。</div>
-                    </div>
-                  ) : null;
-                }
+                if (hist.length === 0) return rivalWeekTable;
                 return (
                   <div className="card flat" style={{ padding: 12 }}>
-                    <div className="card-title" style={{ fontSize: 15 }}>🗓️ 每周点数与情况（走势图） <span className="more">共 {hist.length} 周{truncate ? ' · 专辑超 100 周：前 20 周 + 后 20 周' : ''}</span></div>
+                    <div className="card-title" style={{ fontSize: 15 }}>🗓️ 每周点数与情况（走势图） <span className="more">共 {hist.length} 周{truncate ? ' · 专辑超 100 周：前 20 周 + 后 20 周' : ''}{peakVal != null ? ` · 金底 = 最高 #${peakVal}` : ''}</span></div>
                     <div style={{ maxHeight: 260, overflowY: 'auto' }}>
                       <table className="plain">
-                        <thead><tr><th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">销量</th><th className="right">{kind === 'single' ? '流媒体' : '流媒体'}</th><th className="right">收入</th></tr></thead>
+                        <thead><tr><th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">销量</th><th className="right">流媒体</th><th className="right">收入</th></tr></thead>
                         <tbody>
                           {rows.map((h, i) => h == null ? (
                             <tr key={`gap-${i}`}><td colSpan={6} className="center tiny muted">… 中间省略 {hist.length - 40} 周 …</td></tr>
-                          ) : (
-                            <tr key={`${h.absWeek}-${i}`}>
-                              <td>{h.year}·W{h.week}</td>
-                              <td className="right mono b">{kind === 'single' ? (h.singlePos ? `#${h.singlePos}` : <span className="muted" title="当周未上榜">—</span>) : (h.albumPos ? `#${h.albumPos}` : <span className="muted" title="当周未上榜">—</span>)}</td>
-                              <td className="right mono">{fmtNum(h.points ?? 0)}</td>
-                              <td className="right mono">{fmtNum(h.units)}</td>
-                              <td className="right mono">{fmtStreams(h.streamsTotal)}</td>
-                              <td className="right mono">{fmtMoney(h.revenue)}</td>
-                            </tr>
-                          ))}
+                          ) : (() => {
+                            const hp = kind === 'single' ? h.singlePos : h.albumPos;
+                            const isPeak = peakVal != null && hp != null && hp === peakVal;
+                            return (
+                              <tr key={`${h.absWeek}-${i}`} className={isPeak ? 'peak-row' : ''}>
+                                <td>{h.year}·W{h.week}</td>
+                                <td className="right mono b" style={isPeak ? { color: 'var(--gold)' } : undefined}>{hp ? (isPeak ? `【#${hp}】` : `#${hp}`) : <span className="muted" title="当周未上榜">—</span>}</td>
+                                <td className="right mono">{fmtNum(h.points ?? 0)}</td>
+                                <td className="right mono">{fmtNum(h.units)}</td>
+                                <td className="right mono">{fmtStreams(h.streamsTotal)}</td>
+                                <td className="right mono">{fmtMoney(h.revenue)}</td>
+                              </tr>
+                            );
+                          })())}
                         </tbody>
                       </table>
                     </div>
@@ -464,7 +623,10 @@ function ChartRowDetail({ row, kind, onClose }: { row: ChartRow; kind: 'single' 
               )}
             </>
           ) : (
-            <div className="empty">这是对手厂牌的作品（或往期归档条目），没有详细周指标。{rel ? '可查看你旗下作品的最新数据。' : ''}</div>
+            <>
+              {rivalWeekTable}
+              <div className="empty">这是对手厂牌的作品（或往期归档条目），没有详细周指标。{rel ? '可查看你旗下作品的最新数据。' : ''}{rivalRun.length > 0 ? '上方保留了可回放的每周名次与点数走势。' : ''}</div>
+            </>
           )}
           {rel && (
             <div className="notice small">

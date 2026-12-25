@@ -2647,6 +2647,7 @@ export interface GameState {
     lastWeekAbs: number;
     weeklyArchive: WeekArchive[];
     archiveUS?: Record<string, string>; // 美国 Hot 100 / Billboard 200 周榜年度归档（紧凑字典编码 + LZ Base64 压缩，永久留存全部周榜）
+    fillRuns?: Record<string, { absWeek: number; pos: number; points: number }[]>; // r89：补满榜位的虚构单曲 / 专辑也各自保存名次 + 点数序列（最多 120 周）
     years: Record<string, YearArchive>;
     decades: Record<string, DecadeArchive>;
     yearEndSnapshots?: Record<string, YearEndSnapshot>; // r83：已封存待年末公布的榜期快照（年末归档后删除）

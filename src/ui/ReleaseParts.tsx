@@ -64,7 +64,7 @@ function PriceInput({ value, onChange, width = 76, min = 0.5 }: { value: number;
   );
 }
 
-export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { projectId: string; kind: 'single' | 'album'; trackId?: string; onClose: () => void }) {
+export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClose }: { projectId: string; kind: 'single' | 'album'; trackId?: string; lockTrack?: boolean; onClose: () => void }) {
   const state = useStore((st) => st.state)!;
   const { perform, openModal, toast } = useStore();
   const s = state;
@@ -107,7 +107,12 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
   const singleTracks = (project?.tracks ?? []).filter((t) => !t.filler || !!t.fillerUnlocked);
   const fillerTracks = (project?.tracks ?? []).filter((t) => t.filler && !t.fillerUnlocked);
   const albumReleased = !!project && project.type !== 'single' && !!project.releaseId && s.releases.some((r) => r.id === project.releaseId && r.launched);
-  const activeTrackId = (trackSel && (project?.type === 'single' || unsingled.some((t) => t.id === trackSel))) ? trackSel : (unsingled[0]?.id || project?.tracks[0]?.id || '');
+  // r89：从单曲按钮（以此曲打单 / 发后续单曲）进入时锁定这一首歌，后续打单只发行这一首，不再把整张专辑的曲目都带进方案
+  const isTrackLocked = kind === 'single' && !!lockTrack && !!trackId && !!project?.tracks.some((t) => t.id === trackId);
+  const activeTrackId = isTrackLocked
+    ? trackId!
+    : ((trackSel && (project?.type === 'single' || unsingled.some((t) => t.id === trackSel))) ? trackSel : (unsingled[0]?.id || project?.tracks[0]?.id || ''));
+  const pickerTracks = isTrackLocked ? singleTracks.filter((t) => t.id === trackId) : singleTracks;
 
   const cfg = useMemo(() => ({
     formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
@@ -121,14 +126,14 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
 
   const forecast: ReleaseForecast = useMemo(() => {
     if (!project) return { ok: false, weeks: [], firstUnits: 0, peakPos: null, totalRevenue: 0, totalProfit: 0, certUnits: 0, estimatedCert: '', error: '找不到企划' };
-    return forecastProjectRelease(s, project.id, mode, mode === 'single' ? (trackSel || unsingled[0]?.id) : undefined, cfg, 6);
-  }, [s, project, mode, trackSel, cfg]);
+    return forecastProjectRelease(s, project.id, mode, mode === 'single' ? (isTrackLocked ? trackId : (trackSel || unsingled[0]?.id)) : undefined, cfg, 6);
+  }, [s, project, mode, trackSel, isTrackLocked, trackId, cfg]);
   const planCompare = useMemo(() => {
     if (mode !== 'single' || !project) return [];
-    const tid = trackSel || unsingled[0]?.id;
+    const tid = isTrackLocked ? trackId : (trackSel || unsingled[0]?.id);
     if (!tid || (project.status !== 'finished' && project.status !== 'released')) return [];
     try { return compareSalesPlans(s, project.id, tid, cfg); } catch { return []; }
-  }, [s, project, mode, trackSel, cfg]);
+  }, [s, project, mode, trackSel, isTrackLocked, trackId, cfg]);
   const suggested: Partial<Record<FormatId, number>> = useMemo(() => { const o: Partial<Record<FormatId, number>> = {}; for (const f of formats) o[f] = suggestedUnitPrice(f, year, certMult); return o; }, [formats, year, certMult]);
   const advisor = useMemo(() => priceAdvisor(mode, formats, prices, suggested, year, certMult), [mode, formats, prices, suggested, year, certMult]);
 
@@ -266,10 +271,10 @@ export function ReleaseWizardModal({ projectId, kind, trackId, onClose }: { proj
 
           {mode === 'single' && (
             <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 15 }}>🎵 选择曲目 <span className="tiny muted" style={{ fontWeight: 400 }}>· 尚未打单 {unsingled.length} 首 / 可打单曲目 {singleTracks.length} 首{fillerTracks.length > 0 ? `（另有 ${fillerTracks.length} 首量产 filler 不参与打单）` : ''}</span></div>
+              <div className="card-title" style={{ fontSize: 15 }}>{isTrackLocked ? '🎵 已选曲目（本次只发行这一首单曲）' : '🎵 选择曲目'} <span className="tiny muted" style={{ fontWeight: 400 }}>{isTrackLocked ? `· 从《${project.title}》中锁定这一首作为${isFollowUp ? '后续打单' : '先行'}单曲 · 不包含整张专辑的其他曲目` : <>· 尚未打单 {unsingled.length} 首 / 可打单曲目 {singleTracks.length} 首{fillerTracks.length > 0 ? `（另有 ${fillerTracks.length} 首量产 filler 不参与打单）` : ''}</>}</span></div>
               {noSingleCandidate && <div className="notice small" style={{ marginBottom: 8 }}>这张{epTypeLabel}的曲目都已经作为单曲发行或已定档单曲（含「旧作新收」收录的已发行单曲{fillerTracks.length > 0 ? `、量产 filler ${fillerTracks.length} 首` : ''}），没有可再作为单曲发行的曲目：请直接切到「💿 发行专辑/EP」整体发行，或继续收歌后再打单。</div>}
               <div className="grid g2" style={{ gap: 7 }}>
-                {singleTracks.map((t) => {
+                {pickerTracks.map((t) => {
                   const usedRel = trackSingleRelease(s, project, t);
                   const used = isTrackSingled(s, project, t);
                   const tg = trackGenreOf(project, t);
@@ -666,7 +671,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                     return (
                       <button key={t.id} className={`btn tiny ${singled || lockedFiller ? 'ghost' : 'primary'}`} disabled={singled || lockedFiller}
                         title={lockedFiller ? `《${t.title}》是量产 filler，尚未扶正：在专辑作品页可回炉重制，或等它随专辑热度自然翻红后解锁打单` : singled ? `《${t.title}》已经作为单曲发行或已定档，不能重复打单` : `从专辑《${project!.title}》里选《${t.title}》发后续单曲：进入后续单曲发行方案，上线当周带动专辑热度 +6、3 周销量 +12%、funnel +3.5%`}
-                        onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id })}>
+                        onClick={() => openModal({ type: 'releaseWizard', projectId: project!.id, kind: 'single', trackId: t.id, lockTrack: true })}>
                         {t.trackNo}. {t.title}{lockedFiller ? ` · ${statusTxt}` : singled ? ` · ${statusTxt}${fillerTag ? '（' + fillerTag + '）' : ''}` : ` · 🎵 发后续单曲${fillerTag ? '（' + fillerTag + '）' : ''}`}
                       </button>
                     );

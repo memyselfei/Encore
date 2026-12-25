@@ -22,7 +22,7 @@ export type ModalState =
   | { type: 'artist'; artistId: string; tab?: string }
   | { type: 'newProject'; artistId?: string; variant?: 'live' | 'remix' }
   | { type: 'era'; projectId: string }
-  | { type: 'releaseWizard'; projectId: string; kind: 'single' | 'album'; trackId?: string }
+  | { type: 'releaseWizard'; projectId: string; kind: 'single' | 'album'; trackId?: string; lockTrack?: boolean }
   | { type: 'releaseDetail'; releaseId: string }
   | { type: 'edition'; originalReleaseId?: string }
   | { type: 'compilation'; kind: 'greatest' | 'label'; artistId?: string }

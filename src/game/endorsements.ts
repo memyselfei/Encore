@@ -110,23 +110,31 @@ export function endorseRng(s: GameState, salt: string | number): Rng {
   return makeRng(h);
 }
 
+/** r89：代言限制取消——任何签约艺人都可接代言（含唱片约 / 新人 / 休养或冷遇期），不再要求全约或商务分成 */
 export function canHoldEndorsement(artist: Artist | undefined): boolean {
-  if (!artist) return false;
-  if (artist.contract.type !== 'full360' && artist.contract.type !== 'management') return false;
-  if ((artist.contract.bookingShare ?? 0) <= 0) return false;
-  return true;
+  return !!artist;
+}
+
+/** r89：代言商务分成兜底——没有商务分成的合约（如纯唱片约）按 20% 计算，公司仍可从代言入账 */
+export function endorsementShareFor(artist: Artist | undefined): number {
+  const raw = artist?.contract?.bookingShare ?? 0;
+  return raw > 0 ? raw : 0.2;
+}
+
+/** r89：新人判定（知名度 < 45 或尚未发行过任何单曲 / 专辑）——品牌邀约优先「带新人」 */
+export function isEndorsementNewcomer(artist: Artist): boolean {
+  const h = artist.history as any;
+  const released = (h?.singlesReleased ?? 0) + (h?.albumsReleased ?? 0);
+  return (artist.fame ?? 0) < 45 || released === 0;
 }
 
 export function brandEligibility(s: GameState, artist: Artist, brand: BrandDef, dealType?: EndorseDealType): { ok: boolean; reason?: string } {
   const year = s.date.year;
+  // r89：取消全部代言门槛（合约类型 / 商务分成 / 知名度 / 公众口碑 / 休养 / 媒体冷遇 / 联名限制）；
+  // 仅保留「品牌在该年尚未成立」这一时间线事实。
   if (brand.fromYear > year) return { ok: false, reason: `品牌要到 ${brand.fromYear} 年才成立` };
-  if (!canHoldEndorsement(artist)) return { ok: false, reason: '仅全约(360) / 经纪约且含商务分成的艺人可签品牌代言' };
-  if (artist.rehab) return { ok: false, reason: '艺人正在休养/治疗' };
-  if ((artist.contract.endAbsWeek ?? 0) <= s.date.absWeek) return { ok: false, reason: '艺人合约已到期' };
-  if (artist.mediaPenaltyWeeks && artist.mediaPenaltyWeeks > 0) return { ok: false, reason: '艺人正处于媒体冷遇/丑闻风波，品牌暂不考虑' };
-  if (artist.fame < brand.minFame) return { ok: false, reason: `知名度不足（品牌要求 ≥ ${brand.minFame}）` };
-  if ((artist.publicRep ?? 55) < brand.minPublicRep) return { ok: false, reason: `公众口碑不足（品牌要求 ≥ ${brand.minPublicRep}）` };
-  if (dealType === 'collab' && !brand.collab) return { ok: false, reason: '该品牌不开放联名合作' };
+  if (!artist) return { ok: false, reason: '找不到艺人' };
+  void dealType;
   return { ok: true };
 }
 
@@ -143,22 +151,18 @@ export function brandFitScore(artist: Artist, brand: BrandDef): number {
   return Math.round(clamp(44 + genreBonus + fameBonus + repBonus + fandomBonus + buzzBonus + artisticBonus + massMismatch, 5, 98));
 }
 
-/** 品类独家 / 活跃合约冲突检查：同一艺人最多 2 份活跃代言，最多 1 份独家（大使 / 联名），独家品类互斥 */
+/** r89：取消代言限制——不限活跃合约份数、不限独家份数、不做品类独家冲突拦截（任何艺人都可同时接多份代言） */
 export function endorsementConflict(s: GameState, artistId: string, category: EndorseCategory, exclusive: boolean, ignoreDealId?: string): string | null {
-  const st = ensureEndorsementState(s);
-  const mine = st.active.filter((a) => a.artistId === artistId && a.id !== ignoreDealId);
-  if (mine.length >= 2) return '每位艺人最多同时持有 2 份品牌代言合约';
-  if (exclusive) {
-    if (mine.some((a) => a.exclusivityCategory != null)) return '该艺人已有品牌大使 / 联名独家合约，同一时间只能签 1 份独家代言';
-    if (mine.some((a) => a.exclusivityCategory === category)) return '已签同品类独家合约';
-  } else {
-    const block = mine.find((a) => a.exclusivityCategory === category);
-    if (block) return `该品类已有独家代言（${block.brandName}），广告战役也不得与独家品类冲突`;
-  }
+  void s; void artistId; void category; void exclusive; void ignoreDealId;
   return null;
 }
 
 function roundMoney(n: number): number { return Number.isFinite(n) && n > 0 ? Math.round(n / 100) * 100 : 0; }
+
+/** r89：代言费整体下调系数（取消限制 + 带新人后报价全面降价） */
+export const ENDORSE_PAY_SCALE = 0.62;
+/** r89：新人代言费额外折扣（带新人更便宜） */
+export const ENDORSE_ROOKIE_FEE_MULT = 0.75;
 
 /** 构建品牌代言邀约（纯函数 + rng；可单独用于测试 / 续约） */
 export function makeEndorsementOffer(
@@ -172,7 +176,9 @@ export function makeEndorsementOffer(
   const fanMult = 1 + clamp(Math.log10(1 + (artist.fans ?? 0)) / 8, 0, 1) * 0.35;
   const staffMult = (1 + (roleStaff(s, 'booking')?.skill ?? 0) * 0.03) * (opts?.feeMult ?? 1);
   const jitter = rng.range(0.88, 1.14);
-  const common = scale * fitMult * fameMult * fanMult * staffMult * jitter;
+  const rookieMult = isEndorsementNewcomer(artist) ? ENDORSE_ROOKIE_FEE_MULT : 1;
+  // r89：代言费全面降价（ENDORSE_PAY_SCALE），新人再乘额外折扣（ENDORSE_ROOKIE_FEE_MULT）
+  const common = scale * fitMult * fameMult * fanMult * staffMult * jitter * ENDORSE_PAY_SCALE * rookieMult;
   let termWeeks: number, guaranteedFee: number, signingBonus: number, weeklyFee: number, royaltyRate = 0;
   if (dealType === 'ambassador') {
     termWeeks = 52;
@@ -226,12 +232,16 @@ export function makeEndorsementOffer(
 
 function pickDealType(brand: BrandDef, fit: number, rng: Rng): EndorseDealType {
   const r = rng.next();
-  if (brand.collab && fit >= 55 && r < 0.26) return 'collab';
-  if (r < 0.70) return 'ambassador';
+  // r89：取消联名限制——所有品牌都可联名（不再要求 brand.collab）
+  if (fit >= 42 && r < 0.28) return 'collab';
+  if (r < 0.72) return 'ambassador';
+  void brand;
   return 'campaign';
 }
 
-/** 定期刷新品牌代言邀约（每周调用；只在满足条件时尝试生成，使用独立派生 RNG） */
+/** 定期刷新品牌代言邀约（每周调用；只在满足条件时尝试生成，使用独立派生 RNG）
+ *  r89：取消全部门槛（任何签约艺人都能收到邀约，不再限制合约类型 / 知名度 / 口碑 / 状态 / 活跃合约份数），
+ *  并且优先「带新人」：每批邀约优先抽新人（知名度 < 45 或尚未发过作品）且新人可正常签下。 */
 export function refreshEndorsementOffers(s: GameState, force = false): void {
   const st = ensureEndorsementState(s);
   const absWeek = s.date.absWeek;
@@ -242,28 +252,27 @@ export function refreshEndorsementOffers(s: GameState, force = false): void {
   st.lastRefreshAbsWeek = absWeek;
   const year = s.date.year;
   const rng = endorseRng(s, `refresh:${absWeek}:${st.offers.length}`);
-  const eligibleArtists = s.artists.filter((a) => canHoldEndorsement(a) && !a.rehab && (a.contract.endAbsWeek ?? 0) > absWeek && !(a.mediaPenaltyWeeks && a.mediaPenaltyWeeks > 0));
+  const eligibleArtists = s.artists.filter((a) => canHoldEndorsement(a));
   if (eligibleArtists.length === 0) return;
+  const newcomers = eligibleArtists.filter(isEndorsementNewcomer);
   const brands = brandsForYear(year);
   let want = rng.chance(0.8) ? (rng.chance(0.35) ? 2 : 1) : 0;
   if (st.offers.length === 0) want = Math.max(1, want);
   want = Math.min(want, 6 - st.offers.length);
   let made = 0;
   for (let attempt = 0; attempt < want * 5 && made < want; attempt++) {
-    const artist = rng.pick(eligibleArtists);
-    const pendingForArtist = st.offers.filter((o) => o.artistId === artist.id).length;
-    if (pendingForArtist >= 2) continue;
+    // r89 带新人：第一批优先抽新人；后续也保持较高比例抽新人
+    const preferNew = newcomers.length > 0 && (st.offers.length === 0 || made === 0 || rng.chance(0.5));
+    const artist = rng.pick(preferNew ? newcomers : eligibleArtists);
     const activeBrands = new Set(st.active.filter((a) => a.artistId === artist.id).map((a) => a.brandId));
-    const cands = brands.filter((b) => !activeBrands.has(b.id) && !st.offers.some((o) => o.artistId === artist.id && o.brandId === b.id) && brandEligibility(s, artist, b).ok && !endorsementConflict(s, artist.id, b.category, false));
+    const cands = brands.filter((b) => !activeBrands.has(b.id) && !st.offers.some((o) => o.artistId === artist.id && o.brandId === b.id));
     if (!cands.length) continue;
-    // 优先从匹配度较高的品牌池中抽，避免给乡村歌手推美妆这种明显违和
-    const ranked = cands.map((b) => ({ b, fit: brandFitScore(artist, b) })).filter((x) => x.fit >= 45).sort((a, b) => b.fit - a.fit).slice(0, Math.max(3, Math.ceil(cands.length * 0.65)));
-    const pool = ranked.length ? ranked : cands.map((b) => ({ b, fit: brandFitScore(artist, b) }));
+    // 按契合度排序后从前 70% 池抽取；不再用契合度门槛淘汰新人或冷门流派
+    const ranked = cands.map((b) => ({ b, fit: brandFitScore(artist, b) })).sort((a, b) => b.fit - a.fit);
+    const pool = ranked.slice(0, Math.max(3, Math.ceil(ranked.length * 0.7)));
     const brand = rng.pick(pool).b;
     const fit = brandFitScore(artist, brand);
-    let dealType = pickDealType(brand, fit, rng);
-    // 已有独家合约或该品类被独家占用时只能发非独家广告战役（且上面已过滤冲突品类）
-    if (dealType !== 'campaign' && endorsementConflict(s, artist.id, brand.category, true)) dealType = 'campaign';
+    const dealType = pickDealType(brand, fit, rng);
     const offer = makeEndorsementOffer(s, artist, brand, dealType, rng);
     st.offers.push(offer);
     made++;
@@ -286,8 +295,7 @@ export function acceptEndorsement(s: GameState, offerId: string, auto = false, b
   if (!eligible.ok) return { ok: false, error: eligible.reason };
   const conflict = endorsementConflict(s, artist.id, offer.category, offer.exclusivityCategory != null);
   if (conflict) return { ok: false, error: conflict };
-  const share = artist.contract.bookingShare ?? 0;
-  if (share <= 0) return { ok: false, error: '该合约没有商务分成' };
+  const share = endorsementShareFor(artist); // r89：无商务分成合约（如纯唱片约）按 20% 兜底
   st.offers.splice(idx, 1);
   const deal: ActiveEndorsement = {
     id: `ed${s.seq++}`, offerId: offer.id, artistId: artist.id, brandId: offer.brandId, brandName: offer.brandName, brandIcon: offer.brandIcon,
@@ -365,7 +373,7 @@ export function terminateEndorsement(s: GameState, dealId: string): EndorseActio
   if (!deal) return { ok: false, error: '找不到该代言合约' };
   const artist = s.artists.find((a) => a.id === deal.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
-  const share = artist.contract.bookingShare ?? 0;
+  const share = endorsementShareFor(artist);
   const remaining = deal.weeklyFee * Math.max(0, deal.weeksLeft);
   const cost = Math.round(remaining * share * 0.2);
   if (cost > 0) {
@@ -412,9 +420,6 @@ export function autoAcceptEndorsements(s: GameState, report?: FinanceReport): vo
   for (const offer of [...st.offers]) {
     const artist = s.artists.find((a) => a.id === offer.artistId);
     if (!artist) continue;
-    const share = artist.contract.bookingShare ?? 0;
-    if (share <= 0) continue;
-    if (artist.rehab) continue;
     if (!brandEligibility(s, artist, brandById(offer.brandId) as BrandDef, offer.dealType).ok) continue;
     if (endorsementConflict(s, artist.id, offer.category, offer.exclusivityCategory != null)) continue;
     const expectedRoyalty = offer.dealType === 'collab' ? collabWeeklyRoyalty(s, artist, { brandId: offer.brandId, fitScore: offer.fitScore, royaltyRate: offer.royaltyRate }) : 0;
@@ -426,7 +431,8 @@ export function autoAcceptEndorsements(s: GameState, report?: FinanceReport): vo
     if (shy && (offer.dealType !== 'collab' || skill < 4)) continue;
     if (artistic && offer.dealType === 'campaign' && offer.brandTier === 1 && skill < 4) continue;
     if ((artist.prefs?.artistic ?? 50) > 70 && offer.dealType === 'ambassador' && offer.brandTier === 1) continue;
-    if (offer.fitScore < (skill >= 4 ? 48 : 55)) continue;
+    // r89：新人 / 低知名度艺人契合度天然偏低，自动接洽门槛下调（不再把新人挡在门外）
+    if (offer.fitScore < (skill >= 4 ? 32 : 38)) continue;
     if (!riskOk) continue;
     const res = acceptEndorsement(s, offer.id, true, bookingStaff?.name, report);
     if (res.ok) s.bookings.autoAcceptedThisWeek = (s.bookings.autoAcceptedThisWeek ?? 0) + 1;
@@ -453,7 +459,7 @@ export function processEndorsements(s: GameState, report: FinanceReport): void {
       continue;
     }
     const brand = brandById(deal.brandId);
-    const share = artist.contract.bookingShare ?? 0;
+    const share = endorsementShareFor(artist);
     // 道德条款审查：丑闻 / 媒体冷遇 / 电台封杀 / 口碑崩塌触发品牌方审查，连续 2 周则解约并追偿
     const scandal = (artist.mediaPenaltyWeeks ?? 0) > 0 || ((artist.radioBanWeeks ?? 0) > 0 && !!artist.radioBanReason) || (artist.publicRep ?? 55) < 28 || (artist.fandomRep ?? 55) < 20;
     if (deal.moralityClause && scandal) {
@@ -514,7 +520,7 @@ export function processEndorsements(s: GameState, report: FinanceReport): void {
       news(s, `✅ ${artist.name} 完成 ${deal.brandName} ${meta.name}`, 'good', `${artist.name} 与 ${deal.brandName} 的「${deal.title}」合约到期：累计按商务分成为公司带来 $${Math.round(deal.totalPaid).toLocaleString()}${deal.royaltyEarned > 0 ? `（其中联名分成 $${Math.round(deal.royaltyEarned).toLocaleString()}）` : ''}。`, 'player', meta.icon);
       // 续约：合作愉快且艺人仍满足门槛时，品牌方发出加价续约邀约（独立 RNG）
       const rng = endorseRng(s, `renew:${deal.id}:${s.date.absWeek}`);
-      if (brand && deal.fitScore >= 55 && !artist.rehab && brandEligibility(s, artist, brand, deal.dealType).ok && !endorsementConflict(s, artist.id, deal.category, deal.exclusivityCategory != null) && st.offers.length < 8 && st.offers.filter((o) => o.artistId === artist.id).length < 2 && rng.chance(0.6)) {
+      if (brand && !artist.rehab && brandEligibility(s, artist, brand, deal.dealType).ok && !endorsementConflict(s, artist.id, deal.category, deal.exclusivityCategory != null) && st.offers.length < 8 && rng.chance(0.6)) {
         const renewalDealType = deal.dealType;
         const offer = makeEndorsementOffer(s, artist, brand, renewalDealType, rng, { renewal: true, feeMult: 1.12, expiresWeeks: 4 });
         st.offers.push(offer);
@@ -532,8 +538,7 @@ export function endorsementIncomeTotal(s: GameState): number {
   return Math.round(st.totalEarned ?? 0);
 }
 
-/** 可签代言的艺人数量（UI 提示用） */
+/** 可签代言的艺人数量（UI 提示用）；r89：取消限制后全部签约艺人（含新人）都可签 */
 export function endorsementEligibleArtistCount(s: GameState): number {
-  const abs = s.date.absWeek;
-  return s.artists.filter((a) => canHoldEndorsement(a) && !a.rehab && (a.contract.endAbsWeek ?? 0) > abs && !(a.mediaPenaltyWeeks && a.mediaPenaltyWeeks > 0)).length;
+  return s.artists.filter((a) => canHoldEndorsement(a)).length;
 }

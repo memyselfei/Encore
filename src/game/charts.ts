@@ -42,6 +42,8 @@ export function metricsForRivalSingle(r: RivalRelease, year: number) {
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted;
   m.points = r.points;
+  // r89：与玩家单曲口径对齐（折算单位 = 点数口径），避免对手单曲的折算单位列退化成销量
+  m.equivalentUnits = r.points;
   return m;
 }
 
@@ -336,7 +338,8 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         id: r.id, title: r.title, artist: artist?.name ?? 'Various Artists', artistId: r.artistId, labelId: r.labelId, labelName: label?.short ?? '独立厂牌',
         genre: r.genre, isPlayer: false, points: r.points, metrics: metricsForRivalSingle(r, year), cover: r.cover, rivalId: r.id, artistLook: artist?.look,
       },
-      lastPos: r.lastPos, peak: r.peak ?? 999, weeks: r.weeksOnChart, prevPoints: r.points,
+      // r89：refreshRivals 已在本周结算前改写 r.points；上周点数必须取 run 末条，否则「下滑中」恒为 false、Recurrent 对对手永远不触发
+      lastPos: r.lastPos, peak: r.peak ?? 999, weeks: r.weeksOnChart, prevPoints: r.run?.length ? r.run[r.run.length - 1].points : r.points,
     });
   }
   // Recurrent 规则：迭代排名，把满足“老歌转出”条件的非节日单曲移出主榜（玩家单曲标记 Recurrent，对手单曲结束）
@@ -431,7 +434,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         id: r.id, title: r.title, artist: artist?.name ?? 'Various Artists', artistId: r.artistId, labelId: r.labelId, labelName: label?.short ?? '独立厂牌',
         genre: r.genre, isPlayer: false, points: r.points, metrics: metricsForRivalAlbum(r, year), cover: r.cover, rivalId: r.id, artistLook: artist?.look,
       },
-      lastPos: r.lastPos, peak: r.peak ?? 999, weeks: r.weeksOnChart, prevPoints: r.points,
+      lastPos: r.lastPos, peak: r.peak ?? 999, weeks: r.weeksOnChart, prevPoints: r.run?.length ? r.run[r.run.length - 1].points : r.points,
       ageWeeks: Math.max(0, r.age ?? 0),
       hasRadioSingle: rivalHasCurrentRadioSingle(s, r.artistId),
     });
@@ -600,6 +603,13 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const label = rivalLabelOf(s, r.labelId);
       if (label) label.prestige = clamp(label.prestige + 0.08, 20, 100);
     }
+  }
+  // r89：未进榜的对手作品清除上周名次（与玩家 lastSinglePos/lastAlbumPos 口径一致）；否则跌出前 100 后再回榜会被误判为连续在榜
+  {
+    const chartedRivalSingles = new Set(singles.map((r) => r.rivalId).filter(Boolean));
+    for (const r of s.rivals.activeSingles) if (!r.ended && !chartedRivalSingles.has(r.id)) r.lastPos = null;
+    const chartedRivalAlbums = new Set(albums.map((r) => r.rivalId).filter(Boolean));
+    for (const r of s.rivals.activeAlbums) if (!r.ended && !chartedRivalAlbums.has(r.id)) r.lastPos = null;
   }
   // 对手厂牌声望自然回落（r46：回落到各自公司档位基准，巨无霸不会几十年后自动沦为小厂）
   for (const l of s.rivals.labels) {

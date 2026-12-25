@@ -2,7 +2,9 @@
  * 每局从 76 家种子库随机抽取梯队化竞争公司；AI 按档位决定阵容、发片频率与打榜强度；玩家统治力越高，对手越会进入军备竞赛并由巨无霸发动王牌狙击；
  * r62：对手作品可成为「常卖盘」（legs 长尾 + 长尾衰减），并会使用打折 / 豪华再版 / 混音联动 / 短视频挑战 / 电台公关 / 捆绑等手段续命，
  * 还会对玩家使盘外招（黑通稿抹黑、电台抢档、捆绑 / 流媒狙击）；初创/中等地区公司低概率触发「天降紫微星」；玩家把对手全部并购后不再生成新作。 */
-import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan } from './types';
+import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan, WeekArchive } from './types';
+import { getUSArchivedYear } from './chartarchive';
+import { encodeUSArchive } from './archivecodec';
 import { DIFFICULTY_DEFS } from './content';
 import { Rng, clamp, evalCurve, makeRng, round } from './rng';
 import { GENRES, genreFit } from './genres';
@@ -176,43 +178,31 @@ const ROSTER_MIN: Record<RivalCompanyTier, number> = { 3: 10, 2: 6, 1: 3, 0: 1 }
 const ROSTER_MAX: Record<RivalCompanyTier, number> = { 3: 12, 2: 7, 1: 4, 0: 2 };
 
 /* r54 性能：对手作品/艺人/厂牌数组在后期有 200+ / 2000+ / 60+ 条，此前每周榜结算里反复 Array.find 是 O(n²) 级扫描。
- * 用 WeakMap 按数组对象缓存 id → 项 索引；数组被整体替换（并购/初始化）时自动失效，push/splice 导致长度变化时重建，项对象本身在原地修改时引用仍有效。 */
-const relIndexCache = new WeakMap<object, { len: number; map: Map<string, RivalRelease> }>();
-function rivalReleaseIndex(arr: RivalRelease[] | undefined): Map<string, RivalRelease> | undefined {
+ * 用 WeakMap 按数组对象缓存 id → 项 索引；数组被整体替换（并购/初始化）时自动失效。
+ * r89 修复：仅检查 length 会在「pruneList 删掉若干已结束作品 + 同周补入等量新作」时长度不变、缓存继续指向旧对象，
+ * 导致周榜回写（在榜周数 / 上周名次 / 最高名次 / 走势 run）全部写到过期副本上——所有对手新歌永远显示在榜 1 周。
+ * 现在同时校验首尾元素 id 指纹，任何 push/splice/替换都会立即重建索引。 */
+type IndexCache<T> = { len: number; first: string; last: string; map: Map<string, T> };
+function cachedIndex<T extends { id: string }>(cache: WeakMap<object, IndexCache<T>>, arr: T[] | undefined): Map<string, T> | undefined {
   if (!arr) return undefined;
-  let c = relIndexCache.get(arr);
-  if (!c || c.len !== arr.length) {
-    const map = new Map<string, RivalRelease>();
-    for (let i = 0; i < arr.length; i++) map.set(arr[i].id, arr[i]);
-    c = { len: arr.length, map };
-    relIndexCache.set(arr, c);
+  const len = arr.length;
+  const first = len ? arr[0].id : '';
+  const last = len ? arr[len - 1].id : '';
+  let c = cache.get(arr);
+  if (!c || c.len !== len || c.first !== first || c.last !== last) {
+    const map = new Map<string, T>();
+    for (let i = 0; i < len; i++) map.set(arr[i].id, arr[i]);
+    c = { len, first, last, map };
+    cache.set(arr, c);
   }
   return c.map;
 }
-const artistIndexCache = new WeakMap<object, { len: number; map: Map<string, RivalArtist> }>();
-function rivalArtistIndex(arr: RivalArtist[] | undefined): Map<string, RivalArtist> | undefined {
-  if (!arr) return undefined;
-  let c = artistIndexCache.get(arr);
-  if (!c || c.len !== arr.length) {
-    const map = new Map<string, RivalArtist>();
-    for (let i = 0; i < arr.length; i++) map.set(arr[i].id, arr[i]);
-    c = { len: arr.length, map };
-    artistIndexCache.set(arr, c);
-  }
-  return c.map;
-}
-const labelIndexCache = new WeakMap<object, { len: number; map: Map<string, RivalLabel> }>();
-function rivalLabelIndex(arr: RivalLabel[] | undefined): Map<string, RivalLabel> | undefined {
-  if (!arr) return undefined;
-  let c = labelIndexCache.get(arr);
-  if (!c || c.len !== arr.length) {
-    const map = new Map<string, RivalLabel>();
-    for (let i = 0; i < arr.length; i++) map.set(arr[i].id, arr[i]);
-    c = { len: arr.length, map };
-    labelIndexCache.set(arr, c);
-  }
-  return c.map;
-}
+const relIndexCache = new WeakMap<object, IndexCache<RivalRelease>>();
+const rivalReleaseIndex = (arr: RivalRelease[] | undefined) => cachedIndex(relIndexCache, arr);
+const artistIndexCache = new WeakMap<object, IndexCache<RivalArtist>>();
+const rivalArtistIndex = (arr: RivalArtist[] | undefined) => cachedIndex(artistIndexCache, arr);
+const labelIndexCache = new WeakMap<object, IndexCache<RivalLabel>>();
+const rivalLabelIndex = (arr: RivalLabel[] | undefined) => cachedIndex(labelIndexCache, arr);
 
 export function findRivalRelease(s: GameState, kind: 'single' | 'album', id: string): RivalRelease | undefined {
   return rivalReleaseIndex(kind === 'single' ? s.rivals.activeSingles : s.rivals.activeAlbums)?.get(id);
@@ -492,15 +482,124 @@ function rosterSizeForTier(tier: RivalCompanyTier, rng: Rng): number {
 }
 
 /**
+ * r89：从周榜历史（最近 3 个归档年 + 当年未归档 weeklyArchive）重建对手作品的在榜轨迹。
+ * r54 的索引缓存 bug 让 r54–r88 的存档中对手作品 weeksOnChart / peak / lastPos / run 全部停在初始值；
+ * 读档时一次性回放最近周榜，恢复 在榜周数 / 最高名次 / 上周名次 / 走势数组 / 累计点数，并把最近归档年重新压包。
+ * 只修补对手行；玩家作品行原本就是直接回写真实对象，不受影响。幂等。
+ */
+export function repairRivalChartHistory(s: GameState): boolean {
+  const rv = s.rivals;
+  const charts = s.charts;
+  if (!rv || !charts) return false;
+  const targets = new Map<string, { rel: RivalRelease; kind: 'single' | 'album' }>();
+  for (const r of rv.activeSingles ?? []) if (r && !targets.has(r.id)) targets.set(r.id, { rel: r, kind: 'single' });
+  for (const r of rv.activeAlbums ?? []) if (r && !targets.has(r.id)) targets.set(r.id, { rel: r, kind: 'album' });
+  if (!targets.size) return false;
+  // 只回放最近 3 个归档年 + 当年未归档周（对手单曲最长寿命约 ≤ 90 周、run 上限 120 周，足够覆盖全部活跃作品）
+  const archived: { year: number; weeks: WeekArchive[]; dirty: boolean }[] = [];
+  const archYears = Object.keys(charts.archiveUS ?? {}).map((y) => Number(y)).filter((n) => Number.isFinite(n)).sort((a, b) => b - a).slice(0, 3);
+  for (const y of archYears) {
+    try {
+      const ws = getUSArchivedYear(s, y);
+      if (ws?.length) archived.push({ year: y, weeks: ws, dirty: false });
+    } catch { /* 单个年份解码失败不影响其它年份 */ }
+  }
+  const owner = new Map<WeekArchive, { year: number; weeks: WeekArchive[]; dirty: boolean }>();
+  for (const aw of archived) for (const w of aw.weeks) owner.set(w, aw);
+  const all: WeekArchive[] = [];
+  const seen = new Set<number>();
+  for (const aw of archived) for (const w of aw.weeks) { if (!seen.has(w.absWeek)) { seen.add(w.absWeek); all.push(w); } }
+  for (const w of charts.weeklyArchive ?? []) { if (!seen.has(w.absWeek)) { seen.add(w.absWeek); all.push(w); } }
+  all.sort((a, b) => a.absWeek - b.absWeek);
+  if (!all.length) return false;
+  type St = { weeks: number; peak: number; no1: number; everNo1: boolean; total: number; run: { absWeek: number; pos: number; points: number }[]; lastPos: number | null; lastAbs: number; lastPoints: number };
+  const states = new Map<string, St>();
+  for (const id of targets.keys()) states.set(id, { weeks: 0, peak: 999, no1: 0, everNo1: false, total: 0, run: [], lastPos: null, lastAbs: -9999, lastPoints: 0 });
+  const latestAbs = all[all.length - 1].absWeek;
+  const latestFields: Record<'single' | 'album', Map<string, { weeks: number; peak: number; lastPos: number | null }>> = { single: new Map(), album: new Map() };
+  for (const w of all) {
+    const isLatest = w.absWeek === latestAbs;
+    for (const kind of ['single', 'album'] as const) {
+      const rows = (kind === 'single' ? w.singles : w.albums) ?? [];
+      for (const row of rows) {
+        if (row.isPlayer) continue;
+        const id = row.rivalId ?? row.id;
+        const t = targets.get(id);
+        if (!t || t.kind !== kind) continue;
+        const st = states.get(t.rel.id)!;
+        const lastPos = st.lastAbs === w.absWeek - 1 ? st.lastPos : null;
+        const pos = row.pos;
+        const peak = Math.min(st.peak === 999 ? pos : st.peak, pos);
+        const weeks = st.weeks + 1;
+        const pts = Math.round(Number.isFinite(row.points) ? row.points : 0);
+        if (row.weeks !== weeks || row.peak !== peak || (row.lastPos ?? null) !== lastPos) {
+          const ow = owner.get(w);
+          if (ow) ow.dirty = true;
+        }
+        row.weeks = weeks; row.peak = peak; row.lastPos = lastPos;
+        st.weeks = weeks; st.peak = peak;
+        if (pos === 1) { st.no1 += 1; st.everNo1 = true; }
+        st.total += pts; st.lastPos = pos; st.lastAbs = w.absWeek; st.lastPoints = pts;
+        st.run.push({ absWeek: w.absWeek, pos, points: pts });
+        if (st.run.length > 120) st.run.shift();
+        if (isLatest) latestFields[kind].set(t.rel.id, { weeks, peak, lastPos });
+      }
+    }
+  }
+  let changed = false;
+  for (const { rel } of targets.values()) {
+    const st = states.get(rel.id)!;
+    if (!st.weeks) continue;
+    const lastPos = st.lastAbs === latestAbs ? st.lastPos : null;
+    if (rel.weeksOnChart !== st.weeks || rel.peak !== st.peak || (rel.lastPos ?? null) !== lastPos || (rel.run?.length ?? 0) !== st.run.length) changed = true;
+    rel.weeksOnChart = st.weeks;
+    rel.peak = st.peak;
+    rel.weeksAtNo1 = st.no1;
+    rel.everNo1 = st.everNo1;
+    rel.totalPoints = st.total;
+    rel.run = st.run.map((p) => ({ ...p }));
+    rel.lastPos = lastPos;
+    if (st.lastAbs === latestAbs && st.lastPoints > 0) rel.points = st.lastPoints;
+  }
+  // 同步实时榜单 s.charts.lastSingles / lastAlbums 的对手行（页面直接展示这两个数组）
+  for (const kind of ['single', 'album'] as const) {
+    const rows = kind === 'single' ? charts.lastSingles : charts.lastAlbums;
+    const fmap = latestFields[kind];
+    if (!rows) continue;
+    for (const row of rows) {
+      if (row.isPlayer) continue;
+      const f = fmap.get(row.rivalId ?? row.id) ?? (row.rivalId ? fmap.get(row.rivalId) : undefined);
+      if (!f) continue;
+      row.weeks = f.weeks; row.peak = f.peak; row.lastPos = f.lastPos;
+    }
+  }
+  // 最近归档年重新压包（当年 weeklyArchive 已是原对象，就地修正即可）
+  for (const aw of archived) {
+    if (!aw.dirty) continue;
+    try {
+      charts.archiveUS![String(aw.year)] = encodeUSArchive(aw.year, [...aw.weeks].sort((a, b) => a.absWeek - b.absWeek));
+      changed = true;
+    } catch { /* ignore */ }
+  }
+  return changed;
+}
+
+/**
  * 旧存档兼容迁移（幂等）：worldVersion < 2 的旧存档（只有 8 家老厂牌）保留全部旧厂牌，并按本次随机目标数量补齐各档位公司、
  * 补齐档位/地区与基本艺人阵容，并为新增公司生成少量初始作品；已并购的旧厂牌不会复活。迁移完成后 worldVersion=2，后续正常并购不会再触发补回。
+ * r89：首次读档还会运行 repairRivalChartHistory 修复对手在榜周数 / 走势（只执行一次，结果写入 chartRepairV1 标记）。
  */
 export function ensureRivalsUpgraded(s: GameState): boolean {
   const rv = s.rivals;
   if (!rv) return false;
+  let repaired = false;
+  if (!(rv as any).chartRepairV1) {
+    try { repaired = repairRivalChartHistory(s); } catch { repaired = false; }
+    (rv as any).chartRepairV1 = true;
+  }
   const version = rv.worldVersion ?? 0;
   if (version >= RIVAL_COMPANY_WORLD_VERSION) {
-    let changed = false;
+    let changed = repaired;
     for (const l of rv.labels ?? []) {
       if (l.tier == null) { l.tier = rivalLabelTier(l); changed = true; }
       const seed = SEED_BY_ID[l.id];

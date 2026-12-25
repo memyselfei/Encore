@@ -524,7 +524,7 @@ function ProjectLogModal({ project, onClose }: { project: Project; onClose: () =
                       {(canVaultEdit || canEditMeta) && (
                         <td style={{ minWidth: 120 }}>
                           <div className="col" style={{ gap: 4 }}>
-                            {albumLaunched && !isSingleOut && (!t.filler || t.fillerUnlocked) && <button className="btn tiny primary" title={`从已发行的《${project.title}》里选《${t.title}》发后续单曲（筹备发行方案）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: t.id }); }}>🎵 以此曲打单</button>}
+                            {albumLaunched && !isSingleOut && (!t.filler || t.fillerUnlocked) && <button className="btn tiny primary" title={`从已发行的《${project.title}》里选《${t.title}》发后续单曲（筹备发行方案）`} onClick={() => { onClose(); openModal({ type: 'releaseWizard', projectId: project.id, kind: 'single', trackId: t.id, lockTrack: true }); }}>🎵 以此曲打单</button>}
                             {canEditMeta && <button className="btn tiny ghost" title="自己修改曲目名（已作为单曲发行的曲目会同步改名）" onClick={() => { const nt = window.prompt(`输入《${t.title}》的新曲名`, t.title); if (nt != null && nt.trim() && nt.trim() !== t.title) reportResult(perform((d) => renameTrackAction(d, project.id, t.id, nt.trim()) as any)); }}>✏️ 改名</button>}
                             {canFeatEdit && !isSingleOut && <button className="btn tiny" title="选择哪些歌与旗下/外援歌手 Feat. 合唱（未发行前可安排）" onClick={() => setFeatTrackId(t.id)}>🤝 {t.feat ? '换 Feat.' : '加 Feat.'}</button>}
                             {canVaultEdit && (() => {

@@ -6,8 +6,8 @@ import { Bar, Tabs, fmtMoney, fmtNum } from './components';
 import type { ActiveEndorsement, EndorseOffer, EndorsementHistoryItem } from '../game/types';
 import {
   DEAL_TYPE_META, TIER_LABEL, acceptEndorsement, brandById, brandEligibility, brandsForYear,
-  collabWeeklyRoyalty, declineEndorsement, endorsementConflict, endorsementEligibleArtistCount, haggleChance, haggleEndorsement,
-  terminateEndorsement,
+  collabWeeklyRoyalty, declineEndorsement, endorsementConflict, endorsementEligibleArtistCount, endorsementShareFor, haggleChance, haggleEndorsement,
+  isEndorsementNewcomer, terminateEndorsement, ENDORSE_PAY_SCALE, ENDORSE_ROOKIE_FEE_MULT,
 } from '../game/endorsements';
 
 type SubTab = 'offers' | 'active' | 'history' | 'brands';
@@ -35,7 +35,7 @@ export function EndorsementPanel() {
   const brands = brandsForYear(s.date.year);
   const nextRefreshIn = Math.max(0, (st?.nextOfferAbsWeek ?? s.date.absWeek) - s.date.absWeek);
   const artistOf = (id: string) => s.artists.find((a) => a.id === id);
-  const shareOf = (id: string) => artistOf(id)?.contract.bookingShare ?? 0;
+  const shareOf = (id: string) => endorsementShareFor(artistOf(id));
 
   const doAccept = (offer: EndorseOffer) => reportResult(perform((d) => acceptEndorsement(d, offer.id)));
   const doDecline = (offer: EndorseOffer) => { perform((d) => declineEndorsement(d, offer.id)); };
@@ -49,19 +49,19 @@ export function EndorsementPanel() {
   return (
     <div className="col" style={{ gap: 12 }}>
       <div className="grid g4">
-        <div className="kpi"><div className="k">待答复品牌邀约</div><div className="v">{offers.length} 份</div><div className="s">每 3 周刷新一批 · 仅全约(360) / 经纪约且含商务分成的艺人可签</div></div>
-        <div className="kpi"><div className="k">进行中代言合约</div><div className="v">{active.length} 份</div><div className="s">每位艺人最多 2 份；品牌大使 / 联名独家同时只能 1 份</div></div>
+        <div className="kpi"><div className="k">待答复品牌邀约</div><div className="v">{offers.length} 份</div><div className="s">每 3 周刷新一批 · 已取消限制：全部艺人（含新人 / 唱片约）均可签</div></div>
+        <div className="kpi"><div className="k">进行中代言合约</div><div className="v">{active.length} 份</div><div className="s">不限活跃份数 / 不限独家 / 不再拦截品类冲突；商务分成缺省按 20% 兜底</div></div>
         <div className="kpi"><div className="k">累计代言入账（公司分成）</div><div className="v">{fmtMoney(totalEarned)}</div><div className="s">签约金当场入账 + 周付保底 + 联名销售分成</div></div>
-        <div className="kpi"><div className="k">可签艺人 / 本年品牌</div><div className="v">{eligibleCount} 位 / {brands.length} 个</div><div className="s">下一批邀约：约 {nextRefreshIn === 0 ? '本周' : `${nextRefreshIn} 周后`}刷新</div></div>
+        <div className="kpi"><div className="k">可签艺人 / 本年品牌</div><div className="v">{eligibleCount} 位 / {brands.length} 个</div><div className="s">全部可签（含新人）· 下一批邀约：约 {nextRefreshIn === 0 ? '本周' : `${nextRefreshIn} 周后`}刷新</div></div>
       </div>
 
       <div className="notice small" style={{ lineHeight: 1.65 }}>
-        💼 <b>品牌代言写实（r84）</b>：三种真实合约结构——<b>📣 广告战役</b>（4–8 周短期项目制，非独家，一次性项目费为主）、
-        <b>🌟 品牌大使</b>（52 周年度合约：25% 签约金当场入账 + 52 周周付保底，含品类独家）、
-        <b>🤝 联名合作</b>（26–39 周：保底 + 按联名销售额 3%–7% 分成，粉丝基本盘越大分成越高）。所有品牌合约含<b>道德条款</b>：
-        艺人陷入丑闻（媒体冷遇 / 电台封杀 / 公众口碑 &lt; 28 / 粉圈口碑 &lt; 20）时品牌方先暂停付款审查，连续 2 周即解约并追偿已付签约金的 25%。
-        品牌按知名度、公众口碑与流派契合度挑人，奢侈品 / 高定 / 全球旗舰对口碑与丑闻最敏感；抗拒曝光的艺人签代言会掉快乐与粉圈口碑，创作型艺人更享受联名。
-        商务经纪每星提升邀约报价 3% 与谈判加价成功率；<b>「谈判加价」每份邀约限 1 次</b>（成功 +8%–19%，失败维持原价）。
+        💼 <b>品牌代言（r84 写实 · r89 取消限制 + 带新人 + 降价）</b>：三种合约结构——<b>📣 广告战役</b>（4–8 周短期项目制，一次性项目费为主）、
+        <b>🌟 品牌大使</b>（52 周年度合约：25% 签约金当场入账 + 52 周周付保底）、<b>🤝 联名合作</b>（26–39 周：保底 + 按联名销售额 3%–7% 分成）。
+        <b>取消限制</b>：不再要求全约 / 经纪约 / 商务分成，不再设知名度与公众口碑门槛，不再拦截休养 / 媒体冷遇 / 联名限制，也不限同时持有份数与品类独家冲突；唱片约等无商务分成合约按 20% 兜底。
+        <b>带新人</b>：品牌每批邀约优先抽新人（知名度 &lt; 45 或尚未发行作品），新人可正常签下全部类型代言并带动知名度 / 粉丝成长。
+        <b>降价</b>：代言费全面下调（整体 ×{ENDORSE_PAY_SCALE}，新人再 ×{ENDORSE_ROOKIE_FEE_MULT}）。
+        所有品牌合约仍含<b>道德条款</b>（丑闻 / 媒体冷遇 / 口碑 &lt; 28 / 粉圈口碑 &lt; 20 连续 2 周解约并追偿已付签约金 25%）；「谈判加价」每份邀约限 1 次。
       </div>
 
       <Tabs
@@ -106,6 +106,7 @@ export function EndorsementPanel() {
                   </div>
                   <div className="row wrap" style={{ gap: 4 }}>
                     <span className="chip">{meta.icon} {meta.name} · {meta.short}</span>
+                    {artist && isEndorsementNewcomer(artist) && <span className="chip purple" title="取消门槛 + 带新人：新人可接代言，代言费另享新人折扣">🌱 带新人</span>}
                     <span className={`chip ${offer.fitScore >= 70 ? 'green' : offer.fitScore >= 55 ? 'gold' : ''}`}>契合度 {offer.fitScore}</span>
                     <span className={`chip ${offer.exclusivityCategory ? 'gold' : ''}`}>{offer.exclusivityCategory ? `品类独家：${offer.categoryName}` : '非独家'}</span>
                     <span className="chip">道德条款</span>
@@ -209,15 +210,15 @@ export function EndorsementPanel() {
         <div className="card">
           <div className="card-title">🏷️ 品牌名录 · {s.date.year} 年可接洽的 {brands.length} 个品牌 <span className="more">共收录 {Object.keys(DEAL_TYPE_META).length} 种合约结构 · 年代解锁</span></div>
           <table className="plain">
-            <thead><tr><th>品牌</th><th>档位</th><th>品类</th><th>门槛（知名度 / 公众口碑）</th><th className="right">年度大使基准保底（2020 美元）</th><th>偏好的流派</th><th>品牌定位</th></tr></thead>
+            <thead><tr><th>品牌</th><th>档位</th><th>品类</th><th>门槛（已取消）</th><th className="right">年度大使基准保底（2020 美元 · 实际报价已下调 ×{ENDORSE_PAY_SCALE}）</th><th>偏好的流派</th><th>品牌定位</th></tr></thead>
             <tbody>
               {brands.map((b) => (
                 <tr key={b.id}>
                   <td><b>{b.icon} {b.name}</b><div className="tiny muted">{b.fromYear} 年起</div></td>
                   <td><span className={`chip ${b.tier === 3 ? 'gold' : b.tier === 2 ? 'blue' : ''}`}>{TIER_LABEL[b.tier]}</span></td>
-                  <td>{b.categoryName}{b.collab ? <span className="chip" style={{ marginLeft: 4 }}>可联名</span> : null}</td>
-                  <td className="small">≥ {b.minFame} / ≥ {b.minPublicRep}</td>
-                  <td className="right mono">{fmtMoney(b.baseAnnual)}</td>
+                  <td>{b.categoryName}<span className="chip" style={{ marginLeft: 4 }}>可联名</span></td>
+                  <td className="small">无门槛 · 全部艺人可签（含新人）</td>
+                  <td className="right mono">{fmtMoney(Math.round(b.baseAnnual * ENDORSE_PAY_SCALE))}</td>
                   <td className="tiny muted">{b.genres.join(' / ')}</td>
                   <td className="tiny muted">{b.desc}</td>
                 </tr>

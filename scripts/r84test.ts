@@ -89,9 +89,11 @@ function addBookingStaff(d: GameState, skill = 4) {
   const lowRep = addArtist(d, { id: 'a_low', name: '口碑崩塌歌手', publicRep: 40 });
   const scandal = addArtist(d, { id: 'a_scn', name: '丑闻风波歌手', mediaPenaltyWeeks: 3 });
   const lux = brandById('eclat')!;
-  check('代言资格：全约艺人可签顶奢品牌；唱片约 / 公众口碑不足 / 正处媒体冷遇的艺人被品牌门槛拒绝',
-    brandEligibility(d, star, lux).ok && !brandEligibility(d, rec, lux).ok && !brandEligibility(d, lowRep, lux).ok && !brandEligibility(d, scandal, lux).ok
-    && (brandEligibility(d, lowRep, lux).reason ?? '').includes('公众口碑') && (brandEligibility(d, rec, lux).reason ?? '').includes('全约'));
+  // r89：取消代言限制——唱片约 / 低口碑 / 媒体冷遇 / 新人均可签任何品牌（含顶奢）
+  check('代言资格取消限制（r89）：唱片约 / 低口碑 / 媒体冷遇艺人均可签顶奢品牌；品牌尚未成立仍会拒绝',
+    brandEligibility(d, star, lux).ok && brandEligibility(d, rec, lux).ok && brandEligibility(d, lowRep, lux).ok && brandEligibility(d, scandal, lux).ok
+    && !brandEligibility({ ...d, date: { ...d.date, year: 1960 } } as GameState, star, brandById('volta')!).ok
+    && (brandEligibility({ ...d, date: { ...d.date, year: 1960 } } as GameState, star, brandById('volta')!).reason ?? '').includes('2018'));
   const popFit = brandFitScore(star, brandById('fizz')!);
   const rocker = addArtist(d, { id: 'a_rock', name: '摇滚歌手', genre: 'metal' });
   const metalFit = brandFitScore(rocker, brandById('fizz')!);
@@ -133,7 +135,9 @@ function addBookingStaff(d: GameState, skill = 4) {
   const d3 = setup(2020, 8405);
   const rec = addArtist(d3, { id: 'a_rec_only', name: '只有唱片约', contract: { bookingShare: 0.3, type: 'recording' } as any });
   refreshEndorsementOffers(d3, true);
-  check('没有全约 / 经纪约艺人时品牌不发电商邀约，可签艺人计数为 0', d3.endorsements!.offers.length === 0 && endorsementEligibleArtistCount(d3) === 0 && rec.contract.type === 'recording');
+  // r89：取消合约类型限制——只有唱片约艺人（含新人）也能收到邀约
+  check('取消合约类型限制（r89）：只有唱片约艺人也能收到品牌邀约，可签艺人计数为 1',
+    d3.endorsements!.offers.length >= 1 && d3.endorsements!.offers.every((o) => o.artistId === rec.id) && endorsementEligibleArtistCount(d3) === 1 && rec.contract.type === 'recording');
 }
 
 /* 4) 签约金入账 + 独家冲突 */
@@ -151,22 +155,22 @@ function addBookingStaff(d: GameState, skill = 4) {
     res.ok && st.active.length === 1 && st.offers.length === 0 && d.label.cash === cash0 + expectedSigning && d.label.totalRevenue === rev0 + expectedSigning
     && (a.contract.totalEarned ?? 0) === earned0 + expectedSigning && st.active[0].totalPaid === expectedSigning && st.totalEarned === expectedSigning && st.active[0].exclusivityCategory === 'fashion',
     { expectedSigning, deltaCash: d.label.cash - cash0, active: st.active[0]?.title });
-  // 同品类独家冲突：广告战役也受品类独家限制；第二次独家被拒
-  const offerCamp = offerOn(d, a, 'lumiere', 'campaign', 8407); // 美妆非独家（与时尚不同品类，可接）
-  const offerLux = offerOn(d, a, 'aurum', 'collab', 8408); // 第二个独家 → 必须拒绝
+  // r89：取消代言限制——不限独家份数 / 不做品类冲突拦截 / 不限活跃合约份数
+  const offerCamp = offerOn(d, a, 'lumiere', 'campaign', 8407);
+  const offerLux = offerOn(d, a, 'aurum', 'collab', 8408);
   const conflict1 = endorsementConflict(d, a.id, 'fashion', true);
   const resLux = acceptEndorsement(d, offerLux.id);
   const resCamp = acceptEndorsement(d, offerCamp.id);
-  check('品类独家规则：同艺人同时只能 1 份独家合约；第二份独家被拒，不同品类的非独家广告战役可接（最多 2 份活跃）',
-    !!conflict1 && !resLux.ok && (resLux.error ?? '').includes('独家') && resCamp.ok && st.active.length === 2 && st.active.filter((x) => x.exclusivityCategory != null).length === 1,
-    { conflict1, errLux: resLux.error, campOk: resCamp.ok });
-  // 第 3 份活跃合约被拒
+  check('取消代言限制（r89）：同艺人可同时持有多份独家 / 同品类冲突 / 非独家合约（不再限 2 份）',
+    conflict1 === null && resLux.ok && resCamp.ok && st.active.length === 3 && st.active.filter((x) => x.exclusivityCategory != null).length >= 2,
+    { conflict1, errLux: resLux.error, campOk: resCamp.ok, active: st.active.length });
   const offer3 = offerOn(d, a, 'fizz', 'campaign', 8409);
   const res3 = acceptEndorsement(d, offer3.id);
-  check('每位艺人最多 2 份活跃代言；第 3 份被拒', !res3.ok && (res3.error ?? '').includes('最多同时持有 2 份'));
-  // 谢绝
-  const declined = declineEndorsement(d, offer3.id);
-  check('谢绝邀约：从列表移除并返回 ok', declined.ok && !st.offers.some((x) => x.id === offer3.id));
+  check('取消活跃合约上限（r89）：第 4 份代言也能签下', res3.ok && st.active.length === 4, { err: res3.error, active: st.active.length });
+  // 谢绝（r89：offer3 已成功签下，另建一份邀约验证谢绝）
+  const offerDec = offerOn(d, a, 'crunch', 'campaign', 8411);
+  const declined = declineEndorsement(d, offerDec.id);
+  check('谢绝邀约：从列表移除并返回 ok', declined.ok && !st.offers.some((x) => x.id === offerDec.id));
 }
 
 /* 5) 周结算：周付 + 状态变化 + 报表口径 */
