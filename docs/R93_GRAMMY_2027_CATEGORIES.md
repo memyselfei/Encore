@@ -75,4 +75,8 @@ GRAMMY_LATIN_GENRES = ['latin', 'reggaeton']
   - 构建 `vite build` 通过：`index-CDYd_u-M.js`（3,118,999 B）/ `index-8crnGPvh.css`（139,452 B）；Windows 打包 `release/Encore-win32-x64`：**209 文件 / 2099.1 MB**。
   - UI 巡检（`audit-r93-ui.cjs`）：**40 / 40 PASS**、console 0 error（规则百科含 r93 格莱美 2027 新类别；r89–r92 全部检查保持通过）。iPad 适配巡检（`audit-r93-adapt.cjs`）：**ERRORS 0**。
   - exe CDP 冒烟通过：`./assets/index-CDYd_u-M.js`、`hasR93Copy=true`、`hasR92Copy=true`、`hasR91Copy=true`、`hasR90Copy..R52Copy=true`、`swV93=true`、`versionOk=true`（页脚 r93）、Electron IPC 存档正常。
-- 上线与 CI：交付后回填（GitHub Actions / 线上校验 / IPA）。
+- 上线与 CI：
+  - 主体提交 `c2726a2`（r93：格莱美 2027 新增 5 个类别实装），`main` 已同步。
+  - GitHub Actions：Pages `51756567525` **success**；推送触发的自动 iOS `51756567621` 已取消；手动 iOS（`workflow_dispatch`，`macos-15-intel`）`51756590523` **success**。
+  - 线上校验 `check-online-r93.cjs` **102 / 102 PASS**：线上 `assets/index-CDYd_u-M.js` 3,118,999 B / `assets/index-8crnGPvh.css` 139,452 B 与本地逐字节一致；`sw.js` 为 `encore-shell-v93`（旧 v92 已清除）。
+  - IPA：`release/Encore-unsigned-ipa-r93/Encore-unsigned.ipa`，**38,899,319 B**，SHA256 `C3658AEB4ACB582D92C5A4DCC92947356159890BAF8D2A2926F197A282C369F3`；`1.93.0 (93)`，包内 r93 文案检查 **99 / 99 PASS**，包内 assets 与本地 `dist` / `ios/App/App/public` 逐字节一致。
