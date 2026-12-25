@@ -120,6 +120,36 @@ export function regionSalesCap(regionId: string, kind: 'album' | 'single', year:
   return Math.round(evalCurve(c[kind], year));
 }
 
+/** r98：各市场购买力曲线（日本 1990 CD 黄金期购买力最高，韩国 2010s 后上升，拉美偏低但流媒体阶段改善） */
+const REGION_PURCHASING_POWER: Record<string, [number, number][]> = {
+  us: [[1950, 1], [2000, 1], [2025, 1]],
+  uk: [[1950, 0.84], [2000, 0.96], [2025, 0.92]],
+  europe: [[1950, 0.70], [2000, 0.90], [2025, 0.86]],
+  japan: [[1950, 0.80], [1990, 1.05], [2000, 1.00], [2025, 0.82]],
+  korea: [[1990, 0.55], [2000, 0.64], [2015, 0.90], [2025, 1.00]],
+  latam: [[1950, 0.40], [2000, 0.55], [2020, 0.70]],
+  anz: [[1950, 0.80], [2000, 0.90], [2025, 0.88]],
+};
+export function regionPurchasingPower(regionId: string, year: number): number {
+  const c = REGION_PURCHASING_POWER[regionId] ?? REGION_PURCHASING_POWER.us;
+  return Math.round(evalCurve(c, year) * 100) / 100;
+}
+
+/** r98：按购买力加成的单周软顶（每周仍可持续出货，不会“断货”） */
+export function regionWeeklyCap(regionId: string, kind: 'album' | 'single', year: number): number {
+  const cap = regionSalesCap(regionId, kind, year);
+  const ratio = regionId === 'japan' ? (kind === 'album' ? 0.072 : 0.085) : regionId === 'us' ? (kind === 'album' ? 0.075 : 0.09) : regionId === 'uk' ? 0.085 : 0.08;
+  return Math.max(500, Math.round(cap * ratio * regionPurchasingPower(regionId, year)));
+}
+
+/** r98：累计销量接近上限时的平滑衰减——永远保留至少约 10% 长尾（绝不硬清零断货）：0%→1，50%→约 0.59，75%→约 0.35，90%→约 0.18，≥100%→0.106 */
+export function regionCapSaturation(already: number, cap: number): number {
+  if (!(cap > 0)) return 1;
+  const r = Math.max(0, Math.min(1, already / cap));
+  const left = Math.max(0.05, 1 - r);
+  return Math.pow(left, 0.75);
+}
+
 // r55：数值索引与年份表缓存（regionDef / regionScale / regionFanPool 在海外结算与地区榜高频调用）
 const REGION_MAP = new Map<string, RegionDef>(REGIONS.map((r) => [r.id, r]));
 const REGION_INDEX = new Map<string, number>(REGIONS.map((r, i) => [r.id, i + 1])); // 0 = us 基准
@@ -482,16 +512,16 @@ export function computeOverseas(
       profMark('ov_promo', __op);
       units *= promoMul; streamRev *= promoMul;
     }
-    // r96：全市场按年代销量上限——单作品在该市场的累计销量不得超过当年上限（日本 1999 峰值 8.6M，2012 后 ~2M；超限部分不再出货/不再产生销量收入）
+    // r98：全市场软上限（按购买力）：只做平滑衰减 + 单周软顶，绝不按剩余额度硬清零断货——每周仍有 10%+ 长尾，20+ 周后随热度 / 榜单点数自然出榜
     {
       const cap = regionSalesCap(r.id, input.isAlbum ? 'album' : 'single', year);
       const already = Math.max(0, release.regionCumUnits?.[r.id] ?? 0);
-      const room = Math.max(0, cap - already);
-      if (units > room) {
-        const ratio = units > 0 ? room / units : 0;
-        units = room;
-        streamRev *= ratio;
-      }
+      const soft = regionCapSaturation(already, cap);
+      const pp = regionPurchasingPower(r.id, year);
+      units *= soft * pp;
+      streamRev *= soft * pp;
+      const wkCap = regionWeeklyCap(r.id, input.isAlbum ? 'album' : 'single', year);
+      if (units > wkCap) { const ratio = units > 0 ? wkCap / units : 0; units = wkCap; streamRev *= ratio; }
     }
     unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
     if (op?.mode === 'partner') { unitRev *= PARTNER_DEF.revenueShare; streamRev *= PARTNER_DEF.revenueShare; }

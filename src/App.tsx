@@ -1,4 +1,4 @@
-/* 应用主框架：主菜单 / 侧边导航 / 顶栏 / 页面路由 / 弹窗 / 年度总结与时代切换 */
+﻿/* 应用主框架：主菜单 / 侧边导航 / 顶栏 / 页面路由 / 弹窗 / 年度总结与时代切换 */
 import React, { useEffect, useRef, useState } from 'react';
 import { useStore, reportResult, type PageId } from './store';
 import { MainMenu } from './ui/Menu';
@@ -166,7 +166,7 @@ function Sidebar({ onNavigate, theme, onToggleTheme }: { onNavigate?: () => void
         <button className="side-btn" onClick={() => { openModal({ type: 'music' }); onNavigate?.(); }} title="音乐播放器 · OST 与画集">🎵 音乐播放器 · OST 与画集</button>
         <button className="side-btn" onClick={() => { openModal({ type: 'help' }); onNavigate?.(); }} title="规则百科与帮助">📖 规则百科与帮助</button>
         <button className="side-btn" onClick={() => { onNavigate?.(); void useStore.getState().quitToMenu(); }} title="保存并返回主菜单">🚪 保存并返回主菜单</button>
-        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r97</div>
+        <div className="tiny" style={{ opacity: .42, textAlign: 'center', paddingTop: 2, letterSpacing: .3 }}>更新版 · 2026-12-25 · r98</div>
       </div>
     </aside>
   );

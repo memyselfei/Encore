@@ -30,7 +30,7 @@ import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
 import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChannels, type PlatformLine } from './channels';
 import { imprintHeadBonus } from './staff';
 import { roleStaff } from './roles';
-import { computeOverseas, growRegionPopFromSales, REGIONS, regionSalesCap } from './global';
+import { computeOverseas, growRegionPopFromSales, REGIONS, regionSalesCap, regionWeeklyCap, regionCapSaturation, regionPurchasingPower } from './global';
 import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
@@ -1926,9 +1926,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift * genreSeason * world.salesMult * chartBoost * firstWeekMult
       * (1 - pressure) * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.08 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.16) * fanPresale * rng.range(0.92, 1.08)
       * (countryFamily ? 0.9 : 1) * (rapFamily ? 1.06 : 1);
-    // r96：美国本土单曲销量上限（按年代曲线；防止累计突破市场历史极限）
+    // r98：美国本土单曲销量软上限（购买力 + 平滑衰减 + 周软顶，绝不断货清零）
     const usSingCap = regionSalesCap('us', 'single', year);
-    rawSales = Math.min(rawSales, Math.max(0, usSingCap - (release.totalUnits ?? 0)));
+    const usSingUsed = release.totalUnits ?? 0;
+    rawSales *= regionCapSaturation(usSingUsed, usSingCap) * regionPurchasingPower('us', year);
+    rawSales = Math.min(rawSales, regionWeeklyCap('us', 'single', year));
     salesPotential = rawSales * discDemand * fanBuzzMult;
     singleInputs = { units: rawSales * discDemand * fanBuzzMult, streamsPaid, streamsAd, streamsProgrammed, streamsVideo, streamsTotal, streamsWeighted, airplay, jukebox: 0 };
   }
@@ -2007,9 +2009,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       * (1 + singlePromoLift)
       * decay * funnelFactor * preBoost * genreF * affIdx * imprintB * baseMult * edSales * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift
       * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.45) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07) * albumLegacyFadeMult(artist);
-    // r96：美国本土专辑销量上限（按年代曲线）
+    // r98：美国本土专辑销量软上限（购买力 + 平滑衰减 + 周软顶，绝不断货清零）
     const usAlbCap = regionSalesCap('us', 'album', year);
-    pureSalesBase = Math.min(pureSalesBase, Math.max(0, usAlbCap - (release.totalUnits ?? 0)));
+    const usAlbUsed = release.totalUnits ?? 0;
+    pureSalesBase *= regionCapSaturation(usAlbUsed, usAlbCap) * regionPurchasingPower('us', year);
+    pureSalesBase = Math.min(pureSalesBase, regionWeeklyCap('us', 'album', year));
     // 专辑自然流媒体（不含已发单曲部分，约为整张作品流媒体的 55%）
     if (year >= 2013 && release.streaming) {
       const mix = streamMixFor(year);
