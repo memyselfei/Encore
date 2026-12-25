@@ -5,7 +5,7 @@ import {
 } from './types';
 import { Rng, clamp, round } from './rng';
 import {
-  allTimeCoefficient, albumUnitsSplit, deriveMetricsFromPoints, refPointScale, refsFor, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
+  allTimeCoefficient, albumUnitsSplit, conversionRows, deriveMetricsFromPoints, refPointScale, refsFor, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
 } from './eras';
 import { GENRE_MAP, GENRE_MAP as GM, genreName, genreFit } from './genres';
 import { addFans, queueFans, hasTrait } from './artists';
@@ -52,7 +52,8 @@ function metricsForRivalAlbum(r: RivalRelease, year: number) {
   const m = emptyMetrics();
   m.units = split.units; m.tea = split.tea; m.sea = split.sea; m.chartUnits = r.points; m.points = r.points; m.equivalentUnits = r.points;
   const refs = refsFor(year);
-  const d = deriveMetricsFromPoints(refPointScale(year) * Math.min(1.05, r.strength * 0.6), year, { ...r.skew, sales: 0.05, airplay: 0.5, streams: 1.0, video: 0.8 });
+  // r100.1：对手专辑的估算流媒体/电台按专辑消费量量级反推（不再借用 Hot 100 单曲参考点数，否则专辑展示数据会缩小数倍）
+  const d = deriveMetricsFromPoints(refs.album * Math.min(1.05, r.strength * 0.6), year, { ...r.skew, sales: 0.05, airplay: 0.5, streams: 1.0, video: 0.8 });
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted; m.airplay = Math.min(refs.airplay * 1.1, d.airplay);
   return m;
@@ -338,8 +339,10 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
   // r95：专辑曲目自行入榜（下载/流媒体时代，无需电台、无需正式打单）——专辑里质量过硬的未打单曲目凭数字销量/流媒体折算点数进 Hot 100
   // 2005-02-12 起 Hot 100 计入数字下载并取消“必须先上电台榜 Top 75”门槛；2013 起加入流媒体。现实：Britney《Circus》的 Shattered Glass #70 等未打单曲目凭下载入榜；Do Somethin' 无实体单曲仍靠下载进榜 #100。
   if (year >= 2005) {
-    const refSales = refsFor(year).sales || 1;
-    const cutMinPts = refSales * (year >= 2013 ? 0.03 : 0.05);
+    // r100.1：自行入榜点数与 Hot 100 点数量级一致——数字曲目销量按当年销量除数（÷5/÷10）折算点数，流媒体按加权流 ÷1,250；
+    // 门槛按当年「典型冠军点数」（refPointScale）的比例，而不是原始销量张数。
+    const salesDiv = conversionRows(year).find((r) => r.key === 'sales')?.divisor ?? 10;
+    const cutMinPts = refPointScale(year) * (year >= 2013 ? 0.025 : 0.03);
     for (const album of s.releases) {
       if (album.kind !== 'album' || !album.launched || album.editionType || album.compilation) continue;
       if (album.category === 'dvd' || album.category === 'live' || album.category === 'remix') continue;
@@ -351,9 +354,10 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const tracks = proj.tracks;
       if (tracks.length < 2) continue;
       const m = album.metrics;
-      const teaSales = Math.max(0, (m.tea ?? 0) * 10);
+      const teaSales = Math.max(0, (m.tea ?? 0) * 10); // TEA 折算出的数字曲目销量（首）
+      const teaPts = teaSales / Math.max(1, salesDiv);   // 按当年销量除数折算为 Hot 100 点数（r100.1）
       const streamPts = streamPointsFor(m.streamsWeighted ?? 0, year);
-      if (teaSales <= 0 && streamPts <= 0) continue;
+      if (teaPts <= 0 && streamPts <= 0) continue;
       const qualSum = tracks.reduce((t, x) => t + (x.hook * 0.55 + x.quality * 0.45), 0);
       const qualAvg = Math.max(50, qualSum / tracks.length);
       const aged = Math.pow(0.93, Math.min(30, Math.max(0, absWeek - album.releaseAbsWeek)));
@@ -364,7 +368,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
         const ap = tr.hook * 0.55 + tr.quality * 0.45;
         if (ap < 68) continue; // 单曲本身必须过硬（抓耳+质量）才可能凭自身销量/流媒体自行入榜
         const share = Math.min(0.22, (ap / qualAvg) * 0.5 / tracks.length);
-        const ptsRaw = (teaSales + streamPts) * share * aged;
+        const ptsRaw = (teaPts + streamPts) * share * aged;
         if (ptsRaw < cutMinPts) continue;
         (album.albumCutChart ??= {});
         const st = (album.albumCutChart[tr.id] ??= { lastPos: null, peak: null, weeks: 0, prevPoints: 0, totalPoints: 0 });

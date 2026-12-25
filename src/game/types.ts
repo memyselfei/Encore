@@ -320,6 +320,10 @@ export interface Artist {
   alumniLastUpdateAbsWeek?: number; // 最近一次实时更新周
   alumniRivalLabel?: string; // 已签约的对手厂牌名
   alumniRivalUntil?: number; // 对手厂牌合约到期周
+  alumniHotUntilAbsWeek?: number; // 离队期间爆红 / 翻红的热度期截止周
+  alumniLastEvent?: 'breakout' | 'flop'; // 离队期间最近一次大起大落（爆红 / 过气）
+  alumniLastEventAbsWeek?: number;
+  alumniLastEventNote?: string;
   // r74：词曲版权交易（出售公司持有的 publishingShare 份额后不再向公司支付词曲池分成；母带仍归公司）
   publishingSoldAbsWeek?: number;
   publishingSoldValue?: number;

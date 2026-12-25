@@ -46,7 +46,7 @@ function makeSingle(d: GameState, opts: { physical?: boolean; genre?: string; la
   if (proj.status !== 'finished') throw new Error('single not finished');
   a.energy = 100; a.stress = 0;
   const formats = opts.physical ? (physicalFormat('single', d.date.year) ? [physicalFormat('single', d.date.year)!] : undefined) : undefined;
-  const r = A.releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', formats });
+  const r = A.releaseSingleAction(d, proj.id, proj.tracks[0].id, { formats });
   if (!r.ok || !r.releaseId) throw new Error('release single: ' + r.error);
   const rel = d.releases.find((x) => x.id === r.releaseId)!;
   if (opts.launch) advanceWeek(d);
@@ -225,7 +225,7 @@ function makeAlbum(d: GameState, opts: { physical?: boolean; minTracks?: number;
   const dFull = makeGame(2002, 4111, 'pop');
   const { proj: projF, rel: relF } = makeAlbum(dFull, { minTracks: 3, launch: true });
   for (const t of projF.tracks) {
-    A.releaseSingleAction(dFull, projF.id, t.id, { salesPlan: 'wide' });
+    A.releaseSingleAction(dFull, projF.id, t.id, { salesPlan: 'withheld' });
   }
   dFull.date.absWeek += 2; // 绕过公司冷却（此测试只验证“曲目用尽”提示）
   const fullSt = marketPlayStatus(dFull, relF, MARKET_PLAY_MAP['global_album_cut']);

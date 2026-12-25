@@ -13,7 +13,7 @@ import { scheduleUsRadioVisitAction, setRadioFermentPlanAction, buyRadioStations
 import { SPIN_TIER_LABELS, SPIN_TIER_DESC } from '../game/radioferment';
 import { releaseFormatChartStatus } from '../game/radiocharts';
 import { campaignWeeklyCost } from '../game/releases';
-import { Bar, fmtMoney, fmtNum } from './components';
+import { Bar, fmtMoney, fmtNum, fmtPoints } from './components';
 import { roleStaff } from '../game/roles';
 import { radioRepOf } from '../game/artists';
 
@@ -143,7 +143,7 @@ export function RadioPromoPanel({ rel }: { rel: Release }) {
             <div className="s">
               上周 {prevPos ? `#${prevPos}` : '—'}
               {rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : (rel.lastSinglePos && prevPos == null ? ' · 新上榜' : '')}
-              {' '}· 最高 #{rel.peakSingle ?? '—'} · 本周点数 {fmtNum(m.points ?? 0)}
+              {' '}· 最高 #{rel.peakSingle ?? '—'} · 本周点数 {fmtPoints(m.points ?? 0)}
             </div>
           </div>
           <div className="kpi">

@@ -860,8 +860,11 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   // r47：难度设定里的对手强度系数（轻松 0.88 / 标准 1.00 / 硬核 1.10 / 沙盒 0.95）此前未生效，现统一乘入对手点数基准
   const rivalDiffMult = clamp(DIFFICULTY_DEFS[s.difficulty]?.rivalMult ?? 1, 0.5, 1.5);
   const refScaleAi = refScale * aiBoost * rivalDiffMult;
-  // 对手专辑点数 = 专辑消费量（纯销量/等效专辑），按年代「典型冠军专辑销量 / 综合参考点数」比例换算
-  const albumFactor = clamp((refsFor(year).album / Math.max(1, refScale)) * 1.85, 0.22, 0.84);
+  // r100.1：Billboard 200 点数 = 专辑消费量（张 / 等效单位），与 Hot 100 单曲点数彻底解耦；
+  // 此前用「专辑参考量 / 单曲综合参考点数」换算 albumFactor，r100.1 把 Hot 100 点数校准为真实量级后该比值失真，改为直接用年度专辑参考量。
+  const albumRef = refsFor(year).album;
+  const albumScaleAi = albumRef * aiBoost * rivalDiffMult;
+  const albumFactor = 0.95; // 对手专辑基准系数（对应单曲的 0.92）
   const labelPrestige = (labelId: string) => rivalLabelOf(s, labelId)?.prestige ?? 55;
   const singleUsed = new Set<string>(s.rivals.activeSingles.map((r) => r.title));
   const albumUsed = new Set<string>(s.rivals.activeAlbums.map((r) => r.title));
@@ -880,11 +883,11 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     if (r.ended) { r.points = 8; continue; }
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 1.1) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
-      r.points = computeRivalPoints(r, year, week, refScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
+      r.points = computeRivalPoints(r, year, week, albumScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
       // 流媒体时代专辑长尾极厚：老专辑靠流媒体仍能排在榜尾（第 200 名也是上万消费量），给尾部一个平台期地板
       if (year >= 2013) r.points = Math.max(r.points, refsFor(year).album * 0.15);
     } else {
-      r.points = refScaleAi * 0.42 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
+      r.points = albumScaleAi * 0.42 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
     }
   }
 
@@ -932,7 +935,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     const rel = makeRivalRelease(s, rng, 'album');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.055);
-    rel.points = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * albumFactor);
+    rel.points = computeRivalPoints(rel, year, week, albumScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * albumFactor);
     if (year >= 2013) rel.points = Math.max(rel.points, refsFor(year).album * 0.15);
     s.rivals.activeAlbums.push(rel);
     newAlbums.push(rel);
@@ -1007,11 +1010,12 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     // 目标榜分 = 压过玩家当前最高分（大牌撞档 8%–22%；普通 4.5%–12%），同时不低于对手现有头牌
     const target = Math.max(threat.pts * rng.range(mega ? 1.08 : 1.045, mega ? 1.22 : 1.12), rivalTop * 1.02);
     const prestigeF = 0.94 + labelPrestige(label.id) / 600;
+    const kindBase = kind === 'single' ? refScaleAi : albumScaleAi;
     const kindFactor = kind === 'single' ? 0.92 : albumFactor;
     const gf2 = 0.86 + 0.14 * genreFit(rel.genre, year);
-    const base = refScaleAi * prestigeF * kindFactor * gf2 * rel.noise;
+    const base = kindBase * prestigeF * kindFactor * gf2 * rel.noise;
     rel.strength = clamp(target / Math.max(1, base), 0.9, 6.5);
-    const pts = computeRivalPoints(rel, year, week, refScaleAi * prestigeF * kindFactor);
+    const pts = computeRivalPoints(rel, year, week, kindBase * prestigeF * kindFactor);
     rel.points = kind === 'album' && year >= 2013 ? Math.max(pts, refsFor(year).album * 0.15) : pts;
     if (kind === 'single') { s.rivals.activeSingles.push(rel); newSingles.push(rel); }
     else { s.rivals.activeAlbums.push(rel); newAlbums.push(rel); }
@@ -1058,7 +1062,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
       const lbl = rivalLabelOf(s, picked.labelId);
       const art = s.rivals.artists.find((a) => a.id === picked.artistId);
       const labelTier = lbl ? rivalLabelTier(lbl) : 0;
-      if (absWeek - (s.rivals.lastTacticNewsAbs ?? -9999) >= 4 && (labelTier >= 2 || picked.points > refScaleAi * 0.42)) {
+      if (absWeek - (s.rivals.lastTacticNewsAbs ?? -9999) >= 4 && (labelTier >= 2 || picked.points > (picked.kind === 'album' ? albumScaleAi : refScaleAi) * 0.42)) {
         s.rivals.lastTacticNewsAbs = absWeek;
         news(s, `🎯 对手出手：${lbl?.short ?? '对手厂牌'} 为《${picked.title}》推出「${def.label}」`, 'drama',
           `${lbl?.name ?? '对手厂牌'} 为 ${art?.name ?? '旗下歌手'} 的${picked.kind === 'single' ? '单曲' : '专辑'}《${picked.title}》启动「${def.label}」：未来 ${def.weeks} 周榜单点数 ×${(picked.tacticMult ?? 1).toFixed(2)}${def.addLegs ? '，并进一步拉长专辑长尾（更常卖）' : ''}。对手不仅会发片，也会用商业手段保榜、续命。`, 'rival', '🎯');

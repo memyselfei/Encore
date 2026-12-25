@@ -21,7 +21,7 @@ export function RosterPage() {
       <div className="page-head">
         <div>
           <h2>🎤 旗下艺人</h2>
-          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案{showAlumni ? '；离开艺人实时更新近况（自由身 / 独立发展 / 休整 / 签约对手厂牌 / 隐退）并显示当前是否可以回签；回签后恢复为旗下艺人' : ''}</div>
+          <div className="sub">点击艺人卡片进入 TA 的专属 Era 工作台：Era 关注度、新鲜度、粉丝增减飞轮、录制/宣传双轨、返工、地区营销、巡演与完整档案{showAlumni ? '；离开艺人实时更新近况（自由身 / 独立发展 / 休整 / 签约对手厂牌 / 隐退），可能突然爆红翻红或逐渐过气，乐坛地位与回签报价按当前实时状态计算；回签后恢复为旗下艺人' : ''}</div>
         </div>
         <div className="grow" />
         <div className="seg">
@@ -44,10 +44,11 @@ export function RosterPage() {
                 <div className="artist-head">
                   <Avatar look={a.look} size={62} />
                   <div className="grow">
-                    <div className="row wrap" style={{ gap: 6 }}><span className="artist-name">{a.name}</span><span className={`chip ${toneClass}`}>{lv.icon} {lv.label}</span></div>
+                    <div className="row wrap" style={{ gap: 6 }}><span className="artist-name">{a.name}</span><StatusBadge artist={a} small /><span className={`chip ${toneClass}`}>{lv.icon} {lv.label}</span></div>
                     <div className="tiny muted">{a.kind === 'band' ? `乐队 ${a.members.length} 人` : '单人歌手'} · {GENRE_MAP[a.genre]?.name}{a.secondaryGenre ? ` / ${GENRE_MAP[a.secondaryGenre]?.name}` : ''} · 原合约 {CONTRACT_LABEL[a.contract.type]}{leftYear ? ` · ${leftYear} 年第 ${leftWeek} 周离队` : ''}</div>
                     <div className="row wrap" style={{ gap: 4, marginTop: 4 }}>
-                      <span className="chip">状态每周实时更新 · 已离队 {lv.weeksSinceLeft} 周</span>
+                      <span className="chip">状态与身价每周实时更新 · 已离队 {lv.weeksSinceLeft} 周</span>
+                      {lv.hot && <span className="chip gold" title="爆红/翻红热度期：名气、粉丝与身价逆势上涨，回签更贵，也更容易被对手巨头抢签">🔥 爆红/翻红期 · 还剩 {lv.hotWeeksLeft} 周</span>}
                       {a.mastersWithCompany ? <span className="chip gold" title="离队前全约/唱片约/卖身契发行的旧作母带仍归公司；2 年内仍可打单，超过 2 年进入目录期">母带归公司</span> : <span className="chip">母带归艺人</span>}
                       {a.retiredAbsWeek != null && <span className="chip">已隐退</span>}
                     </div>
@@ -60,6 +61,13 @@ export function RosterPage() {
                   <span className="chip" title="离队后的关系；低于门槛时暂不愿回签，休养/时间会缓慢修复">😀 {Math.round(a.happiness)} · 🤝 {Math.round(a.loyalty)}</span>
                 </div>
                 <div className="tiny" style={{ lineHeight: 1.55 }}>{lv.desc}</div>
+                {lv.lastEventNote && (
+                  <div className="tiny" style={{ lineHeight: 1.5, color: lv.lastEvent === 'breakout' ? '#8a5a00' : '#8a3b2a' }}>
+                    {lv.lastEvent === 'breakout' ? '📈 爆红/翻红动态：' : '📉 过气动态：'}{lv.lastEventNote}
+                    {lv.lastEventWeeksAgo != null ? `（${lv.lastEventWeeksAgo === 0 ? '本周' : `${lv.lastEventWeeksAgo} 周前`}）` : ''}
+                  </div>
+                )}
+                <div className="tiny muted">当前乐坛地位随离队后的实时状态重算（{lv.statusIcon} {lv.statusLabel}）；回签报价按当前身价/粉丝/地位/关系评估，不再是离队那一刻的快照。</div>
                 <div className="notice small" style={{ padding: '6px 8px', marginTop: 2 }}>
                   {resignNow ? (
                     <span>✅ <b>现在可以回签：</b>预计预付金 <b>{fmtMoney(chk.advance, false)}</b> · {chk.years} 年{CONTRACT_LABEL[chk.offer.type]} · 版税 {(chk.royalty * 100).toFixed(1)}%{chk.albums > 0 ? ` · 专辑承诺 ${chk.albums} 张` : ''}</span>

@@ -65,7 +65,7 @@ function finishSingleProject(d: GameState, artistId: string) {
 }
 function launchSingle(d: GameState, artistId: string, cfg: any = {}) {
   const proj = finishSingleProject(d, artistId);
-  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', streaming: true, formats: ['cdsingle', 'digitalSingle'], campaignAuto: false, ...cfg } as any);
+  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { streaming: true, campaignAuto: false, ...cfg } as any);
   if (!rs.ok) throw new Error('releaseSingle failed: ' + rs.error);
   advanceWeek(d);
   return { proj, rel: d.releases.find((r) => r.id === rs.releaseId)! };
@@ -283,7 +283,7 @@ function launchSingle(d: GameState, artistId: string, cfg: any = {}) {
   d.label.cash = 50_000_000;
   const a = addArtist(d, { fame: 30, fans: 500_000, diehardFans: 100_000, publicRep: 60, fandomRep: 60, buzz: 20 });
   const proj = finishSingleProject(d, a.id);
-  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', streaming: true, formats: ['digitalSingle'], campaignAuto: false } as any);
+  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { streaming: true, campaignAuto: false } as any);
   void rs;
   const relId = d.releases.find((r) => r.projectId === proj.id)!.id;
   const run = (id: string, goal?: 'balanced' | 'sales' | 'awareness') => {

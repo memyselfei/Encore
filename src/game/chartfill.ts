@@ -6,7 +6,7 @@
 import type { ChartRow, CoverArt, GameState, GenreId } from './types';
 import { makeRng } from './rng';
 import { genBandName, genPersonName, genSongTitle } from './names';
-import { refsFor } from './eras';
+import { refPointScale, refsFor } from './eras';
 import { genreAvailable } from './genres';
 
 interface FillerItem { id: string; title: string; artist: string; labelName: string; genre: GenreId; cover: CoverArt }
@@ -63,7 +63,8 @@ export function fillChartRows(s: GameState, realRows: ChartRow[], kind: 'single'
   const absWeek = s.date.absWeek;
   // 每周平移 7 位（池子远大于榜位）：大部分虚构条目连续在榜，少量每周进出，形成自然的低位换血
   const offset = (((absWeek * 7 + (kind === 'album' ? 61 : 0)) % pool.length) + pool.length) % pool.length;
-  const lastRealPts = realRows.length ? realRows[realRows.length - 1].points : Math.max(400, refsFor(s.date.year).sales * 0.22 * (kind === 'album' ? 1.5 : 1));
+  const lastRealPts = realRows.length ? realRows[realRows.length - 1].points
+    : Math.max(400, (kind === 'album' ? refsFor(s.date.year).album : refPointScale(s.date.year)) * 0.22);
   let prevPts = Math.max(2, lastRealPts * 0.86);
   const out = realRows.slice();
   let pos = out.length + 1;

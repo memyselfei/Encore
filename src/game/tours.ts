@@ -17,6 +17,7 @@ import { getVenuePool } from './venues';
 import { ensureVocalCondition, vocalLiveModifier } from './vocal';
 import { roleStaff } from './roles';
 import { contractExitBlocker, recoupAdvanceFromAncillary } from './contracts';
+import { clearAlumniLife } from './alumni';
 
 export interface TourTierDef {
   id: TourTier;
@@ -859,11 +860,10 @@ function finishTour(s: GameState, tour: Tour, artist: Artist): void {
     artist.leftAbsWeek = s.date.absWeek;
     artist.leftReason = 'retired';
     artist.retiredAbsWeek = s.date.absWeek;
+    clearAlumniLife(artist);
     artist.alumniActivity = 'retired';
     artist.alumniActivitySince = s.date.absWeek;
     artist.alumniLastUpdateAbsWeek = s.date.absWeek;
-    artist.alumniRivalLabel = undefined;
-    artist.alumniRivalUntil = undefined;
     artist.promoCycle = null; artist.tourId = null; artist.booking = null;
     for (const st of s.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== artist.id);
     const idx = s.artists.indexOf(artist);

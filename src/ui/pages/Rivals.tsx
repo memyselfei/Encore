@@ -9,7 +9,7 @@ import {
   computeRivalLabelSummaries, rivalLabelTier, type RivalCompanyTier, type RivalLabelSummary,
 } from '../../game/rivalsview';
 import { rivalCompetitionInfo } from '../../game/rivals';
-import { Avatar, CoverArt, Modal, Bar, fmtNum } from '../components';
+import { Avatar, CoverArt, Modal, Bar, fmtNum, fmtPoints } from '../components';
 
 function ReleaseStatus({ r }: { r: RivalRelease }) {
   if (r.ended) return <span className="muted">已结束</span>;
@@ -48,7 +48,7 @@ function ReleaseTable({ list, emptyText, onArtist }: { list: RivalRelease[]; emp
                 <td className="right mono">{r.peak != null ? `#${r.peak}` : '—'}</td>
                 <td className="right mono">{r.weeksOnChart || '—'}</td>
                 <td className="right mono">{r.weeksAtNo1 || '—'}</td>
-                <td className="right mono">{r.ended ? '—' : fmtNum(Math.round(r.points))}</td>
+                <td className="right mono">{r.ended ? '—' : fmtPoints(r.points)}</td>
               </tr>
             );
           })}
@@ -70,7 +70,7 @@ function AllTimeList({ list }: { list: AllTimeEntry[] }) {
             <span className="muted">— {e.artist}</span>
           </span>
           <span className="tiny muted mono" style={{ whiteSpace: 'nowrap' }}>
-            历史总分 {fmtNum(Math.round(e.totalPoints))} · 在榜 {e.weeks} 周 · 最高 #{e.peak}{e.weeksAtNo1 ? ` · 冠军 ${e.weeksAtNo1} 周` : ''}
+            历史总分 {fmtPoints(e.totalPoints)} · 在榜 {e.weeks} 周 · 最高 #{e.peak}{e.weeksAtNo1 ? ` · 冠军 ${e.weeksAtNo1} 周` : ''}
           </span>
         </div>
       ))}
@@ -115,7 +115,7 @@ function RivalArtistModal({ artistId, onClose }: { artistId: string; onClose: ()
       </div>
       <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
         {d.chartSingles.concat(d.chartAlbums).map((row) => (
-          <span key={row.id} className={`chip ${row.pos === 1 ? 'gold' : ''}`}>{row.title} · {s.charts.lastSingles.some((x) => x.id === row.id) ? 'Hot 100' : 'Billboard 200'} #{row.pos}（{fmtNum(Math.round(row.points))} 分）</span>
+          <span key={row.id} className={`chip ${row.pos === 1 ? 'gold' : ''}`}>{row.title} · {s.charts.lastSingles.some((x) => x.id === row.id) ? 'Hot 100' : 'Billboard 200'} #{row.pos}（{fmtPoints(row.points)} 分）</span>
         ))}
         {d.chartSingles.length + d.chartAlbums.length === 0 && <span className="tiny muted">本周没有作品上榜。</span>}
       </div>
@@ -196,8 +196,8 @@ export function RivalsPage() {
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <div className="kpi"><div className="k">仍在市场的对手公司</div><div className="v">{totalOpp} 家</div><div className="s">👑{tierStats[3].count} 巨无霸 · 🏢{tierStats[2].count} 大型 · 🏙️{tierStats[1].count} 中等地区 · 🌱{tierStats[0].count} 初创（每局随机数量与名单；被并购会退出竞争）</div></div>
         <div className="kpi"><div className="k">对手本周占榜</div><div className="v" style={{ fontSize: 17 }}>单曲 {rivalSinglesOnChart} / 100 · 专辑 {rivalAlbumsOnChart} / 200</div><div className="s">其余席位由你的厂牌与在榜作品占据</div></div>
-        <div className="kpi"><div className="k">你的厂牌本周行业排名</div><div className="v">{player ? `#${player.weeklyRank} / ${standings.length}` : '—'}</div><div className="s">{player ? `本周榜分 ${fmtNum(Math.round(player.weeklyPoints))} · 份额 ${(player.share * 100).toFixed(1)}% · 年度 #${player.yearRank}` : '暂无榜单数据'}</div></div>
-        <div className="kpi"><div className="k">本周行业榜分冠军</div><div className="v" style={{ fontSize: 16 }}>{topLabel ? topLabel.short : '—'}</div><div className="s">{topLabel ? `${fmtNum(Math.round(topLabel.weeklyPoints))} 分 · 份额 ${(topLabel.share * 100).toFixed(1)}%${topLabel.isPlayer ? ' · 正是你的厂牌！' : ''}` : '推进一周后生成榜单'}</div></div>
+        <div className="kpi"><div className="k">你的厂牌本周行业排名</div><div className="v">{player ? `#${player.weeklyRank} / ${standings.length}` : '—'}</div><div className="s">{player ? `本周榜分 ${fmtPoints(player.weeklyPoints)} · 份额 ${(player.share * 100).toFixed(1)}% · 年度 #${player.yearRank}` : '暂无榜单数据'}</div></div>
+        <div className="kpi"><div className="k">本周行业榜分冠军</div><div className="v" style={{ fontSize: 16 }}>{topLabel ? topLabel.short : '—'}</div><div className="s">{topLabel ? `${fmtPoints(topLabel.weeklyPoints)} 分 · 份额 ${(topLabel.share * 100).toFixed(1)}%${topLabel.isPlayer ? ' · 正是你的厂牌！' : ''}` : '推进一周后生成榜单'}</div></div>
       </div>
 
       {/* 对手 AI 军备竞赛说明 */}
@@ -219,7 +219,7 @@ export function RivalsPage() {
               {!st.isPlayer && st.tier != null && <span className="chip" style={{ fontSize: 10, padding: '0 4px', marginLeft: 4 }}>{RIVAL_COMPANY_TIER_ICON[st.tier]} {RIVAL_COMPANY_TIER_SHORT[st.tier]}</span>}
             </span>
             <span className="grow"><Bar value={Math.min(100, st.share * 100)} color={st.isPlayer ? '#b5442c' : st.color} /></span>
-            <span className="mono small" style={{ width: 124, textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtNum(Math.round(st.weeklyPoints))} 分 · {(st.share * 100).toFixed(1)}%</span>
+            <span className="mono small" style={{ width: 124, textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtPoints(st.weeklyPoints)} 分 · {(st.share * 100).toFixed(1)}%</span>
             <span className="tiny muted rival-share-detail" style={{ width: 168, textAlign: 'right', whiteSpace: 'nowrap' }}>
               单曲 {st.singlesOnChart} 首 · 专辑 {st.albumsOnChart} 张{st.bestSingle ? ` · 最高 #${st.bestSingle}` : ''}
             </span>
@@ -327,8 +327,8 @@ export function RivalsPage() {
               <div className="row wrap" style={{ gap: 6 }}>
                 {detail.standing && <>
                   <span className="chip red">本周行业 #{detail.standing.weeklyRank} / {standings.length}</span>
-                  <span className="chip">本周榜分 {fmtNum(Math.round(detail.standing.weeklyPoints))} · 份额 {(detail.standing.share * 100).toFixed(1)}%</span>
-                  <span className="chip">年度累计 #{detail.standing.yearRank} · {fmtNum(Math.round(detail.standing.yearPoints))} 分</span>
+                  <span className="chip">本周榜分 {fmtPoints(detail.standing.weeklyPoints)} · 份额 {(detail.standing.share * 100).toFixed(1)}%</span>
+                  <span className="chip">年度累计 #{detail.standing.yearRank} · {fmtPoints(detail.standing.yearPoints)} 分</span>
                 </>}
                 <span className="chip">声望 {Math.round(detail.label.prestige)}</span>
                 {detail.label.albumsWon > 0 && <span className="chip gold">🏆 年度专辑奖 ×{detail.label.albumsWon}</span>}
@@ -366,7 +366,7 @@ export function RivalsPage() {
                       <div className="row wrap" style={{ gap: 4, marginTop: 5 }}>
                         {wk ? <span className="chip green" style={{ fontSize: 10, padding: '0 5px' }}>本周{wk.kind === 'single' ? '单曲' : '专辑'} #{wk.pos}</span> : <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>本周未上榜</span>}
                         <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>活跃作品 {activeN} 项</span>
-                        {detail.artistPoints[a.id] ? <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>{fmtNum(Math.round(detail.artistPoints[a.id]))} 分/周</span> : null}
+                        {detail.artistPoints[a.id] ? <span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>{fmtPoints(detail.artistPoints[a.id])} 分/周</span> : null}
                       </div>
                     </button>
                   );

@@ -5,7 +5,7 @@
  * 粉丝运营：公关维护、粉丝应援冲榜、Base 论战（粉丝对线，高风险）。全部论坛、帖子、会员 ID、标签与事件均为游戏内虚构内容。 */
 import React, { useMemo, useState } from 'react';
 import { useStore, reportResult } from '../../store';
-import { Avatar, Tabs, StatusBadge, Bar, fmtMoney, fmtNum, fmtFans, fmtStreams } from '../components';
+import { Avatar, Tabs, StatusBadge, Bar, fmtMoney, fmtNum, fmtPoints, fmtFans, fmtStreams } from '../components';
 import {
   CHART_GLOSSARY, NICKNAME_DEFS, activeSurvivors, activeTrackerReleases, antiBlackStatus, artistFanBases, computeArtistNicknames, ensureCommunity,
   fanPushStatus, fanWarCandidates, predictionGradeLabel, survivorSaveAction, teaAction, weeklyBillboardTop, weeklyOfficialChart, weeklyYTT,
@@ -161,7 +161,7 @@ export function CommunityPage() {
                             <span className="mono b" style={{ width: 28 }}>#{row.pos}</span>
                             <span className="small" style={{ flex: '1 1 140px', minWidth: 0 }}>{row.isPlayer && <span className="chip red" style={{ fontSize: 9, padding: '0 4px', marginRight: 4 }}>你的厂牌</span>}<b>{row.title}</b> <span className="tiny muted">{row.artist}</span></span>
                             <span className="tiny muted">{row.lastPos == null ? 'NEW' : row.lastPos > row.pos ? `↑${row.lastPos - row.pos}` : row.lastPos < row.pos ? `↓${row.pos - row.lastPos}` : '—'}</span>
-                            <span className="tiny muted mono">{fmtNum(row.points)} 点</span>
+                            <span className="tiny muted mono">{fmtPoints(row.points)} 点</span>
                           </div>
                         ))}
                       </div>

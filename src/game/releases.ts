@@ -16,7 +16,7 @@ import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
 import { FAN_CAP, queueFans, hasTrait, isTeenIdol, radioRepOf, bumpRadioRep, statAvg } from './artists';
 import { ownedRadioPreference } from './radioformats';
-import { processUsRadioWeek } from './radiopromo';
+import { processUsRadioWeek, radioBlockedByExclusivityAllStations } from './radiopromo';
 import { ALBUM_MIN_TRACKS, FILLER_HOOK_CAP, FILLER_MAX_PROMOTED_PER_ALBUM, FILLER_QUALITY_CAP, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
 import { isHolidayProject } from './songmix';
 import { ensureProjectCredit } from './credits';
@@ -633,6 +633,24 @@ export function defaultPricesForFormats(formats: FormatId[], year: number, certM
   return out;
 }
 
+/** r100.1：1998 年第 49 周（1998-12-05）起 Hot 100 允许无商业单曲（airplay-only）进榜；此前单曲必须有商业发售才能上榜 */
+export function withheldSingleAirplayAllowed(year: number, week?: number): boolean {
+  if (year >= 1999) return true;
+  if (year === 1998) return (week ?? 52) >= 49;
+  return false;
+}
+
+/** r100.1：单曲默认发行节奏——1999–2004 电台统治时代实体单曲崩塌（默认 airplay-only 不发售商业单曲）；
+ *  没有可选单曲格式的年份也默认 withheld；其余年代保持 wide。 */
+export function defaultSingleSalesPlan(year: number, week?: number): SalesPlan {
+  if (year >= 1999 && year <= 2004) return 'withheld';
+  if (availableFormats('single', year).length === 0) {
+    // 1998 年第 49 周前若没有任何可售格式，则不能默认 withheld（没法上榜），仍由调用方报错
+    return withheldSingleAirplayAllowed(year, week) ? 'withheld' : 'wide';
+  }
+  return 'wide';
+}
+
 function nextRelId(s: GameState): string {
   return `rl${s.seq++}`;
 }
@@ -726,14 +744,25 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const promotional = !!cfg.promotional;
   if (!promotional && singleRole === 'pre' && project.preSinglesReleased >= 3) return { ok: false, error: '先行单曲最多发行 3 首，该发专辑了！' };
   const year = s.date.year;
-  const salesPlan: SalesPlan = cfg.salesPlan ?? 'wide';
+  const salesPlan: SalesPlan = cfg.salesPlan ?? defaultSingleSalesPlan(year);
   if (promotional && salesPlan === 'radio_first') return { ok: false, error: '宣传单不派台/不走电台预热（radio_first）；请选全面首发或仅流媒体' };
   const onSale = salesPlan === 'wide';
-  const formats = salesPlan === 'wide' || salesPlan === 'radio_first' ? (cfg.formats ?? defaultFormats(s, 'single', year)) : (cfg.formats ?? defaultFormats(s, 'single', year));
   const streaming = cfg.streaming ?? year >= 2013;
-  if (salesPlan === 'withheld' && !streaming) return { ok: false, error: '不发售商业单曲时，至少要在 2013 年后开启流媒体——否则没人能听到这首歌。' };
+  // r100.1：不发售商业单曲（withheld）不再只限 2013+ 流媒体——1998 年第 49 周起 Hot 100 允许无商业单曲靠电台进榜（airplay-only），
+  // 1999–2004 电台统治时代实体单曲崩塌时默认就是这种发行方式。
+  if (salesPlan === 'withheld' && !streaming && !withheldSingleAirplayAllowed(year, s.date.week)) {
+    return { ok: false, error: '不发售商业单曲时，需要开启流媒体（2013 年后）或处于 1998 年第 49 周起的电台时代（airplay-only 进榜）——否则电台仍可打歌，但作品无法进入单曲榜。' };
+  }
+  let formats: FormatId[] = [];
+  if (salesPlan !== 'withheld') {
+    const wanted = cfg.formats ?? defaultFormats(s, 'single', year);
+    formats = wanted.filter((f) => formatAvailable(f, year));
+    if (!formats.length) {
+      return { ok: false, error: '所选年份没有可发售的商业单曲格式（1999–2004 电台统治时代实体单曲市场崩塌，或格式尚未问世）：请改选「不发售商业单曲」以电台/流媒体（airplay-only）形式发行。' };
+    }
+  }
   const certMult = 1;
-  const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
+  const prices = salesPlan === 'withheld' ? {} : (cfg.prices ?? defaultPricesForFormats(formats, year, certMult));
   const cover = cfg.cover ?? { ...project.cover, palette: (project.cover.palette + (singleRole === 'pre' ? 3 : 7)) % 16 };
   const isHoliday = isHolidayProject(project);
   const singlePlanned = normalizePlannedMvs(s, { ...project, tracks: [track] } as Project, cfg);
@@ -852,8 +881,10 @@ export function lastReleasePlanPreset(s: GameState, artistId: string, kind: 'sin
   const availSet = new Set(availRetail);
   const validRegionIds = new Set(REGIONS.map((x) => x.id));
   for (const r of all) {
-    const formats = (r.formats ?? []).filter((f) => formatAvailable(f, year));
-    if (!formats.length) continue;
+    // r100.1：withheld 单曲（尤其电台时代 airplay-only 单曲）没有发行格式也可沿用其发行节奏
+    const withheld = kind === 'single' && (r.salesPlan ?? 'wide') === 'withheld';
+    const formats = withheld ? [] : (r.formats ?? []).filter((f) => formatAvailable(f, year));
+    if (!formats.length && !withheld) continue;
     const prices: Partial<Record<FormatId, number>> = {};
     for (const f of formats) {
       const pr = r.prices?.[f];
@@ -1924,7 +1955,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // r42：电台封杀期间正式电台全部停播（逐台零播放，因此 airplay 归零，与逐台听众合计保持严格一致）
     const airplayMult = (1 + 0.04 * ownedRadio) * (1 + 0.015 * (s.friendlyStations ?? 0)) * (banned ? 0 : 1) * (1 + (criticLift - 1) * 0.8) * (isHoliday ? 1 + 0.5 * season : 1) * world.airplayMult * explicitRadioMult * headBonus.revenueMult * fatigueMult
       * ownedRadioPref.airplayMult * (teenIdol ? 0.72 : 1) * (countryFamily ? 1.16 : 1) * (0.65 + 0.7 * radioRepOf(artist) / 100);
-    const airplay = refs.airplay * 0.56 * Math.pow(fameIdx, 1.08) * Math.pow(appealIdx, 0.9) * release.radioMomentum * Math.pow(heatIdx, 0.35) * genreF * radioFitF * chartBoost * airplayMult * rng.range(0.94, 1.06) * featFx.radioMult * cannibalFx;
+    let airplay = refs.airplay * 0.56 * Math.pow(fameIdx, 1.08) * Math.pow(appealIdx, 0.9) * release.radioMomentum * Math.pow(heatIdx, 0.35) * genreF * radioFitF * chartBoost * airplayMult * rng.range(0.94, 1.06) * featFx.radioMult * cannibalFx;
+    // r100：同台同艺人只能播一首——若全美所有可用电台都已被同艺人更新（或同级优先）作品占据，本作本周没有任何电台可播，电台听众归零
+    if (radioBlockedByExclusivityAllStations(s, release)) airplay = 0;
 
     // 流媒体（2013+ 且开启流媒体）
     const streamOn = year >= 2013 && release.streaming;

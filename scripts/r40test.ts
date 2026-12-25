@@ -57,7 +57,8 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
     for (let i = 0; i < 40 && proj.status === 'recording'; i++) advanceWeek(d);
     if (proj.status !== 'finished') throw new Error('single project not finished: ' + proj.status);
     artist.energy = 100; artist.stress = 0;
-    const res = A.releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', formats });
+    // r100.1：不传 salesPlan——由引擎按年代决定（1999–2004 电台时代实体单曲崩塌 → 默认 airplay-only withheld）
+    const res = A.releaseSingleAction(d, proj.id, proj.tracks[0].id, { formats });
     if (!res.ok || !res.releaseId) throw new Error('release single: ' + res.error);
     return d.releases.find((r) => r.id === res.releaseId)!;
   }
@@ -81,7 +82,11 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
     if (def.id === 'uk_album_depth' || def.id === 'global_album_cut') continue;
     expectedLoop++;
     try {
-      const startYear = def.toYear != null ? def.fromYear : Math.max(1950, def.fromYear);
+      let startYear = def.toYear != null ? def.fromYear : Math.max(1950, def.fromYear);
+      // r100.1：1999–2004 电台时代无实体单曲格式；需要实体单曲的打法改用最近一个有实体单曲格式的年份验证
+      if (def.kinds[0] === 'single' && def.requiresPhysical && !availableFormats('single', startYear).some((f) => isPhysicalFormat(f.id))) {
+        for (let y = startYear; y <= 2020; y++) { if (availableFormats('single', y).some((f) => isPhysicalFormat(f.id))) { startYear = y; break; } }
+      }
       const d = newGame({ companyName: `r40-${def.id}`, color: '#8f2f1c', logo: 0, startYear: Math.min(2020, startYear), difficulty: 'sandbox', seed: 4000 + i });
       // newGame 开局上限 2020 年：为测试 2023 年才出现的打法，把测试存档时间推进到目标年份（正常游戏会自然到达）
       if (d.date.year < startYear) { const dy = startYear - d.date.year; d.date.year = startYear; d.date.absWeek += dy * 52; d.startYear = startYear; d.accumulators.year = startYear; }
@@ -159,7 +164,7 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
 /* ---------------- 5) 正面对撞 / 精选正撞 / 超用反噬 / 欧洲歌唱大赛冠军 ---------------- */
 {
   // 精选正撞：精选集 + 日本实体 + 对手，两周内结算并产生「虽败犹荣/胜出」记录
-  const d = newGame({ companyName: 'r40-精选正撞', color: '#333333', logo: 0, startYear: 2001, difficulty: 'sandbox', seed: 4202 });
+  const d = newGame({ companyName: 'r40-精选正撞', color: '#333333', logo: 0, startYear: 2005, difficulty: 'sandbox', seed: 4202 });
   d.label.cash += 200_000_000; d.label.fame = 90;
   const artist = signStar(d);
   artist.genre = 'jpop'; artist.fame = 97; artist.fans = 12_000_000; artist.diehardFans = 2_000_000; artist.japanBaiqi = 90;
@@ -246,7 +251,8 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
 
 /* ---------------- 7) 压片漏洞与其它 P0/P1 修复 ---------------- */
 {
-  const d = newGame({ companyName: 'r40-压片', color: '#333333', logo: 0, startYear: 2000, difficulty: 'sandbox', seed: 4205 });
+  // r100.1：改用 1998 年（1999–2004 电台时代无实体单曲格式，本段要验证 CD 单曲压片/radio_first 台账逻辑）
+  const d = newGame({ companyName: 'r40-压片', color: '#333333', logo: 0, startYear: 1998, difficulty: 'sandbox', seed: 4205 });
   d.label.cash += 200_000_000; d.label.fame = 85;
   const artist = signStar(d);
   artist.genre = 'pop'; artist.affinity.pop = 96;

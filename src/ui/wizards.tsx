@@ -9,12 +9,12 @@ import { createProjectAction, updateEraPlanAction } from '../game/actions';
 import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, isTrackSingled, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost, recordingQueueOf, RECORDING_QUEUE_MAX, estimateProjectQuality } from '../game/projects';
 import { contractRecordingBlocker } from '../game/contracts';
 import { DJ_COLLABS, djFee } from '../game/djs';
-import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName } from '../game/eras';
+import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName, availableFormats } from '../game/eras';
 import { randomCover, randomLook } from '../game/avatar';
 import { marketWindScore, marketWindTrend, marketWindTop } from '../game/marketwind';
 import { stateRng } from '../game/rng';
 import { CoverArt, CoverDesigner, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, Avatar } from './components';
-import { createSingleRelease, createAlbumRelease } from '../game/releases';
+import { createSingleRelease, createAlbumRelease, defaultSingleSalesPlan } from '../game/releases';
 import { makeRng } from '../game/rng';
 import { CreditControls, type CreditBase, type CreditDraft, makeDefaultCreditDraft, creditDraftBuyoutFee, creditDraftError, creditDraftPatch } from './CreditPanel';
 
@@ -456,7 +456,8 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
   const [plan, setPlan] = useState<EraPlan>(() => project?.eraPlan ? structuredClone(project.eraPlan) : { singles: [], specials: [], tourPlan: null, albumTargetAbsWeek: null });
   const [newTrackId, setNewTrackId] = useState('');
   const [offset, setOffset] = useState(4);
-  const [salesPlan, setSalesPlan] = useState<SalesPlan>('wide');
+  // r100.1：1999–2004 电台时代实体单曲崩塌 → 回归企划的单曲排期默认 airplay-only（withheld）
+  const [salesPlan, setSalesPlan] = useState<SalesPlan>(() => defaultSingleSalesPlan(state.date.year));
   const [limited, setLimited] = useState(false);
   const [albumOffset, setAlbumOffset] = useState(8);
   const [spId, setSpId] = useState<SpecialId>('tv_showcase');
@@ -503,7 +504,10 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
     if (!tr) { toast(noTrackReason || '没有可打单的曲目', 'bad'); return; }
     if (isTrackSingled(s, project, tr)) { toast('这首歌已经作为单曲发行或已定档单曲，不能重复打单', 'bad'); return; }
     if (plan.singles.some((x) => !x.cancelled && x.trackId === tid)) { toast('该曲目已在打单排期中', 'bad'); return; }
-    const item: EraSinglePlan = { id: `es${Date.now().toString(36)}${Math.floor(Math.random() * 999)}`, trackId: tid, targetAbsWeek: absWeek + Math.max(1, offset), salesPlan, limited };
+    if (salesPlan !== 'withheld' && availableFormats('single', s.date.year).length === 0) {
+      toast(`${s.date.year} 年实体单曲市场已崩塌（没有可发售的商业单曲格式）：请选择「不发售商业单曲」（airplay-only 进榜）`, 'bad'); return;
+    }
+    const item: EraSinglePlan = { id: `es${Date.now().toString(36)}${Math.floor(Math.random() * 999)}`, trackId: tid, targetAbsWeek: absWeek + Math.max(1, offset), salesPlan, limited: salesPlan === 'withheld' ? false : limited };
     save({ ...plan, singles: [...plan.singles, item] });
     toast('已加入单曲发行排期', 'good');
   };
@@ -553,10 +557,13 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
               <div className="field">
                 <label>发行节奏</label>
                 <select className="input" value={salesPlan} onChange={(e) => setSalesPlan(e.target.value as SalesPlan)}>
-                  <option value="wide">全面首发（首周开卖冲销量）</option>
-                  <option value="radio_first">电台预热 → 择机上架（1999 前不上榜；上架 +36%）</option>
-                  <option value="withheld">不发售商业单曲（专辑引流蓄水，不上榜）</option>
+                  <option value="wide" disabled={availableFormats('single', s.date.year).length === 0}>全面首发（首周开卖冲销量）{availableFormats('single', s.date.year).length === 0 ? '（当年无可售单曲格式，不可用）' : ''}</option>
+                  <option value="radio_first" disabled={availableFormats('single', s.date.year).length === 0}>电台预热 → 择机上架（1999 前不上榜；上架 +36%）</option>
+                  <option value="withheld">不发售商业单曲（电台时代 airplay-only 进榜 / 专辑引流蓄水）</option>
                 </select>
+                {availableFormats('single', s.date.year).length === 0 && (
+                  <div className="tiny muted" style={{ marginTop: 4 }}>📻 电台统治时代（1999–2004）：实体单曲市场崩塌，没有可发售的商业单曲格式；本企划单曲只能以「不发售商业单曲（airplay-only）」形式靠电台进榜。</div>
+                )}
               </div>
             </div>
             <div className="row wrap" style={{ marginTop: 8 }}>

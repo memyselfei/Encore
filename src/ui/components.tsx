@@ -11,6 +11,8 @@ import { blobToCoverDataUrl, fileIsImage, fileToCoverDataUrl, generateAiCover } 
 import { makeRng } from '../game/rng';
 import { statusOf } from '../game/status';
 import { useStore } from '../store';
+import { fmtPoints } from '../game/format';
+export { fmtPoints };
 
 /* ------------------------------- 格式化 ------------------------------- */
 
@@ -43,6 +45,7 @@ export function fmtNum(n: number): string {
   if (v >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
   return Math.round(n).toLocaleString('en-US');
 }
+
 
 export function fmtFans(n: number): string {
   if (!Number.isFinite(n)) return '0';

@@ -8,7 +8,7 @@ import {
   availableSpecials, specialCost, specialStrength, formatPrice as eraFormatPrice, FORMAT_MAP, streamRates, dollarScale, refsFor, SPECIAL_MAP,
 } from '../game/eras';
 import {
-  defaultFormats, defaultPricesForFormats, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
+  defaultFormats, defaultPricesForFormats, defaultSingleSalesPlan, withheldSingleAirplayAllowed, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
   suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
   albumFunnelBreakdown, releaseFullyLoadedPL, releaseDateInfo, defaultReleaseWeekday, releasePromoWindow, releasePromoBlocker,
 } from '../game/releases';
@@ -31,7 +31,7 @@ import { officialMvBlockerForTrack } from '../game/releaseextras';
 import { mfgDef, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgRegionCapacity } from '../game/companyplus';
 import { roleStaff } from '../game/roles';
 import { WIND_MARKETS, marketWindScore } from '../game/marketwind';
-import { CoverArt, CoverDesigner, Modal, Tabs, Seg, Bar, BarRow, Sparkline, Stars, fmtMoney, fmtNum, fmtFans, fmtStreams, pct, TrendArrow, fmtPrice } from './components';
+import { CoverArt, CoverDesigner, Modal, Tabs, Seg, Bar, BarRow, Sparkline, Stars, fmtMoney, fmtNum, fmtPoints, fmtFans, fmtStreams, pct, TrendArrow, fmtPrice } from './components';
 import { TrendChart, SequenceLine } from './TrendChart';
 import { RadioPromoPanel } from './RadioPromoPanel';
 
@@ -77,7 +77,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   const [trackSel, setTrackSel] = useState<string>(trackId ?? '');
   const [formats, setFormats] = useState<FormatId[]>(() => defaultFormats(s, kind, year));
   const [prices, setPrices] = useState<Partial<Record<FormatId, number>>>(() => defaultPricesForFormats(formats, year, 1));
-  const [salesPlan, setSalesPlan] = useState<SalesPlan>('wide');
+  // r100.1：1999–2004 电台统治时代实体单曲崩塌 → 默认 airplay-only（withheld）；其余年代默认全面首发
+  const [salesPlan, setSalesPlan] = useState<SalesPlan>(() => (kind === 'single' ? defaultSingleSalesPlan(year) : 'wide'));
   const [limited, setLimited] = useState(false);
   const [streaming, setStreaming] = useState(year >= 2013);
   const [distChannels, setDistChannels] = useState<string[]>(() => suggestRetailChannels(year));
@@ -118,7 +119,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   const pickerTracks = isTrackLocked ? singleTracks.filter((t) => t.id === trackId) : singleTracks;
 
   const cfg = useMemo(() => ({
-    formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
+    formats: mode === 'single' && salesPlan === 'withheld' ? [] : formats, prices, streaming, salesPlan: mode === 'single' ? salesPlan : 'wide' as SalesPlan, limited,
     promotional: mode === 'single' ? promotional : false,
     leadWeeks: Math.max(leadWeeks, Number(initialQty) > 0 ? prepWeeks : 0),
     releaseWeekday: weekday,
@@ -139,10 +140,15 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
     if (mode !== 'single' || !project) return [];
     const tid = isTrackLocked ? trackId : (trackSel || unsingled[0]?.id);
     if (!tid || (project.status !== 'finished' && project.status !== 'released')) return [];
-    try { return compareSalesPlans(s, project.id, tid, cfg); } catch { return []; }
-  }, [s, project, mode, trackSel, isTrackLocked, trackId, cfg]);
+    try { return compareSalesPlans(s, project.id, tid, { ...cfg, formats }); } catch { return []; }
+  }, [s, project, mode, trackSel, isTrackLocked, trackId, cfg, formats]);
   const suggested: Partial<Record<FormatId, number>> = useMemo(() => { const o: Partial<Record<FormatId, number>> = {}; for (const f of formats) o[f] = suggestedUnitPrice(f, year, certMult); return o; }, [formats, year, certMult]);
   const advisor = useMemo(() => priceAdvisor(mode, formats, prices, suggested, year, certMult), [mode, formats, prices, suggested, year, certMult]);
+  const availFormats = availableFormats(mode, year);
+  // 当年是否有可发售的单曲格式（1999–2003 电台时代实体单曲崩塌后为 0；2004 起仅数字单曲）
+  const singleSellable = mode === 'single' && availFormats.length > 0;
+  const radioEra = year >= 1999 && year <= 2004;
+  const withheldAirplayOk = withheldSingleAirplayAllowed(year, s.date.week);
 
   if (!project || !artist) return <Modal title="筹备发行" onClose={onClose}><div className="empty">找不到企划或艺人。</div></Modal>;
   if (project.status !== 'finished' && kind !== 'album') {
@@ -156,7 +162,6 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
     setOverseasRegions(suggestOverseasRegions(s, artist, gs, year));
   };
   const pickTrack = (tid: string) => { setTrackSel(tid); applyRecommendedIfUntouched('single', tid); };
-  const availFormats = availableFormats(mode, year);
   const chans = [
     { cat: 'physical' as const, label: '实体销售渠道' }, { cat: 'digital' as const, label: '数字下载渠道' }, { cat: 'stream' as const, label: '流媒体平台' },
   ];
@@ -175,12 +180,16 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
     applyRecommendedIfUntouched(m, tid);
     const fmts = defaultFormats(s, m, year);
     setFormats(fmts); setPrices(defaultPricesForFormats(fmts, year, m === 'album' ? certMult : 1));
+    setSalesPlan(m === 'single' ? defaultSingleSalesPlan(year) : 'wide');
   };
   const submit = () => {
     if (mode === 'album' && project.status !== 'finished') { toast('企划尚未完成，不能发行专辑', 'bad'); return; }
     if (mode === 'single' && !activeTrackId) { toast('请选择要发行的曲目', 'bad'); return; }
-    if (mode === 'single' && salesPlan === 'withheld' && !streaming) { toast('不发售商业单曲时，必须开启流媒体（2013 年后）', 'bad'); return; }
-    if (formats.length === 0) { toast('至少选择一个发行格式', 'bad'); return; }
+    if (mode === 'single' && salesPlan === 'withheld') {
+      if (!streaming && !withheldAirplayOk) {
+        toast('不发售商业单曲时，需要开启流媒体（2013 年后）或处于 1998 年第 49 周起的电台时代（airplay-only 进榜）', 'bad'); return;
+      }
+    } else if (formats.length === 0) { toast('至少选择一个发行格式', 'bad'); return; }
     const res = mode === 'single'
       ? perform((d) => releaseSingleAction(d, project.id, activeTrackId, cfg) as any)
       : perform((d) => releaseAlbumAction(d, project.id, cfg) as any);
@@ -206,6 +215,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
     setMode('single'); setTrackSel(tid);
     const fmts = defaultFormats(s, 'single', year);
     setFormats(fmts); setPrices(defaultPricesForFormats(fmts, year, 1));
+    setSalesPlan(defaultSingleSalesPlan(year));
     setRegionsTouched(false);
     setOverseasRegions(suggestOverseasRegions(s, artist, [trackGenreOf(project, t)], year));
   };
@@ -215,14 +225,17 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   const planPreset = lastReleasePlanPreset(s, artist.id, mode, year, mode === 'album' ? certMult : 1);
   const applyPlanPreset = () => {
     if (!planPreset) { toast('这位艺人还没有同类型的已发行 / 已定档作品可沿用', 'info'); return; }
-    setFormats(planPreset.formats); setPrices(planPreset.prices); setDistChannels(planPreset.distChannels);
-    setSalesPlan(planPreset.salesPlan); setLimited(planPreset.limited); setStreaming(planPreset.streaming);
+    // 电台时代（1999–2004）若旧方案是不可用的商业首发，则回退到默认 airplay-only；withheld 不沿用格式/定价
+    const presetPlan: SalesPlan = mode === 'single' && planPreset.salesPlan !== 'withheld' && !singleSellable ? defaultSingleSalesPlan(year) : planPreset.salesPlan;
+    const presetFmts = mode === 'single' && presetPlan === 'withheld' ? [] : planPreset.formats;
+    setFormats(presetFmts); setPrices(mode === 'single' && presetPlan === 'withheld' ? {} : planPreset.prices); setDistChannels(planPreset.distChannels);
+    setSalesPlan(presetPlan); setLimited(planPreset.limited); setStreaming(planPreset.streaming);
     setWebStore(planPreset.webStore); setSignedEdition(planPreset.signedEdition); setLimitedEdition(planPreset.limitedEdition);
     setExplicitLevel(planPreset.explicitLevel); setCampaignAuto(planPreset.campaignAuto);
     setRegionsTouched(true); setOverseasRegions(planPreset.overseasRegions);
     setReorderMult(planPreset.reorderMult && planPreset.reorderMult > 0 ? String(planPreset.reorderMult) : '');
     setPreMvs({});
-    toast(`已沿用《${planPreset.sourceTitle}》的发行方案：${planPreset.formats.length} 个格式 / ${planPreset.distChannels.length} 个渠道 / 海外 ${planPreset.overseasRegions.length} 个地区（首批备货量与预拍 MV 不沿用）`, 'good');
+    toast(`已沿用《${planPreset.sourceTitle}》的发行方案：${presetFmts.length} 个格式 / ${planPreset.distChannels.length} 个渠道 / 海外 ${planPreset.overseasRegions.length} 个地区（首批备货量与预拍 MV 不沿用）`, 'good');
   };
   return (
     <Modal title={`${isFollowUp ? '🎵 后续打单' : '📀 筹备发行'} · ${mode === 'single' ? `单曲《${releaseTitle || '…'}》` : `${project.variant === 'remix' ? '混音专辑' : project.variant === 'live' ? '现场专辑' : epTypeLabel}《${project.title}》`}`} sub={isFollowUp ? `${artist.name} · 专辑《${project.title}》已正式发行 · 从专辑曲目里选曲打后续单曲，上线当周带动专辑回温` : `${artist.name} · ${GENRE_MAP[project.genre]?.name} · ${project.variant === 'remix' ? '混音专辑（不设主题）' : project.variant === 'live' ? '现场专辑' : `${project.theme}主题`} · 发行方案将在下次推进周时正式启动`} icon="📀" size="xwide" onClose={onClose}
@@ -300,26 +313,42 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
               <div className="section-label">发行节奏（打单策略）</div>
               <div className="grid g3" style={{ gap: 7 }}>
                 {([
-                  ['wide', '🚀 全面首发', '发行当周就开卖商业单曲：首周冲销量与空降名次，最直接。'],
-                  ['radio_first', '📻 电台预热 → 择机上架', '先不卖单曲只打电台/宣传，等 momentum 起来后在发行档案里择机上架。上架首周销量 +36%（厚积薄发）！1999 年前未开卖不上榜。'],
-                  ['withheld', '🙈 不发售商业单曲', '把粉丝赶去买专辑（专辑引流蓄水更快），靠电台/流媒体仍在榜（需 2013+ 流媒体）；电台时代前不上榜。'],
-                ] as [SalesPlan, string, string][]).map(([id, label, desc]) => (
-                  <button key={id} className={`pick-card ${salesPlan === id ? 'sel' : ''}`} style={{ padding: '8px 10px', opacity: promotional && id === 'radio_first' ? 0.45 : 1 }} onClick={() => { if (promotional && id === 'radio_first') { toast('宣传单不派台/不走电台预热：请选全面首发或仅流媒体，或取消宣传单选项。', 'info'); return; } setSalesPlan(id); }}>
-                    <div className="pick-title" style={{ fontSize: 12.5 }}>{label}</div>
-                    <div className="pick-desc" style={{ fontSize: 11 }}>{desc}</div>
-                  </button>
-                ))}
+                  ['wide', '🚀 全面首发', singleSellable ? '发行当周就开卖商业单曲：首周冲销量与空降名次，最直接。' : '电台统治时代（1999–2004）实体单曲市场崩塌：没有可发售的商业单曲格式，此方案不可用。'],
+                  ['radio_first', '📻 电台预热 → 择机上架', singleSellable ? '先不卖单曲只打电台/宣传，等 momentum 起来后在发行档案里择机上架。上架首周销量 +36%（厚积薄发）！1999 年前未开卖不上榜。' : '电台统治时代（1999–2004）实体单曲市场崩塌：无商业单曲可择机上架，请改用「不发售商业单曲」（airplay-only）。'],
+                  ['withheld', radioEra ? '🙈 不发售商业单曲（airplay-only）' : '🙈 不发售商业单曲',
+                    radioEra
+                      ? '电台统治时代默认：不发售实体/商业单曲，靠电台点播直接竞争 Hot 100（1998-12-05 起允许无商业单曲进榜），粉丝被引流去买专辑；无需选择发行格式。'
+                      : '把粉丝赶去买专辑（专辑引流蓄水更快），靠电台/流媒体仍在榜（需 2013+ 流媒体）；电台时代前不上榜。'],
+                ] as [SalesPlan, string, string][]).map(([id, label, desc]) => {
+                  const planBlocked = id !== 'withheld' && !singleSellable;
+                  return (
+                    <button key={id} className={`pick-card ${salesPlan === id ? 'sel' : ''}`} style={{ padding: '8px 10px', opacity: planBlocked || (promotional && id === 'radio_first') ? 0.45 : 1 }}
+                      onClick={() => {
+                        if (planBlocked) { toast(`${radioEra ? '电台统治时代（1999–2004）' : `${year} 年`}没有可发售的商业单曲格式：实体单曲市场已崩塌，请选择「不发售商业单曲」（airplay-only 发行）`, 'info'); return; }
+                        if (promotional && id === 'radio_first') { toast('宣传单不派台/不走电台预热：请选全面首发或仅流媒体，或取消宣传单选项。', 'info'); return; }
+                        setSalesPlan(id);
+                      }}>
+                      <div className="pick-title" style={{ fontSize: 12.5 }}>{label}</div>
+                      <div className="pick-desc" style={{ fontSize: 11 }}>{desc}</div>
+                    </button>
+                  );
+                })}
               </div>
+              {radioEra && (
+                <div className="notice small" style={{ marginTop: 8 }}>
+                  📻 <b>电台统治时代（1999–2004）：</b>实体单曲市场崩塌（CD / 磁带单曲卖不动，已不再提供实体单曲格式）。Hot 100 自 1998-12-05 起允许<b>无商业单曲（airplay-only）</b>靠电台播放进榜，因此本时代单曲默认以「不发售商业单曲」发行：电台分照常计入 Hot 100，粉丝被引流去买专辑，无需选择发行格式。{singleSellable ? `（${year} 年可选数字单曲发售，但 2005 年前数字销量不计入 Hot 100 榜分。）` : ''}
+                </div>
+              )}
               <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
-                <input type="checkbox" checked={promotional} onChange={(e) => { setPromotional(e.target.checked); if (e.target.checked && salesPlan === 'radio_first') setSalesPlan('wide'); }} />
+                <input type="checkbox" checked={promotional} onChange={(e) => { setPromotional(e.target.checked); if (e.target.checked && salesPlan === 'radio_first') setSalesPlan(singleSellable ? 'wide' : defaultSingleSalesPlan(year)); }} />
                 🎙️ 作为「宣传单」发行（不占正式打单名额 / 不派台 / 不进打单期；靠单曲自身销量与流媒体自行入榜；打进 Hot 100 Top 40 可转正；成绩差时正式单曲也可终止打单改称宣传单挽尊）
               </label>
               {salesPlan === 'wide' && <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}><input type="checkbox" checked={limited} onChange={(e) => setLimited(e.target.checked)} /> 限量控货（商业单曲销量 ×0.25，把粉丝往专辑/流媒体赶，专辑引流更快 ×2）</label>}
-              {planCompare.length > 0 && (
+              {planCompare.filter((p) => !(mode === 'single' && p.plan !== 'withheld' && !singleSellable)).length > 0 && (
                 <div style={{ marginTop: 10 }}>
-                  <div className="section-label">三种发行节奏对比预测</div>
+                  <div className="section-label">发行节奏对比预测</div>
                   <table className="plain"><thead><tr><th>节奏</th><th>说明</th><th className="right">预估首周单曲销量</th><th>前 3 周表现</th></tr></thead>
-                    <tbody>{planCompare.map((p) => <tr key={p.plan} className={salesPlan === p.plan ? 'mine' : ''}><td><b>{p.label}</b>{salesPlan === p.plan ? ' ✓' : ''}</td><td className="tiny muted">{p.desc}</td><td className="right mono">{fmtNum(p.estSingleSales)}</td><td className="tiny muted">{p.estPeakNote}</td></tr>)}</tbody></table>
+                    <tbody>{planCompare.filter((p) => !(mode === 'single' && p.plan !== 'withheld' && !singleSellable)).map((p) => <tr key={p.plan} className={salesPlan === p.plan ? 'mine' : ''}><td><b>{p.label}</b>{salesPlan === p.plan ? ' ✓' : ''}</td><td className="tiny muted">{p.desc}</td><td className="right mono">{fmtNum(p.estSingleSales)}</td><td className="tiny muted">{p.estPeakNote}</td></tr>)}</tbody></table>
                 </div>
               )}
             </div>
@@ -379,6 +408,10 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
 
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 15 }}>💿 发行格式与定价 {mode === 'album' && certMult > 1 && <span className="chip gold">{certMult}CD 多碟套装（单碟价 ×{physicalPriceMult(certMult).toFixed(2)}，认证×{certMult}）</span>}</div>
+            {mode === 'single' && salesPlan === 'withheld' ? (
+              <div className="notice small">🙈 <b>不发售商业单曲（airplay-only）：</b>无需选择发行格式与定价。本作不发售实体/数字单曲，依靠电台点播（与专辑联动）参与 Hot 100——1998-12-05 起无商业单曲也能进榜；发行后不可改为上架商业单曲。</div>
+            ) : (
+              <>
             <div className="grid g3" style={{ gap: 7 }}>
               {(() => { const dMax = Math.max(...availFormats.map((x) => formatDemand(x.id, year)), 0.0001); return availFormats.map((f) => {
                 const on = formats.includes(f.id);
@@ -400,6 +433,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
             <div className="notice small" style={{ marginTop: 8 }}>
               <b>定价预测师：</b>平均价格 / 建议价 {(advisor.avgPriceVsSuggested * 100).toFixed(0)}%，需求指数 ×{advisor.demandIdx.toFixed(2)}。{advisor.advice.join(' ')} <span className="muted">（r71 写实：需求弹性 −1.6，提价 20% 约掉量 25%；价格自动钳制在建议价 0.5×–2×，天价不会有人买；高端溢价仅建议配合官网 / 签名 / 限量版等收藏版本）</span>
             </div>
+              </>
+            )}
             <div className="section-label">发行渠道（取消勾选可走“只上流媒体/只卖实体”等差异化策略）</div>
             <div className="grid g3" style={{ gap: 8 }}>
               {chans.map((c) => (
@@ -556,7 +591,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
                 </div>
                 <table className="plain" style={{ marginTop: 8 }}>
                   <thead><tr><th>周</th><th className="right">销量/消费</th><th className="right">流媒</th><th className="right">名次</th><th className="right">点数</th><th className="right">收入</th></tr></thead>
-                  <tbody>{forecast.weeks.map((w) => <tr key={w.offset}><td>+{w.offset} 周</td><td className="right mono">{fmtNum(w.units)}</td><td className="right mono">{fmtNum(w.streams)}</td><td className="right mono b">{w.pos ? `#${w.pos}` : '—'}</td><td className="right mono">{fmtNum(w.points)}</td><td className="right mono">{fmtMoney(w.revenue)}</td></tr>)}</tbody>
+                  <tbody>{forecast.weeks.map((w) => <tr key={w.offset}><td>+{w.offset} 周</td><td className="right mono">{fmtNum(w.units)}</td><td className="right mono">{fmtNum(w.streams)}</td><td className="right mono b">{w.pos ? `#${w.pos}` : '—'}</td><td className="right mono">{fmtPoints(w.points)}</td><td className="right mono">{fmtMoney(w.revenue)}</td></tr>)}</tbody>
                 </table>
                 <div className="tiny muted" style={{ marginTop: 6 }}>预测由存档克隆真实走一遍发行与周榜结算，与正式结果高度接近（对手随机波动除外）。</div>
               </>
@@ -727,7 +762,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
                 <span className={`chip ${chartPos === 1 ? 'gold' : chartPos && chartPos <= 10 ? 'red' : chartPos ? 'blue' : ''}`}>本周 {chartLabel}：{chartPos ? `#${chartPos}` : rel.recurrent ? 'Recurrent（已转出）' : '未上榜'}{rankDiff != null && rankDiff !== 0 ? ` · 较上周${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : chartPos && prevHistPos == null ? ' · 新上榜' : ''}</span>
                 {chartPos != null && <span className="chip">上周 {prevHistPos ? `#${prevHistPos}` : '—'}</span>}
-                {isSingle && <span className="chip">本周点数 {fmtNum(m.points ?? 0)}</span>}
+                {isSingle && <span className="chip">本周点数 {fmtPoints(m.points ?? 0)}</span>}
                 <span className="chip">最高 #{isSingle ? rel.peakSingle ?? '—' : rel.peakAlbum ?? '—'}</span>
                 <span className="chip">在榜 {rel.weeksOnChart} 周</span>
                 <span className="chip">冠军周数 {rel.weeksAtNo1}</span>
@@ -753,6 +788,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <div className="card-title" style={{ fontSize: 6 + 9 }}>🎛️ 商业发售控制（单曲节奏）</div>
                 <div className="row wrap" style={{ gap: 6, marginBottom: 8 }}>
                   <span className="chip">发行策略：{rel.salesPlan === 'wide' ? '全面首发' : rel.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}</span>
+                  {rel.salesPlan === 'withheld' && rel.releaseYear >= 1998 && rel.releaseYear <= 2004 && <span className="chip gold" title="1998-12-05 起 Hot 100 允许无商业单曲靠电台播放进榜；1999–2004 电台统治时代实体单曲市场崩塌，airplay-only 是主流发行方式">📻 airplay-only</span>}
                   <span className={`chip ${rel.onSale ? 'green' : 'red'}`}>{rel.onSale ? (rel.limited ? '在售 · 限量控货中' : '在售中') : rel.suspended ? '已暂停商业发售' : '未上架 / 不卖实体数字'}</span>
                   {rel.chartEligible === false && <span className="chip red">无 Hot 100 上榜资格（1999 年前未开卖商业单曲）</span>}
                   {(rel.dropBoostWeeks ?? 0) > 0 && <span className="chip gold">厚积薄发：剩 {rel.dropBoostWeeks} 周，销量 ×{rel.dropBoostMult?.toFixed(2)}</span>}
@@ -772,10 +808,10 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                     </>
                   )}
                   {rel.suspended && <button className="btn small primary" onClick={() => runPerform((d) => putSingleOnSaleAction(d, rel.id, rel.limited ? 'limited' : 'full'))}>▶ 重新上架（首周销量 +18%、热度 +5）</button>}
-                  {rel.salesPlan === 'withheld' && !rel.onSale && <span className="tiny muted">本作选择不发售商业单曲：粉丝只能买专辑，专辑引流更快（此方案发行后不可切换上架；如需商业单曲请另行发行单曲）。</span>}
+                  {rel.salesPlan === 'withheld' && !rel.onSale && <span className="tiny muted">本作不发售商业单曲：电台点播（与专辑联动）照常计入 Hot 100——1998 年第 49 周起无商业单曲也能靠电台进榜（airplay-only）；粉丝只能买专辑，专辑引流更快（此方案发行后不可切换上架；如需商业单曲请另行发行单曲）。</span>}
                 </div>
                 <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.65 }}>
-                  <b>节奏玩法：</b>电台预热（radio_first）期间电台/流媒体照常跑但无商业销量，1999 年前因未开卖无法进入 Hot 100；选中「上架」后拿到厚积薄发加成——上架首周销量最高 +36%（取决于当时 radioMomentum）。<b>暂停/重新上架</b>（Loud 时期把二单下载关掉保首单冲冠）：暂停后电台与流媒体继续跑、仍在榜，但不再分流同艺人其他在售单曲的销量；重新上架带 +18% 销量与热度回升。<b>限量控货</b>：销量 ×0.25，把粉丝往专辑/流媒体赶。
+                  <b>节奏玩法：</b>电台预热（radio_first）期间电台/流媒体照常跑但无商业销量，1999 年前因未开卖无法进入 Hot 100；选中「上架」后拿到厚积薄发加成——上架首周销量最高 +36%（取决于当时 radioMomentum）。<b>不发售商业单曲（withheld / airplay-only）</b>：1999–2004 电台统治时代实体单曲崩塌后为默认方案，靠电台播放直接竞争 Hot 100（1998-12-05 起）；2013 年后也可靠流媒体在榜。<b>暂停/重新上架</b>（Loud 时期把二单下载关掉保首单冲冠）：暂停后电台与流媒体继续跑、仍在榜，但不再分流同艺人其他在售单曲的销量；重新上架带 +18% 销量与热度回升。<b>限量控货</b>：销量 ×0.25，把粉丝往专辑/流媒体赶。
                 </div>
               </div>
             ) : (
@@ -851,11 +887,11 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   <span className="k">销量 / 等效单位</span><span className="v">{fmtNum(m.units)} / {fmtNum(m.equivalentUnits ?? m.units + m.streamsWeighted)}</span>
                   <span className="k">电台听众</span><span className="v">{m.airplay.toFixed(1)} 百万</span>
                   <span className="k">流媒体总播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
-                  <span className="k">综合点数</span><span className="v">{fmtNum(m.points)}</span>
+                  <span className="k">综合点数</span><span className="v">{fmtPoints(m.points)}</span>
                   <span className="k">本周收入 / 利润</span><span className="v">{fmtMoney(m.revenue)} / {fmtMoney(m.profit)}</span>
                   <span className="k">海外销量（计收入）</span><span className="v">{fmtNum(m.overseasUnits ?? 0)}（{fmtMoney(m.overseasRevenue ?? 0)}）</span>
                 </div>
-                {m.breakdown && m.breakdown.length > 0 && <div style={{ marginTop: 8 }}>{m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 4 }}><div className="row between tiny"><span>{b.label}</span><span className="mono">{fmtNum(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} thin /></div>)}</div>}
+                {m.breakdown && m.breakdown.length > 0 && <div style={{ marginTop: 8 }}>{m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 4 }}><div className="row between tiny"><span>{b.label}</span><span className="mono">{fmtPoints(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} thin /></div>)}</div>}
               </div>
             )}
             {!isSingle && (
@@ -1022,7 +1058,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
           </div>
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 15 }}>📊 本周指标拆解</div>
-            {m.breakdown && m.breakdown.length > 0 ? m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 6 }}><div className="row between small"><span><b>{b.label}</b></span><span className="mono">{fmtNum(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} /></div>) : <div className="tiny muted">暂无拆解数据。</div>}
+            {m.breakdown && m.breakdown.length > 0 ? m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 6 }}><div className="row between small"><span><b>{b.label}</b></span><span className="mono">{fmtPoints(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} /></div>) : <div className="tiny muted">暂无拆解数据。</div>}
             <div className="kv" style={{ marginTop: 8 }}>
               <span className="k">本周销量（实 / 数 / 等效）</span><span className="v">{fmtNum(m.units)} · {fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}{m.chartUnits != null ? ` / ${fmtNum(m.chartUnits)}` : ''}</span>
               <span className="k">流媒体：付费/广告/被动/视频</span><span className="v tiny">{fmtStreams(m.streamsPaid)} / {fmtStreams(m.streamsAd)} / {fmtStreams(m.streamsProgrammed)} / {fmtStreams(m.streamsVideo)}</span>
@@ -1038,7 +1074,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {tableItems.map((it, i) => it.kind === 'gap' ? (
                     <tr key={`gap-${i}`}><td colSpan={8} className="center tiny muted">… 中间省略 {it.omitted} 周（完整走势见左侧曲线与走势数字）…</td></tr>
                   ) : (
-                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtNum(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
+                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtPoints(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
                   ))}
                   {fullHist.length === 0 && <tr><td colSpan={8}><div className="empty">尚无周度记录。</div></td></tr>}
                 </tbody>

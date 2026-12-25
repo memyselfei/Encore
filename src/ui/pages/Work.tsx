@@ -11,7 +11,7 @@ import { randomCover } from '../../game/avatar';
 import { makeRng } from '../../game/rng';
 import { eraForYear } from '../../game/eras';
 import { riaaCertRuleFor } from '../../game/riaa';
-import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtStreams } from '../components';
+import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtPoints, fmtStreams } from '../components';
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel, CollectorEditionsCard } from '../WorkExtras';
 import { RadioPromoPanel } from '../RadioPromoPanel';
@@ -391,7 +391,7 @@ export function WorkPage() {
             <div className="kpi" style={{ borderLeft: '4px solid var(--accent)' }}>
               <div className="k">本周 {era.singleChartName} 排名</div>
               <div className="v" style={{ fontSize: 28 }}>{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '未上榜'}</div>
-              <div className="s">上周 {prevChartPos ? `#${prevChartPos}` : '—'}{rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : ''} · 最高 #{peak ?? '—'} · 本周点数 {fmtNum(m.points ?? 0)}</div>
+              <div className="s">上周 {prevChartPos ? `#${prevChartPos}` : '—'}{rankDiff != null && rankDiff !== 0 ? ` · ${rankDiff > 0 ? `↑${rankDiff}` : `↓${-rankDiff}`}` : ''} · 最高 #{peak ?? '—'} · 本周点数 {fmtPoints(m.points ?? 0)}</div>
             </div>
             <div className="kpi">
               <div className="k">本周电台听众 / 在播台数</div>
@@ -803,7 +803,7 @@ export function WorkPage() {
           <div className="section-label">年榜</div>
           <div className="row wrap" style={{ gap: 5 }}>
             {honors.yearRanks.length === 0 && <span className="tiny muted">尚未进入年榜 Top 100（单曲）/ Top 200（专辑）。Billboard 式榜期按上年 45–52 周 + 本年 1–44 周累计，跨年热单会连续出现在多个年份的年榜；第 101 名（单曲）/ 第 201 名（专辑）及以后不显示；已归档年份永久保留。</span>}
-            {honors.yearRanks.map((y, i) => <span key={i} className="chip gold" title={y.periodLabel ? `榜期：${y.periodLabel}` : undefined}>{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}{y.status === 'live' ? '（进行中）' : y.status === 'pending' ? '（已截榜）' : ''}（{fmtNum(y.points ?? 0)} 点）</span>)}
+            {honors.yearRanks.map((y, i) => <span key={i} className="chip gold" title={y.periodLabel ? `榜期：${y.periodLabel}` : undefined}>{y.year} 年{eraForYear(y.year)[y.kind === 'single' ? 'singleChartName' : 'albumChartName']}年榜 #{y.pos}{y.status === 'live' ? '（进行中）' : y.status === 'pending' ? '（已截榜）' : ''}（{fmtPoints(y.points ?? 0)} 点）</span>)}
           </div>
           <div className="section-label">十年榜</div>
           <div className="row wrap" style={{ gap: 5 }}>
@@ -813,7 +813,7 @@ export function WorkPage() {
           {isSingle && (
             <>
               <div className="section-label">历史总榜（1958 年起 · 跨年代加权累计）</div>
-              {honors.allTime ? <span className="chip gold">🏛️ 历史总榜 第 {honors.allTime.rank} 名 / 共 {honors.allTime.total} 首（{fmtNum(honors.allTime.entry.totalPoints)} 分 · 1958 前单曲不计入）</span> : <span className="tiny muted">尚未进入历史总榜（1958 年前单曲不计入历史总榜）。</span>}
+              {honors.allTime ? <span className="chip gold">🏛️ 历史总榜 第 {honors.allTime.rank} 名 / 共 {honors.allTime.total} 首（{fmtPoints(honors.allTime.entry.totalPoints)} 分 · 1958 前单曲不计入）</span> : <span className="tiny muted">尚未进入历史总榜（1958 年前单曲不计入历史总榜）。</span>}
             </>
           )}
           {!isSingle && <div className="tiny muted" style={{ marginTop: 8 }}>专辑页展示：销量与榜单、乐评与荣誉、曲目列表、MV、成本收入盈利与认证；奖项/收听/电台明细不在此页单列。</div>}
@@ -889,14 +889,14 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
   const m = rel.metrics ?? {};
   return (
     <Modal title={`📅 每周点数与情况 · 《${rel.title}》`} sub={`${artistName} · ${isSingle ? '单曲' : '专辑'} · 共 ${hist.length} 周记录${truncate ? '（专辑超 100 周：显示前 20 周与后 20 周）' : ''}`} icon="📅" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">累计：销量 {fmtNum(sumUnits)} · 点数 {fmtNum(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
+      footer={<><div className="grow small muted">累计：销量 {fmtNum(sumUnits)} · 点数 {fmtPoints(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
       <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
         <span className="chip">共 {hist.length} 周记录</span>
         <span className="chip green">在榜 {onChart} 周</span>
         <span className="chip">未上榜 {hist.length - onChart} 周</span>
         <span className="chip gold">最高 #{isSingle ? (rel.peakSingle ?? '—') : (rel.peakAlbum ?? '—')}</span>
         <span className="chip">当前名次：{isSingle ? (rel.lastSinglePos ? `#${rel.lastSinglePos}` : rel.recurrent ? 'Recurrent' : '未上榜') : (rel.lastAlbumPos ? `#${rel.lastAlbumPos}` : rel.recurrent ? 'Recurrent' : '未上榜')}</span>
-        <span className="chip">本周点数 {fmtNum(m.points ?? 0)}</span>
+        <span className="chip">本周点数 {fmtPoints(m.points ?? 0)}</span>
         {hasClub && <span className="chip gold">📬 俱乐部走量累计 {fmtNum(Math.max(sumClub, rel.totalClubUnits ?? 0))} 张（仅计入累计销量与 RIAA 认证，不计入 Billboard 200）</span>}
       </div>
       {hist.length === 0 ? <div className="empty">还没有每周记录：推进一周后这里会记录每周的点数、名次、销量与财务情况。</div> : (
@@ -918,7 +918,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
                 <tr key={`${it.h.absWeek}-${i}`} className={((isSingle ? it.h.singlePos : it.h.albumPos) === 1) ? 'top1' : ''}>
                   <td>{it.h.year}·W{it.h.week}</td>
                   <td className="right mono b">{isSingle ? (it.h.singlePos ? `#${it.h.singlePos}` : <span className="muted" title="当周未上榜">—</span>) : (it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>)}</td>
-                  <td className="right mono">{fmtNum(it.h.points ?? 0)}</td>
+                  <td className="right mono">{fmtPoints(it.h.points ?? 0)}</td>
                   <td className="right mono">{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtNum(it.h.clubUnits)}）</span> : null}</td>
                   {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtNum(it.h.clubUnits!) : '—'}</td>}
                   {isSingle && <><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{(it.h.airplay ?? 0).toFixed(1)}</td></>}
@@ -936,7 +936,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
           </table>
         </div>
       )}
-      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为一个 OUT，不逐周重复）。每周点数 = 各指标按年代折算单位之和，明细可回「走势与数据」页查看曲线与序列数字。</div>
+      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为一个 OUT，不逐周重复）。每周点数 = 各指标按 Billboard Hot 100 点数量级换算后求和（完整整数显示），明细可回「走势与数据」页查看曲线与序列数字。</div>
     </Modal>
   );
 }

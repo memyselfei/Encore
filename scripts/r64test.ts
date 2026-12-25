@@ -304,8 +304,8 @@ function synthTaxEvent(d: GameState, withRole = true): PendingEvent {
   const r26 = Object.fromEntries(rows26.map((x) => [x.key, x]));
   const r27 = Object.fromEntries(rows27.map((x) => [x.key, x]));
   check('2025 仍计视频流；2026 YouTube 暂停报送 → Hot 100 折算表没有 video 行', rows25.some((x) => x.key === 'video') && !rows26.some((x) => x.key === 'video'), rows26.map((x) => x.key));
-  check('2026 新规：付费流 100 次/单位、广告流 250 次、程序化被动流 400 次', near(r26.paid.divisor, 100) && near(r26.ad.divisor, 250) && near(r26.programmed.divisor, 400), { paid: r26.paid.divisor, ad: r26.ad.divisor, prog: r26.programmed.divisor });
-  check('2027 YouTube 回归：video 行恢复、付费:广告权重收窄至 1:1.5（100 / 150 / 被动 250）', !!r27.video && near(r27.paid.divisor, 100) && near(r27.ad.divisor, 150) && near(r27.video.divisor, 150) && near(r27.programmed.divisor, 250), { paid: r27.paid.divisor, ad: r27.ad.divisor, video: r27.video.divisor, prog: r27.programmed.divisor });
+  check('2026 新规：Hot 100 点数口径权重 1 : 2.5 : 4（付费 1250 / 广告 3125 / 被动 5000 次 = 1 点）', near(r26.paid.divisor, 1250) && near(r26.ad.divisor, 3125) && near(r26.programmed.divisor, 5000), { paid: r26.paid.divisor, ad: r26.ad.divisor, prog: r26.programmed.divisor });
+  check('2027 YouTube 回归：video 行恢复、付费:广告权重收窄至 1:1.5（1250 / 1875 / 视频 1875 / 被动 3125）', !!r27.video && near(r27.paid.divisor, 1250) && near(r27.ad.divisor, 1875) && near(r27.video.divisor, 1875) && near(r27.programmed.divisor, 3125), { paid: r27.paid.divisor, ad: r27.ad.divisor, video: r27.video.divisor, prog: r27.programmed.divisor });
   const s = { paid: 100, ad: 250, programmed: 400, video: 1000 };
   check('2026 加权流忽略视频（100 付费 + 250 广告 + 400 被动 = 300 等效流）；2027 视频回归按 2/3 计权', near(weightedStreams(s, 2026), 100 + 100 + 100, 0.01) && near(weightedStreams({ paid: 100, ad: 150, programmed: 0, video: 150 }, 2027), 100 + 100 + 100, 0.05), { y26: weightedStreams(s, 2026), y27: weightedStreams({ paid: 100, ad: 150, programmed: 0, video: 150 }, 2027) });
   const b26 = buildPointsBreakdown({ units: 1000, airplay: 10, jukebox: 0, streamsPaid: 10000, streamsAd: 25000, streamsProgrammed: 40000, streamsVideo: 999999, streamsTotal: 0, streamsWeighted: 0 } as any, 2026);

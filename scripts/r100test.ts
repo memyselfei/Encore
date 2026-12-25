@@ -8,8 +8,11 @@ import {
 import { specialStatus } from '../src/game/specials';
 import {
   ALUMNI_RESIGN_COOLDOWN_WEEKS, ensureAlumniLife, processAlumniWeek, alumniLifeView, alumniResignCheck,
+  triggerAlumniBreakout, triggerAlumniFlop,
 } from '../src/game/alumni';
 import { resignAlumniAction } from '../src/game/actions';
+import { computeArtistStatus } from '../src/game/status';
+import type { GameState } from '../src/game/types';
 
 let fails = 0, oks = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { if (cond) oks++; else fails++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${extra === undefined ? '' : ' :: ' + JSON.stringify(extra)}`); };
@@ -113,7 +116,8 @@ const makeGame = (seed: number, year = 2020) => newGame({ companyName: 'r100', c
   alum.leftAbsWeek = abs - 20; alum.alumniActivity = 'free_agent'; alum.alumniActivitySince = abs - 20; alum.alumniLastUpdateAbsWeek = abs - 1;
   const fameBefore = alum.fame, fansBefore = alum.fans;
   processAlumniWeek(g, makeRng(77));
-  const liveUpdated = alum.alumniLastUpdateAbsWeek === abs && alum.fame > fameBefore - 0.2 && alum.fans > fansBefore * 0.998;
+  // r100：离队后基础漂移写实化——无公司投入时名气/粉丝会自然退热（不再几乎不降）
+  const liveUpdated = alum.alumniLastUpdateAbsWeek === abs && alum.fame < fameBefore && alum.fame > fameBefore - 1 && alum.fans < fansBefore && alum.fans > fansBefore * 0.99;
   alum.alumniActivity = 'signed_rival'; alum.alumniRivalLabel = '对手厂牌X'; alum.alumniRivalUntil = abs; alum.alumniLastUpdateAbsWeek = abs - 1;
   const chkRivalBlocked = alumniResignCheck(g, alum);
   processAlumniWeek(g, makeRng(78));
@@ -159,6 +163,136 @@ const makeGame = (seed: number, year = 2020) => newGame({ companyName: 'r100', c
   ensureAlumniLife(g, retired);
   check('Farewell 隐退艺人初始化即「已隐退」，不会每周变成可回签自由身',
     retired.alumniActivity === 'retired' && !alumniResignCheck(g, retired).can, { act: retired.alumniActivity });
+}
+
+/* ============================== 4) 离队艺人生涯起伏：过气 / 爆红 / 回签按实时状态 ============================== */
+{
+  const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  const mkAlum = (g: GameState, id: string, patch: Record<string, unknown> = {}) => {
+    const abs = g.date.absWeek;
+    const a: any = clone(g.scoutPool[0].artist);
+    a.id = id; a.name = `起伏测试_${id}`;
+    a.age = 29; a.fame = 55; a.fans = 500_000; a.diehardFans = 120_000; a.buzz = 20; a.publicRep = 62; a.fandomRep = 60;
+    a.happiness = 60; a.loyalty = 60; a.energy = 80; a.stress = 20; a.growth = 55; a.peakTier = 2; a.statusId = 'legend';
+    a.traits = []; a.conditions = []; a.radioBanWeeks = 0; a.retiredAbsWeek = undefined;
+    a.joinedYear = g.date.year - 5; a.history = { ...(a.history ?? {}), no1Singles: 0, awards: 0 };
+    a.contract = { ...(a.contract ?? {}), type: 'full360', signedAbsWeek: 0, startYear: g.date.year - 5, endAbsWeek: abs - 1, advance: 0, royalty: 0.15, publishingShare: 0.25, bookingShare: 0.2, recouped: 0, totalPaid: 0, totalEarned: 0, albumsRequired: 0, albumsDelivered: 0, albumDeliveryReleaseIds: [], overdueNotified: false };
+    a.leftAbsWeek = abs - 30; a.leftReason = 'buyout'; a.mastersWithCompany = true;
+    a.alumniActivity = 'free_agent'; a.alumniActivitySince = abs - 30; a.alumniLastUpdateAbsWeek = abs - 1;
+    a.alumniHotUntilAbsWeek = undefined; a.alumniLastEvent = undefined; a.alumniLastEventAbsWeek = undefined; a.alumniLastEventNote = undefined;
+    Object.assign(a, patch);
+    g.alumni.push(a);
+    return a;
+  };
+  const fresh = (seed: number) => { const g = makeGame(seed); g.artists = []; g.label.cash = 50_000_000; g.pendingEvents = []; return g; };
+
+  // 4a) 过气事件：名气 / 粉丝 / 死忠下滑，话题度骤降，清空热度期并记录“过气”动态
+  {
+    const g = fresh(1010); const abs = g.date.absWeek;
+    const a = mkAlum(g, 'a_flop', { fame: 58, fans: 620_000, diehardFans: 150_000, buzz: 35 });
+    const f0 = a.fame, fans0 = a.fans, die0 = a.diehardFans, b0 = a.buzz;
+    triggerAlumniFlop(a, abs, makeRng(1011));
+    const lv = alumniLifeView(g, a);
+    check('过气事件：名气 −6 以上、粉丝 −6% 以上、死忠下滑、话题度腰斩，清空热度期并写入最近过气动态与说明',
+      f0 - a.fame >= 6 && a.fans < fans0 * 0.94 && a.diehardFans < die0 && a.buzz < b0 * 0.5
+      && a.alumniHotUntilAbsWeek === undefined && a.alumniLastEvent === 'flop' && a.alumniLastEventAbsWeek === abs
+      && (a.alumniLastEventNote ?? '').length > 8 && lv.lastEvent === 'flop' && lv.lastEventNote === a.alumniLastEventNote && lv.lastEventWeeksAgo === 0 && !lv.hot,
+      { fameBefore: f0, fameAfter: +a.fame.toFixed(1), fansRatio: +(a.fans / fans0).toFixed(3), buzzAfter: +a.buzz.toFixed(1), event: a.alumniLastEvent, note: a.alumniLastEventNote });
+  }
+
+  // 4b) 爆红 / 翻红事件：名气 / 粉丝 / 死忠 / 话题大涨，26–64 周热度期；休整中可直接独立复出
+  {
+    const g = fresh(1012); const abs = g.date.absWeek;
+    const a = mkAlum(g, 'a_break', { fame: 50, fans: 400_000, diehardFans: 90_000, buzz: 18, alumniActivity: 'hiatus', alumniActivitySince: abs - 12 });
+    triggerAlumniBreakout(a, abs, makeRng(1013));
+    const lv = alumniLifeView(g, a);
+    const hotLeft = (a.alumniHotUntilAbsWeek ?? 0) - abs;
+    check('爆红/翻红事件：名气 +8 以上、粉丝 +18% 以上、死忠增长、话题度 ≥58，获 26–64 周热度期并记录动态；休整中直接独立复出',
+      a.fame - 50 >= 8 && a.fans >= 400_000 * 1.18 && a.diehardFans > 90_000 && a.buzz >= 58
+      && hotLeft >= 26 && hotLeft <= 64 && a.alumniLastEvent === 'breakout' && (a.alumniLastEventNote ?? '').length > 8
+      && a.alumniActivity === 'independent' && a.alumniActivitySince === abs
+      && lv.hot && lv.hotWeeksLeft === hotLeft && lv.lastEvent === 'breakout',
+      { fame: +a.fame.toFixed(1), fans: Math.round(a.fans), diehard: Math.round(a.diehardFans), buzz: +a.buzz.toFixed(1), hotLeft, act: a.alumniActivity, note: a.alumniLastEventNote });
+  }
+
+  // 4c) 热度期周更逆势上涨 + 实时地位同步（不再停在离队时的旧标签）
+  {
+    const g = fresh(1014); const abs = g.date.absWeek;
+    const a = mkAlum(g, 'a_hotweek', {
+      fame: 46, fans: 450_000, diehardFans: 100_000, buzz: 72, leftAbsWeek: abs - 14, alumniActivitySince: abs - 10,
+      alumniHotUntilAbsWeek: abs + 10, alumniActivity: 'independent', alumniLastUpdateAbsWeek: abs - 1, peakTier: 2, statusId: 'past',
+    });
+    const lv0 = alumniLifeView(g, a);
+    const f0 = a.fame, fans0 = a.fans;
+    processAlumniWeek(g, makeRng(1015));
+    const lv1 = alumniLifeView(g, a);
+    const expected = computeArtistStatus(g, a);
+    check('热度期周更：名气/粉丝逆势小涨、话题度守在 48+；状态标签按当前实时状态重算为「爆红」（离开时旧标签 past 被刷新）',
+      lv0.hot && lv0.hotWeeksLeft === 10 && a.alumniLastUpdateAbsWeek === abs && a.fame > f0 && a.fans > fans0 && a.buzz >= 48
+      && a.statusId === 'breakout' && expected === 'breakout' && lv1.statusLabel === '爆红' && lv1.hotWeeksLeft === 10,
+      { fame: +a.fame.toFixed(2), fans: Math.round(a.fans), buzz: +a.buzz.toFixed(1), status: a.statusId, lvStatus: lv1.statusLabel, hotLeft: lv1.hotWeeksLeft });
+  }
+
+  // 4d) 过气后周更 + 旧存档同步：热度期结束且话题低迷时，实时地位回落为「过气」；旧存档 ensure 也重算
+  {
+    const g = fresh(1016); const abs = g.date.absWeek;
+    const a = mkAlum(g, 'a_pastweek', {
+      fame: 24, fans: 180_000, diehardFans: 30_000, buzz: 10, leftAbsWeek: abs - 40, alumniActivitySince: abs - 30,
+      alumniActivity: 'free_agent', alumniLastUpdateAbsWeek: abs - 1, peakTier: 2, statusId: 'superstar', alumniHotUntilAbsWeek: undefined,
+    });
+    processAlumniWeek(g, makeRng(1017));
+    const lv = alumniLifeView(g, a);
+    check('热度退去后实时地位回落：周更后 statusId = 过气、statusLabel = 过气（不保留离队时的 superstar 快照），peakTier 保留 2',
+      a.statusId === 'past' && lv.statusLabel === '过气' && a.peakTier === 2 && !lv.hot,
+      { status: a.statusId, label: lv.statusLabel, peakTier: a.peakTier, buzz: +a.buzz.toFixed(1) });
+
+    const gOld = fresh(1018);
+    const legacy = mkAlum(gOld, 'a_legacy', { statusId: 'icon', peakTier: 2, buzz: 8, fame: 20, fans: 60_000, diehardFans: 12_000, leftAbsWeek: gOld.date.absWeek - 60 });
+    delete (legacy as any).alumniActivity; delete (legacy as any).alumniActivitySince; delete (legacy as any).alumniLastUpdateAbsWeek;
+    ensureAlumniLife(gOld, legacy);
+    check('旧存档离队艺人首次 ensure：按当前实时状态重算地位（icon 旧标签 → 过气），同时补建自由身状态基线',
+      legacy.alumniActivity === 'free_agent' && legacy.statusId === 'past' && legacy.peakTier === 2,
+      { act: legacy.alumniActivity, status: legacy.statusId, peakTier: legacy.peakTier });
+  }
+
+  // 4e) 回签报价随实时身价变化：爆红后更贵、过气后更便宜；回签后按当前地位回来并清理起伏字段
+  {
+    const gBase = fresh(1020);
+    const base = mkAlum(gBase, 'a_price', {});
+    const baseChk = alumniResignCheck(gBase, base);
+    const gHot = clone(gBase); const hot = gHot.alumni[0];
+    triggerAlumniBreakout(hot, gHot.date.absWeek, makeRng(1021));
+    const hotChk = alumniResignCheck(gHot, hot);
+    // 找一个过气后仍保持自由身（未转休整）的种子，验证报价
+    let gCold: GameState | null = null; let cold: any = null; let coldChk: any = null;
+    for (let seed = 1; seed <= 30 && !gCold; seed++) {
+      const gc = clone(gBase); const c0 = gc.alumni[0];
+      triggerAlumniFlop(c0, gc.date.absWeek, makeRng(seed));
+      if (c0.alumniActivity === 'free_agent') { gCold = gc; cold = c0; coldChk = alumniResignCheck(gc, c0); }
+    }
+    check('回签报价按当前实时身价/地位重算（非离队快照）：爆红后报价明显高于原报价，过气后报价低于原报价',
+      hotChk.can && hotChk.advance > baseChk.advance * 1.6 && !!coldChk && coldChk.can && coldChk.advance < baseChk.advance && hotChk.advance > coldChk.advance * 2,
+      { base: baseChk.advance, hot: hotChk.advance, cold: coldChk?.advance, hotFame: +hot.fame.toFixed(1), coldFame: cold ? +cold.fame.toFixed(1) : null });
+
+    // 回签后：继承当前实时地位（非旧快照），新的合同按当前身价成交，并清理热度期/最近动态字段
+    const cashBefore = gHot.label.cash;
+    const rr = resignAlumniAction(gHot, hot.id);
+    const active = gHot.artists.find((x: any) => x.id === hot.id) as any;
+    check('爆红后回签：按当前身价支付更高预付金并继承当前「爆红」地位（离队时 legend 快照不生效），清空热度期与起伏动态字段',
+      rr.ok && !!active && active.statusId === 'breakout' && hotChk.advance > baseChk.advance * 1.6
+      && Math.abs((cashBefore - gHot.label.cash) - hotChk.advance) < 1
+      && active.alumniHotUntilAbsWeek === undefined && active.alumniLastEvent === undefined && active.alumniLastEventNote === undefined
+      && active.alumniActivity === undefined && gHot.alumni.length === 0,
+      { ok: rr.ok, err: rr.ok ? undefined : (rr as any).error, status: active?.statusId, advance: hotChk.advance, base: baseChk.advance, cashDelta: cashBefore - gHot.label.cash });
+    if (gCold && cold) {
+      const coldCash0 = gCold.label.cash;
+      const rrCold = resignAlumniAction(gCold, cold.id);
+      const activeCold = gCold.artists.find((x: any) => x.id === cold.id) as any;
+      check('过气后回签：以更低的当前身价成交，回来后实时地位为「过气」（不是离队时 legend 快照），同样清空起伏字段',
+        rrCold.ok && !!activeCold && activeCold.statusId === 'past' && Math.abs((coldCash0 - gCold.label.cash) - coldChk.advance) < 1 && activeCold.alumniHotUntilAbsWeek === undefined && activeCold.alumniLastEvent === undefined,
+        { ok: rrCold.ok, status: activeCold?.statusId, advance: coldChk.advance, cashDelta: coldCash0 - gCold.label.cash });
+    }
+  }
 }
 
 console.log(`\n==== r100 结果：${oks} PASS / ${fails} FAIL ====`);

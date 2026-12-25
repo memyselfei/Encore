@@ -617,11 +617,20 @@ function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeo
         <div className="notice small">
           <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
             <b>{lv.icon} 当前状态：{lv.label}</b>
+            <StatusBadge artist={a} small />
             <span className="chip">已离队 {lv.weeksSinceLeft} 周</span>
             <span className="chip">上次更新：{s.date.year} 年第 {s.date.week} 周</span>
+            {lv.hot && <span className="chip gold">🔥 爆红/翻红期 · 还剩 {lv.hotWeeksLeft} 周</span>}
             {lv.activity === 'signed_rival' && <span className="chip red">合约还剩 {lv.rivalWeeksLeft} 周</span>}
           </div>
           <div style={{ marginTop: 4 }}>{lv.desc}</div>
+          {lv.lastEventNote && (
+            <div className="small" style={{ marginTop: 4, color: lv.lastEvent === 'breakout' ? '#8a5a00' : '#8a3b2a' }}>
+              {lv.lastEvent === 'breakout' ? '📈 最近爆红/翻红：' : '📉 最近过气/低谷：'}{lv.lastEventNote}
+              {lv.lastEventWeeksAgo != null ? `（${lv.lastEventWeeksAgo === 0 ? '本周' : `${lv.lastEventWeeksAgo} 周前`}）` : ''}
+            </div>
+          )}
+          <div className="tiny muted" style={{ marginTop: 4 }}>离开后身价与乐坛地位仍会起伏：可能因独立发歌、对手力捧或旧作翻红而爆红，也可能长期没有热作而过气；回签报价按当前实时身价/粉丝/地位/关系评估。</div>
         </div>
         <div className={`notice ${chk.can ? 'good' : ''}`}>
           <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
@@ -650,7 +659,7 @@ function AlumniArchiveModal({ s, a, onClose }: { s: NonNullable<ReturnType<typeo
           <div className="kpi"><div className="k">死忠粉</div><div className="v">{fmtFans(a.diehardFans)}</div><div className="s">每周随近况变化</div></div>
           <div className="kpi"><div className="k">快乐 / 忠诚</div><div className="v">{Math.round(a.happiness)} / {Math.round(a.loyalty)}</div><div className="s">低于 {18}/{14} 暂不愿回签（会缓慢修复）</div></div>
           <div className="kpi"><div className="k">公众 / 粉圈口碑</div><div className="v">{Math.round(a.publicRep)} / {Math.round(a.fandomRep)}</div><div className="s">离队后保持</div></div>
-          <div className="kpi"><div className="k">乐坛地位</div><div className="v">{statusOf(a).label}</div><div className="s">原历史地位保留</div></div>
+          <div className="kpi"><div className="k">当前乐坛地位</div><div className="v">{lv.statusIcon} {lv.statusLabel}</div><div className="s">按离队后实时状态重算（非离队快照）</div></div>
         </div>
         <div>
           <div className="section-label" style={{ marginTop: 0 }}>历年作品（{rels.length}）</div>

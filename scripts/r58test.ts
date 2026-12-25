@@ -108,7 +108,7 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
   setMasterAutopilot(d, true);
   d.automation.weeklyPromoBudget = Math.round(45000 * 0.665);
   d.automation.autoRenew = false;
-  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', streaming: true, formats: ['cdsingle', 'digitalSingle'], campaignAuto: true } as any);
+  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { streaming: true, campaignAuto: true } as any);
   check('新人单曲发行方案创建成功', rs.ok, rs.error);
   let maxWeeklyPct = 0; let prevFans = d.artists.find((x) => x.id === a.id)?.fans ?? a.fans;
   for (let w = 0; w < 14; w++) {

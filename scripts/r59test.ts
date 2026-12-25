@@ -386,7 +386,7 @@ function runCommunity(d: GameState, seed = 1) {
   const pr = createProjectAction(d, { artistId: a.id, type: 'single', genre: a.genre, theme: a.prefs?.themes?.[0] ?? '爱情', producerId: d.producers[0].id, studioTier: 1, ghostWriter: false, approach: 'standard', trackCount: 1, explicitPlan: 'clean', autoRelease: false } as any);
   for (let i = 0; i < 6 && d.projects.find((p) => p.id === pr.projectId)?.status === 'recording'; i++) advanceWeek(d);
   const proj = d.projects.find((p) => p.id === pr.projectId)!;
-  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { salesPlan: 'wide', streaming: true, formats: ['cdsingle', 'digitalSingle'], campaignAuto: true } as any);
+  const rs = releaseSingleAction(d, proj.id, proj.tracks[0].id, { streaming: true, campaignAuto: true } as any);
   advanceWeek(d);
   advanceWeek(d);
   const c = ensureCommunity(d);

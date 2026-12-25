@@ -7,7 +7,7 @@ import { recurrentRuleFor, metricsForRivalSingle } from '../../game/charts';
 import { absWeekToYearWeek, getUSArchivedYear } from '../../game/chartarchive';
 import { ukChartRulesNote } from '../../game/ukcharts';
 import { GENRE_MAP } from '../../game/genres';
-import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtMoney, fmtStreams, StatusBadge } from '../components';
+import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtPoints, fmtMoney, fmtStreams, StatusBadge } from '../components';
 import { TrendChart, SequenceLine } from '../TrendChart';
 import { REGION_CHART_DEFS, TOUR_CHART_DEF, regionChartHistory, japanBaiqiOf, baiqiLabel, regionYearChart, regionYearList, regionMarketDef, regionChartTitle, regionLiveYearChart } from '../../game/regioncharts';
 import { marketFormulaText, marketSpec, type ChartMarketId } from '../../game/multicharts';
@@ -190,7 +190,7 @@ export function ChartsPage() {
                     <div className="info">
                       <div className="ptitle" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
                       <div className="partist">{r.artist} · {r.labelName}{r.isPlayer ? '（旗下）' : ''}</div>
-                      <div className="pstat"><span>💯 {fmtNum(r.points)} 点</span><span>📈 在榜 {r.weeks} 周</span><span>最高 #{r.peak}</span></div>
+                      <div className="pstat"><span>💯 {fmtPoints(r.points)} 点</span><span>📈 在榜 {r.weeks} 周</span><span>最高 #{r.peak}</span></div>
                       <div className="pstat"><span>{sub}</span></div>
                     </div>
                   </div>
@@ -228,7 +228,7 @@ export function ChartsPage() {
                 <thead>
                   <tr>
                     <th style={{ width: 48 }} className="bb-th-rank">名次</th><th style={{ width: 46 }} className="bb-th-move">±</th><th style={{ minWidth: 240 }} className="bb-song-head">{tab === 'single' ? (<><span className="bb-head-song-label">歌曲</span><span className="bb-head-brand"><span className="bb-head-logo">♪</span><span>@encorecharts</span></span></>) : '专辑'}</th>
-                    <th className="right bb-th-points" title="本周综合点数（各指标按年代折算单位之和）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
+                    <th className="right bb-th-points" title="本周 Hot 100 点数（按 Billboard 真实点数量级换算的整数）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
                     <th className="center bb-th-trend" title="最近 12 周名次走势（金色圆点 = 最高名次）">走势</th>
                     {tab === 'single' ? (<>
                       <th className="right bb-col-sales bb-th-sales" title="单曲销量（实体 + 数字，来自榜单周指标）">销量</th><th className="right bb-col-sales bb-th-pct" title="销量较上周变化">%</th>
@@ -270,7 +270,7 @@ export function ChartsPage() {
                             </div>
                           </div>
                         </td>
-                        <td className="right mono b bb-points">{fmtNum(r.points)}</td>
+                        <td className="right mono b bb-points">{fmtPoints(r.points)}</td>
                         <PctTd info={ptsPct} tone="points" />
                         <td className={`right mono small b bb-peak-cell ${r.peak === r.pos ? 'bb-peak-new' : ''} ${dir === 'new' ? 'bb-peak-debut' : ''}`}>{r.peak}</td>
                         <td className="right mono small bb-woc-cell">{r.weeks}</td>
@@ -309,7 +309,7 @@ export function ChartsPage() {
             </div>
           </div>
           <div className="notice" style={{ marginTop: 12 }}>
-            📐 <b>{year} 年计分规则</b>：{formulaSummaryText(year)}。{tab === 'album' ? albumRuleNoteFor(year) : '单曲榜点数 = 各指标按年代折算单位之和；点击任意条目即可打开走势图与每周点数详情。'}<div style={{ marginTop: 4 }}>🌎 <b>市场现实</b>：乡村 / Americana / 蓝草 / 洛卡比里在美国电台友好，首周不炸但衰减慢、更晚转 Recurrent，能长期磨榜并累计高销量（海外一般）；嘻哈 / 陷阱说唱主要吃美国市场，美国销量/流媒体加成、海外表现一般；青少年偶像不讨电台 DJ 喜欢（电台听众 ×0.72），单曲成绩更依赖粉丝盘。自有电台喜欢/不喜欢某曲风会实际加成/扣减旗下作品的电台听众与电台 momentum。</div>
+            📐 <b>{year} 年计分规则</b>：{formulaSummaryText(year)}。{tab === 'album' ? albumRuleNoteFor(year) : '单曲榜点数 = 各指标按 Billboard Hot 100 点数量级换算后求和（典型冠军周约 3–5 万点，整数显示、不用 K 缩写）；点击任意条目即可打开走势图与每周点数详情。'}<div style={{ marginTop: 4 }}>🌎 <b>市场现实</b>：乡村 / Americana / 蓝草 / 洛卡比里在美国电台友好，首周不炸但衰减慢、更晚转 Recurrent，能长期磨榜并累计高销量（海外一般）；嘻哈 / 陷阱说唱主要吃美国市场，美国销量/流媒体加成、海外表现一般；青少年偶像不讨电台 DJ 喜欢（电台听众 ×0.72），单曲成绩更依赖粉丝盘。自有电台喜欢/不喜欢某曲风会实际加成/扣减旗下作品的电台听众与电台 momentum。</div>
           </div>
         </>
       )}
@@ -341,7 +341,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <div className="notice"><b>单曲榜（{era.singleChartName}）</b>：{formulaSummaryText(year)}</div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>单曲榜指标折算表</div>
-          <div className="small" style={{ marginBottom: 8 }}>本周各计分指标按年代规则折算成“单位”后相加，得到每首歌曲的综合点数。不同年代侧重不同：早期看实体销量与电台，数字时代看下载与流媒体。</div>
+          <div className="small" style={{ marginBottom: 8 }}>本周各计分指标按年代规则换算为 Billboard Hot 100 点数后相加，得到每首歌曲的综合点数（真实点数量级：典型冠军周约 3–5 万点；完整整数显示，不用 K/M 缩写）。不同年代侧重不同：早期看实体销量与电台，数字时代看下载与流媒体。</div>
           <table className="plain">
             <thead><tr><th>计分指标</th><th>说明</th></tr></thead>
             <tbody>
@@ -472,7 +472,7 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                   <td>{yw.year}·W{yw.week}</td>
                   <td className="right mono b" style={isPeak ? { color: 'var(--gold)' } : undefined}>{isPeak ? `【#${p.pos}】` : `#${p.pos}`}</td>
                   <td className={`right mono tiny ${move.startsWith('▲') ? 'good' : move.startsWith('▼') ? 'bad' : ''}`}>{move}</td>
-                  <td className="right mono">{fmtNum(p.points)}</td>
+                  <td className="right mono">{fmtPoints(p.points)}</td>
                   <td className={`right mono tiny ${pct == null ? '' : pct > 0 ? 'good' : pct < 0 ? 'bad' : ''}`}>{pct == null ? '—' : `${pct > 0 ? '+' : ''}${pct}%`}</td>
                 </tr>
               );
@@ -501,7 +501,7 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
           </div>
           <div className="card flat" style={{ padding: 12 }}>
             <div className="card-title" style={{ fontSize: 14 }}>综合点数</div>
-            <div style={{ fontFamily: 'var(--font-d)', fontSize: 30, fontWeight: 800 }}>{fmtNum(row.points)}</div>
+            <div style={{ fontFamily: 'var(--font-d)', fontSize: 30, fontWeight: 800 }}>{fmtPoints(row.points)}</div>
             <div className="tiny muted">本周走势：{row.lastPos == null ? '新上榜' : row.pos < row.lastPos ? `上升 ${row.lastPos - row.pos} 位` : row.pos > row.lastPos ? `下降 ${row.pos - row.lastPos} 位` : '持平'}</div>
           </div>
           <div className="card flat" style={{ padding: 12 }}>
@@ -536,7 +536,7 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                   <div className="card-title" style={{ fontSize: 15 }}>点数拆解</div>
                   {m.breakdown.map((b) => (
                     <div key={b.key} style={{ marginBottom: 7 }}>
-                      <div className="row between small"><span><b>{b.label}</b> <span className="muted tiny">{b.metricLabel} {fmtNum(b.metric)}</span></span><span className="mono">{fmtNum(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div>
+                      <div className="row between small"><span><b>{b.label}</b> <span className="muted tiny">{b.metricLabel} {fmtNum(b.metric)}</span></span><span className="mono">{fmtPoints(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div>
                       <Bar value={b.share * 100} max={100} />
                     </div>
                   ))}
@@ -562,7 +562,7 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                               <tr key={`${h.absWeek}-${i}`} className={isPeak ? 'peak-row' : ''}>
                                 <td>{h.year}·W{h.week}</td>
                                 <td className="right mono b" style={isPeak ? { color: 'var(--gold)' } : undefined}>{hp ? (isPeak ? `【#${hp}】` : `#${hp}`) : <span className="muted" title="当周未上榜">—</span>}</td>
-                                <td className="right mono">{fmtNum(h.points ?? 0)}</td>
+                                <td className="right mono">{fmtPoints(h.points ?? 0)}</td>
                                 <td className="right mono">{fmtNum(h.units)}</td>
                                 <td className="right mono">{fmtStreams(h.streamsTotal)}</td>
                                 <td className="right mono">{fmtMoney(h.revenue)}</td>
@@ -976,7 +976,7 @@ function AccumTable({ list, showYear }: { list: any[]; showYear?: boolean }) {
             <td><span className="rank-num">{(e as any).pos ?? ((e as any).rank ?? (list.indexOf(e) + 1))}</span></td>
             <td><div className="track-cell"><CoverArt cover={e.cover} title={e.title} size={34} /><div><div className="tt">{e.title}</div><div className="ta">{e.artist}{e.isPlayer ? ' · 旗下' : ''}</div></div></div></td>
             <td className="small muted">{e.labelName}</td>
-            <td className="right mono b">{fmtNum(e.totalPoints ?? e.points)}</td>
+            <td className="right mono b">{fmtPoints(e.totalPoints ?? e.points)}</td>
             <td className="right mono small">{e.peak}</td>
             <td className="right mono small">{e.weeks}</td>
             {showYear && <td className="right mono small">{(e as AllTimeEntry).firstYear}{((e as AllTimeEntry).lastYear && (e as AllTimeEntry).lastYear !== (e as AllTimeEntry).firstYear) ? `–${(e as AllTimeEntry).lastYear}` : ''}</td>}

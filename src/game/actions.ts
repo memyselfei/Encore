@@ -46,7 +46,7 @@ import { japanBaiqiOf } from './regioncharts';
 import { acquireTarget, dueDiligence, divestAcquisition } from './acquisition';
 import { upgradeManufacturing, startIdolShow, trainIdolGraduate, sendGraduateToScout } from './companyplus';
 import { changePersona, doAppearance, personaName } from './artistplus';
-import { alumniResignCheck } from './alumni';
+import { alumniResignCheck, clearAlumniLife } from './alumni';
 import { buySoftArticle, brushScore } from './revieweco';
 import { useChartTool, type ChartToolId } from './charttools';
 import { pitchReleaseEditorial, toggleDiscoveryMode } from './streamingactions';
@@ -315,7 +315,7 @@ export function resignAlumniAction(d: GameState, artistId: string): ActionResult
   };
   // 从离开艺人档案恢复为现役旗下艺人
   delete a.leftAbsWeek; delete a.leftReason; delete a.mastersWithCompany; delete a.retiredAbsWeek;
-  delete a.alumniActivity; delete a.alumniActivitySince; delete a.alumniLastUpdateAbsWeek; delete a.alumniRivalLabel; delete a.alumniRivalUntil;
+  clearAlumniLife(a);
   a.status = 'active'; a.policy = 'manual'; a.promoCycle = null; a.tourId = null; a.booking = null; a.agentId = null;
   a.joinedYear = d.date.year;
   a.imprintId = (d.imprints.find((i) => i.isMain) ?? d.imprints[0])?.id ?? a.imprintId;
@@ -346,7 +346,7 @@ function leaveArtistInternal(d: GameState, artistId: string): void {
   a.leftAbsWeek = d.date.absWeek;
   a.leftReason = 'buyout';
   a.mastersWithCompany = a.contract.type === 'full360' || a.contract.type === 'recording' || a.contract.type === 'indentured';
-  a.retiredAbsWeek = undefined; a.alumniActivity = undefined; a.alumniActivitySince = undefined; a.alumniLastUpdateAbsWeek = undefined; a.alumniRivalLabel = undefined; a.alumniRivalUntil = undefined;
+  a.retiredAbsWeek = undefined; clearAlumniLife(a);
   a.promoCycle = null; a.tourId = null; a.booking = null;
   for (const p of d.projects) if (p.artistId === a.id && (p.status === 'recording' || p.status === 'finished')) p.status = 'abandoned';
   for (const st of d.staff) if (st.assignedArtistIds) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);

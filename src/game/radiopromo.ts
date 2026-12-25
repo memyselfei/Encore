@@ -647,7 +647,7 @@ function buyQuoteBlocker(s: GameState, rel: Release, artist: Artist | undefined,
   const promoBlk = releasePromoBlocker(s, rel);
   if (promoBlk) return promoBlk;
   if ((artist.radioBanWeeks ?? 0) > 0) return `艺人正处于电台封杀期（还剩 ${Math.ceil(artist.radioBanWeeks ?? 0)} 周），无人敢收钱`;
-  if (stations.length === 0) return '当前没有可买通的电台（均已处于买播期或格式未出现）';
+  if (stations.length === 0) return '当前没有可买通的电台（均已处于买播期、格式未出现，或已被同台同艺人限播一首规则占用）';
   if (s.label.cash < cost) return `现金不足：买播需 $${Math.round(cost).toLocaleString()}（当前 $${Math.round(s.label.cash).toLocaleString()}）`;
   return undefined;
 }
@@ -661,7 +661,11 @@ export function radioBuyQuote(s: GameState, rel: Release, pkgId: RadioBuyPackage
   const free = universe.filter((st) => {
     if (!def.tiers.includes(st.tier)) return false;
     const p = rel.usRadio?.stations?.[st.id];
-    return !(p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs);
+    if (p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs) return false;
+    // r100 增补：同台同艺人只能播一首——已有同艺人更高/同优先级作品在播的台不能为本作买播
+    const conflict = findArtistStationConflict(s, rel, st.id);
+    if (conflict && !radioReleaseOutranks(rel, conflict)) return false;
+    return true;
   });
   const scored = free.map((st) => {
     const fit = stationFit(st, rel.genre);
@@ -691,7 +695,11 @@ export function radioBuyStationQuote(s: GameState, rel: Release, stationId: stri
   const cost = radioBuyStationCost(s, st);
   const rk = buyRiskCalc(s, rel, artist, [st]);
   const baseBlock = buyQuoteBlocker(s, rel, artist, cost, [st]);
-  const blocked = baseBlock ?? (activeBought ? `该台已在买播期（至第 ${p!.boughtUntilAbs} 周）` : undefined);
+  const conflict = findArtistStationConflict(s, rel, stationId);
+  const conflictBlock = conflict && !radioReleaseOutranks(rel, conflict)
+    ? `同台同艺人只能播一首：该台正在播 ${artist?.name ?? 'TA'} 的《${conflict.title}》，本作不能在该台同时买播`
+    : undefined;
+  const blocked = baseBlock ?? (activeBought ? `该台已在买播期（至第 ${p!.boughtUntilAbs} 周）` : undefined) ?? conflictBlock;
   return {
     packageId: 'regional', name: `买通 ${st.brand}（${st.city}）`, icon: '💸', desc: `${st.format} · ${st.audienceM}M 听众 · 强制 Power 4 周`,
     stations: [st], stationCount: 1, cost, riskNow: Math.round(rk.riskNow * 100) / 100, leakPerWeek: Math.round(rk.leakPerWeek * 100) / 100,
@@ -716,6 +724,129 @@ function pushRadioNews(s: GameState, title: string, tone: 'good' | 'info' | 'bad
   if (s.news.length > 160) s.news.length = 160;
 }
 
+/* =============================== r100 增补：同电台同艺人只能播一首 ===============================
+ * 规则：同一家电台在同一周只能播放同一艺人一首歌；新单发行周更晚者优先（同周发行按 id 字典序小者优先，保证确定性）。
+ * 实现：
+ *  - 新单/较新的作品尝试在某台加播（拍台 / 有机加播 / 保底 / 买播）时，若该台正在播同艺人较旧作品，旧作在该台被替换下播（status 4，释放该台时段）；
+ *  - 若该台已被同艺人更新（或同周更高优先级）的作品占据，则本作不能在该台加播/买播（拍台记为 no_add 并注明原因）；
+ *  - 每周 refundOrphanRadioPlans 末尾做一次全量对账，旧存档中同一台同艺人多首在播只保留优先级最高的一首。 */
+export function radioReleaseOutranks(a: Release, b: Release): boolean {
+  if (a.releaseAbsWeek !== b.releaseAbsWeek) return a.releaseAbsWeek > b.releaseAbsWeek;
+  return a.id < b.id;
+}
+
+function activeStationPerf(r: Release, stationId: string): UsRadioStationPerf | null {
+  const p = r.usRadio?.stations?.[stationId];
+  return p && (p.status === 2 || p.status === 3) ? p : null;
+}
+
+function dropRadioStationForConflict(rel: Release, stationId: string, absWeek: number): boolean {
+  const p = rel.usRadio?.stations?.[stationId];
+  if (!p || (p.status !== 2 && p.status !== 3)) return false;
+  p.status = 4;
+  p.lastOutcome = 'dropped';
+  p.lastOutcomeWeek = absWeek;
+  // r100：若该作品已在本周完成结算（同周后结算的新单替换了旧单的电台），必须保留该台本周已计入逐台合计的播放/听众，
+  // 否则旧单的「逐台合计 = 当周 metrics.airplay / 周日志」不变量会被打破；只从在播台数里扣除，下周结算时再清零。
+  const sameWeekSettled = rel.usRadio?.lastProcessedAbs === absWeek;
+  if (sameWeekSettled) {
+    const ur = rel.usRadio!;
+    if (ur.currentWeek && ur.currentWeek.absWeek === absWeek) ur.currentWeek.activeStations = Math.max(0, (ur.currentWeek.activeStations ?? 0) - 1);
+    const lastH = ur.history?.[ur.history.length - 1];
+    if (lastH && lastH.absWeek === absWeek) lastH.activeStations = Math.max(0, (lastH.activeStations ?? 0) - 1);
+  } else {
+    p.spins = 0; p.audienceM = 0; p.share = 0;
+  }
+  p.addsWeek = false;
+  p.recurrent = false; delete p.recurrentAbsWeek; p.downWeeks = 0;
+  p.spinTier = 'none';
+  delete p.promoBoost;
+  delete p.boughtUntilAbs; delete p.boughtAtAbs;
+  return true;
+}
+
+/** 找出某台当前在播的、同艺人的其它作品里优先级最高的一首（无冲突返回 null） */
+export function findArtistStationConflict(s: GameState, release: Release, stationId: string): Release | null {
+  let top: Release | null = null;
+  for (const r of s.releases) {
+    if (r.id === release.id || r.artistId !== release.artistId || r.soldCatalog) continue;
+    if (!activeStationPerf(r, stationId)) continue;
+    if (!top || radioReleaseOutranks(r, top)) top = r;
+  }
+  return top;
+}
+
+/** 尝试把 release 加入/保留在某电台：清掉优先级更低的同艺人旧歌；若被更高（或同周同级）作品占着则不让出 */
+export function claimRadioStationForRelease(s: GameState, release: Release, stationId: string, absWeek: number): { allowed: boolean; blockedBy?: Release; replaced: Release[] } {
+  const others: Release[] = [];
+  for (const r of s.releases) {
+    if (r.id === release.id || r.artistId !== release.artistId || r.soldCatalog) continue;
+    if (activeStationPerf(r, stationId)) others.push(r);
+  }
+  if (!others.length) return { allowed: true, replaced: [] };
+  const blockedBy = others.find((r) => !radioReleaseOutranks(release, r));
+  if (blockedBy) {
+    // 当前作品若已在该台在播（旧存档/并发冲突），也让位给优先级更高的同艺人作品
+    dropRadioStationForConflict(release, stationId, absWeek);
+    return { allowed: false, blockedBy, replaced: [] };
+  }
+  const replaced: Release[] = [];
+  for (const r of others) {
+    if (dropRadioStationForConflict(r, stationId, absWeek)) replaced.push(r);
+  }
+  return { allowed: true, replaced };
+}
+
+/** r100：同台同艺人限播一首导致「全美可用电台均被同艺人更高（或同级优先）作品占用」时，本作本周完全无台可播。
+ *  用于在计算单曲周 airplay 前判断：无台可播则电台听众直接为 0（避免出现「逐台全空但顶层 airplay 仍有听众」的账实不符）。 */
+export function radioBlockedByExclusivityAllStations(s: GameState, release: Release): boolean {
+  if (release.kind !== 'single') return false;
+  const higher: Release[] = [];
+  for (const r of s.releases) {
+    if (r.id === release.id || r.artistId !== release.artistId || r.kind !== 'single' || r.soldCatalog) continue;
+    if (!radioReleaseOutranks(release, r)) higher.push(r);
+  }
+  if (!higher.length) return false;
+  const universe = usRadioStationUniverse(s);
+  if (!universe.length) return false;
+  const covered = new Set<string>();
+  for (const r of higher) {
+    const stations = r.usRadio?.stations;
+    if (!stations) continue;
+    for (const stId of Object.keys(stations)) {
+      if (activeStationPerf(r, stId)) covered.add(stId);
+    }
+  }
+  if (covered.size < universe.length) return false;
+  return universe.every((st) => covered.has(st.id));
+}
+
+/** 全量对账：同一台同艺人多首在播时只保留优先级最高的一首（旧存档迁移与周结算兜底） */
+export function reconcileRadioStationExclusivity(s: GameState): number {
+  if (!s?.releases) return 0;
+  const absWeek = s.date?.absWeek ?? 0;
+  const groups = new Map<string, { rel: Release; stationId: string }[]>();
+  for (const r of s.releases) {
+    if (r.soldCatalog || !r.usRadio?.stations) continue;
+    for (const stId of Object.keys(r.usRadio.stations)) {
+      if (!activeStationPerf(r, stId)) continue;
+      const key = `${r.artistId}|${stId}`;
+      const arr = groups.get(key);
+      if (arr) arr.push({ rel: r, stationId: stId });
+      else groups.set(key, [{ rel: r, stationId: stId }]);
+    }
+  }
+  let dropped = 0;
+  for (const arr of groups.values()) {
+    if (arr.length <= 1) continue;
+    arr.sort((a, b) => (radioReleaseOutranks(a.rel, b.rel) ? -1 : radioReleaseOutranks(b.rel, a.rel) ? 1 : 0));
+    for (let i = 1; i < arr.length; i++) {
+      if (dropRadioStationForConflict(arr[i].rel, arr[i].stationId, absWeek)) dropped++;
+    }
+  }
+  return dropped;
+}
+
 /** 核心：直接买通指定电台 4 周 Power（立即扣巨款；即时曝光判定为第一次 RNG 调用；未曝光则写入买播状态与调查热度） */
 export function buyRadioStations(d: GameState, rng: Rng, releaseId: string, stationIds: string[]): RadioBuyResult {
   const rel = d.releases.find((r) => r.id === releaseId);
@@ -734,10 +865,17 @@ export function buyRadioStations(d: GameState, rng: Rng, releaseId: string, stat
   const ids = Array.from(new Set((stationIds ?? []).filter((id) => map.has(id))));
   const available = ids.filter((id) => {
     const p = rel.usRadio?.stations?.[id];
-    return !(p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs);
+    if (p && p.boughtUntilAbs != null && p.boughtUntilAbs >= abs) return false;
+    const conflict = findArtistStationConflict(d, rel, id);
+    return !(conflict && !radioReleaseOutranks(rel, conflict));
   });
-  if (!available.length) return { ok: false, error: '所选电台不可用或已在买播期' };
+  if (!available.length) return { ok: false, error: '所选电台不可用、已在买播期，或已被同艺人另一首歌占用（同台同艺人只能播一首）' };
   const stations = available.map((id) => map.get(id)!);
+  // 买播是强制 Power，先按同台同艺人规则完成让位/校验（正常情况下 quote 已过滤冲突台）
+  for (const st of stations) {
+    const claim = claimRadioStationForRelease(d, rel, st.id, abs);
+    if (!claim.allowed) return { ok: false, error: `同台同艺人只能播一首：${st.brand} 正在播 ${artist.name} 的另一首优先级更高的单曲《${claim.blockedBy?.title ?? ''}》` };
+  }
   const cost = stations.reduce((t, st) => t + radioBuyStationCost(d, st), 0);
   if (d.label.cash < cost) return { ok: false, error: `现金不足：买播需 $${Math.round(cost).toLocaleString()}（当前 $${Math.round(d.label.cash).toLocaleString()}）` };
   const stats = releaseBuyStats(d, rel);
@@ -935,6 +1073,12 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
     }
   }
 
+  // r100 增补：同台同艺人只能播一首——周初先处理旧存档/并发冲突（优先级低者让位）
+  for (const st of universe) {
+    const p = perfOf(st.id);
+    if (p.status === 2 || p.status === 3) claimRadioStationForRelease(s, release, st.id, absWeek);
+  }
+
   // 处理本周预约（过期预约原路退款并清除；若艺人被封杀则退款并取消）
   let plan = ur.plan && ur.plan.bookedWeekAbs === absWeek ? ur.plan : null;
   if (ur.plan && ur.plan.bookedWeekAbs !== absWeek) {
@@ -990,12 +1134,21 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
         0.03, 0.96,
       );
       if (rng.chance(chance)) {
-        perf.status = 2;
-        perf.firstAddAbsWeek = perf.firstAddAbsWeek ?? absWeek;
-        perf.addsWeek = true;
-        outcome = 'added';
-        note = st.owned ? '自有电台全力配合：本周直接加入播放列表并安排全天推荐' : '节目总监当场答应加入本周播放列表（Add）';
-        pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.25));
+        // r100 增补：同台同艺人只能播一首——若该台已被同艺人更高优先级单曲占据则不能加播；若本作更新则替换旧作
+        const claim = claimRadioStationForRelease(s, release, st.id, absWeek);
+        if (!claim.allowed) {
+          perf.status = 1;
+          outcome = 'no_add';
+          note = `同台同艺人只能播一首：该台正在播 ${claim.blockedBy ? `同艺人更优先的单曲《${claim.blockedBy.title}》` : '同艺人的另一首单曲'}，节目总监暂不加播本曲`;
+        } else {
+          perf.status = 2;
+          perf.firstAddAbsWeek = perf.firstAddAbsWeek ?? absWeek;
+          perf.addsWeek = true;
+          outcome = 'added';
+          note = (st.owned ? '自有电台全力配合：本周直接加入播放列表并安排全天推荐' : '节目总监当场答应加入本周播放列表（Add）')
+            + (claim.replaced.length ? `（同台同艺人限播一首：替换下旧单曲《${claim.replaced[0].title}》）` : '');
+          pendingBoostByStation.set(st.id, Math.max(pendingBoostByStation.get(st.id) ?? 1, 1.25));
+        }
       } else {
         perf.status = 1;
         outcome = 'no_add';
@@ -1073,6 +1226,9 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
       // r71：电台发酵（+0–85% 加播概率）/ 发酵计划持续打点（×1.28）/ 流媒体发酵反哺（+0–2pp）
       chance = clamp(chance * addWindow * fEff.addMult * (planActiveNow ? 1.28 : 1) + streamFermentBonus, 0, 0.65);
       if (rng.chance(chance)) {
+        // r100 增补：同台同艺人只能播一首——被更高优先级同艺人作品占据的台不能有机加播
+        const claim = claimRadioStationForRelease(s, release, st.id, absWeek);
+        if (!claim.allowed) continue;
         p.status = 2;
         p.firstAddAbsWeek = p.firstAddAbsWeek ?? absWeek;
         p.addsWeek = true;
@@ -1115,16 +1271,20 @@ export function processUsRadioWeek(s: GameState, release: Release, artist: Artis
   // 5) 保证 airplay>0 时至少有 1 家台在播（避免顶层有听众但逐台全空）
   const hasActive = () => universe.some((st) => { const p = perfOf(st.id); return p.status === 2 || p.status === 3; });
   if (!banned && weekAirplay > 0 && !hasActive() && universe.length > 0) {
-    const best = [...universe].sort((a, b) => {
+    const bestList = [...universe].sort((a, b) => {
       const fa = stationFit(a, genre), fb = stationFit(b, genre);
       return (fb - fa) || (b.owned ? 1 : 0) - (a.owned ? 1 : 0) || (b.tier === 'flagship' ? 1 : 0) - (a.tier === 'flagship' ? 1 : 0) || b.audienceM - a.audienceM;
-    })[0];
-    if (best) {
+    });
+    for (const best of bestList) {
+      // r100 增补：保底至少 1 家在播时同样遵守同台同艺人限播一首（跳过被更高优先级同艺人作品占据的台）
+      const claim = claimRadioStationForRelease(s, release, best.id, absWeek);
+      if (!claim.allowed) continue;
       const p = perfOf(best.id);
       p.status = 2; p.firstAddAbsWeek = p.firstAddAbsWeek ?? absWeek; p.addsWeek = true;
       p.lastOutcome = 'organic'; p.lastOutcomeWeek = absWeek;
       pendingBoostByStation.set(best.id, Math.max(pendingBoostByStation.get(best.id) ?? 1, 1.08));
       organicAdds++;
+      break;
     }
   }
 
@@ -1334,6 +1494,8 @@ export function refundOrphanRadioPlans(s: GameState, report?: FinanceReport): nu
       }
     }
   }
+  // r100 增补：全量对账同台同艺人只能播一首（旧存档里若同一台有多首同艺人歌在播，只保留优先级最高的一首）
+  count += reconcileRadioStationExclusivity(s);
   return count;
 }
 

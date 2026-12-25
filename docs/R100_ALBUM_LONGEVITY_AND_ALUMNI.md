@@ -83,3 +83,75 @@
 - Windows 打包：`release/Encore-win32-x64` **209 文件 / 2,201,161,671 B（2,099.2 MB）**，`Encore.exe` 正常生成。
 - 线上 Pages run **51826339308 success**：线上 JS `index-DBcNKNrc.js`（3,210,414 B）/ CSS `index-8crnGPvh.css`（139,452 B）与本地 SHA-256 完全一致；sw=`encore-shell-v100`；在线检查 143/144（唯一未命中为未打进 bundle 的 docs 文件名字符串，其余规则文案含 r100 全部命中）。
 - 手动 iOS 未签名 IPA run **51826373104 success**：`release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`，大小 **38,931,983 B**（zip 38,932,320 B），SHA-256 **`BFFD524F9E691338CF2E5391A4174BCC348292738A591740D7D866B86A490414`**，版本 1.100.0 (100)，bundle 与本地 dist / iOS public SHA-256 一致，IPA 内 r100 检查全部通过（仅旧 r97 页脚检查为历史项）。
+
+---
+
+# r100.1 增补（同轮不升版本号：1.100.0 / 100 / 页脚 r100 / sw v100）
+
+## 一、Hot 100 点数换算与显示（`src/game/eras.ts`、`src/game/format.ts`）
+
+### 研究口径
+- Billboard 不公开完整 Hot 100 公式；采用公开估算（ChartEssentials / Firebird 2023、Talk of the Charts 2020 估算）与 Billboard 官方历史说明：
+  - **销量除数**：1991–2004 实体单曲 ÷10（Billboard 2005-02-12 明确“零售单曲此前除以 10”）；2005-02-12 数字下载计入后实体+数字 ÷5；2007-08-04 起调回 ÷10（数字下载激增后降低销量权重）；2013–2021 ÷5（TOTC 2020 估算 Sales/5）；2022-01 ÷7.5 → 2022-11 ÷10（Firebird / ChartEssentials）。
+  - **电台除数**：1991–2012 听众 ÷10,000（Billboard 官方口径：1 亿听众 ≈ 10,000 点）；2013–2017 ÷7,500 → ÷6,750；2018–2021 ÷6,000（Talk of the Charts 2020：Airplay/6,000，采用 Radio Songs 口径）；2022 ÷7,000；2023+ ÷8,000（ChartEssentials / Firebird 2023）。
+  - **流媒体点数除数**：2013–2017 付费/广告/YouTube 视频同权，÷1,250；2018–2022 付费 1,250 / 广告·视频 1,875 / 程序化被动 2,500（Talk of the Charts 2020：1,250 / 1,875 / 2,500 权重 1 : 2/3 : 1/2）；2023–2025 付费 1,250 / 免费与视频 3,750 / 被动 5,000（ChartEssentials / Firebird 2023）。2026 权重继续按 1 : 2.5 : 4 换算到点数口径（1,250 / 3,125 / 5,000，YouTube 暂停报送不计视频）；2027 YouTube 回归并改为 1 : 2/3 : 2/3 : 0.4（1,250 / 1,875 / 1,875 / 3,125）。
+  - **2005-02 前数字单曲不计 Hot 100 榜分**：2004 年 `digitalSingle` 只计销量与收入，`buildPointsBreakdown` 在 `year < 2005` 时从榜分销量中扣除数字单曲销量（有 formats 明细时）。
+  - **Luminate 专辑等效单位 ≠ Hot 100 点数**：2026 Luminate Song Equivalent 为 100 付费 / 250 广告 / 400 被动流 = 1 专辑等效单位；Hot 100 点数仍为 Score（典型冠军 3–5 万/周），两者量级不同，不能直接套用 1,000 为单位。
+- 参考量级校验：
+  - `refPointScale(2023)=44,762`、`refPointScale(2026)=41,037`、`refPointScale(1999)=14,000`、`refPointScale(1984)=51,464`。
+  - 2023 现实热单示例（3,300 万点播 + 6,600 万电台听众 + 8,000 销量）≈ **26,774 点**（销量 800 + 电台 8,250 + 付费流 13,640 + 广告流 1,697 + 被动流 509 + 视频 1,877）。
+- **显示**：新增纯函数 `fmtPoints`（`src/game/format.ts`，`components.tsx` 再导出）：完整整数 + 千分位（`35,420` / `291,200`），**绝不使用 K/M 缩写**；Hot 100 / Billboard 200 周表、走势详情、拆解、周历史、发行档案、预测、电台面板、对手页、总览与作品页全部切换。折算摘要不再把销量写成「1:1」，改为各年代实际除数（如 2023「销量 10:1 · 电台 8000:1 · 付费流 1250:1 · 广告流 3750:1 · 被动流 5000:1 · 视频流 3750:1」）。
+- **连带修复**：
+  - 对手 Billboard 200 点数彻底与 Hot 100 参考点数解耦：`albumFactor = 0.95`、`albumScaleAi = refs.album × AI 加成`（旧公式用 `refs.album / refPointScale × 1.85`，Hot 100 点数校准后失真，1984 冠军专辑仅剩 5.9 万）。
+  - 对手专辑展示用估算指标（`metricsForRivalAlbum`）改按专辑参考量量级反推，不再借用单曲参考点数。
+  - 专辑曲目自行入榜点数（`charts.ts`）：TEA 曲目销量按当年销量除数折算为点数、流媒体按加权流 ÷1,250/套用 `streamPointsFor`、门槛改为 `refPointScale(year) × 2.5% / 3%`（不再拿原始销量张数当点数）。
+  - `chartfill` 补位尾部的参考点数改用 `refPointScale(year) / refs.album`。
+
+## 二、电台统治时代（1999–2004）：实体单曲崩塌 + airplay-only 单曲
+
+- **实体单曲退场**（`eras.ts`）：`cdsingle` 需求 `[1998,1.4] → [1999,0.014] → [2004,0.016] → [2005,0.05] → [2008,0.08]`；`cassingle` 需求 `1998 0.3 → 1999 0.012 → 2000 0.008`。`formatAvailable` 阈值 0.02 → 1999–2003 `availableFormats('single', year)` 为空；2004 仅 `digitalSingle`；2005 起 CD 单曲仅作小众收藏格式可手动勾选（默认推荐仍由 `suggestFormats` 22% 规则排除）。
+- **默认 airplay-only**：`defaultSingleSalesPlan(year)` 在 1999–2004（及无任何可售单曲格式的年份）返回 `withheld`；`createSingleRelease` 未传 `salesPlan` 时用它。向导 `ReleaseWizardModal` 初始节奏、切模式/选曲/沿用方案都按该默认；向导在 1999–2004 顶部显示「电台统治时代（1999–2004）实体单曲市场崩塌」说明，选择 withheld 时格式定价区替换为「无需选择发行格式与定价」说明（不显示单曲格式选择器），wide / radio_first 卡片置灰且点击给出提示；回归企划向导单曲排期默认与可用性同样处理；自动发行主管（`autoPickSinglePlan`）在 1999–2004 返回 `withheld`，回归企划执行器对旧存档/旧模板的 wide / radio_first 自动降级为 withheld。
+- **withheld 不再只限 2013+ 流媒体**：`withheldSingleAirplayAllowed(year, week)`：1999+ 恒真，1998 第 49 周起为真，1997 前为假；`singleChartEligible` 原有 1998 第 49 周起 airplay-only 规则配合生效。显式 wide / radio_first 但当年没有任何可用单曲格式时（`createSingleRelease` / `releaseSingleAction`）返回明确错误并提示改选「不发售商业单曲」；`putSingleOnSale` 在当年无可售单曲格式时拒绝空转上架。
+- **2004 数字单曲**：可显式 wide + `['digitalSingle']` 发售并产生销量/收入，但 2005-02 前不计入 Hot 100 销量分：`buildPointsBreakdown` 的销量分项只计实体部分，总分只来自电台（端到端测试验证）。
+- **市场/宣发按 de facto airplay-only 处理**：`marketplays.ts` `global_album_cut` 不再写死 `salesPlan: 'wide'`，交由 `createSingleRelease` 按年代默认。
+
+## 三、同台同艺人只能播一首（`radiopromo.ts`）
+
+- **优先级** `radioReleaseOutranks(a,b)`：`releaseAbsWeek` 更晚者优先；同周按 release id 字典序小者优先（完全确定）。
+- **选台与占台**：
+  - `findArtistStationConflict`：扫描同艺人其它未售曲库作品里在该台 status 2/3 的最高优先级者。
+  - `claimRadioStationForRelease`：不同艺人/已售曲库不冲突；若存在更高（或同级优先）作品 → 本作不能在该台加播/买播（若本作此前在本台在播则被清下）；否则清下所有更低优先级的同艺人旧作（status=4、lastOutcome='dropped'、清空 spins/audience/share、addsWeek/recurrent/downWeeks/spinTier、promoBoost、boughtUntilAbs/boughtAtAbs）。
+  - `reconcileRadioStationExclusivity`：按 `artistId|stationId` 分组，只留优先级最高者；返回清下数量；`refundOrphanRadioPlans` 末尾调用（周初/读档兜底）。
+- **买播**：`radioBuyQuote` 的 `free` 过滤冲突台（旧作不能买更高优先作品占用的台；新作可买旧作占用的台并在买播时替换）；`radioBuyStationQuote` 明确 blocked 文案「同台同艺人只能播一首：该台正在播 X 的《…》」；`buyRadioStations` 过滤冲突台、claim 后再扣费入账，被挡返回明确错误且不扣费。
+- **周结算** `processUsRadioWeek`：周初先对在播台 claim 让位；拍台新增加播 → claim 失败记 no_add 并说明被哪首挡住，成功则备注「替换下旧单曲《…》」；有机加播 → claim 失败跳过；保底至少 1 家在播 → 跳过被更高优先同艺人占据的台，遍历可用台直到成功或全被挡；买播期强制 Power 的台同样受周初让位约束。
+- **账实一致**（长测不变量）：
+  - 若全美所有可用电台都被同艺人更高（同级优先）作品占据（`radioBlockedByExclusivityAllStations`），单曲计算周 airplay 前置为 0（无台可播即无听众），避免「逐台全空但顶层 airplay 仍有数」。
+  - 若旧单已在本周先完成结算（`lastProcessedAbs === absWeek`），同周稍后被新单抢台：该台 status=4 但不立即清零本周已计入逐台合计的 spins/audience，只把旧单 currentWeek 与 history 末条的在播台数 −1；下周结算再清零，从而保持 `sum(逐台听众) = metrics.airplay`、`sum(逐台播放) = 周日志 spins`、active 数与日志一致。
+- **规则百科**：`Menu.tsx` 电台段新增 ④ 同台同艺人限播一首说明；单曲榜段重写为 Hot 100 点数口径。
+
+## 四、离队艺人生涯起伏（`alumni.ts` / `types.ts` / `Roster.tsx` / `ArtistModal.tsx`）
+
+- 新字段：`alumniHotUntilAbsWeek`（爆红/翻红热度期截止周）、`alumniLastEvent`（`breakout` / `flop`）、`alumniLastEventAbsWeek`、`alumniLastEventNote`；`clearAlumniLife` 统一清理（离队/回签/隐退入口复用）。
+- **周更基础漂移**：离开后无公司投入自然退热——自由身名氣 ×0.9955/周、粉丝 ×0.9962、死忠 ×0.9958；独立 ×0.9982/0.9984/0.9980；对手合约 ×0.9988/0.9990/0.9988；休整 ×0.9920/0.9940/0.9930；36 岁后按年龄加速衰减（指数 `1+(age−36)×0.006`）；热度期内逆势上涨（名氣 ×1.0012+0.05、粉丝 ×1.0015、死忠 ×1.0012，话题度下限 48）。
+- **随机事件**（离队 ≥4 周且非热度期，每周判定；按自由身/独立/对手/休整不同概率与年龄、成长/写作/魅力修正）：
+  - **爆红/翻红** `triggerAlumniBreakout`：名氣 +(13–29)×0.75–1.30×名气空间系数，粉丝 +25%–65%，死忠 +12%–34%，话题度 ≥58–80，关系/口碑小幅改善；获得 **26–64 周**热度期；若在休整则直接转独立发展（独立复出）；记录 4 类随机动态文案。
+  - **过气** `triggerAlumniFlop`：名氣 −(8–20)×0.8–1.3，粉丝 −8%–17%，死忠 −6%–14%，话题度 ×0.45，关系/口碑下降；清空热度期；自由身/独立时若名气 <28 或 35% 概率转休整；记录 4 类动态文案。
+  - 进入 2020 前后时间线（任意年代可用）；对手挖人概率在热度期 +1.2pp；热度期内不会触发大起大落。
+- **实时地位同步** `syncAlumniStatus`：每周与 `ensureAlumniLife`（旧存档首次）用 `computeArtistStatus(s, a)` 重算 `statusId` 并更新 `peakTier`（不降历史峰值），不再保留离队时旧标签。离队艺人实时档案标题的 StatusBadge 与「当前乐坛地位」KPI 都按实时状态显示。
+- **回签报价**沿用 `computeRenewalTerms`（基于实时 `fame^1.55`、粉丝、死忠、关系等）：同一起点下爆红后预付金约 ×1.7（135,500 → 229,000）、过气后约 ×0.75（135,500 → 101,000）；`resignAlumniAction` 回签后调用 `refreshArtistStatuses` 继承当前实时地位（爆红回来即 `breakout`、过气回来即 `past`，不是 legend 快照），并清理热度期/最近动态字段。
+- **UI**：Roster 离队卡片显示 `StatusBadge`、🔥 爆红/翻红期 chip（剩余周数）、📈/📉 最近动态与周数、当前地位重算与非快照说明；实时档案弹窗新增 StatusBadge、热点 chip、最近爆红/过气段落、当前乐坛地位 KPI（按实时状态重算）；文案强调离开后会起伏、报价随当前身价变化。
+- 旧存档：`ensureAlumniLife` 自动兼容缺失的新字段并按当前状态重算地位；离队/回签/隐退入口统一用 `clearAlumniLife` 清理起伏字段。
+
+## 五、r100.1 验证
+
+- `tsc --noEmit` 通过；**80 个快测全部 PASS**（原 78 个 + 新增 `r100radiotest`、`r100pointstest`）：
+  - `r100test` 22 项：原 14 项 + 过气事件、爆红/翻红事件、热度期周更逆势上涨与实时地位同步、热度退去回落过气、旧存档 ensure 重算地位、爆红/过气回签报价差异、爆红/过气回签继承实时地位并清理字段。
+  - `r100radiotest` 16 项：优先级/同周 tie/替换与让位/其他艺人与已售曲库隔离、买播单台与打包报价拦截/新单买播替换旧单/替换后旧单被拦、全量对账与 `refundOrphanRadioPlans` 兜底、周结算拍台 4 站全 no_add + 有机 0 + 保底不破例、新单反攻替换并全美零并存、同周先结算旧单后抢台保留逐台合计。
+  - `r100pointstest` 21 项：各年代销量/电台/流媒除数、2026/2027 权重、refPointScale 量级、2023 现实热单 ≈26,774 点、2026/2027 非 Luminate 等效单位、2004 数字单曲不计榜分 vs 2005 计分、折算摘要、`fmtPoints` 完整整数无 K/M、1999–2004 格式清零与默认 withheld、suggest/defaultFormats、1998 W48/W49 边界、2000 默认 airplay-only 真实流程上线进榜且销量分 0、显式 wide/radio_first 被拒、2004 数字单曲产生销量但榜分 0、`releaseSingleAction` 非法配置不产生半成品。
+  - 更新旧测试适配新规：`r64test` 2026/2027 点数除数；`r40/r41/r52/r57/r58/r59/r60test` 电台时代默认 airplay-only；`r60test` 后续单曲热度上限（airplay-only 单曲可给满 6.2 热支持 + 6 上线热度）。
+- 三个长测全部 PASS / 异常 0：
+  - `longtest 1990 40 390`：Coverage 195/195、Anomalies none；
+  - `longtest 1958 35 389 partial`：Anomalies none、Coverage 与旧轮一致；
+  - `autolong 1995 15 395`：AUTO LONG PASS、异常 0。
+- UI 巡检：主审计 **42/42 PASS，console errors 0**（新增 r100.1 帮助条与榜单点数完整整数无 K/M 校验）；专项特性冒烟 **6/6 PASS，console errors 0**（2000 年电台时代向导默认 airplay-only、格式区隐藏、全面首发被拦截、敲定成功显示 airplay-only；离队爆红艺人卡片与实时档案显示热度期/动态/地位重算）。
+- 构建与交付见下方「r100.1 构建记录」。

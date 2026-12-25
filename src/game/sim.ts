@@ -1,11 +1,11 @@
 /* 主循环：新游戏、每周推进（回归企划执行、自动化、艺人周、项目、发行、巡演、周边、商务、榜单、财务、事件、年终盛典） */
 import {
   Artist, ArtistAssignment, BookingOffer, Difficulty, EraSinglePlan, FinanceReport, GameState, GenreId, PendingEvent, Project, RadioOffer,
-  Release, StaffCandidate, Tour,
+  Release, SalesPlan, StaffCandidate, Tour,
 } from './types';
 import { Rng, clamp, makeRng, round, stateRng } from './rng';
 import {
-  dollarScale, eraForYear, nextEra, refsFor, specialAvailable, SPECIAL_MAP, ERAS, formulaFor, albumModeFor, allTimeCoefficient,
+  availableFormats, dollarScale, eraForYear, nextEra, refsFor, specialAvailable, SPECIAL_MAP, ERAS, formulaFor, albumModeFor, allTimeCoefficient,
 } from './eras';
 import { GENRES, GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
@@ -27,7 +27,7 @@ import {
 } from './charts';
 import {
   applySalesBoost, applyStreamBoost, buildAlbumBreakdown, campaignEffects, collectWorld, computeAlbumChart, createAlbumRelease, createCompilationRelease,
-  createEditionRelease, createSingleRelease, defaultFormats, defaultPromoStaffSkill, emptyMetrics, financeDiscount, findArtistById, findProjectById,
+  createEditionRelease, createSingleRelease, defaultFormats, defaultPromoStaffSkill, defaultSingleSalesPlan, emptyMetrics, financeDiscount, findArtistById, findProjectById,
   findReleaseById, isTouringNow, launchRelease, news, processReleaseWeek, startOrUpdateCycle, updateCycles, suggestCampaign, competingPressure, companyLifetimeUnits,
   type ReleaseConfig, type WeekCtx, type WorldAgg,
   physicalCostMult, suggestedUnitPrice, unitCostFor, priceElasticityFactor, certLevelFromUnits, certLabelFromLevel, releaseAvgHook, PUB_RATE,
@@ -163,7 +163,7 @@ export function newGame(opts: NewGameOptions): GameState {
 }
 
 function formulaSummary(year: number): string {
-  return formulaFor(year).rows.map((r) => (r.key === 'sales' ? '销量 1:1' : `${r.short} ${Number.isInteger(r.divisor) ? r.divisor : r.divisor.toFixed(1)}:1`)).join(' · ');
+  return formulaFor(year).rows.map((r) => `${r.short} ${Number.isInteger(r.divisor) ? r.divisor : r.divisor.toFixed(1)}:1`).join(' · ');
 }
 
 /* ------------------------------- 广播电台收购邀约 ------------------------------- */
@@ -433,11 +433,14 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
       const albumOut = albumLaunched;
       const role = albumOut ? 'promo' : 'pre';
       if (role === 'pre' && project.preSinglesReleased >= 3) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = '先行曲已满 3 首，等待专辑发行'; continue; }
-      const res = createSingleRelease(s, rng, project.id, sp.trackId, { salesPlan: sp.salesPlan, limited: sp.limited, campaignAuto: true, overseasRegions: sp.overseasRegions ?? suggestOverseasRegions(s, artist!, [trackGenreOf(project, track)], s.date.year) });
+      // r100.1：1999–2004 电台时代实体单曲崩塌（无任何可售格式）时，旧存档/旧模板里的 wide / radio_first 自动降级为 withheld（airplay-only）
+      const effectivePlan: SalesPlan = sp.salesPlan !== 'withheld' && availableFormats('single', s.date.year).length === 0
+        ? defaultSingleSalesPlan(s.date.year) : sp.salesPlan;
+      const res = createSingleRelease(s, rng, project.id, sp.trackId, { salesPlan: effectivePlan, limited: effectivePlan === 'withheld' ? false : sp.limited, campaignAuto: true, overseasRegions: sp.overseasRegions ?? suggestOverseasRegions(s, artist!, [trackGenreOf(project, track)], s.date.year) });
       if (res.ok) {
         sp.done = true;
         sp.resultNote = `已作为${role === 'pre' ? '先行单曲' : '后续单曲'}发行`;
-        news(s, `📅 按回归企划：${role === 'pre' ? '先行单曲' : role === 'promo' ? '后续单曲' : '单曲'}《${track.title}》发行`, 'good', `回归企划执行器按期推出《${track.title}》，发行节奏：${sp.salesPlan === 'wide' ? '全面首发' : sp.salesPlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲'}${sp.limited && sp.salesPlan !== 'withheld' ? ' · 限量控货' : ''}。`, 'player', '🎵');
+        news(s, `📅 按回归企划：${role === 'pre' ? '先行单曲' : role === 'promo' ? '后续单曲' : '单曲'}《${track.title}》发行`, 'good', `回归企划执行器按期推出《${track.title}》，发行节奏：${effectivePlan === 'wide' ? '全面首发' : effectivePlan === 'radio_first' ? '电台预热→择机上架' : '不发售商业单曲（airplay-only）'}${sp.limited && effectivePlan !== 'withheld' ? ' · 限量控货' : ''}。`, 'player', '🎵');
       } else {
         sp.resultNote = res.error; sp.targetAbsWeek = absWeek + 1;
       }
@@ -774,7 +777,9 @@ function pickThemeForArtist(artist: Artist, genre: GenreId, rng: Rng, week: numb
 function autoPickSinglePlan(s: GameState, artist: Artist, hook: number): { salesPlan: 'wide' | 'radio_first' | 'withheld'; limited: boolean } {
   const year = s.date.year;
   const skill = roleStaff(s, 'release')?.skill ?? 2;
-  if (year >= 1999 && year <= 2012 && skill >= 4 && hook >= 64) return { salesPlan: 'radio_first', limited: false };
+  // r100.1：电台统治时代（1999–2004）实体单曲市场崩塌——发行主管默认按 airplay-only（不发售商业单曲）发行，靠电台打榜
+  if (year >= 1999 && year <= 2004) return { salesPlan: 'withheld', limited: false };
+  if (year >= 2005 && year <= 2012 && skill >= 4 && hook >= 64) return { salesPlan: 'radio_first', limited: false };
   return { salesPlan: 'wide', limited: false };
 }
 

@@ -4,7 +4,7 @@ import { useStore, reportResult } from '../../store';
 import { eraForYear } from '../../game/eras';
 import { GENRE_MAP, trendingGenres } from '../../game/genres';
 import { dismissOnboarding } from '../../game/actions';
-import { CoverArt, StatusBadge, fmtMoney, fmtFans, fmtNum, Sparkline, KPI, CoverArt as Cover } from '../components';
+import { CoverArt, StatusBadge, fmtMoney, fmtFans, fmtNum, fmtPoints, Sparkline, KPI, CoverArt as Cover } from '../components';
 import { statusOf } from '../../game/status';
 import { isTrackSingled } from '../../game/projects';
 import { playSfx } from '../../audio';
@@ -217,7 +217,7 @@ export function DashboardPage() {
                 <div className="b small" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.title}</div>
                 <div className="tiny muted">{r.artist}</div>
               </div>
-              <span className="mono tiny">{fmtNum(r.points)}</span>
+              <span className="mono tiny">{fmtPoints(r.points)}</span>
             </div>
           ))}
           {s.charts.lastSingles.length === 0 && <div className="empty">推进一周后生成首期榜单。</div>}
@@ -227,7 +227,7 @@ export function DashboardPage() {
               <span className="rank-num" style={{ fontSize: 16, width: 24 }}>{i + 1}</span>
               <CoverArt cover={r.cover} title={r.title} size={30} />
               <div className="grow" style={{ minWidth: 0 }}><div className="b small" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.title}</div><div className="tiny muted">{r.artist}</div></div>
-              <span className="mono tiny">{fmtNum(r.points)}</span>
+              <span className="mono tiny">{fmtPoints(r.points)}</span>
             </div>
           ))}
         </div>

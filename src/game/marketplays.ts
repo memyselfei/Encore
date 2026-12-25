@@ -1577,7 +1577,8 @@ function applyPlayEffectRaw(s: GameState, rng: Rng, rel: Release, artist: Artist
       const unsingled = unsingledTracks(s, project);
       if (!unsingled.length) return { message: '', error: '没有可追加的未打单曲目' };
       const best = [...unsingled].sort((a, b) => (b.hook + b.quality) - (a.hook + a.quality))[0];
-      const res = createSingleRelease(s, rng, project.id, best.id, { salesPlan: 'wide', campaignAuto: true });
+      // r100.1：不写死 wide——1999–2004 电台时代由 createSingleRelease 默认 airplay-only（withheld）
+      const res = createSingleRelease(s, rng, project.id, best.id, { campaignAuto: true });
       if (!res.ok || !res.release) return { message: '', error: `追加单曲失败：${res.error ?? '未知原因'}` };
       const nr = res.release;
       nr.heat = Math.max(nr.heat, 20);
