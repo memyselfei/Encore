@@ -164,10 +164,10 @@ let rel2000: Release | undefined; let d2000: GameState | undefined;
     && rel!.totalUnits < cap * 0.9 && rel!.totalUnits < 1_000_000 && cap === 900_000,
     { ok: rs.ok, cap, total: Math.round(rel?.totalUnits ?? 0), pure: Math.round(rel?.totalPureUnits ?? 0), w1: Math.round(weeks[0]?.units ?? 0) });
 
-  // 接近/达到名义上限：自然渐近衰减——仍会卖但周销量大幅放缓并保留平滑小长尾，不直接停卖归零，也不让累计突破名义上限太多
+  // 接近/达到名义上限：温和自然饱和——周销量只平滑放缓（不会从 85% 直坠到 45% 腰斩），仍持续产生自然长尾
   if (rel) {
     const firstUnits = weeks[0]?.units ?? 1;
-    // 90% 上限：周销量降到明显低位但仍持续
+    // 90% 名义上限：软饱和系数约 0.712
     rel.totalUnits = cap * 0.9;
     rel.regionCumUnits = Object.fromEntries(['uk', 'europe', 'japan', 'korea', 'latam', 'anz'].map((rid) => [rid, regionSalesCap(rid, 'single', 2000) * 0.9]));
     let prevAbs = rel.lastMetricsAbsWeek;
@@ -175,23 +175,23 @@ let rel2000: Release | undefined; let d2000: GameState | undefined;
     const p90 = rel.lastMetricsAbsWeek != null && rel.lastMetricsAbsWeek !== prevAbs;
     const m90 = snap(rel.metrics);
     const total90 = rel.totalUnits;
-    // 名义上限 100%：仍保留约 5.7% 周销量小长尾，周销量远低于首周，累计仅微幅超过名义上限
+    // 名义上限 100%：软饱和系数 0.657（仅比 90% 时低 7.7%）——相比上一周不应腰斩，仍保留自然销量
     rel.totalUnits = cap;
     rel.regionCumUnits = Object.fromEntries(['uk', 'europe', 'japan', 'korea', 'latam', 'anz'].map((rid) => [rid, regionSalesCap(rid, 'single', 2000)]));
     prevAbs = rel.lastMetricsAbsWeek;
     advanceWeek(d);
     const p100 = rel.lastMetricsAbsWeek != null && rel.lastMetricsAbsWeek !== prevAbs;
     const m = rel.metrics;
-    check('2000 单曲接近上限（90%）周销量自然放缓至低位（>0 且 < 首周 35%）；达到名义上限（100%）仍保留平滑自然小长尾（>0 且 < 首周 15%，绝非硬停归零），累计仅微幅超过名义上限（<1.5%）；各海外市场同样渐近衰减而非归零',
-      p90 && m90.units > 0 && m90.units < firstUnits * 0.35 && near(total90, cap * 0.9 + m90.units, 1e-4)
-      && p100 && (m.units ?? 0) > 0 && (m.units ?? 0) < firstUnits * 0.15 && rel.totalUnits > cap && rel.totalUnits < cap * 1.015 && near(rel.totalUnits, cap + (m.units ?? 0), 1e-3)
-      && (m.regions ?? []).every((r: any) => (r.units ?? 0) > 0 && (r.units ?? 0) < regionSalesCap(r.id, 'single', 2000) * 0.01) // 海外各市场到名义上限时周销仅余极小自然长尾（>0）
+    check('2000 单曲 90% 名义上限：周销 >0 且已低于首周（温和放缓）；达到 100% 名义上限：周销仍 >0，相比 90% 周降幅温和（> 上一周 55%，不腰斩、不硬停归零），累计 = 名义上限 + 当周销量（无硬 clamp）；各海外市场同样 >0 继续自然销售',
+      p90 && m90.units > 0 && m90.units < firstUnits && near(total90, cap * 0.9 + m90.units, 1e-4)
+      && p100 && (m.units ?? 0) > 0 && (m.units ?? 0) > m90.units * 0.55 && (m.units ?? 0) < m90.units * 1.05 && rel.totalUnits > cap && near(rel.totalUnits, cap + (m.units ?? 0), 1e-3)
+      && (m.regions ?? []).every((r: any) => (r.units ?? 0) > 0 && (r.units ?? 0) < regionSalesCap(r.id, 'single', 2000) * 0.05)
       && rel.metrics.units === rel.metrics.equivalentUnits,
-      { cap, firstUnits: Math.round(firstUnits), w90: Math.round(m90.units), total90: Math.round(total90), w100: Math.round(m.units ?? 0), total100: Math.round(rel.totalUnits), regions100: (m.regions ?? []).map((r: any) => `${r.id}:${Math.round(r.units ?? 0)}`) });
+      { cap, firstUnits: Math.round(firstUnits), w90: Math.round(m90.units), total90: Math.round(total90), w100: Math.round(m.units ?? 0), ratio100_90: +((m.units ?? 0) / Math.max(1, m90.units)).toFixed(3), total100: Math.round(rel.totalUnits), regions100: (m.regions ?? []).map((r: any) => `${r.id}:${Math.round(r.units ?? 0)}`) });
   }
 }
 
-/* ============================== 5) 2020 流媒体单曲接近/达到名义上限：平滑渐近衰减（不直接停卖归零） ============================== */
+/* ============================== 5) 2020 流媒体单曲接近/达到名义上限：温和饱和（不腰斩/不硬停） ============================== */
 if (rel2020 && d2020) {
   const rel = rel2020; const d = d2020;
   const cap = regionSalesCap('us', 'single', 2020);
@@ -208,18 +208,19 @@ if (rel2020 && d2020) {
   advanceWeek(d);
   const processed = rel.lastMetricsAbsWeek != null && rel.lastMetricsAbsWeek !== prevAbs;
   const m = rel.metrics;
-  check('流媒体时代单曲达到名义等效销量上限（2020 美国 2000 万 / 各海外上限）：90% 时周等效已明显放缓但仍持续（>0）；100% 时纯销量、流媒与等效仍保留自然小长尾（>0 且 < 前期 30%），累计 = 名义上限 + 小长尾（不硬停、不 clamp 截断），history 同步记录；各海外市场同样 >0 渐近衰减',
-    p90 && m90.units > 0 && m90.eq > 0 && m90.eq < prevEq * 0.5
+  check('流媒体时代单曲达到名义等效销量上限（2020 美国 2200 万 / 各海外上限）：90% 与 100% 时纯销/流媒/等效仍为自然减缓的销量（>0），100% 相比 90% 不腰斩（> 上一周 55%），也比未受饱和时缓降；累计 = 名义上限 + 当周等效（不硬停、不 clamp 截断），history 同步记录；各海外市场同样 >0 继续销售',
+    p90 && m90.units > 0 && m90.eq > 0 && m90.eq < prevEq * 0.95 && m90.eq > prevEq * 0.25
     && processed && (m.units ?? 0) > 0 && (m.streamsTotal ?? 0) > 0 && (m.equivalentUnits ?? 0) > 0
-    && (m.units ?? 0) < prevUnits * 0.3 && (m.streamsTotal ?? 0) < prevStreams * 0.35 && (m.equivalentUnits ?? 0) < prevEq * 0.3
-    && near(rel.totalUnits, cap + (m.equivalentUnits ?? 0), 1e-2) && rel.totalUnits < cap * 1.01
+    && (m.equivalentUnits ?? 0) > m90.eq * 0.55 && (m.equivalentUnits ?? 0) < m90.eq * 1.05
+    && (m.streamsTotal ?? 0) > prevStreams * 0.25 && (m.streamsTotal ?? 0) < prevStreams * 0.95
+    && near(rel.totalUnits, cap + (m.equivalentUnits ?? 0), 1e-2)
     && (m.regions ?? []).every((r: any) => (r.units ?? 0) > 0 && (r.equivalentUnits ?? 0) > 0)
     && near(rel.history[rel.history.length - 1].equivalentUnits ?? -1, m.equivalentUnits ?? 0, 1e-6)
     && near(m.equivalentUnits, singleEquivalentUnits(2020, m.units, (m.streamsPaid ?? 0) + (m.streamsAd ?? 0)), 1e-4),
-    { processed, prevUnits: Math.round(prevUnits), prevEq: Math.round(prevEq), prevStreams: Math.round(prevStreams), w90eq: Math.round(m90.eq), units: Math.round(m.units ?? 0), streams: Math.round(m.streamsTotal ?? 0), eq: Math.round(m.equivalentUnits ?? 0), cap, usTotal: Math.round(rel.totalUnits) });
+    { processed, prevUnits: Math.round(prevUnits), prevEq: Math.round(prevEq), prevStreams: Math.round(prevStreams), w90eq: Math.round(m90.eq), units: Math.round(m.units ?? 0), streams: Math.round(m.streamsTotal ?? 0), eq: Math.round(m.equivalentUnits ?? 0), ratio100_90: +((m.equivalentUnits ?? 0) / Math.max(1, m90.eq)).toFixed(3), cap, usTotal: Math.round(rel.totalUnits) });
 }
 
-/* ============================== 6) 2022 专辑接近/达到名义上限：纯销量/SEA/TEA 平滑渐近衰减 ============================== */
+/* ============================== 6) 2022 专辑达到名义上限：温和饱和（纯销量/SEA 不腰斩、不归零） ============================== */
 if (rel2022Album && d2022) {
   const rel = rel2022Album; const d = d2022;
   const cap = regionSalesCap('us', 'album', rel.releaseYear ?? 2022);
@@ -230,11 +231,11 @@ if (rel2022Album && d2022) {
   advanceWeek(d);
   const processed = rel.lastMetricsAbsWeek != null && rel.lastMetricsAbsWeek !== prevAbs;
   const m = rel.metrics;
-  check('流媒体时代专辑达到名义等效销量上限（2022 美国约 1133 万）：纯销量、SEA 与等效销量仍为自然小长尾（>0 且 < 前期 30%），不直接归零；累计 = 名义上限 + 小长尾',
+  check('流媒体时代专辑达到名义等效销量上限（2022 美国约 1333 万）：纯销量、SEA 与等效销量仍为自然减缓的销量（>0 且相比未饱和前期保留 35%–95%，不腰斩/不归零）；累计 = 名义上限 + 当周等效',
     processed && (m.units ?? 0) > 0 && (m.sea ?? 0) > 0 && (m.equivalentUnits ?? 0) > 0
-    && (m.units ?? 0) < prevUnits * 0.3 && (m.equivalentUnits ?? 0) < prevEq * 0.3
-    && near(rel.totalUnits, cap + (m.equivalentUnits ?? 0), 1e-2) && rel.totalUnits < cap * 1.01,
-    { processed, prevUnits: Math.round(prevUnits), prevEq: Math.round(prevEq), units: Math.round(m.units ?? 0), sea: Math.round(m.sea ?? 0), eq: Math.round(m.equivalentUnits ?? 0), cap, year: rel.releaseYear, usTotal: Math.round(rel.totalUnits) });
+    && (m.equivalentUnits ?? 0) > prevEq * 0.35 && (m.equivalentUnits ?? 0) < prevEq * 0.95
+    && near(rel.totalUnits, cap + (m.equivalentUnits ?? 0), 1e-2),
+    { processed, prevUnits: Math.round(prevUnits), prevEq: Math.round(prevEq), units: Math.round(m.units ?? 0), sea: Math.round(m.sea ?? 0), eq: Math.round(m.equivalentUnits ?? 0), ratio: +((m.equivalentUnits ?? 0) / Math.max(1, prevEq)).toFixed(3), cap, year: rel.releaseYear, usTotal: Math.round(rel.totalUnits) });
 }
 
 /* ============================== 7) 海外地区独立上限 + 旧存档迁移 ============================== */
@@ -280,12 +281,13 @@ if (rel2022Album && d2022) {
   const d2 = newGame({ companyName: 'r1002-regcap', color: '#333333', logo: 0, startYear: 1998, difficulty: 'sandbox', seed: 10024 });
   const jpCap = regionSalesCap('japan', 'album', 1998);
   d2.releases.push({ id: 'rel_regcap', kind: 'album', releaseYear: 1998, totalUnits: 1_000_000, regionCumUnits: { japan: jpCap, uk: 0, europe: 0, korea: 0, latam: 0, anz: 0 }, regionCumRevenue: {}, launched: false, history: [] } as any);
-  check('海外各市场独立上限：日本 1998 专辑上限 860 万（非美上限 2500 万），clampRegionCumUnits 按市场/发行年分别封顶（旧存档修复）；自然饱和曲线 0.5→0.837、0.9→0.154、1.0→0.057、2.0→≈1e-20（渐近衰减，不硬停归零）',
+  check('海外各市场独立上限：日本 1998 专辑上限 860 万（非美上限 2500 万），clampRegionCumUnits 按市场/发行年分别封顶（旧存档修复）；温和自然饱和曲线 0.5→0.900、0.9→0.712、1.0→0.657、2.0→0.186、4.0→0.001（渐近衰减，不腰斩/不硬停）',
     jpCap === 8_600_000 && regionSalesCap('us', 'album', 1998) === 25_000_000 && clampRegionCumUnits(9_999_999, 'japan', 'album', 1998) === jpCap
-    && near(regionCapSaturation(jpCap * 0.5, jpCap), 0.8366, 0.002) && near(regionCapSaturation(jpCap * 0.9, jpCap), 0.1536, 0.002)
-    && near(regionCapSaturation(jpCap, jpCap), 0.0575, 0.002) && regionCapSaturation(jpCap * 2, jpCap) > 0 && regionCapSaturation(jpCap * 2, jpCap) < 1e-6
+    && near(regionCapSaturation(jpCap * 0.5, jpCap), 0.9003, 0.002) && near(regionCapSaturation(jpCap * 0.9, jpCap), 0.7116, 0.002)
+    && near(regionCapSaturation(jpCap, jpCap), 0.657, 0.002) && near(regionCapSaturation(jpCap * 2, jpCap), 0.1864, 0.002)
+    && regionCapSaturation(jpCap * 4, jpCap) > 0 && regionCapSaturation(jpCap * 4, jpCap) < 0.005
     && regionCapSaturation(jpCap * 0.5, jpCap) > regionCapSaturation(jpCap * 0.9, jpCap) && regionCapSaturation(jpCap * 0.9, jpCap) > regionCapSaturation(jpCap, jpCap) && regionCapSaturation(jpCap, jpCap) > regionCapSaturation(jpCap * 2, jpCap),
-    { jpCap, usCap: regionSalesCap('us', 'album', 1998), sat50: +regionCapSaturation(jpCap * 0.5, jpCap).toFixed(4), sat90: +regionCapSaturation(jpCap * 0.9, jpCap).toFixed(4), sat100: +regionCapSaturation(jpCap, jpCap).toFixed(4) });
+    { jpCap, usCap: regionSalesCap('us', 'album', 1998), sat50: +regionCapSaturation(jpCap * 0.5, jpCap).toFixed(4), sat90: +regionCapSaturation(jpCap * 0.9, jpCap).toFixed(4), sat100: +regionCapSaturation(jpCap, jpCap).toFixed(4), sat200: +regionCapSaturation(jpCap * 2, jpCap).toFixed(4) });
 }
 
 console.log(`\n==== r100.2 销量写实（等效销量 / 地区上限 / 迁移）结果：${oks} PASS / ${fails} FAIL ====`);

@@ -44,10 +44,10 @@ check('歌曲听腻退热：发行 6 周内系数 1；第 20 周高热歌曲（h
   gFix.releases.push({ id: 'rel_cap99', kind: 'album', releaseYear: 1997, totalUnits: 120_000_000, history: [], regionCumUnits: { uk: 88_000_000, europe: 99_000_000 }, regionCumRevenue: {}, launched: false } as any);
   healStuckProjects(gFix);
   const fixed = gFix.releases.find((r) => r.id === 'rel_cap99')!;
-  check('市场累计封顶按发行年锁定：1997 英国专辑累计 8800 万 → 归一为当年英国上限；美国累计同样封顶；旧存档读档自动修复；名义上限处自然饱和仍有约 5.7% 平滑小长尾（不直接停卖归零），远超上限后趋近 0',
-    clampedUk === ukCap97 && clampedSmall === 12_345 && satAtCap > 0.05 && satAtCap < 0.065 && satOverCap < 0.001 && satOverCap < satAtCap
+  check('市场累计封顶按发行年锁定：1997 英国专辑累计 8800 万 → 归一为当年英国上限；美国累计同样封顶；旧存档读档自动修复；名义上限处温和自然饱和仍保留约 65.7% 周销量（不腰斩/硬停），远超上限（20×）后趋近 0',
+    clampedUk === ukCap97 && clampedSmall === 12_345 && satAtCap > 0.63 && satAtCap < 0.68 && satOverCap < 0.001 && satOverCap < satAtCap
     && fixed.totalUnits === usCap97 && fixed.regionCumUnits!.uk === ukCap97 && fixed.regionCumUnits!.europe === euCap97,
-    { ukCap97, euCap97, usCap97, clampedUk, satAtCap: +satAtCap.toFixed(5), fixedUs: fixed.totalUnits, fixedUk: fixed.regionCumUnits!.uk, fixedEu: fixed.regionCumUnits!.europe });
+    { ukCap97, euCap97, usCap97, clampedUk, satAtCap: +satAtCap.toFixed(4), fixedUs: fixed.totalUnits, fixedUk: fixed.regionCumUnits!.uk, fixedEu: fixed.regionCumUnits!.europe });
 }
 console.log(`\n==== r99 结果：${oks} PASS / ${fails} FAIL ====`);
 if (fails > 0) process.exit(1);

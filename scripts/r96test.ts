@@ -17,15 +17,15 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
   check('七大市场（美/英/欧/日/韩/拉美/澳新）都有专辑与单曲销量上限，且全部 >0、随年代变化（不是固定常数）',
     vals.every((v) => v.a1995 > 0 && v.a2024 > 0 && v.s2000 > 0 && v.s2024 > 0 && (v.a1995 !== v.a2024 || v.s2000 !== v.s2024)),
     vals);
-  check('日本上限：1998 CD 黄金期 8.6M（宇多田 First Love 级，不可能卖到 1000 万张），2005 4.5M、2015 后约 2.1M；单曲 1998 3.2M（百万实体）并回落',
+  check('日本上限：1998 CD 黄金期 8.6M（宇多田 First Love 级，不可能卖到 1000 万张），2005 4.8M、2015 后约 2.3M；单曲 1998 3.2M（百万实体）并回落',
     regionSalesCap('japan', 'album', 1998) === 8_600_000 && regionSalesCap('japan', 'album', 1998) < 10_000_000
-    && regionSalesCap('japan', 'album', 2005) === 4_500_000 && regionSalesCap('japan', 'album', 2015) <= 2_200_000
-    && regionSalesCap('japan', 'single', 1998) === 3_200_000 && regionSalesCap('japan', 'single', 2015) <= 2_500_000,
+    && regionSalesCap('japan', 'album', 2005) === 4_800_000 && regionSalesCap('japan', 'album', 2015) <= 2_400_000
+    && regionSalesCap('japan', 'single', 1998) === 3_200_000 && regionSalesCap('japan', 'single', 2015) <= 3_000_000,
     { jp98: regionSalesCap('japan', 'album', 1998), jp05: regionSalesCap('japan', 'album', 2005), jp15: regionSalesCap('japan', 'album', 2015), s98: regionSalesCap('japan', 'single', 1998) });
-  check('美国：Eagles 时代 1976 峰值 40M、2000 22M → 2025 约 12.67M / 2026 13M；英国 Queen 级 7.8M（2025）；韩国 Circle 实体复兴 2023 6.5M vs 2012 0.8M；欧洲 2000 15M → 2025 8M',
-    regionSalesCap('us', 'album', 1976) === 40_000_000 && regionSalesCap('us', 'album', 2000) === 22_000_000 && regionSalesCap('us', 'album', 2025) === 12_666_667
-    && regionSalesCap('uk', 'album', 2025) === 7_800_000 && regionSalesCap('korea', 'album', 2023) === 6_500_000 && regionSalesCap('korea', 'album', 2012) === 800_000
-    && regionSalesCap('europe', 'album', 2000) === 15_000_000 && regionSalesCap('europe', 'album', 2025) === 8_000_000,
+  check('美国：Eagles 时代 1976 峰值 40M、2000 22M → 2025 约 1467 万 / 2026 1500 万；英国 Queen 级 820 万（2025）；韩国 Circle 实体复兴 2023 700 万 vs 2012 80 万；欧洲 2000 1500 万 → 2025 900 万',
+    regionSalesCap('us', 'album', 1976) === 40_000_000 && regionSalesCap('us', 'album', 2000) === 22_000_000 && regionSalesCap('us', 'album', 2025) === 14_666_667
+    && regionSalesCap('uk', 'album', 2025) === 8_200_000 && regionSalesCap('korea', 'album', 2023) === 7_000_000 && regionSalesCap('korea', 'album', 2012) === 800_000
+    && regionSalesCap('europe', 'album', 2000) === 15_000_000 && regionSalesCap('europe', 'album', 2025) === 9_000_000,
     { us76: regionSalesCap('us', 'album', 1976), us00: regionSalesCap('us', 'album', 2000), us25: regionSalesCap('us', 'album', 2025), k12: regionSalesCap('korea', 'album', 2012), k23: regionSalesCap('korea', 'album', 2023) });
   check('电台时代物理单曲上限低（绝不千万）：美国 1999 1.5M → 2004 0.2M；英国 1999 1.9M → 2004 0.7M；欧洲 1999 3.2M → 2004 0.85M；全球任何市场 1999–2004 单曲上限均 < 4M',
     regionSalesCap('us', 'single', 1999) === 1_500_000 && regionSalesCap('us', 'single', 2004) === 200_000

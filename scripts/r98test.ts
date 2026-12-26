@@ -5,9 +5,17 @@ import { applyAwardEffects } from '../src/game/charts';
 let fails = 0, oks = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { if (cond) oks++; else fails++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${extra === undefined ? '' : ' :: ' + JSON.stringify(extra)}`); };
 const s0 = regionCapSaturation(0, 100), s50 = regionCapSaturation(50, 100), s90 = regionCapSaturation(90, 100), s100 = regionCapSaturation(100, 100), s200 = regionCapSaturation(200, 100);
-check('r100.2 自然饱和曲线：0%→1、50%→约 0.837、90%→约 0.154、100%→约 0.058（不再到顶一刀切归零，保留平滑渐近小长尾）；远超上限后趋于极小但非负',
-  s0 === 1 && Math.abs(s50 - 0.8366) < 0.002 && Math.abs(s90 - 0.1536) < 0.002 && Math.abs(s100 - 0.0575) < 0.002 && s200 > 0 && s200 < 1e-6,
-  { s0, s50: +s50.toFixed(4), s90: +s90.toFixed(4), s100: +s100.toFixed(5), s200 });
+check('r100.2 温和自然饱和曲线 exp(-0.42r²)：0%→1、50%→约 0.900、90%→约 0.712、100%→约 0.657、200%→约 0.186（斜率平缓，即使周销很大也不会到顶腰斩/硬停；永不精确归零）',
+  s0 === 1 && Math.abs(s50 - 0.9003) < 0.002 && Math.abs(s90 - 0.7116) < 0.002 && Math.abs(s100 - 0.657) < 0.002 && Math.abs(s200 - 0.1864) < 0.002 && s200 > 0,
+  { s0, s50: +s50.toFixed(4), s90: +s90.toFixed(4), s100: +s100.toFixed(4), s200: +s200.toFixed(4) });
+{
+  // 单周增幅最多 +20% 名义上限的极端爆款：饱和曲线本身导致的相邻周降幅也不应接近腰斩（r≤2 时周保留率 ≥ 70%）
+  let worst = 1;
+  for (let i = 1; i <= 10; i++) { const r = i * 0.2; const ratio = regionCapSaturation(r * 100, 100) / regionCapSaturation((r - 0.2) * 100, 100); if (ratio < worst) worst = ratio; }
+  check('温和饱和：即使某周销量达名义上限 20%（Δr=0.2），r≤2 内单周因饱和造成的降幅始终平缓（相邻周保留率最差仍约 73%，绝不腰斩）',
+    worst > 0.70 && regionCapSaturation(100, 100) / regionCapSaturation(90, 100) > 0.90 && regionCapSaturation(125, 100) / regionCapSaturation(100, 100) > 0.78,
+    { worst: +worst.toFixed(4), r90to100: +(regionCapSaturation(100, 100) / regionCapSaturation(90, 100)).toFixed(4), r100to125: +(regionCapSaturation(125, 100) / regionCapSaturation(100, 100)).toFixed(4) });
+}
 const jpWkA = regionWeeklyCap('japan', 'album', 1998), jpWkS = regionWeeklyCap('japan', 'single', 1998), usWkA = regionWeeklyCap('us', 'album', 1998), ukWkA = regionWeeklyCap('uk', 'album', 1998);
 check('各市场单周软顶不同（专辑 / 单曲分别不同）：1998 日本专辑周顶约 60 万级 → 可每周十几万–几十万磨 20+ 周；日本单曲 / 美国 / 英国周顶各不相同',
   jpWkA > 400_000 && jpWkA < 800_000 && jpWkA !== jpWkS && jpWkA !== usWkA && jpWkA !== ukWkA && usWkA > ukWkA,
