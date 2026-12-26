@@ -205,4 +205,11 @@
   - **电台时代专项 `audit-r1002-radio.cjs`：5/5 PASS**（2000 向导默认 withheld/新说明；初始格式隐藏；点「全面首发」自动勾选 CD 单曲；敲定成功；推进 3 周真实上线并产生纯销量）；
   - **流媒体等效销量专项 `audit-r1002-stream.cjs`：4/4 PASS**（2020 向导默认全面首发；未上线时发行档案显示等效销量/纯销量；推进 4 周后作品页/发行档案/榜单显示等效销量与纯销量，0 NaN）。
 
-（交付回填）
+- **交付记录**（r100.2 全时段×7地区曲线修订版，同版本 1.100.0 (100) / 页脚 r100 / sw v100）：
+  - 远程代码提交：API 推送 **`b522b6c71cf07f58f2c9f7304b199c4d56d89984`**（本地 `76588a0`；推送前校验 remote parent `7277859c…` 树 `af643c17…` = 本地 `HEAD~1` 树；新树 `0084a4506fd0b1d82193599c2d4e1f9168db70b5`）。
+  - **GitHub Pages**：run **51939194228 success**；线上 `index.html` 引用 `assets/index-DQb5yyRe.js`（**3,250,743 B**，SHA-256 `86675EEED849A09D9ABEF714F97006DDE913CD024CA5C1A230211D738ACA603E`）与 `assets/index-8crnGPvh.css`（139,452 B，SHA-256 `975FDB203A98D0B099EB5AB92BA9DE02C1A7344B4991667E7CFEA5104CD0CF95`）；`sw.js` = `encore-shell-v100`；在线 JS/CSS 与本地 dist、iOS public 字节级 SHA-256 一致；在线检查 **172/172**（含全时段曲线/上限/等效销量/自然饱和/文档名）。
+  - **手动 iOS 未签名 IPA**：push 自动 iOS run 51939194271 已取消；手动 `ios-unsigned.yml`（`runner=macos-15-intel`）run **51939222550 success**：
+    - `release/Encore-unsigned-ipa-r100.zip`：**38,946,933 B**，SHA-256 `C97E6ABE30973FEDDC8CDB1B7D9646A34B4785431069D427DDCFF6005AEC59DC`；
+    - `release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`：**38,946,479 B**（58 条目，解压 42,522,209 B），SHA-256 **`B4A1D51C06407F232340E5CC8325BED41B85716FA118A41F912FD81F8E807658`**；Info.plist `CFBundleShortVersionString=1.100.0`、`CFBundleVersion=100`、`MinimumOSVersion=16.0`、Bundle ID `com.encore.labelgame`；
+    - IPA 内 `public/index.html` 引用 `assets/index-DQb5yyRe.js` / `assets/index-8crnGPvh.css`、`sw.js` 缓存名 `encore-shell-v100`；bundle/CSS 与本地 dist、`ios/App/App/public` 一致；r100.2 规则串检查 **170/170** 全部命中。
+  - 本地 `dist/` 与 `ios/App/App/public/` 已同步为最终 bundle（旧 `index-Bhpzwtk3.js` 已移除）；`release/Encore-unsigned-ipa-r100*` 已更新为含全时段曲线修订的新包。
