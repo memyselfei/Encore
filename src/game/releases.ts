@@ -19,7 +19,7 @@ import { ownedRadioPreference } from './radioformats';
 import { processUsRadioWeek, radioBlockedByExclusivityAllStations } from './radiopromo';
 import { ALBUM_MIN_TRACKS, FILLER_HOOK_CAP, FILLER_MAX_PROMOTED_PER_ALBUM, FILLER_QUALITY_CAP, fillerPromotedCount, imprintMatch, normalizeCollectionType, producerMatch, projectQualitySummary } from './projects';
 import { isHolidayProject } from './songmix';
-import { ensureProjectCredit } from './credits';
+import { ensureProjectCredit, artistWroteLyrics, splitPublishingPool } from './credits';
 import { applyPlannedMvsOnLaunch, officialMvBlockerForTrack } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
 import { genLocalReviews } from './revieweco';
@@ -2471,19 +2471,27 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     royaltyOwed -= applied;
   }
   pubPool = grossRecordRevenue * PUB_RATE;
-  const companyPubShare = companyPubShareFor(artist, pubPool); // r74：词曲份额售出后公司留存 0（词曲池归属买方）
-  // r94：卖身契交叉抵押——词曲收入中艺人/作者侧份额也计入预付金回收
-  recoupAdvanceFromAncillary(artist, companyPubShare, artist.contract.publishingShare);
-  // 制作人/词曲分账：制作人版税点数（外援持续分走 / 内部艺人较低点数）+ 词曲池分成（未买断时）
-  let creditCost = 0;
+  // r100.8：词曲池按「署名」分账 —— 此前默认歌手就是词曲作者：
+  //   外援/公司其他艺人写的歌、枪手代写的歌，歌手一分钱没写也照样拿走 (pubPool − companyPubShare)，
+  //   买断的歌还让公司再掏一遍 writerShare。现在：
+  //     · 本人词曲署名 → 池归歌手（作者），公司按合约 publishingShare 抽成，余下归歌手；
+  //     · 外援/内部艺人 买断 → 池 100% 归公司（买断费企划阶段已付），歌手 0；
+  //     · 外援/内部艺人 池分成 → 作者拿 writerShare（creditCost），余下归公司，歌手 0。
   const credit = project?.credit ?? (project ? ensureProjectCredit(s, project) : undefined);
+  const artistWrote = artistWroteLyrics(project);
+  const pubSplit = splitPublishingPool(pubPool, artist, artistWrote, credit, companyPubShareFor);
+  const companyPubShare = pubSplit.companyShare;
+  // r94：卖身契交叉抵押——只有本人词曲署名时，词曲收入中艺人/作者侧份额才计入预付金回收
+  recoupAdvanceFromAncillary(artist, artistWrote ? companyPubShare : 0, artistWrote ? artist.contract.publishingShare : 0);
+  // 制作人/词曲分账：制作人版税点数（外援持续分走 / 内部艺人较低点数）+ 词曲池分成（非本人署名且未买断时）
+  let creditCost = 0;
   if (credit && release.category !== 'dvd') {
     if (credit.producerPoints > 0) creditCost += grossRecordRevenue * (credit.producerPoints / 100);
-    if (credit.writerSource === 'pool_share') creditCost += pubPool * clamp(credit.writerShare ?? 1, 0, 1);
+    creditCost += pubSplit.writerCost;
   }
-  const royaltyCost = royaltyOwed + (pubPool - companyPubShare) + creditCost + collabCost;
+  const royaltyCost = royaltyOwed + pubSplit.artistShare + creditCost + collabCost;
   // r81：全成本口径应计版税——艺人版税按全额计提，不因预付金抵扣（recoupment）而消失；词曲池与制作人点数同样计入
-  const royaltyAccrued = grossRecordRevenue * royaltyRate + (pubPool - companyPubShare) + creditCost;
+  const royaltyAccrued = grossRecordRevenue * royaltyRate + pubSplit.artistShare + creditCost;
   royaltyPaid = royaltyOwed;
   artist.contract.totalPaid = (artist.contract.totalPaid ?? 0) + royaltyOwed;
 

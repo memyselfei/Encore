@@ -82,12 +82,31 @@ export function trailingArtistRevenue(s: GameState, artistId: string, weeks = 52
   return Math.max(0, total);
 }
 
-/** 公司从某艺人词曲池获得的年化净出版收入（NPS 简化口径：过去 52 周录制品收入 × PUB_RATE 14% × 公司 publishingShare；已售词曲份额为 0） */
+/** 公司从某艺人作品词曲池获得的年化净出版收入（NPS 简化口径：过去 52 周录制品收入 × PUB_RATE 14% × 公司留存比例；已售词曲份额为 0）
+ *  r100.8：按署名算 —— 只有歌手本人署名词曲的歌，公司才按合约 publishingShare 抽成；
+ *          外援/公司其他艺人 买断 → 公司拿整池；池分成 → 公司只拿 1 − writerShare；歌手没写词曲就不再默认整池归他。 */
 export function companyPublishingNps(s: GameState, artist: Artist, weeks = 52): number {
   if (!artist || artist.publishingSoldAbsWeek != null) return 0;
   const share = clamp(Number.isFinite(artist.contract?.publishingShare) ? (artist.contract.publishingShare ?? 0) : 0, 0, 1);
   if (share <= 0) return 0;
-  return trailingArtistRevenue(s, artist.id, weeks) * PUB_RATE * share;
+  const cutoff = s.date.absWeek - weeks;
+  const projects = new Map((s.projects ?? []).map((p) => [p.id, p] as const));
+  let total = 0;
+  for (const r of s.releases) {
+    if (r.artistId !== artist.id || !r.launched || r.soldCatalog) continue;
+    const p = projects.get(r.projectId);
+    const credit = p?.credit;
+    const wrote = !p ? true : p.ghostWriter ? false : ((credit?.writerKind ?? (credit?.writerSource === 'buyout' ? 'external_writer' : 'artist')) === 'artist');
+    let companyRate: number;
+    if (wrote) companyRate = share;
+    else if (credit?.writerSource === 'pool_share') companyRate = 1 - clamp(credit.writerShare ?? 1, 0, 1);
+    else companyRate = 1; // 买断：池全归公司
+    if (companyRate <= 0) continue;
+    let rev = 0;
+    for (const h of r.history ?? []) if (h.absWeek > cutoff) rev += Number.isFinite(h.revenue) ? h.revenue : 0;
+    total += Math.max(0, rev) * PUB_RATE * companyRate;
+  }
+  return Math.max(0, total);
 }
 
 /** 公司在本周词曲池中留存的分成（releases.ts 直接调用；词曲份额售出后为 0，剩余全部计入成本/归买方） */

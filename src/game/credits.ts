@@ -103,6 +103,47 @@ export function inferWriterKind(c: CreditDeal | undefined, artist?: Artist): Non
   return 'artist';
 }
 
+/* ----------------------- r100.8：署名 → 权利归属（分成 / 重录都按署名，不再默认「歌手就是作者」） ----------------------- */
+
+/** 该企划的词曲是否由歌手本人署名创作。
+ *  外援词曲作者 / 公司其他艺人供稿 / 枪手代写（ghostWriter）→ 歌手本人没参与词曲，就**没有**词曲池分成、也**不能**拿旧作去重录夺权；
+ *  旧存档没有 credit、也不是枪手 → 按默认（本人创作）处理。 */
+export function artistWroteLyrics(p: { ghostWriter?: boolean; credit?: CreditDeal } | undefined | null): boolean {
+  if (!p) return true;
+  if (p.ghostWriter) return false;
+  const c = p.credit;
+  if (!c) return true;
+  return inferWriterKind(c) === 'artist';
+}
+
+/** 歌手本人是否亲自操刀制作（producerSource === 'self'）——只有亲自制作才拿制作人版税点数/署名 */
+export function artistProducedIt(p: { credit?: CreditDeal } | undefined | null): boolean {
+  return p?.credit?.producerSource === 'self';
+}
+
+/** 词曲池怎么分（纯函数；releases.ts 记账、publishing.ts 估值与测试共用）：
+ *   - 本人词曲署名：池归歌手（作者）→ 公司按合约 publishingShare 抽成 companyShare，其余归歌手 artistShare；
+ *   - 外援/公司其他艺人 买断：池 100% 归公司（买断费在企划阶段已付），歌手 0；
+ *   - 外援/公司其他艺人 池分成：词曲作者拿 writerShare，余下归公司，歌手 0。
+ *  返回：companyShare / artistShare / writerCost 三项（均以 pubPool 为基数）。 */
+export function splitPublishingPool(
+  pubPool: number, artist: Artist | null | undefined,
+  artistWrote: boolean, credit: CreditDeal | undefined, companyShareForArtist: (a: Artist, pool: number) => number,
+): { companyShare: number; artistShare: number; writerCost: number } {
+  const pool = Math.max(0, pubPool);
+  if (!artist) return { companyShare: pool, artistShare: 0, writerCost: 0 };
+  if (artistWrote) {
+    const companyShare = companyShareForArtist(artist, pool);
+    return { companyShare, artistShare: Math.max(0, pool - companyShare), writerCost: 0 };
+  }
+  if (credit && credit.writerSource === 'pool_share') {
+    const ws = clamp(credit.writerShare ?? 1, 0, 1);
+    const writerCost = pool * ws;
+    return { companyShare: pool - writerCost, artistShare: 0, writerCost };
+  }
+  return { companyShare: pool, artistShare: 0, writerCost: 0 };
+}
+
 export function defaultCreditDeal(s: GameState, project: Project): CreditDeal {
   const producer = s.producers.find((p) => p.id === project.producerId);
   const artist = s.artists.find((a) => a.id === project.artistId) ?? s.alumni.find((a) => a.id === project.artistId);

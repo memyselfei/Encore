@@ -13,6 +13,7 @@ import { clamp, makeRng, type Rng } from './rng';
 import { refPointScale } from './eras';
 import { GENRE_MAP } from './genres';
 import { findArtistById, findProjectById, findReleaseById, news } from './releases';
+import { artistWroteLyrics } from './credits';
 import { findRivalArtist, findRivalRelease, rivalLabelOf, RIVAL_SINGLE_STRENGTH_CAL } from './rivals';
 import { aiGrammyEligible } from './aimusic';
 
@@ -175,6 +176,16 @@ function isRnbCollabSingle(s: GameState, c: Cand): boolean {
   const tracks = (proj?.tracks ?? []).filter((t) => ids.size === 0 || ids.has(t.id));
   if (tracks.some((t) => !!t.feat)) return true;
   return /\(feat\.|feat\./i.test(rel.title ?? '');
+}
+
+/** r100.8：年度歌曲 / 最佳拉丁歌曲 这类「表彰词曲创作」的奖，领奖人是词曲作者——
+ *  玩家侧未署名词曲（枪手代写 / 外援词曲 / 公司其他艺人供稿）的单曲没有资格报名；
+ *  对手世界无 credit 字段，按专业词曲人供稿照常入围。 */
+function isSelfWrittenForSongAward(s: GameState, c: Cand): boolean {
+  if (!c.isPlayer) return true;
+  const rel = c.releaseId ? findReleaseById(s, c.releaseId) : undefined;
+  const proj = rel?.projectId ? findProjectById(s, rel.projectId) : undefined;
+  return artistWroteLyrics(proj);
 }
 
 /** 从年度累计与发行库整理合格候选 */
@@ -457,7 +468,7 @@ export function buildAwardsNominations(s: GameState, year: number): {
       `年度制作 Record of the Year：表彰录音制作整体（表演者、制作人、录音/混音/母带工程师），当年发行单曲，在榜 ≥ 2 周或年度榜成绩显著（pointsNorm ≥ 12）或最高 ≤ #30 或学院口碑 ≥ 80，且口碑 ≥ 60；重制作质感与学院口碑，区别于侧重词曲创作的年度歌曲；${year >= 2019 ? '第 61 届起通类 8 位提名' : '5 位提名'}`);
 
     // 年度歌曲 Song of the Year：表彰词曲创作，学院口碑与词曲完成度权重最高
-    const gSingles = cs.singles.filter((c) => c.aiOk !== false && c.acclaim >= 62 && (c.weeks >= 3 || (c.peak != null && c.peak <= 20) || c.acclaim >= 82));
+    const gSingles = cs.singles.filter((c) => c.aiOk !== false && isSelfWrittenForSongAward(s, c) && c.acclaim >= 62 && (c.weeks >= 3 || (c.peak != null && c.peak <= 20) || c.acclaim >= 82));
     addNom('grammy', '格莱美大奖', '年度歌曲', 'single', rankAndNominate(gSingles, (c) => c.acclaim * 0.72 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.36 + Math.min(100, c.weeks * 3) * 0.14) * 0.28 + c.campaign * 0.5, gNomN), gSingles.length,
       `年度歌曲 Song of the Year（词曲创作）：当年发行单曲，在榜 ≥ 3 周或最高 ≤ #20 或学院口碑 ≥ 82，且口碑 ≥ 62；更看重词曲创作而非商业热度；${year >= 2019 ? '第 61 届起通类 8 位提名' : '5 位提名'}`);
 
@@ -496,7 +507,7 @@ export function buildAwardsNominations(s: GameState, year: number): {
       addNom('grammy', '格莱美大奖', '最佳传统民谣专辑', 'album', rankAndNominate(gTradFolk, (c) => c.acclaim * 0.66 + (c.pointsNorm * 0.55 + peakScore(c.peak) * 0.25 + Math.min(100, c.weeks * 3) * 0.12) * 0.34 + c.campaign * 0.5, 5), gTradFolk.length,
         '最佳传统民谣专辑 Best Traditional Folk Album（2027 新增）：传统民谣 / 蓝草 / Americana 专辑（游戏按 Folk / Bluegrass / Americana 曲风认定），须符合格莱美专辑格式（≥5 首且总时长 ≥15 分钟，或 ≥30 分钟）；学院口碑 ≥ 60 且在榜 ≥ 1 周或口碑 ≥ 78');
 
-      const gLatinSong = cs.singles.filter((c) => c.aiOk !== false && !!c.genre && GRAMMY_LATIN_GENRES.includes(c.genre) && c.acclaim >= 60 && (c.weeks >= 1 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80));
+      const gLatinSong = cs.singles.filter((c) => c.aiOk !== false && isSelfWrittenForSongAward(s, c) && !!c.genre && GRAMMY_LATIN_GENRES.includes(c.genre) && c.acclaim >= 60 && (c.weeks >= 1 || (c.peak != null && c.peak <= 30) || c.acclaim >= 80));
       addNom('grammy', '格莱美大奖', '最佳拉丁歌曲', 'single', rankAndNominate(gLatinSong, (c) => c.acclaim * 0.68 + (c.pointsNorm * 0.5 + peakScore(c.peak) * 0.30 + Math.min(100, c.weeks * 3) * 0.12 + c.fanScore * 0.06) * 0.32 + c.campaign * 0.5, 5), gLatinSong.length,
         '最佳拉丁歌曲 Best Latin Song（2027 新增）：新创作的拉丁歌曲（官方要求至少 51% 歌词为西班牙语；游戏按 Latin / Reggaeton 曲风认定），表彰词曲创作；学院口碑 ≥ 60 且有榜单表现或口碑 ≥ 80');
     }
