@@ -97,4 +97,14 @@ export function fmtPoints(n: number): string {
 - `salescal --assert`：默认 14 年 + 额外 19 年全部 PASS。
 - 长测：`longtest 1990 40 390`、`longtest 1958 35 389 partial`、`autolong 1995 15 395`。
 - UI 审计：主巡检 42/42、电台 5/5、流媒体 4/4（console errors 0）。
-- 构建与在线校验见文末交付记录（随构建/发布回填）。
+
+## 8. 交付记录（r100.3）
+
+- **提交**：本地 `f4238a0` → 远端 `main` `364283eac24680614a8dd40a3cf9f9efe638a7c1`（树 `93f03818f92642db5d93f0c2d654a4f71e7e9dfd`）。
+- **构建产物**：`dist/assets/index-hXLASuVc.js` **3,252,460 B**，SHA-256 `CFC9E560EDA6233A78D4F228E538090771C7B80C492B9A29599A30FACA3A6766`；`dist/assets/index-8crnGPvh.css` 139,452 B（SHA-256 前缀 `975fdb203a98d0b0`）；已同步 `ios/App/App/public/`。
+- **Web PWA（GitHub Pages）**：run **51947339771** success（push 触发，head `364283ea`）；在线校验 `check-online-r1003.cjs` **178/178 PASS** —— index 引用 `assets/index-hXLASuVc.js` + `assets/index-8crnGPvh.css`，sw.js 含 `encore-shell-v100` 且无 `encore-shell-v99`，在线 JS/CSS 与本地 `dist` SHA-256 完全一致。
+- **iOS 未签名 IPA（workflow_dispatch）**：
+  - 首次 `macos-26` run 51947494213 长时间排队后 canceled（macos-26 runner 不可用）；自动 push 触发的 run 51947339782 已取消。
+  - 改用 `runner=macos-15-intel` 重跑：run **51949217534** **success**（head `364283ea`，全部 19 步成功，约 10 分钟）。
+  - 产物：`release/Encore-unsigned-ipa-r1003/Encore-unsigned.ipa` **38,947,275 B**（58 个条目，解压后 42,523,926 B），SHA-256 **`CC97352DDB50719D278A7C2F81BAA1AF865E8E6E245C5DCDC719AD8C1F2B05AE`**；`release/Encore-unsigned-ipa-r1003.zip` 38,947,714 B，SHA-256 `0DED1F71548A3ECDEC60D155EEC4A6B1E86606BAF60B2C31285ABC0BCDA10815`。
+  - 包内校验：`CFBundleIdentifier = com.encore.labelgame`、`CFBundleShortVersionString = 1.100.0`、`CFBundleVersion = 100`、`MinimumOSVersion = 16.0`；`Payload/App.app/public/index.html` 引用 `assets/index-hXLASuVc.js` + `assets/index-8crnGPvh.css`；sw.js `encore-shell-v100`；IPA 内 JS/CSS 与本地 `dist`、`ios/App/App/public` SHA-256 完全一致；bundle 内 r100.3 检查 **178/178 PASS**。
