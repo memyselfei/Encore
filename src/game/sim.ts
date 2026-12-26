@@ -10,7 +10,7 @@ import {
 import { GENRES, GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
 import {
-  addFans, beginWeeklyFanAccum, bumpRadioRep, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, flushWeeklyFanAccum, generateScoutCandidate, queueFans, radioRepOf, recomputeBandStats, statAvg,
+  addFans, agingDecayWeekly, beginWeeklyFanAccum, bumpRadioRep, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, flushWeeklyFanAccum, generateScoutCandidate, queueFans, radioRepOf, recomputeBandStats, statAvg,
 } from './artists';
 import {
   addCondition, conditionMods, driftMembers, effectiveStats, hasCondition, removeCondition, TREATMENT_MAP, weeklyConditions,
@@ -1316,6 +1316,12 @@ export function advanceWeek(state: GameState): GameState {
     driftReputationAndFans(s, artist, rng);
     // 技能成长
     growArtistWeekly(s, artist, rng);
+    // r1014：衰老衰减（全局统一）——年纪越大掉得越快；唱功差、没创作能力（纯靠公司喂）掉得最狠；出道爆红有基本盘者打三折托底
+    const ageDec = agingDecayWeekly(artist);
+    if (ageDec.fansMult < 1) {
+      queueFans(artist, ageDec.fansMult, -0.0006, 0);
+      artist.fame = clamp(artist.fame * ageDec.fameMult, 0, 100);
+    }
     // 合约到期保护（正常在 autoRenewOrPrompt 已处理，这里再确保一次；欠专辑的艺人不能离队）
     if (artist.contract.endAbsWeek <= absW && s.artists.includes(artist)) {
       if (albumCommitmentOf(artist, absW).left <= 0) applyEffects(s, [{ kind: 'artistLeave', artistId: artist.id }]);

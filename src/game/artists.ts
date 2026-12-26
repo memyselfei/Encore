@@ -814,6 +814,26 @@ export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct =
   artist.diehardFans = Math.round(clamp(Number.isFinite(die) ? die : oldDie, 40, artist.fans));
 }
 
+/** r1014：衰老衰减（每周，全游戏统一尺）——年龄越大，人气（粉丝盘 + 知名度）掉得越快；唱功差掉得更多，
+ *  没有创作能力（纯靠公司喂饭）掉得最多。例外：出道即爆红、攒下厚死忠基本盘的人（peakTier≥4 且死忠≥12%）
+ *  衰减按 35% 计——基本盘托底（Britney 型：过气了老粉还在）。
+ *  年衰减基数：30–34 1.5% / 35–44 4% / 45–54 7% / 55+ 10%；
+ *  才艺系数 = 1 + 1.1×唱功缺口 + 1.5×创作缺口（唱功 70+、创作 65+ 不罚；两项都缺 → 2.3–3.6×）。 */
+export function agingDecayWeekly(artist: Artist): { fansMult: number; fameMult: number } {
+  const age = artist.age ?? 0;
+  if (age < 30) return { fansMult: 1, fameMult: 1 };
+  const annual = age < 35 ? 0.015 : age < 45 ? 0.04 : age < 55 ? 0.07 : 0.10;
+  const vocal = artist.stats?.vocal ?? 60;
+  const writing = artist.stats?.writing ?? 50;
+  const vocalLow = clamp((70 - vocal) / 50, 0, 1);
+  const writeLow = clamp((65 - writing) / 50, 0, 1);
+  let mult = 1 + 1.1 * vocalLow + 1.5 * writeLow;
+  const dieRatio = artist.fans > 0 ? (artist.diehardFans ?? 0) / artist.fans : 0;
+  const hasBasePlate = (artist.peakTier ?? 0) >= 4 && dieRatio >= 0.12;
+  if (hasBasePlate) mult *= 0.35;
+  return { fansMult: 1 - (annual * mult) / 52, fameMult: 1 - (annual * mult * 0.6) / 52 };
+}
+
 export function fanSplitText(a: Pick<Artist, 'fans' | 'diehardFans'>): string {
   const die = Math.min(a.fans, Math.round(a.diehardFans ?? a.fans * 0.2));
   const casual = Math.max(0, a.fans - die);

@@ -2155,7 +2155,16 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // r66：专辑首周粉丝预售基本盘更明显（实体收藏/预购），流媒体时代略低
     const fanPresaleA = fanPresaleBoost(artist, year, wk, true);
     const albumHeatIdx = 0.08 + 0.92 * clamp(release.heat, 0, 100) / 100;
-    pureSalesBase = refs.album * 0.84 * Math.pow(compFameIdx, 0.58) * Math.pow(compFanIdx, 0.55) * Math.pow(qualityIdx, 0.85) * albumHeatIdx * Math.pow(appealIdx, 0.36) * fanPresaleA
+    // r1014：全游戏写实扩面——顶流档的「粉丝基本盘」不该随专辑质量一起缩水。
+    // 2008 现实同档（布兰妮 50.5 万 / 碧昂丝 48.2 万 / 玛丽亚 46.3 万；麦当娜《Hard Candy》28 万），普通质量也在 25–35 万；
+    // 旧公式 52–70 分只有 14–22 万（只够二线）。改为按死忠基本盘权重把质量弹性压平：顶流裸发 25–35 万、88 分不变、
+    // 88 分+全渠道仍 45–50 万；死忠少的新人/小艺人（基本盘权重≈0）完全不受影响。
+    const qualCoreOld = Math.pow(qualityIdx, 0.85) * Math.pow(appealIdx, 0.36);
+    const qualCoreFlat = Math.pow(qualCoreOld, 0.40) * 1.3417; // 1.3417 = 1.6311^(1-0.40)，保证 88 分档与旧公式相等
+    const diehardT = Math.pow(diehardIdx / 0.5, 0.45);
+    const basePlateW = clamp((diehardT - 0.95) / (1.564 - 0.95), 0, 1);
+    const qualEff = qualCoreOld * (1 - basePlateW) + qualCoreFlat * basePlateW;
+    pureSalesBase = refs.album * 0.88 * Math.pow(compFameIdx, 0.58) * Math.pow(compFanIdx, 0.55) * qualEff * albumHeatIdx * fanPresaleA
       * (1 + singlePromoLift)
       * decayPure * funnelFactor * preBoost * genreF * affIdx * imprintB * baseMult * edSales * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift
       * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.45) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07) * albumLegacyFadeMult(artist) * annualMarketVariation(year, 'album');
