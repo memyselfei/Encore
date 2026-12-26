@@ -850,6 +850,8 @@ export function checkReinventionOnRelease(s: GameState, artist: import('./types'
     if (artist.publicRep != null) artist.publicRep = clamp(artist.publicRep + 6, 0, 100);
     if (artist.fandomRep != null) artist.fandomRep = clamp(artist.fandomRep + 5, 0, 100);
     if (artist.buzz != null) artist.buzz = clamp(artist.buzz + 15, 0, 100);
+    // r1017：转型成功＝新形象被接受，审美疲劳清零（公众重新对 TA 提起兴趣）
+    artist.fatigue = clamp(Math.min(artist.fatigue ?? 10, 12), 0, 100);
     s.label.fame = clamp(s.label.fame + 1.2, 0, 100);
     news(s, `🌟 ${artist.name} 转型成功！《${rel.title}》打入 Top 20`, 'good', `${artist.name} 以全新${GM[rv.targetGenre].name}形象推出的《${rel.title}》最高冲至第 ${pos} 名，成功完成形象转型——死忠粉与路人盘双双大涨！`, 'player', '🦋');
   }

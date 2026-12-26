@@ -11,7 +11,7 @@ import {
   genreFitLabel, nicheFormats, refsFor, refPointScale, singleEquivalentUnits, specialAvailable, streamMixFor, streamRates, suggestFormats, weightedStreams, annualMarketVariation, hotFeatBoost,
 } from './eras';
 import { riaaCertUnitsFor } from './riaa';
-import { GENRE_MAP, genreFit } from './genres';
+import { GENRE_MAP, genreFit, genrePopularity } from './genres';
 import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
 import { FAN_CAP, queueFans, hasTrait, isTeenIdol, radioRepOf, bumpRadioRep, statAvg } from './artists';
@@ -31,7 +31,7 @@ import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChanne
 import { imprintHeadBonus } from './staff';
 import { roleStaff } from './roles';
 import { computeOverseas, growRegionPopFromSales, REGIONS, regionSalesCap, regionWeeklyCap, regionCapSaturation, regionPurchasingPower, clampRegionCumUnits, usAlbumPureEraMult } from './global';
-import { albumLongevityParams, albumLongevityShapeAt, type AlbumLegsOptions, type AlbumLegsRegion, type AlbumLongevityCtx } from './albumlegs';
+import { albumLongevityParams, albumLongevityShapeAt, lateCareerIconFactor, type AlbumLegsOptions, type AlbumLegsRegion, type AlbumLongevityCtx } from './albumlegs';
 import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
@@ -1884,7 +1884,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const touringNow = isTouringNow(s, artist);
   const headBonus = imprintHeadBonus(s, artist.imprintId);
   const fatigueVal = clamp(artist.fatigue ?? 10, 0, 100);
-  const fatigueMult = 1 - (clamp(fatigueVal - 35, 0, 65) / 100) * 0.46;
+  // r1017：过度曝光惩罚加重（35 起算，疲劳 100 → 销量 ×0.45）；旧值最高只到 ×0.70，烧到 100 也「不痛不痒」
+  const fatigueMult = 1 - (clamp(fatigueVal - 35, 0, 65) / 65) * 0.55;
   const statusRadio = statusFactorInline(artist);
   const diehardIdx = clamp(Math.pow(Math.max(100, artist.diehardFans ?? Math.max(100, artist.fans * 0.2)) / 400000, 0.32), 0.05, 1.35);
   const releaseCampaignLevels = release.campaign.levels;
@@ -2078,6 +2079,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const legOpts: AlbumLegsOptions = {
       diehardRatio: retailCtx.diehardRatio,
       fame: artist.fame,
+      hook: albumHook, // r1017：悦耳度/抓耳度决定后劲（质量算小头）
+      genrePop: genrePopularity(release.genre, release.releaseYear || year), // r1017：曲风流行性
+      lateIcon: lateCareerIconFactor(artist.age ?? 25, retailCtx.diehardRatio, artist.fame, artist.peakTier ?? 0), // r1017：后期封神＝首周靠死忠撑、后劲打折
       greatest: comp?.kind === 'greatest',
       labelComp: comp?.kind === 'label',
       holiday: isHoliday,
@@ -2941,7 +2945,7 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
   }
 
   // 初始热度
-  let heat0 = 22 + artist.fame * 1.1 + cEff.heatGain * 3.6 + (isAlbum ? 6 : 8) + (artist.buzz ?? 15) * 0.08 + ((artist.publicRep ?? 55) - 50) * 0.06 - (artist.fatigue ?? 10) * 0.11 + (isTouringNow(s, artist) ? 4 : 0);
+  let heat0 = 22 + artist.fame * 1.1 + cEff.heatGain * 3.6 + (isAlbum ? 6 : 8) + (artist.buzz ?? 15) * 0.08 + ((artist.publicRep ?? 55) - 50) * 0.06 - (artist.fatigue ?? 10) * 0.16 + (isTouringNow(s, artist) ? 4 : 0);
   if (release.heat > 0) heat0 = Math.max(heat0, release.heat);
   if (artist.traits.includes('hype') || artist.traits.includes('drama')) heat0 += 5;
   if (release.review) {

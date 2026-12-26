@@ -20,8 +20,11 @@ import { clamp } from './rng';
 export type AlbumLegsRegion = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
 
 export interface AlbumLegsOptions {
-  diehardRatio?: number; // 死忠占粉丝比 0–1
+  diehardRatio?: number; // 死忠占粉丝比 0–1（r1017：只影响首周，不再买长尾）
   fame?: number; // 知名度 0–100
+  hook?: number; // r1017：悦耳度 / 抓耳度 0–100 —— 决定后劲的核心（缺省按 albumQuality）
+  genrePop?: number; // r1017：曲风流行度 0–1.15 —— 流行性（缺省 0.85）
+  lateIcon?: number; // r1017：后期封神 0–1（老将 + 厚死忠盘 + 一线地位）→ 首周好看、后劲打折
   greatest?: boolean; // 精选集（长卖）
   labelComp?: boolean; // 厂牌合集
   holiday?: boolean; // 节日专辑（季节性强、平时慢卖）
@@ -100,24 +103,31 @@ export function albumLongevityParams(
   const region = albumLegsRegionOf(regionId);
   const year = releaseYear;
   const q = clamp(Number.isFinite(albumQuality) ? albumQuality : 65, 0, 100);
+  const hk = clamp(opts.hook != null && Number.isFinite(opts.hook) ? opts.hook : q, 0, 100);
   const qNorm = clamp((q - 58) / 32, 0, 1);
+  const earNorm = clamp((hk - 55) / 30, 0, 1); // r1017：悦耳度 55 以下 = 0（不抓耳）；85+ = 1
+  const popN = clamp((opts.genrePop ?? 0.85) / 1.0, 0, 1.15); // r1017：曲风流行度
   const fameN = clamp((opts.fame ?? 55) / 100, 0, 1);
-  const diehardN = clamp((opts.diehardRatio ?? 0.25) / 0.5, 0, 1.3);
-  const star = clamp(0.75 + 0.35 * fameN + 0.25 * diehardN, 0.72, 1.35);
+  const lateIcon = clamp(opts.lateIcon ?? 0, 0, 1);
 
-  // 常卖占比
-  let weight = (WEIGHT_BASE[region] + eraWeightAdj(year)) * (0.40 + 0.95 * qNorm) * star;
-  if (q >= 80) weight += 0.04 * qNorm * qNorm * star;
+  // r1017：后劲 = 路人盘 × 悦耳度 × 流行性 —— 死忠比不再买长尾（死忠只买首周）；
+  // 质量只占小头：只追质量、不追悦耳度和流行性的「乐评封神专」首周靠死忠撑得起来，后劲撑不起来。
+  let weight = (WEIGHT_BASE[region] + eraWeightAdj(year))
+    * (0.20 + 0.38 * qNorm + 0.70 * earNorm)
+    * (0.80 + 0.28 * popN)
+    * (0.80 + 0.45 * fameN);
+  if (hk >= 80) weight += 0.05 * earNorm * earNorm; // 大抓耳（悦耳度 80+）才有额外常卖加成
+  weight *= 1 - 0.74 * lateIcon; // 后期封神：首周还能靠死忠撑，后劲最多打到 2.6 折
   if (opts.greatest) weight += 0.05; // r1010：0.12→0.05（精选长尾靠老歌目录，但不能再叠加高权重重演「3457 万精选」）
   if (opts.labelComp) weight -= 0.05;
   if (opts.live) weight -= 0.04;
   if (opts.remix) weight -= 0.02;
   if (opts.holiday) weight *= 0.5;
   if (opts.dvd) weight *= 0.35;
-  weight = clamp(weight, 0.025, 0.55);
+  weight = clamp(weight, 0.02, 0.55);
 
-  // 常卖段衰减速率
-  let legsBase = LEGS_BASE[region] + eraLegsAdj(year) + clamp((q - 65) * 0.00006, -0.0018, 0.0018);
+  // 常卖段衰减速率（r1017：按悦耳度，不按质量）
+  let legsBase = LEGS_BASE[region] + eraLegsAdj(year) + clamp((hk - 65) * 0.00006, -0.0018, 0.0018);
   if (opts.greatest) legsBase += 0.0015;
   if (opts.holiday) legsBase += 0.0010;
   if (opts.live) legsBase -= 0.0015;
@@ -126,16 +136,31 @@ export function albumLongevityParams(
   if (opts.dvd) legsBase -= 0.0030;
   legsBase = clamp(legsBase, 0.972, 0.9940);
 
-  // 前置段（沿用旧公式的年代/质量/合并版本加成）
+  // 前置段（沿用旧公式的年代/质量/合并版本加成；r1017：耐听度同样由悦耳度决定）
   const eraLegs = year >= 2013 ? 0.011 : 0;
-  const qualityLegs = clamp((q - 58) / 100, 0, 0.42) * (year >= 2013 ? 0.034 : 0.03);
+  const qualityLegs = clamp((hk - 58) / 100, 0, 0.42) * (year >= 2013 ? 0.034 : 0.03);
   const mergedLegs = opts.merged ? 0.008 : 0;
   const countryLegs = opts.countryFamily ? 0.006 : 0;
-  const frontBase = (year >= 2013 ? FRONT_BASE[region].stream : FRONT_BASE[region].pre) + eraLegs + qualityLegs + mergedLegs + countryLegs;
+  // r1017：前置段留存由「悦耳度 × 流行性」决定——不抓耳/曲风过时第 2 周就散人；
+  // 后期封神是「事件型首发」（突袭上架/视觉话题/死忠冲首日），首周炸完热度掉得最快（Beyoncé: 61.7万→次周 −40%~−70%）
+  // 注：hook 80+ 且年轻 = 慢热型（Adele 21）保留原来 0.80 附近的留存
+  const frontMult = clamp(0.78 + 0.25 * earNorm - 0.42 * lateIcon + 0.10 * (popN - 0.85), 0.38, 1.08);
+  const frontBase = clamp((year >= 2013 ? FRONT_BASE[region].stream : FRONT_BASE[region].pre) * frontMult + eraLegs + qualityLegs + mergedLegs + countryLegs, 0.25, 0.92);
 
-  const streamingBoost = year >= 2013 && q >= 76 && !opts.dvd;
+  const streamingBoost = year >= 2013 && hk >= 76 && !opts.dvd;
 
   return { region, weight, frontBase, legsBase, streamingBoost };
+}
+
+/** r1017：后期封神指数 0–1 —— 老将（30 岁起算，42 岁拉满）+ 厚死忠基本盘 + 一线地位。
+ *  现实锚点：Beyoncé《Beyoncé》2013（32 岁，61.7 万首周）→《Lemonade》48.5 万 →《Renaissance》33.2 万 →《Cowboy Carter》40.7 万；
+ *  首周 20 年不坠（死忠 + 事件营销），但后劲（总/首周）明显不如同级别的年轻慢热大碟——首周只剩「事件」的钱。 */
+export function lateCareerIconFactor(age: number, diehardRatio: number, fame: number, peakTier: number): number {
+  const ageF = clamp((age - 30) / 12, 0, 1);
+  const baseF = clamp((diehardRatio - 0.12) / 0.18, 0, 1);
+  const fameF = clamp((fame - 55) / 30, 0, 1);
+  const tierF = peakTier >= 3 ? 1 : peakTier >= 2 ? 0.5 : 0.25;
+  return clamp(ageF * baseF * fameF * tierF, 0, 1);
 }
 
 /** 专辑某周的相对销量系数（相对发行首周热度 100 时为 1）：

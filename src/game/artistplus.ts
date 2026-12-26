@@ -80,6 +80,8 @@ export function changePersona(d: GameState, rng: Rng, artistId: string, personaI
   a.buzz = clamp((a.buzz ?? 25) + (drastic ? 12 : 6), 0, 100);
   a.fandomRep = clamp((a.fandomRep ?? 55) - (genreChanged ? 2.5 : drastic ? 1.2 : 0.4), 0, 100);
   a.publicRep = clamp((a.publicRep ?? 55) + 0.6, 0, 100);
+  // r1017：换形象/换曲风 = 给公众一个「重新认识 TA」的理由 → 审美疲劳部分清零（全面转型 −60%，微调 −25%）
+  a.fatigue = clamp((a.fatigue ?? 10) * (drastic ? 0.4 : 0.75), 0, 100);
   a.happiness = clamp(a.happiness + 2, 0, 100);
   a.energy = clamp(a.energy - 10, 0, 100);
   if (genreChanged && newGenre) {

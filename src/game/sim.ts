@@ -1850,16 +1850,25 @@ function driftReputationAndFans(s: GameState, artist: Artist, rng: Rng): void {
   const buzzNow = artist.buzz ?? 25;
   const recentLaunch = s.releases.filter((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 8).length;
   const heavyExposure = s.releases.some((r) => r.artistId === artist.id && r.launched && s.date.absWeek - r.releaseAbsWeek <= 6 && Object.values(r.campaign.levels).filter((v) => (v ?? 0) >= 2).length >= 3);
+  // r1017：过度曝光 / 审美疲劳（Gaga 线：The Fame→Born This Way 曝光顶点→ARTPOP 首周 110.8 万→25.8 万）
+  // 旧值：buzz 100 才 +0.41，加近期发片 0.55、重度投放 0.45，上限 1.41 与每周 1.35 的消退几乎打平 → 疲劳根本攒不起来，等于没有这套系统。
+  // 现：高话题（buzz 70–80 → +0.55–0.77/周）+ 8 周内密集发片（+1.0/张）+ 多渠道重投（+0.8）能压过消退（1.05/周）；
+  // 连轴转的顶流 2–3 年烧到 60–80 → 路人腻、销量/热度/口碑全掉；低调休整（recover 每周 −3.4）或转型才能洗掉。
   let fatigueUp = 0;
-  if (buzzNow > 50) fatigueUp += ((buzzNow - 45) / 100) * 0.75;
-  if (recentLaunch > 0) fatigueUp += 0.55 * Math.min(3, recentLaunch);
-  if (heavyExposure) fatigueUp += 0.45;
+  if (buzzNow > 50) fatigueUp += ((buzzNow - 45) / 100) * 2.2;
+  if (recentLaunch > 0) fatigueUp += 1.0 * Math.min(3, recentLaunch);
+  if (heavyExposure) fatigueUp += 0.8;
   if (artist.policy === 'recover') artist.fatigue = clamp((artist.fatigue ?? 10) - 3.4, 0, 100);
-  else artist.fatigue = clamp((artist.fatigue ?? 10) + fatigueUp - 1.35, 0, 100);
+  else artist.fatigue = clamp((artist.fatigue ?? 10) + fatigueUp - 1.05, 0, 100);
   if ((artist.fatigue ?? 0) > 68) {
-    // 过度曝光：公众开始厌烦，公众口碑缓慢下滑
-    artist.publicRep = clamp((artist.publicRep ?? 55) - 0.22, 0, 100);
-    if (rng.chance(0.04)) news(s, `😮‍💨 “怎么哪都是 ${artist.name}？”——过度曝光引发公众疲劳`, 'info', `${artist.name} 近期曝光过于密集，社交媒体上开始出现“审美疲劳”“看腻了”的声音。公众疲劳度已达 ${Math.round(artist.fatigue ?? 0)}，建议减少投放与通告、让 TA 低调休整一阵。`, 'player', '😮‍💨');
+    // 过度曝光：公众开始厌烦，公众口碑下滑更快
+    artist.publicRep = clamp((artist.publicRep ?? 55) - 0.32, 0, 100);
+    if (rng.chance(0.04)) news(s, `😮‍💨 “怎么哪都是 ${artist.name}？”——过度曝光引发公众疲劳`, 'info', `${artist.name} 近期曝光过于密集，社交媒体上开始出现“审美疲劳”“看腻了”的声音。公众疲劳度已达 ${Math.round(artist.fatigue ?? 0)}，建议减少投放与通告、让 TA 低调休整一阵，或者干脆转型换形象。`, 'player', '😮‍💨');
+  }
+  // r1017：审美疲劳 → 路人先腻（“怎么哪都是 TA”）：疲劳 >55 起每周掉路人盘，越高越狠（100 → 约 −0.36%/周、一年 −17%）
+  if ((artist.fatigue ?? 0) > 55) {
+    const fOver = clamp((artist.fatigue - 55) / 100, 0, 0.45);
+    queueFans(artist, 1 - fOver * 0.008, 0, 0);
   }
   // 忠诚缓慢向 50 回归；快乐极端时影响压力
   artist.loyalty = clamp(artist.loyalty + (52 - artist.loyalty) * 0.0015, 0, 100);
@@ -1929,6 +1938,8 @@ export function completeReinventionPreparing(s: GameState, artist: Artist, rng: 
   addFans(artist, 0.95, -0.05, 0);
   artist.publicRep = clamp((artist.publicRep ?? 55) + 1, 0, 100);
   artist.buzz = clamp((artist.buzz ?? 25) + 14, 0, 100);
+  // r1017：转型企划落地 = 给公众一个「重新认识 TA」的理由 → 审美疲劳打对折并封顶 25（Gaga：ARTPOP 被腻 → Cheek to Cheek / Joanne 换赛道洗审美）
+  artist.fatigue = clamp(Math.min((artist.fatigue ?? 10) * 0.5, 25), 0, 100);
   artist.happiness = clamp(artist.happiness + 4, 0, 100);
   artist.stress = clamp(artist.stress - 3, 0, 100);
   let personaNote = '';
