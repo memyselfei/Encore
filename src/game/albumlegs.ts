@@ -44,13 +44,16 @@ export interface AlbumLongevityParams {
  *  r100.2 修订：流媒体时代前置段衰减从 0.947–0.962 下调到 0.75–0.82（旧值叠加 eraLegs/qualityLegs 后约 0.97+/周，
  *  使新专辑首周到第 13 周几乎不降、首周峰值被长尾摊平）；现首周→W4→W13 平滑回落，长尾由 legs 与流媒体 tail 承担。 */
 const FRONT_BASE: Record<AlbumLegsRegion, { pre: number; stream: number }> = {
-  us: { pre: 0.916, stream: 0.80 },
-  uk: { pre: 0.930, stream: 0.82 },
-  europe: { pre: 0.926, stream: 0.82 },
-  japan: { pre: 0.900, stream: 0.77 },
-  korea: { pre: 0.870, stream: 0.75 },
-  latam: { pre: 0.920, stream: 0.81 },
-  anz: { pre: 0.927, stream: 0.82 },
+  // r100.9：pre-2013 前置段此前是 0.916–0.930（每周只跌 7–8%），顶流专辑 45 万开周后连跌 12% 就稳在 30 万+——
+  // 真实 2008 专辑次周普遍 −40~−60%（Lil Wayne Tha Carter III 100.6→30.9 万、Britney Circus 50.5→20.7 万、
+  // Beyoncé I Am… 48.2→19.5 万），之后每周再跌 15–25%。改为 0.50–0.63 的前置衰减，长尾交给 legs 段与流媒体 tail。
+  us: { pre: 0.58, stream: 0.80 },
+  uk: { pre: 0.63, stream: 0.82 },
+  europe: { pre: 0.62, stream: 0.82 },
+  japan: { pre: 0.52, stream: 0.77 },
+  korea: { pre: 0.50, stream: 0.75 },
+  latam: { pre: 0.60, stream: 0.81 },
+  anz: { pre: 0.62, stream: 0.82 },
 };
 
 /** 各地区常卖段初始占比基数 */
@@ -70,9 +73,12 @@ export function albumLegsRegionOf(regionId: string): AlbumLegsRegion {
 /** 年代对常卖占比的修正：70–80 年代摇滚/流行专辑常卖；90 年代 CD 爆发略首周化；2018 后流媒体 catalog 长尾最厚 */
 function eraWeightAdj(year: number): number {
   if (year < 1970) return 0.020;
-  if (year < 1990) return 0.045;
+  if (year < 1990) return 0.045; // 70–80 年代经典摇滚/流行常卖（Thriller / Dark Side）
   if (year < 2000) return 0.025;
-  if (year < 2010) return 0.000;
+  // r100.9：2000–2012 CD 崩盘 + 数字下载时代专辑「首周化」，长尾薄：
+  //   Adele《21》那种首周仅占 3% 的十年一遇曲线不该按「顶流+80分」普发给所有专辑（Katy Perry《Teenage Dream》
+  //   6 首冠单、专辑美国首周 19.2 万，累计约 300 万——一专多冠不等于专辑大卖）。
+  if (year < 2013) return -0.030;
   if (year < 2018) return 0.015;
   return 0.040;
 }

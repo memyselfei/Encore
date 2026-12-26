@@ -1173,8 +1173,10 @@ export function canCreateGreatestHits(s: GameState, artistId: string): { ok: boo
 }
 
 export function canCreateLabelComp(s: GameState): { ok: boolean; reason?: string; cost?: number; tracks?: CompilationTrackChoice[] } {
-  const withTracks = s.artists.filter((a) => a.contract.type !== 'management' && (releasedTracksForArtist(s, a.id).length + vaultTracksForArtist(s, a.id).length) > 0);
-  if (withTracks.length < 2) return { ok: false, reason: '至少需要 2 位有已发行作品或曲库曲目的旗下艺人' };
+  // r100.9：厂牌合集也可以收录「已离队、但母带仍归公司」的旧部（与 greatestHitsEligibleArtists 同口径）
+  const roster = greatestHitsEligibleArtists(s);
+  const withTracks = roster.filter((a) => (a.contract?.type ?? 'full360') !== 'management' && (releasedTracksForArtist(s, a.id).length + vaultTracksForArtist(s, a.id).length) > 0);
+  if (withTracks.length < 2) return { ok: false, reason: '至少需要 2 位有已发行作品或曲库曲目的旗下艺人（含已离队、母带仍归公司的旧部）' };
   const last = s.releases.find((r) => r.compilation?.kind === 'label');
   const lastArtist = last ? findArtistById(s, last.artistId) : undefined;
   if (last && s.date.absWeek - last.releaseAbsWeek < 104) return { ok: false, reason: `厂牌合集每两年最多发行一张（距离上一张《${last.title}》还需 ${Math.ceil((104 - (s.date.absWeek - last.releaseAbsWeek)) / 52 * 12)} 个月）` };
@@ -1481,7 +1483,9 @@ export function albumSinglePromoLiftDetail(s: GameState, album: Release, absWeek
       contributionPct: Math.round(contrib * 1000) / 10,
     });
   }
-  const total = clamp(rawTotal, 0, 0.48);
+  // r100.9：上限从 0.48 降到 0.30 —— 「一专多冠 ≠ 专辑大卖」（Katy Perry《Teenage Dream》6 首冠单，专辑美国首周仅 19.2 万、累计约 300 万）；
+// 专辑卖多少要靠专辑自身的质量/口碑/基本盘，几张爆单只是引流，不能把专辑从平庸抬成神专。
+const total = clamp(rawTotal, 0, 0.30);
   // 达到 48% 上限时按比例缩放分项，保证「分项之和 = 总加成」
   const scale = rawTotal > 0 && total < rawTotal ? total / rawTotal : 1;
   for (const it of items) it.contributionPct = Math.round(it.contributionPct * scale * 10) / 10;
@@ -2447,7 +2451,11 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   {
     for (const r of overseas.regions) {
       // r100.2：自然饱和曲线（r≤1 用 exp(-0.42r²)，r>1 乘 (2-r)²，绝对上限 2×名义）不再每周硬 clamp，保证 totalUnits = 各周等效销量之和且与 totalPureUnits + 流媒体折算一致；旧存档读档时由 clampRegionCumUnits 归一
-      release.regionCumUnits[r.id] = (release.regionCumUnits[r.id] ?? 0) + r.equivalentUnits;
+      // r100.9：硬保险——任何情况下单作品在某市场的累计等效销量不得超过 2× 名义上限（2008 日本专辑 2.4M → 绝对上限 4.8M；绝不会出现 1000 万）
+      {
+        const __capNow = regionSalesCap(r.id, isAlbum ? 'album' : 'single', release.releaseYear || year) * 2;
+        release.regionCumUnits[r.id] = Math.min(__capNow, (release.regionCumUnits[r.id] ?? 0) + r.equivalentUnits);
+      }
       release.regionCumRevenue[r.id] = (release.regionCumRevenue[r.id] ?? 0) + r.revenue;
     }
   }

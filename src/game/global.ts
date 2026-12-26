@@ -263,6 +263,16 @@ export function regionSingleRadioEraMult(regionId: string, year: number): number
   return c ? evalCurve(c, year) : 1;
 }
 
+/** r100.9：日本「配信」单曲 —— 2005–2012 着うた / 着うたフル / PC 下载是日本单曲消费的主力
+ *  （2008 年日本是全球第二大数字音乐市场，单曲按实体 + 配信合并计；Oricon 单曲周榜仍只排实体 CD，见 regioncharts 除回）。
+ *  2004 前无配信；2013 后进入流媒体时代，配信没落回到 1。 */
+const JAPAN_DIGITAL_SINGLE_ERA: [number, number][] = [
+  [2004, 1], [2005, 1.6], [2006, 2.0], [2007, 2.4], [2008, 2.6], [2009, 2.6], [2010, 2.4], [2011, 2.0], [2012, 1.4], [2013, 1], [2040, 1],
+];
+export function japanDigitalSingleMult(year: number): number {
+  return evalCurve(JAPAN_DIGITAL_SINGLE_ERA, year);
+}
+
 /** 2013+ 流媒体时代「纯专辑销量」相对 2012 年前的萎缩倍率（美国口径）。
  *  现实：美国纯专辑销量 2012 3.16 亿 → 2014 2.57 亿 → 2016 2.06 亿 → 2018 1.41 亿 → 2020 1.02 亿 → 2023 1.05 亿；
  *  纯销在流媒体时代首周化，长尾转到 SEA/TEA。此前专辑长卖 legs 也全部作用在纯销上，使 2020 年强艺人纯专辑仍达 200 万级，失真。 */
@@ -653,7 +663,7 @@ export function computeOverseas(
     // r100.2 修订：单曲地区周龄形状（日本首周集中 / 英欧慢热长跑 / 韩国音源首周化）+ 电台时代（1999–2004）本地实体单曲需求倍率
     const singleShape = input.isAlbum ? 1 : singleRegionShapeRatio(r.id, capYearOv, age);
     const singleRadioMult = input.isAlbum ? 1 : regionSingleRadioEraMult(r.id, capYearOv);
-    if (!input.isAlbum) units *= singleShape * singleRadioMult;
+    if (!input.isAlbum) units *= singleShape * singleRadioMult * (r.id === 'japan' ? japanDigitalSingleMult(capYearOv) : 1); // r100.9：日本 2005–2012 单曲 = 实体 + 配信
     // r100.2 修订：2013+ 海外纯专辑销量按各市场萎缩曲线换算（美国纯销下滑不再一刀切拖垮日本等实体盘）
     if (input.isAlbum && capYearOv >= 2013) units *= regionAlbumEraMult(r.id, capYearOv);
     // 地区榜单热度（r64：仅日本 Oricon 仍有周榜反馈；其他地区不设榜，销量与知名度照常结算）

@@ -13,7 +13,7 @@
 import type { Artist, FinanceReport, FormatId, GameState, GenreId, RegionChartEntry, RegionChartKind, RegionChartSnapshot, Release } from './types';
 import { clamp, type Rng } from './rng';
 import { refsFor, dollarScale } from './eras';
-import { bumpRegionPop, regionScale, regionTaste, isReleasedOverseas } from './global';
+import { bumpRegionPop, regionScale, regionTaste, isReleasedOverseas, japanDigitalSingleMult } from './global';
 import { releaseGenreForMarket } from './trackmeta';
 import { news } from './releases';
 import { MARKET_CHARTS, marketSpec, chartTitleFor, type ChartMarketId } from './multicharts';
@@ -308,6 +308,8 @@ function playerReleaseUnits(s: GameState, rel: Release, market: SceneMarketId, k
   if (purePhysical && !hasPhysicalFormat(rel)) return 0; // 日韩纯实销：没有实体版本不上榜
   let units = playerWeeklyUnits(s, rel, market, absWeek);
   if (units < 1) return 0;
+  // r100.9：日本单曲销量口径 = 实体 + 配信（见 global.japanDigitalSingleMult）；Oricon 单曲周榜只排实体 CD，除回配信倍率
+  if (purePhysical && market === 'japan' && kind === 'single') units /= japanDigitalSingleMult(year);
   const relGenre = releaseGenreForMarket(s, rel, market, year);
   const wind = marketWindScore(market, relGenre, year);
   units *= 0.72 + (wind / 100) * 0.56; // 市场风向真实接入：当红流派上榜单位最高 ×1.28，冷门 ×0.72
