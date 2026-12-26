@@ -35,7 +35,8 @@ import { albumLongevityParams, albumLongevityShapeAt, type AlbumLegsOptions, typ
 import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
-import { singleLifecycleInfo, singleTailAgeMult } from './singlelife';
+import { singleTailAgeMult } from './singlelife';
+import { playerSingleCurve, singleCurveAt, nextMomentumAdj, softWeekCeiling } from './singlecurve';
 import { streamingFermentStep } from './radioferment';
 import {
   PUB_RATE, priceElasticityFactor, clampPriceToBand, distributionFeeFor, labelOverheadFor,
@@ -1937,12 +1938,16 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // r64：质量/抓耳的差距被放大——低质作品不再靠保底卖出像样数字，高质作品优势更明显
     const appealBase = (0.55 * hook + 0.45 * quality) / 72;
     const appealIdx = clamp(Math.pow(Math.max(0.01, appealBase), 2.1), 0.02, 1.7);
-    // r100.4：单曲生命周期形状（大热长跑 / 大牌普通单曲快速回落 / 慢热爬坡 / 粉丝空降 / 病毒快起快落）
-    const lifeInfo = singleLifecycleInfo({
-      wk, year, appealIdx, slowburn, diehardRatio: retailCtx.diehardRatio, hook, quality,
+    // r100.6：统一单曲生命周期曲线（与对手共用 singleCurveAt：d0 → peakWk 见顶 → retention^周）
+    // 取代 r100.4 的 singleLifecycleInfo；「退热」改为按上周榜位逐周刷新（高位磨榜 / 出榜加速退热）
+    const pcurve = playerSingleCurve({
+      year, appealIdx, diehardRatio: retailCtx.diehardRatio, slowburn, hook,
       viralPush: tiktokPush > 0 || creatorPush > 0,
     });
-    const decay = lifeInfo.mult * (countryFamily ? Math.pow(1.0065, Math.min(wk, 90)) : 1);
+    if (wk > 0 && wk >= pcurve.peakWk) {
+      release.singleMomAdj = nextMomentumAdj(release.singleMomAdj, lastPos, year, pcurve.retention);
+    }
+    const decay = singleCurveAt(wk, pcurve) * (release.singleMomAdj ?? 1) * (countryFamily ? Math.pow(1.0065, Math.min(wk, 90)) : 1);
     // 电台 momentum 演化
     let target = 0.1 + 0.26 * fameIdx + 0.2 * (release.heat / 100) + cEff.radioPromo + 0.034 * ownedRadio
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0012 + (touringNow ? 0.03 : 0) + (statusRadio - 1) * 0.22 + (explicitLv === 'explicit' ? -0.03 : 0) + (fatigueVal > 60 ? -0.04 : 0)
@@ -2017,22 +2022,30 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const radioSalesLift = 1 + (year < 2013 ? 0.11 : 0.045) * radioLift;
     const tierMult = 1; // 售价由价格弹性单独处理
     void tierMult;
-    // r100.4：慢热型的首周压低已由 singleLifecycle 的爬坡曲线负责，这里只保留乡村家族的 0.88 与常规首周 1.06
-    const firstWeekMult = wk === 0 ? (countryFamily ? 0.88 : slowburn ? 1 : 1.06) : 1;
-    // r66：死忠/粉丝盘预售基本盘（首周冲销量更有意义，普通周只保留温和加成）
-    const fanPresale = fanPresaleBoost(artist, year, wk, false);
+    void radioSalesLift; // r100.6：销量曲线改由统一曲线负责，电台只通过 airplay 计分（不再额外叠一层随机漂移）
+    // r100.6：首周专属乘数（firstWeekMult 1.06 / 粉丝预售差额）收进统一曲线；粉丝基本盘改为整周平层，首周空降由 curve.peak 负责
+    const fanPresale = fanPresaleBoost(artist, year, 1, false);
     const __pcomp = profStart();
     const pressure = competingPressure(s, release).pressure;
     profMark('rel_core_compete', __pcomp);
-    let rawSales = refs.sales * 0.58 * Math.pow(fameIdx, 1.15) * appealIdx * heatIdx * Math.pow(fanIdx, 0.5) * decay * genreF * affIdx * imprintB
-      * (1 + cEff.salesMult) * radioSalesLift * userLift * criticLift * genreSeason * world.salesMult * chartBoost * firstWeekMult
+    // r100.6：热度只保留「相对发行周的漂移」（heatDrift 0.8–1.2），不再让 heatIdx、chartBoost、listenerFatigue 每周改写曲线
+    // （旧公式 heatIdx 1.0→0.6 × chartBoost × firstWeekMult × fanPresale 叠出 W2 一次 −63%、W4 只 −9% 的怪曲线）
+    if (wk === 0 || release.singleHeatRef == null) release.singleHeatRef = heatIdx;
+    const heatDrift = clamp(Math.pow(heatIdx / Math.max(0.25, release.singleHeatRef), 0.35), 0.8, 1.2);
+    let rawSales = refs.sales * 0.58 * Math.pow(fameIdx, 1.15) * appealIdx * heatDrift * Math.pow(fanIdx, 0.5) * decay * genreF * affIdx * imprintB
+      * (1 + cEff.salesMult) * userLift * criticLift * genreSeason * world.salesMult
       * (1 - pressure) * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.08 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.16) * fanPresale * rng.range(0.92, 1.08)
-      * (countryFamily ? 0.9 : 1) * (rapFamily ? 1.06 : 1) * featFx.salesMult * annualMarketVariation(year, 'single') * listenerFatigueMult(release) * cannibalFx;
+      * (countryFamily ? 0.9 : 1) * (rapFamily ? 1.06 : 1) * featFx.salesMult * annualMarketVariation(year, 'single') * cannibalFx;
     // r98/r99/r100.2：美国本土单曲自然饱和（按发行年锁定等效销量上限与购买力；越接近上限销量越低，渐近衰减不硬停；累计自然收敛）
     rawSales *= usSingSoft;
     rawSales = Math.min(rawSales, regionWeeklyCap('us', 'single', usCapYear));
-    salesPotential = rawSales * discDemand * fanBuzzMult;
-    singleInputs = { units: rawSales * discDemand * fanBuzzMult, streamsPaid, streamsAd, streamsProgrammed, streamsVideo, streamsTotal, streamsWeighted, airplay, jukebox: 0 };
+    // r100.6：各年代单周天花板 = 1.4×「典型冠军周」(refs.sales)，0.8×ref 起指数软顶——
+    // 2008：ref 30 万 → 24 万起软压、封顶 42 万（真实：Low 46.7 万是全年最大周，典型冠军 25–35 万）；
+    // 不是硬切，超过软肩后渐近逼近天花板，不会所有人卡在同一个数。
+    let unitsOut = rawSales * discDemand * fanBuzzMult;
+    unitsOut = softWeekCeiling(unitsOut, refs.sales); // r100.6：0.8×ref 起软压、1.4×ref 封顶（见 singlecurve.ts）
+    salesPotential = unitsOut;
+    singleInputs = { units: unitsOut, streamsPaid, streamsAd, streamsProgrammed, streamsVideo, streamsTotal, streamsWeighted, airplay, jukebox: 0 };
   }
 
   // ---------- 专辑指标 ----------

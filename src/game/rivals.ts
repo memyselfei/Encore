@@ -13,6 +13,7 @@ import { holidaySeasonStrengthFor } from './season';
 import { randomCover, randomLook } from './avatar';
 import { genAlbumTitle, genArtistName, genPersonName, genSongTitle } from './names';
 import { news } from './releases';
+import { singleCurveAt, nextMomentumAdj } from './singlecurve';
 
 export type RivalCompanyTier = 0 | 1 | 2 | 3; // 0 初创公司 / 1 中等地区公司 / 2 大型公司 / 3 巨无霸公司
 
@@ -180,6 +181,25 @@ const TIER_STRENGTH: Record<number, [number, number]> = {
 export const RIVAL_SINGLE_STRENGTH_CAL = 0.62;
 /** r100.5：常规对手单曲校准后的强度上限（≈2.30×0.62），旧存档在榜单曲一次性校准时同样封顶到此值 */
 export const RIVAL_SINGLE_STRENGTH_MAX = 1.45;
+
+/* r100.6 对手单曲「金字塔」纵深（销量异常修复）：
+ * r100.5 校准后强度分布仍然太扁（中位 0.70、p90 1.05、max 1.30），换算成周榜就是 #10 还有 #1 的 0.67 倍、
+ * #50 还有 0.38 倍（真实 Hot 100：#10≈0.3、#50≈0.1、#100≈0.04），谁发歌都能卖几十万。
+ * 按真实榜单纵深对强度做幂律压缩：有效强度 = 1.15 × (raw/1.45)^3.6
+ *   → raw 1.45→1.15（超冠）、1.30→0.78、1.05→0.36、0.90→0.20、0.70→0.08、0.50→0.025。
+ * 只作用于常规对手单曲；紫微星首作（1.05–1.30）与巨头狙击作（按玩家本周点数定标）单独处理。 */
+export const RIVAL_SINGLE_PYRAMID_GAMMA = 3.0;
+export const RIVAL_SINGLE_PYRAMID_TOP = 2.1;
+export function rivalSinglePyramid(raw: number): number {
+  const x = clamp(raw / RIVAL_SINGLE_STRENGTH_MAX, 0, 1);
+  return RIVAL_SINGLE_PYRAMID_TOP * Math.pow(x, RIVAL_SINGLE_PYRAMID_GAMMA);
+}
+/** 对手单曲进入周榜点数时的有效强度（常规单曲走金字塔；紫微星 / 狙击作 / 节日经典 / 专辑不动） */
+export function rivalSingleEffectiveStrength(r: Pick<RivalRelease, 'kind' | 'strength' | 'phenom' | 'counter' | 'isHoliday'>): number {
+  if (r.kind !== 'single' || r.isHoliday || r.counter) return r.strength;
+  if (r.phenom) return 1.0 + clamp((r.strength - 1.30) / 0.26, 0, 1) * 0.25;
+  return rivalSinglePyramid(r.strength);
+}
 const COMPANY_STRENGTH_MULT: Record<RivalCompanyTier, number> = { 3: 1.10, 2: 1.03, 1: 0.96, 0: 0.88 };
 const RELEASE_TIER_WEIGHT: Record<RivalCompanyTier, number> = { 3: 36, 2: 28, 1: 24, 0: 12 };
 const ARTIST_TIER_WEIGHTS: Record<RivalCompanyTier, [number, number, number, number]> = {
@@ -390,6 +410,14 @@ export function makeRivalRelease(
     if (phenom) { legs = Math.max(legs, 0.5); legsTau = Math.max(legsTau, 32); }
     legs = clamp(legs, 0, 0.85);
   }
+  // r100.6：单曲统一曲线的基础周留存（由 decayTau 与 legs 混合折算）——之后每周再由榜位动量刷新（refreshRivals）
+  let retention: number | undefined;
+  if (kind === 'single' && !opts.holiday) {
+    const fast = Math.exp(-1 / Math.max(1.5, decayTau));
+    const slow = legs > 0.01 ? Math.exp(-1 / Math.max(6, legsTau)) : fast;
+    retention = clamp((1 - legs) * fast + legs * slow, 0.55, 0.95);
+    if (year >= 2013) retention = Math.min(0.95, retention + 0.015);
+  }
   const rel: RivalRelease = {
     id: `rr${s.seq++}`, kind, title, artistId: artist.id, genre: artist.genre, labelId: label.id,
     releaseAbsWeek: s.date.absWeek - (opts.age ?? 0), releaseYear: year, age: opts.age ?? 0, peakWeek, decayTau, strength,
@@ -400,7 +428,7 @@ export function makeRivalRelease(
     stamina: rng.range(0.8, 1.2), lastPos: null, peak: null, weeksOnChart: 0, points: 0, totalPoints: 0, everNo1: false, ended: false,
     cover: randomCover(rng), acclaim: Math.round(accent), run: [], weeksAtNo1: 0,
     isHoliday: !!opts.holiday, phenom: phenom || undefined, counter: opts.counter || undefined,
-    legs, legsTau,
+    legs, legsTau, retention, momentumAdj: retention != null ? 1 : undefined,
   };
   return rel;
 }
@@ -410,7 +438,22 @@ function acclaimBase(genre: GenreId): number {
   return map[genre] ?? 66;
 }
 
+/** r100.6：单曲基础周留存（新单曲用创建时写入的 retention；旧存档无该字段时按旧 decayTau/legs 折算，保证读档一致） */
+export function rivalSingleRetention(r: RivalRelease): number {
+  if (r.retention != null) return r.retention;
+  const fast = Math.exp(-1 / Math.max(1.5, r.decayTau));
+  const legs = clamp(r.legs ?? 0, 0, 0.85);
+  const slow = legs > 0.01 ? Math.exp(-1 / Math.max(6, r.legsTau ?? 24)) : fast;
+  let ret = clamp((1 - legs) * fast + legs * slow, 0.55, 0.95);
+  if (r.releaseYear >= 2013) ret = Math.min(0.95, ret + 0.015);
+  return ret;
+}
+
 function shapeOf(r: RivalRelease): number {
+  if (r.kind === 'single') {
+    // r100.6：与玩家同一条统一曲线（d0 0.42 → peakWeek 见顶 → retention^after），再乘榜位动量（高位磨榜 / 跌出榜加速退热）
+    return singleCurveAt(r.age, { d0: 0.42, peakWk: r.peakWeek, peak: 1, retention: rivalSingleRetention(r) }) * (r.momentumAdj ?? 1);
+  }
   const g = 0.42 + 0.58 * Math.min(1, (r.age + 1) / (r.peakWeek + 1));
   const after = Math.max(0, r.age - r.peakWeek);
   const legs = clamp(r.legs ?? 0, 0, 0.85);
@@ -436,7 +479,7 @@ export function computeRivalPoints(r: RivalRelease, year: number, week: number, 
     if (hs <= 0) return 0;
     return refScale * 0.44 * r.strength * hs * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
   }
-  const base = refScale * r.strength * shapeOf(r) * r.noise * (0.86 + 0.14 * genreFit(r.genre, year));
+  const base = refScale * rivalSingleEffectiveStrength(r) * shapeOf(r) * r.noise * (0.86 + 0.14 * genreFit(r.genre, year));
   // r62：对手商业手段（打折 / 再版 / 混音 / 短视频 / 电台公关 / 捆绑）在生效期内放大点数
   return (r.tacticWeeksLeft ?? 0) > 0 && (r.tacticMult ?? 1) > 1 ? base * (r.tacticMult ?? 1) : base;
 }
@@ -901,6 +944,11 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     if (r.ended) { r.points = 0; continue; }
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 1.1) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
+      // r100.6：动态退热——按上周榜位刷新动量倍率（高位磨榜、跌出榜加速退热），同一周只刷一次
+      if (r.retention != null && r.age >= r.peakWeek && r.weeksOnChart > 0 && r.momAdjWeek !== absWeek) {
+        r.momentumAdj = nextMomentumAdj(r.momentumAdj, r.lastPos, year, r.retention);
+        r.momAdjWeek = absWeek;
+      }
       r.points = computeRivalPoints(r, year, week, refScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * 0.92);
     } else {
       r.points = refScaleAi * 0.4 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));

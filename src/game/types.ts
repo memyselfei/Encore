@@ -1299,6 +1299,9 @@ export interface Release {
   totalPoints: number;
   recurrent?: boolean; // 是否已转为 Recurrent（退出主榜，仅保留长尾）
   recurrentAbsWeek?: number;
+  // r100.6：单曲动态退热（榜位驱动的动量倍率，见 singlecurve.ts）；周结算逐周累积
+  singleMomAdj?: number;
+  singleHeatRef?: number; // r100.6：单曲发行周热度基准（heatDrift = (heatIdx/heatRef)^0.35）
   soldCatalog?: boolean; // 曲库已出售（不再产生公司收入）
   chartRun: { absWeek: number; pos: number }[];
   specialsUsed: Partial<Record<SpecialId, number>>; // 上次使用的 absWeek
@@ -1635,6 +1638,10 @@ export interface RivalRelease {
   // r62：常卖长尾与商业手段
   legs?: number; // 长尾占比 0–0.85（越大越常卖，指数衰减后保留的长尾比例）
   legsTau?: number; // 长尾衰减时间常数（周）
+  // r100.6：单曲统一生命曲线的周留存 & 动态退热动量倍率（见 singlecurve.ts）
+  retention?: number;
+  momentumAdj?: number;
+  momAdjWeek?: number;
   tactic?: string; // 当前生效的对手手段名称（限时打折 / 豪华再版 / 混音联动 / 短视频挑战 / 电台公关 / 捆绑等）
   tacticKind?: string;
   tacticMult?: number; // 当前手段对点数的倍率
