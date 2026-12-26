@@ -7,7 +7,7 @@ import { getUSArchivedYear } from './chartarchive';
 import { encodeUSArchive } from './archivecodec';
 import { DIFFICULTY_DEFS } from './content';
 import { Rng, clamp, evalCurve, makeRng, round } from './rng';
-import { GENRES, genreFit } from './genres';
+import { GENRES, genreFit, genrePopularity } from './genres';
 import { refPointScale, refsFor, genreFitLabel } from './eras';
 import { holidaySeasonStrengthFor } from './season';
 import { randomCover, randomLook } from './avatar';
@@ -213,10 +213,25 @@ export function rivalSinglePyramid(raw: number): number {
 export const RIVAL_VETERAN_GRACE_YEARS = 12;
 export const RIVAL_VETERAN_DECAY_RATE = 0.87;
 export const RIVAL_VETERAN_FLOOR = 0.16;
-export function rivalArtistVeteranFactor(artist: { debutYear?: number }, year: number): number {
+export function rivalArtistVeteranFactor(artist: { debutYear?: number; vocal?: number; writing?: number; prodigy?: boolean; genre?: GenreId }, year: number): number {
   const yrs = year - (artist.debutYear ?? year);
   if (!Number.isFinite(yrs) || yrs <= RIVAL_VETERAN_GRACE_YEARS) return 1;
-  return Math.max(RIVAL_VETERAN_FLOOR, Math.pow(RIVAL_VETERAN_DECAY_RATE, yrs - RIVAL_VETERAN_GRACE_YEARS));
+  let f = Math.pow(RIVAL_VETERAN_DECAY_RATE, yrs - RIVAL_VETERAN_GRACE_YEARS);
+  // r1015：与玩家艺人同一把尺——唱功差掉得更多、没有创作能力（纯靠公司喂）掉得最多。
+  // 平均才艺（vocal 60 / writing 50）→ 指数 1（保持 r1013 基准）；天才（vocal 90+、writing 85+）→ 0.66（掉得慢）；
+  // 没唱功没创作（vocal 40 / writing 30）→ 1.52（掉得狠）。
+  const vocalLow = clamp((70 - (artist.vocal ?? 60)) / 50, 0, 1);
+  const writeLow = clamp((65 - (artist.writing ?? 50)) / 50, 0, 1);
+  const talentExp = clamp(1 + 0.55 * (vocalLow - 0.20) + 0.75 * (writeLow - 0.30), 0.35, 2.2);
+  f = Math.pow(f, talentExp);
+  // r1015：出道即爆红的天降紫微星（Britney 型）→ 有基本盘托底，衰减打 3.5 折
+  if (artist.prodigy) f = Math.pow(f, 0.35);
+  // r1015：曲风过时——绑定的曲风凉了（pop < 0.32），新作号召力再打一折（最多 ×0.5）
+  if (artist.genre) {
+    const pop = genrePopularity(artist.genre, year);
+    if (pop < 0.32) f *= Math.max(0.5, 1 - ((0.32 - pop) / 0.32) * 0.5);
+  }
+  return Math.max(RIVAL_VETERAN_FLOOR, f);
 }
 /* r1013 老来俏（回春）：不是所有老将都一路下坠——Tina Turner 44 岁《Private Dancer》（What's Love Got to Do with It 登顶）、
  * Cher 52 岁《Believe》拿下生涯最大单曲，Mariah 2005《We Belong Together》14 周冠、2019 圣诞神曲登顶。
@@ -310,6 +325,16 @@ function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGen
   const artist: RivalArtist = {
     id: `ra${s.seq++}`, name, labelId: label.id, genre, tier, debutYear: year, look: randomLook(rng), hits: 0,
     prodigy: prodigy || undefined,
+    // r1015：对手艺人也有才艺面板（确定哈希取值，不扰动 rng 序列）——与玩家艺人同一把尺
+    ...((): { vocal: number; writing: number } => {
+      const lo = tier === 3 ? 52 : tier === 2 ? 46 : tier === 1 ? 40 : 34;
+      const hi = tier === 3 ? 96 : tier === 2 ? 90 : tier === 1 ? 82 : 72;
+      const id = `ra${s.seq - 1}`;
+      return {
+        vocal: Math.round(lo + (hi - lo) * rivalHash01(`${id}:vocal`)),
+        writing: Math.round((lo - 6) + (hi - lo) * rivalHash01(`${id}:writing`)),
+      };
+    })(),
   };
   s.rivals.artists.push(artist);
   return artist;
@@ -1261,3 +1286,4 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   }
   void singleUsed; void albumUsed; void newSingles; void newAlbums;
 }
+

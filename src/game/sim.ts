@@ -1317,7 +1317,7 @@ export function advanceWeek(state: GameState): GameState {
     // 技能成长
     growArtistWeekly(s, artist, rng);
     // r1014：衰老衰减（全局统一）——年纪越大掉得越快；唱功差、没创作能力（纯靠公司喂）掉得最狠；出道爆红有基本盘者打三折托底
-    const ageDec = agingDecayWeekly(artist);
+    const ageDec = agingDecayWeekly(artist, s.date.year);
     if (ageDec.fansMult < 1) {
       queueFans(artist, ageDec.fansMult, -0.0006, 0);
       artist.fame = clamp(artist.fame * ageDec.fameMult, 0, 100);

@@ -2,7 +2,7 @@
 import { Artist, ArtistMember, ArtistStats, AvatarLook, ContractType, GameState, GenreId, MemberStats, ScoutCandidate } from './types';
 import { albumCommitmentForYears } from './contracts';
 import { Rng, clamp, round, stateRng } from './rng';
-import { GENRE_MAP, GENRES, availableGenres } from './genres';
+import { GENRE_MAP, GENRES, availableGenres, genrePopularity } from './genres';
 import { dollarScale } from './eras';
 import { randomLook } from './avatar';
 import { genArtistName, genBandName, genPersonName } from './names';
@@ -819,19 +819,30 @@ export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct =
  *  衰减按 35% 计——基本盘托底（Britney 型：过气了老粉还在）。
  *  年衰减基数：30–34 1.5% / 35–44 4% / 45–54 7% / 55+ 10%；
  *  才艺系数 = 1 + 1.1×唱功缺口 + 1.5×创作缺口（唱功 70+、创作 65+ 不罚；两项都缺 → 2.3–3.6×）。 */
-export function agingDecayWeekly(artist: Artist): { fansMult: number; fameMult: number } {
+/** r1015：曲风过时（全游戏同一把尺）——艺人绑定的曲风流行度跌破 0.32（teen pop / crunk / EDM pop 退潮）时，
+ *  每年额外掉粉：最多 14%/年（pop=0 时）。全游戏玩家艺人（agingDecayWeekly）与对手（rivalArtistVeteranFactor）共用。 */
+export function genreObsolescenceAnnual(genre: GenreId | undefined, year: number): number {
+  if (!genre) return 0;
+  const pop = genrePopularity(genre, year);
+  if (pop >= 0.32) return 0;
+  return ((0.32 - pop) / 0.32) * 0.14;
+}
+
+export function agingDecayWeekly(artist: Artist, year?: number): { fansMult: number; fameMult: number } {
   const age = artist.age ?? 0;
-  if (age < 30) return { fansMult: 1, fameMult: 1 };
-  const annual = age < 35 ? 0.015 : age < 45 ? 0.04 : age < 55 ? 0.07 : 0.10;
+  const obs = year != null ? genreObsolescenceAnnual(artist.genre as GenreId, year) : 0;
   const vocal = artist.stats?.vocal ?? 60;
   const writing = artist.stats?.writing ?? 50;
+  if (age < 30 && obs <= 0) return { fansMult: 1, fameMult: 1 };
+  const annual = age < 30 ? 0 : age < 35 ? 0.015 : age < 45 ? 0.04 : age < 55 ? 0.07 : 0.10;
   const vocalLow = clamp((70 - vocal) / 50, 0, 1);
   const writeLow = clamp((65 - writing) / 50, 0, 1);
   let mult = 1 + 1.1 * vocalLow + 1.5 * writeLow;
   const dieRatio = artist.fans > 0 ? (artist.diehardFans ?? 0) / artist.fans : 0;
   const hasBasePlate = (artist.peakTier ?? 0) >= 4 && dieRatio >= 0.12;
   if (hasBasePlate) mult *= 0.35;
-  return { fansMult: 1 - (annual * mult) / 52, fameMult: 1 - (annual * mult * 0.6) / 52 };
+  const total = annual * mult + obs;
+  return { fansMult: 1 - total / 52, fameMult: 1 - (total * 0.6) / 52 };
 }
 
 export function fanSplitText(a: Pick<Artist, 'fans' | 'diehardFans'>): string {

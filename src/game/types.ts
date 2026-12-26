@@ -1603,6 +1603,8 @@ export interface RivalArtist {
   look: AvatarLook;
   hits: number;
   prodigy?: boolean; // r46 天降紫微星：小公司（初创/中等地区）签下的世代级天才新人，后续作品也有加成
+  vocal?: number; // r1015 唱功 0–100（与玩家艺人同一把尺：老将衰减时唱功差掉得更多）
+  writing?: number; // r1015 创作 0–100（没有创作能力、纯靠公司喂的老将掉得最狠）
   resurgenceUntilYear?: number; // r1013 老来俏：回春期截止年份（期间老将折扣保底 0.70）
 }
 
