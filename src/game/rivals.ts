@@ -165,10 +165,21 @@ export function rivalCompanyTierCounts(labels: Pick<RivalLabel, 'id' | 'tier' | 
   return out;
 }
 
-/* 对手强度（r53 全面上调：一线巨星/巨无霸压阵，Billboard 榜首需要真正的大热作品才能拿下，不能随随便便连冠） */
+/* 对手强度（r53 全面上调：一线巨星/巨无霸压阵，Billboard 榜首需要真正的大热作品才能拿下，不能随随便便连冠）
+ * r100.5：以上是「上调后」的原始档位；单曲在 makeRivalRelease 末尾统一 ×RIVAL_SINGLE_STRENGTH_CAL 回到参考冠军口径
+ * （strength 1.0 = refPointScale = 各年代典型冠军周点数，见 types.ts RivalRelease.strength 注释）。专辑不动（专辑榜本就对齐参考专辑量）。 */
 const TIER_STRENGTH: Record<number, [number, number]> = {
   0: [0.42, 0.68], 1: [0.64, 0.94], 2: [0.86, 1.20], 3: [1.08, 1.46],
 };
+/* r100.5 对手单曲写实校准：
+ * r100.2–r100.4 把玩家单曲按参考冠军（refPointScale = 各年代典型冠军周点数）校准后，对手还在用 r53 上调过的强度：
+ * 实测对手单曲 strength 中位 1.09、p90 1.73、上限 2.30 → Hot 100 #1 常态化在参考冠军的 1.55–1.70 倍（2008 周销 100 万+），
+ * 而玩家「强艺人 80/80 单曲」峰值只有参考的 0.63–1.24 倍（只够排 #9–#33）——规则没通用。
+ * ×0.62 后：中位 ≈0.68、p90 ≈1.07、常规上限 ≈1.43，#1 回到 0.9–1.1 倍的「#1 水平」，与玩家同一把尺子。
+ * 天降紫微星首作（1.30–1.56）与巨头狙击作（按玩家点数定标，上限 6.5）是专属事件，不乘此系数。 */
+export const RIVAL_SINGLE_STRENGTH_CAL = 0.62;
+/** r100.5：常规对手单曲校准后的强度上限（≈2.30×0.62），旧存档在榜单曲一次性校准时同样封顶到此值 */
+export const RIVAL_SINGLE_STRENGTH_MAX = 1.45;
 const COMPANY_STRENGTH_MULT: Record<RivalCompanyTier, number> = { 3: 1.10, 2: 1.03, 1: 0.96, 0: 0.88 };
 const RELEASE_TIER_WEIGHT: Record<RivalCompanyTier, number> = { 3: 36, 2: 28, 1: 24, 0: 12 };
 const ARTIST_TIER_WEIGHTS: Record<RivalCompanyTier, [number, number, number, number]> = {
@@ -349,10 +360,15 @@ export function makeRivalRelease(
     strength = rng.range(1.30, 1.56) * (0.9 + 0.1 * gf) * (kind === 'album' ? 0.74 : 1);
     label.prestige = clamp(clamp(label.prestige, 10, 100) + rng.range(5, 10), 20, 100);
   }
+  // r100.5：非紫微星、非常年圣诞经典的单曲强度统一回落到参考冠军口径（1.0 = 典型冠军周）；狙击作随后会按玩家点数重新定标，这里不影响
+  // （圣诞经典走假日季曲线，强度自带 0.88–1.08×(0.94+prestige/500)，本来就在参考口径，不再乘校准系数）
+  if (!phenom && !opts.holidayClassic && kind === 'single') strength *= RIVAL_SINGLE_STRENGTH_CAL;
   strength = clamp(strength, 0.24, 2.30);
 
   const peakWeek = kind === 'album' ? rng.int(0, 3) : rng.int(1, 6);
-  const hot = phenom || strength > (companyTier >= 2 ? 0.76 : 0.86);
+  // r100.5：大热判定线随单曲校准同比例下调（否则校准后几乎无「大热」，衰减曲线会集体变短）
+  const hotLine = (companyTier >= 2 ? 0.76 : 0.86) * (kind === 'single' && !phenom && !opts.holidayClassic ? RIVAL_SINGLE_STRENGTH_CAL : 1);
+  const hot = phenom || strength > hotLine;
   const decayTau = phenom ? rng.range(9, 15) : hot ? rng.range(6.2, 12) : rng.range(2.8, 6.6); // 大热单曲/紫微星在榜更久
   const accent = clamp((acclaimBase(artist.genre) + rng.range(-13, 15) + (artist.tier === 0 ? 5 : 0) + (companyTier >= 2 ? 2 : 0) + (phenom ? 8 : 0) - (hot ? 2 : 0)), 38, 96);
 
@@ -383,7 +399,7 @@ export function makeRivalRelease(
     },
     stamina: rng.range(0.8, 1.2), lastPos: null, peak: null, weeksOnChart: 0, points: 0, totalPoints: 0, everNo1: false, ended: false,
     cover: randomCover(rng), acclaim: Math.round(accent), run: [], weeksAtNo1: 0,
-    isHoliday: !!opts.holiday, phenom: phenom || undefined,
+    isHoliday: !!opts.holiday, phenom: phenom || undefined, counter: opts.counter || undefined,
     legs, legsTau,
   };
   return rel;
@@ -597,6 +613,16 @@ export function ensureRivalsUpgraded(s: GameState): boolean {
     try { repaired = repairRivalChartHistory(s); } catch { repaired = false; }
     (rv as any).chartRepairV1 = true;
   }
+  // r100.5：对手单曲强度校准迁移（一次性、幂等）：旧存档里按旧口径生成的在榜对手单曲（紫微星首作、狙击作、圣诞经典除外）
+  // 强度 ×0.62 并封顶 1.45——否则读档后旧口径的 1.5–2.3 倍「巨高销量」还要在榜上挂几十周。
+  if (rv.singleCalV !== 1) {
+    for (const r of rv.activeSingles ?? []) {
+      if (r.phenom || r.counter || r.isHoliday) continue;
+      r.strength = Math.min(r.strength * RIVAL_SINGLE_STRENGTH_CAL, RIVAL_SINGLE_STRENGTH_MAX);
+    }
+    rv.singleCalV = 1;
+    repaired = true;
+  }
   const version = rv.worldVersion ?? 0;
   if (version >= RIVAL_COMPANY_WORLD_VERSION) {
     let changed = repaired;
@@ -692,6 +718,7 @@ export function initRivals(s: GameState, rng: Rng): void {
   s.rivals.worldVersion = RIVAL_COMPANY_WORLD_VERSION;
   s.rivals.dominance = 0;
   s.rivals.lastCounterAbs = -9999;
+  s.rivals.singleCalV = 1; // r100.5：新档从生成起就是校准后的单曲强度，迁移不再重复打折
 
   // 1) 各档位公司初始艺人阵容：巨无霸 10–12 人、大型 6–7 人、中等地区 3–4 人、初创 1–2 人
   for (const label of s.rivals.labels) {
@@ -1102,7 +1129,8 @@ export function refreshRivals(s: GameState, rng: Rng): void {
       `${label?.name ?? '小公司'} 签下的素人新人 ${artist?.name ?? ''} 一鸣惊人：首${rel.kind === 'single' ? '支单曲' : '张专辑'}《${rel.title}》口碑与热度炸裂，大厂牌纷纷侧目；小公司也能天降紫微星！`, 'rival', '🌟');
   }
   for (const rel of newSingles) {
-    if (rel.strength > 1.05 && rng.chance(0.45) && !counterRelIds.has(rel.id) && !rel.phenom) {
+    // r100.5：单曲强度已按 RIVAL_SINGLE_STRENGTH_CAL 校准，「重磅新单」新闻线同比例下调（仍等价旧口径 1.05）
+    if (rel.strength > 1.05 * RIVAL_SINGLE_STRENGTH_CAL && rng.chance(0.45) && !counterRelIds.has(rel.id) && !rel.phenom) {
       const label = s.rivals.labels.find((l) => l.id === rel.labelId);
       const artist = s.rivals.artists.find((a) => a.id === rel.artistId);
       news(s, `🎙️ ${label?.short ?? '对手厂牌'} 推出 ${artist?.name ?? '神秘歌手'} 新单《${rel.title}》`, 'info', `${label?.name ?? ''} 旗下${artist?.tier === 3 ? '巨星' : '当红'}艺人 ${artist?.name ?? ''} 发布全新单曲《${rel.title}》，来势汹汹。`, 'rival', '📻');

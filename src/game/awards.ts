@@ -13,7 +13,7 @@ import { clamp, makeRng, type Rng } from './rng';
 import { refPointScale } from './eras';
 import { GENRE_MAP } from './genres';
 import { findArtistById, findProjectById, findReleaseById, news } from './releases';
-import { findRivalArtist, findRivalRelease, rivalLabelOf } from './rivals';
+import { findRivalArtist, findRivalRelease, rivalLabelOf, RIVAL_SINGLE_STRENGTH_CAL } from './rivals';
 import { aiGrammyEligible } from './aimusic';
 
 const MIN_CANDIDATES = 5;
@@ -234,7 +234,8 @@ function collectCandidates(s: GameState, year: number): CandidateSets {
       : 0;
     const acclaim = isPlayer ? playerReleaseAcclaim(release, year, campaign > 0) : clamp((rivalRel?.acclaim ?? 64) + rivalAcademyBoost, 35, 98);
     const fanScore = isPlayer ? fanScoreForPlayerArtist(artist) * 0.72 + clamp(Math.log10(1 + (release?.totalStreams ?? 0)) * 2.4, 0, 26) : fanScoreForRivalArtist(s, entry.artistId);
-    const mvWeeks = isPlayer ? (release?.mvWeeks ?? 0) : (rivalRel ? Math.max(0, Math.round((rivalRel.strength ?? 0.5) * 6)) : 0);
+    // r100.5：对手单曲强度按 RIVAL_SINGLE_STRENGTH_CAL 校准后，MV 周数换算同比例还原（保持旧口径等价）
+    const mvWeeks = isPlayer ? (release?.mvWeeks ?? 0) : (rivalRel ? Math.max(0, Math.round((rivalRel.strength ?? 0.5) * 6 * (kind === 'single' ? 1 / RIVAL_SINGLE_STRENGTH_CAL : 1))) : 0);
     const videoStreams = isPlayer ? (release?.totalVideoStreams ?? 0) : (rivalRel ? (rivalRel.skew?.video ?? 0.15) * 2_000_000 : 0);
     const videoSkew = rivalRel ? (rivalRel.skew?.video ?? 0.15) : 0.25;
     const hasMv = isPlayer

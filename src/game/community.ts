@@ -6,6 +6,7 @@ import type { Artist, AwardNomination, AwardsSeason, ChartRow, CommunityBoard, C
 import { clamp, makeRng, type Rng, stateRng } from './rng';
 import { dollarScale } from './eras';
 import { applySalesBoost, applyStreamBoost, campaignEffects, findArtistById, findProjectById, news } from './releases';
+import { RIVAL_SINGLE_STRENGTH_CAL } from './rivals';
 
 const KIND_CN = { single: '单曲', album: '专辑' } as const;
 const fmtInt = (n: number) => Math.round(Number.isFinite(n) ? n : 0).toLocaleString('en-US');
@@ -717,7 +718,9 @@ function processBestOf(s: GameState, c: CommunityState, rng: Rng): void {
       const r = cands.slice().sort((a, b) => (a.peak ?? 999) - (b.peak ?? 999) || (b.strength ?? 0) - (a.strength ?? 0))[0];
       const art = artists.find((a) => a.id === r.artistId);
       const lbl = labels.find((l) => l.id === r.labelId);
-      const base = 70 + (art ? art.tier * 3.5 : 0) + (r.peak === 1 ? 9 : (r.peak ?? 999) <= 10 ? 5 : 0) + (r.strength ?? 0) * 6;
+      // r100.5：对手单曲强度按 RIVAL_SINGLE_STRENGTH_CAL 校准后，年度代表作评分还原到旧口径（封顶 1.6，紫微星不溢出）
+      const benchStrength = kind === 'single' ? Math.min(1.6, (r.strength ?? 0) / RIVAL_SINGLE_STRENGTH_CAL) : (r.strength ?? 0);
+      const base = 70 + (art ? art.tier * 3.5 : 0) + (r.peak === 1 ? 9 : (r.peak ?? 999) <= 10 ? 5 : 0) + benchStrength * 6;
       return { title: r.title, artist: art?.name ?? '对手歌手', label: lbl?.name ?? '', score: Math.round((mode === 'song' ? base * 0.93 : base) * 10) / 10 };
     }
     const art = artists.slice().sort((a, b) => b.tier - a.tier || b.hits - a.hits || a.debutYear - b.debutYear)[0];

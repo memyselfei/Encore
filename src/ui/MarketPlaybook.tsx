@@ -10,6 +10,7 @@ import { applyMarketPlayAction } from '../game/actions';
 import { marketWindTop } from '../game/marketwind';
 import { regionScale, regionFanPool, regionFormatPref, REGIONS } from '../game/global';
 import { GENRE_MAP } from '../game/genres';
+import { RIVAL_SINGLE_STRENGTH_CAL } from '../game/rivals';
 import { fmtMoney, fmtNum, Bar } from './components';
 
 const MARKET_ORDER: Exclude<PlayMarketId, 'global'>[] = ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'];
@@ -257,7 +258,7 @@ export function MarketPlaysPanel() {
             )}
             {(filter === 'global' || filter === 'japan') && opponents.length > 0 && (
               <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.55 }}>
-                ⚔️ 当前可对撞的对手新作（{sel.kind === 'single' ? '单曲' : '专辑'}）：{opponents.map((o, i) => `${i + 1}. ${rivalNameSafe(s, o.artistId)}《${o.title}》（声势 ${Math.round(o.strength * 100)}）`).join('；')}。实际对撞会匹配声势最高的一位，对手也会因对撞获得额外关注。
+                ⚔️ 当前可对撞的对手新作（{sel.kind === 'single' ? '单曲' : '专辑'}）：{opponents.map((o, i) => `${i + 1}. ${rivalNameSafe(s, o.artistId)}《${o.title}》（声势 ${Math.round((sel.kind === 'single' ? o.strength / RIVAL_SINGLE_STRENGTH_CAL : o.strength) * 100)}）`).join('；')}。实际对撞会匹配声势最高的一位，对手也会因对撞获得额外关注。
               </div>
             )}
           </div>

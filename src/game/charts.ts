@@ -38,6 +38,12 @@ export function metricsForRivalSingle(r: RivalRelease, year: number) {
   const m = emptyMetrics();
   m.units = d.units;
   m.airplay = d.airplay;
+  // r100.5：对手单曲电台听众封顶 = 参考电台 ×1.1（与对手专辑 metricsForRivalAlbum 的上限同口径）。
+  // 此前单曲没有上限：电台权重被 ×1.05 放大后由点数反推，2008 年榜首动辄显示 2 亿+ 听众（参考 95M、玩家同档单曲约 40–60M）。
+  // 封顶用软饱和（0.62×上限以上按 tanh 压缩，渐近逼近上限 1.1×ref）：硬 min 会让 20 多首歌同时卡在同一个 105M 上，一眼假。
+  const airCap = refsFor(year).airplay * 1.1;
+  const airKnee = airCap * 0.62;
+  if (m.airplay > airKnee) m.airplay = airKnee + (airCap - airKnee) * Math.tanh((m.airplay - airKnee) / (airCap - airKnee));
   m.jukebox = d.jukebox;
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted;

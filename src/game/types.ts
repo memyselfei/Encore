@@ -1631,6 +1631,7 @@ export interface RivalRelease {
   weeksAtNo1: number;
   isHoliday?: boolean; // 节日经典：每年 11–12 月回归
   phenom?: boolean; // r46 天降紫微星首作：小公司新人横空出世，强度/在榜寿命大涨并拉升厂牌声望
+  counter?: boolean; // r100.5：巨头狙击作（按玩家当周点数用 target/base 单独定标，不参与单曲强度 ×RIVAL_SINGLE_STRENGTH_CAL 校准）
   // r62：常卖长尾与商业手段
   legs?: number; // 长尾占比 0–0.85（越大越常卖，指数衰减后保留的长尾比例）
   legsTau?: number; // 长尾衰减时间常数（周）
@@ -2660,6 +2661,7 @@ export interface GameState {
     activeAlbums: RivalRelease[];
     season: number;
     worldVersion?: number; // r46：对手世界版本（2 = 5 巨无霸 / 10 大型 / 20 中等地区 / 30 初创 梯队世界，用于旧存档一次迁移）
+    singleCalV?: number; // r100.5：对手单曲强度校准版本（旧存档在榜对手单曲一次性 ×0.62 并封顶 1.45；新档生成即为 1）
     dominance?: number; // r46：对手 AI 对玩家行业统治力的响应压力 EMA（0-1，越高越会加大投入并由巨无霸发动王牌反击）
     lastCounterAbs?: number; // r46：上次巨无霸王牌反击的绝对周（冷却用）
     lastCounterSingleAbs?: number; // r53：上次针对玩家单曲榜的巨头狙击周

@@ -11,7 +11,7 @@ import { applySalesBoost, applyStreamBoost, createSingleRelease, news, findArtis
 import { addFans } from './artists';
 import { hasPhysicalFormat, japanBaiqiOf } from './regioncharts';
 import { bumpRegionPop, regionTaste, REGIONS } from './global';
-import { rivalArtistName, rivalLabelOf } from './rivals';
+import { rivalArtistName, rivalLabelOf, RIVAL_SINGLE_STRENGTH_CAL } from './rivals';
 import { unsingledTracks } from './projects';
 
 export type PlayMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz' | 'global';
@@ -891,7 +891,9 @@ export function playCooldownLeft(s: GameState, def: MarketPlayDef): number {
 /** 对手对撞候选：本周/近几周发行的强档新作（用于「正面对撞」和「精选正撞」） */
 export function duelOpponentCandidates(s: GameState, kind: 'single' | 'album', lim = 4): RivalRelease[] {
   const arr = kind === 'album' ? s.rivals.activeAlbums : s.rivals.activeSingles;
-  let list = arr.filter((r) => !r.ended && !r.isHoliday && r.age <= 4 && r.strength >= 0.5).sort((a, b) => b.strength - a.strength || a.age - b.age);
+  // r100.5：对手单曲强度已按 RIVAL_SINGLE_STRENGTH_CAL（0.62）校准，「强档新作」门槛同比缩放（等价旧口径 0.5）
+  const strongLine = kind === 'single' ? 0.5 * RIVAL_SINGLE_STRENGTH_CAL : 0.5;
+  let list = arr.filter((r) => !r.ended && !r.isHoliday && r.age <= 4 && r.strength >= strongLine).sort((a, b) => b.strength - a.strength || a.age - b.age);
   if (!list.length) list = arr.filter((r) => !r.ended && !r.isHoliday).sort((a, b) => (a.age - b.age) || (b.strength - a.strength)).slice(0, lim);
   return list.slice(0, lim);
 }
@@ -1509,7 +1511,9 @@ function applyPlayEffectRaw(s: GameState, rng: Rng, rel: Release, artist: Artist
     case 'global_head_to_head': {
       const opp = duelOpponentCandidates(s, rel.kind === 'single' ? 'single' : 'album', 1)[0];
       if (!opp) return { message: '', error: '当前没有可对撞的对手作品（需要竞争公司近期有同档期作品）' };
-      opp.strength = clamp(opp.strength * 1.10, 0.26, 1.42);
+      // r100.5：对撞后对手声势 +10% 的上下限按单曲/专辑各自口径（单曲已 ×0.62 校准，上下限同比例缩放）
+      const oppCal = opp.kind === 'single' ? RIVAL_SINGLE_STRENGTH_CAL : 1;
+      opp.strength = clamp(opp.strength * 1.10, 0.26 * oppCal, 1.42 * oppCal);
       const oppArtist = rivalArtistName(s, opp.artistId);
       applySalesBoost(rel, { weeks: 2, mult: 1.20, label: '档期正面对撞·对撞预热' });
       for (const r of REGIONS) addRegionBoost(rel, r.id, '正面对撞·六市场话题外溢', 1.15, 2);
