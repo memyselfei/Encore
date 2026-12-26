@@ -172,4 +172,5 @@
 - 完整规则、研究来源、公式、上限曲线、7 地区 × 13 年代模拟与测试见 **`docs/R100_SALES_REALISM.md`**。
 - 与 r100.1 的衔接：单曲 1999–2004 **默认仍为 withheld（airplay-only）**，但不再把 CD/磁带单曲需求压到 0.02 以下——改为低需求、不自动推荐、可手动勾选，并由发行年低上限硬封顶（美国 1999 150 万 → 2002 45 万 → 2004 20 万张；各海外市场同样压到 <400 万），绝无千万实体单曲。
 - 本文件前述 r99/r96/r98 的旧说明中「2% 永续长尾」「美国专辑 2000 上限 4000 万 / 2025 8M」「日本单曲 1998 4.5M」等为历史轮次记录，已在 r100.2 由 `docs/R100_SALES_REALISM.md` 与 `src/game/global.ts` / `src/game/eras.ts` 的新值取代。
+- r100.2 交付：快测 **81/81 PASS**（含 `r1002test` 18 项；`r98/r99` 改为自然饱和渐近曲线断言）；`salescal --assert` 13 年代 × 7 地区模拟 PASS；3 长测 PASS/异常 0（195/195、156/195 partial、AUTO LONG）；UI 主审计 **42/42** + 电台/流媒体等效专项 **5/5**、**4/4**（console errors 0）；Pages run **51910854860 success**、手动 iOS run **51910882482 success**（自动 push run 51910854796 已取消）；IPA `Encore-unsigned.ipa` **38,944,502 B**，SHA-256 `49718C0E485FB2EBA1A7F8868D7B2207A9908C51CA0C52960F27ACC547461F60`（zip 38,944,954 B，`F598A490…`）；线上 JS `index-Ucj-Yu49.js` 3,245,620 B，SHA-256 `414481702171719141CB98583BDC0E2A5A2143353766939CC52CCFBA6EDCA9A0`；详见 `docs/R100_SALES_REALISM.md` 第 6 节。
 

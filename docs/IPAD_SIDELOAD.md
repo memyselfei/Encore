@@ -2,9 +2,9 @@
 
 > 目标设备：iPad mini 7（iPadOS 18，A17 Pro）完全够用。游戏本体是本地 Web 应用（约 2.8MB JS），离线运行、不发热。
 >
-> 项目里已经准备好（当前同步版本：**r100.1** — 1.100.0 (100)，不升版本号：📈 **Hot 100 真实点数口径**（销量/电台/流媒体按 Billboard 历史估算除数换算，典型冠军周 3–5 万点，界面完整整数千分位显示、不用 K/M）· **电台统治时代 1999–2004 实体单曲崩塌**（CD/磁带单曲退场，单曲默认 airplay-only 不发售商业单曲，2004 数字单曲不计 Hot 100 销量分）· **同电台同艺人只能播一首**（新单替换旧单、旧作不能加播/买播/保底）· **离队艺人生涯起伏**（随机过气/爆红翻红、26–64 周热度期、实时地位与回签报价重算）· r100 的 📀 专辑两段式常卖长尾（按市场/年代/质量）+ 2 年（104 周）打单/豪华版·改版窗口 + 离队但母带归公司 2 年内仍可打单 + 走势名次序列只显示一个 OUT 等）。取消 / 改名有代价 / 美国累计收入 / 巡演密度 / 卖身契周边按钮等 r99.1–r99.2 修复；详见 docs/R100_ALBUM_LONGEVITY_AND_ALUMNI.md）
+> 项目里已经准备好（当前同步版本：**r100.2** — 1.100.0 (100)，不升版本号：💿 **销量写实校准**（流媒体时代销量 = 等效销量：单曲纯销 + 点播音频流 ÷100/150、专辑纯销 + TEA + SEA；专辑 SEA 2020–2025 计入官方视频流；电台时代 1999–2004 实体单曲非默认/低需求/低名义上限可手动选；各年代 × 7 地区自然渐近饱和上限，不到顶硬停；海外份额校准；`scripts/salescal.ts` 模拟）· r100.1 Hot 100 真实点数口径 · 同电台同艺人只能播一首 · 离队艺人实时起伏 · r100 专辑常卖长尾与 2 年打单窗口 等，详见 `docs/R100_SALES_REALISM.md` 与 `docs/R100_ALBUM_LONGEVITY_AND_ALUMNI.md`）
 > - `ios/App/`：Capacitor 9.2 原生 Xcode 工程（SPM，无 CocoaPods），Bundle ID `com.encore.labelgame`，显示名「金曲年代」，最低 iOS 16（iPad mini 7 / iPadOS 18 完全支持），版本号 1.100.0 (100)，已替换 App 图标与启动图。
-> - **最新手动 iOS 构建（r100.1，同版本号 1.100.0 (100)）**：run 51836031060 success · IPA 大小 **38,939,003 B**（zip 38,939,602 B）· SHA256 **4B1C3D7B663AB48B7DACED92BCCEC41EF5E6275D3E0E591DCB803C92438232F8** · 版本 1.100.0 (100) · 本地路径 `release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`（bundle `index-h4eeJrUQ.js` 3,229,603 B，SHA-256 `1A1589DFA91A688AA21283BB2AA63651B7D05E5BB024064D63BC99363210E423`，与本地 dist / iOS public 一致）。r100 首版 IPA（38,931,983 B / SHA256 BFFD524F…）已被同一路径覆盖；Pages run 51835995082 success，线上校验 154/154。
+> - **最新手动 iOS 构建（r100.2，同版本号 1.100.0 (100)）**：run 51910882482 success · IPA 大小 **38,944,502 B**（zip 38,944,954 B）· SHA256 **49718C0E485FB2EBA1A7F8868D7B2207A9908C51CA0C52960F27ACC547461F60** · 版本 1.100.0 (100) · 本地路径 `release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`（bundle `index-Ucj-Yu49.js` 3,245,620 B，SHA-256 `414481702171719141CB98583BDC0E2A5A2143353766939CC52CCFBA6EDCA9A0`，与本地 dist / iOS public 一致；IPA 内规则串检查 166/166）。r100.1 IPA（38,939,003 B / SHA256 4B1C3D7B…）与 r100 首版已被同一路径覆盖；Pages run 51910854860 success，线上校验 169/169。
 > - `.github/workflows/ios-unsigned.yml`：在 GitHub 的 **macos-26** 云构建机上（Node 24 + Xcode 26.6，兼容 Capacitor 9）编译「未签名 .ipa」，不需要自己有 Mac。若 macos-26 托管容量不足长时间排队，可在 Actions 页手动 **Run workflow** 并把 `runner` 填为 **`macos-15-intel`**（r66/r67 实测约 5–8 分钟成功；`macos-14` 不支持 Capacitor 9 的 Xcode 版本）。
 > - `capacitor.config.json`、`scripts/make-ios-assets.cjs`（生成 iOS 图标/启动图）。
 
@@ -14,7 +14,7 @@
 
 1. 在 **iPad 的 Safari** 打开 https://memyselfei.github.io/Encore/ ，等游戏主菜单加载出来（首次需联网加载约 2MB 游戏本体与画卷）。
 2. 点 Safari 工具栏的 **分享** 按钮 → **添加到主屏幕** → 确认名称「金曲年代」→ **添加**。
-3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r100.1，同一版本号 1.100.0）。
+3. 回主屏幕点「金曲年代」图标：全屏无地址栏、可离线玩（Service Worker 已缓存游戏本体与画卷）、**不用电脑、不用签名、不会 7 天过期**；以后联网打开会自动更新到最新版（当前 r100.2，同一版本号 1.100.0）。
 4. 存档：网页版存档保存在 Safari 的 IndexedDB（自动存档 + 3 个手动位）。网页版与侧载 App 的存档互相独立——想把旧 App 的进度带过来，先在旧 App 里「存档 / 读档 → 导出」得到 `.json` 存档文件（存到「文件」App），再在网页版「存档 / 读档 → 导入存档文件（.json）」选它即可。
 5. 说明：GitHub 仓库不包含 1.7GB WAV 配乐，所以网页版与云端 IPA 一样没有 WAV 音乐（玩法、18 幅画卷、AI 封面、全部系统都完整；与侧载 IPA 体验一致）。
 

@@ -213,6 +213,11 @@ node scripts/quicktest-run.mjs salescal --assert --json=salescal-final.json
   - **主巡检 `audit-r100c-ui.cjs`：42/42 PASS**（含 r100.2 榜单/作品页等效销量标签与 2026 世界常规流程；其中榜单点数上限检查按本轮 1960 年代 refPointScale 校准从 12 万放宽至 20 万，实测冠军 ~13.4 万点仍为完整整数千分位）；
   - **电台时代专项 `audit-r1002-radio.cjs`：5/5 PASS**（2000 向导默认 withheld/新说明；初始格式隐藏；点「全面首发」自动勾选 CD 单曲、磁带单曲不自动选；敲定成功；推进 3 周真实上线并产生纯销量 18.1 万/首周 1.66 万，等效 = 纯销、无流媒体，累计在 90 万名义上限内，0 NaN）；
   - **流媒体等效销量专项 `audit-r1002-stream.cjs`：4/4 PASS**（2020 向导默认全面首发；未上线时发行档案即显示「累计等效销量（美国口径）/ 其中纯销量（不含折算）」；推进 4 周后作品页/发行档案/发行列表显示等效销量与纯销：实测累计等效 137.95 万 / 纯销 28.21 万、本周等效 31.18 万 / 纯销 6.06 万、周流媒体 5,309 万，0 NaN）。
-- **交付记录**（push/Pages/iOS IPA 由本轮 API 推送与手动 iOS 工作流完成后回填）：
-
-（交付回填见下）
+- **交付记录**（r100.2 同版本 1.100.0 (100) / 页脚 r100 / sw v100）：
+  - 远程代码提交：API 推送 `30ef10440c5363dfd65b75a5849aa9adfb8a8a2e`（本地 `6132f80`；推送前校验 remote parent `c1faa8c` 树 `fe0a2a42…` = 本地 `HEAD~1` 树；新树 `7af129cbbe9b28a48f7ce542570354ee969d7ed3`）。
+  - **GitHub Pages**：run **51910854860 success**；线上 `index.html` 引用 `assets/index-Ucj-Yu49.js`（**3,245,620 B**，SHA-256 `414481702171719141CB98583BDC0E2A5A2143353766939CC52CCFBA6EDCA9A0`）与 `assets/index-8crnGPvh.css`（139,452 B，SHA-256 `975FDB203A98D0B099EB5AB92BA9DE02C1A7344B4991667E7CFEA5104CD0CF95`）；`sw.js` = `encore-shell-v100`（无 v99）；在线 JS/CSS 与本地 dist、iOS public **字节级 SHA-256 一致**；在线检查 **169/169**（含 r100.2 全部新规则/等效销量/自然饱和/文档名）。
+  - **手动 iOS 未签名 IPA**：push 自动 iOS run 51910854796 已取消；手动 `ios-unsigned.yml`（`runner=macos-15-intel`）run **51910882482 success**：
+    - `release/Encore-unsigned-ipa-r100.zip`：**38,944,954 B**，SHA-256 `F598A490C7D6149360531624EE0CA3DB0FB5445421E9AEDC3E0B2FEB2588DEFA`；
+    - `release/Encore-unsigned-ipa-r100/Encore-unsigned.ipa`：**38,944,502 B**（58 个条目，解压 42,517,086 B），SHA-256 **`49718C0E485FB2EBA1A7F8868D7B2207A9908C51CA0C52960F27ACC547461F60`**；Info.plist `CFBundleShortVersionString=1.100.0`、`CFBundleVersion=100`、`MinimumOSVersion=16.0`、Bundle ID `com.encore.labelgame`；
+    - IPA 内 `public/index.html` 引用 `assets/index-Ucj-Yu49.js` / `assets/index-8crnGPvh.css`、`sw.js` 缓存名 `encore-shell-v100`；IPA 内 bundle/CSS 与本地 dist、`ios/App/App/public` 完全一致；规则串检查 **166/166 全部命中**（含 r100.2 全部新文案）。
+  - 本地 `dist/` 与 `ios/App/App/public/` 已同步为最终 bundle（旧 `index-h4eeJrUQ.js` 已移除）；`release/Encore-unsigned-ipa-r100*` 已更新为含 r100.2 的新包。
