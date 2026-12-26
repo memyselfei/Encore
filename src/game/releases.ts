@@ -35,6 +35,7 @@ import { albumLongevityParams, albumLongevityShapeAt, type AlbumLegsOptions, typ
 import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
 import { weekDiscoveryBoost, adjustStreamRevenue, estimateMonthlyListeners, activeEngagementOf, editorialWeekBoost, estimateSaveRate } from './streaming';
+import { singleLifecycleInfo, singleTailAgeMult } from './singlelife';
 import { streamingFermentStep } from './radioferment';
 import {
   PUB_RATE, priceElasticityFactor, clampPriceToBand, distributionFeeFor, labelOverheadFor,
@@ -1936,7 +1937,12 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     // r64：质量/抓耳的差距被放大——低质作品不再靠保底卖出像样数字，高质作品优势更明显
     const appealBase = (0.55 * hook + 0.45 * quality) / 72;
     const appealIdx = clamp(Math.pow(Math.max(0.01, appealBase), 2.1), 0.02, 1.7);
-    const decay = Math.pow(0.975, Math.min(wk, 300)) * (slowburn ? Math.pow(1.012, Math.min(wk, 40)) : 1) * (countryFamily ? Math.pow(1.0065, Math.min(wk, 90)) : 1);
+    // r100.4：单曲生命周期形状（大热长跑 / 大牌普通单曲快速回落 / 慢热爬坡 / 粉丝空降 / 病毒快起快落）
+    const lifeInfo = singleLifecycleInfo({
+      wk, year, appealIdx, slowburn, diehardRatio: retailCtx.diehardRatio, hook, quality,
+      viralPush: tiktokPush > 0 || creatorPush > 0,
+    });
+    const decay = lifeInfo.mult * (countryFamily ? Math.pow(1.0065, Math.min(wk, 90)) : 1);
     // 电台 momentum 演化
     let target = 0.1 + 0.26 * fameIdx + 0.2 * (release.heat / 100) + cEff.radioPromo + 0.034 * ownedRadio
       + ((artist.publicRep ?? 55) - 50) * 0.0016 + (artist.buzz ?? 25) * 0.0012 + (touringNow ? 0.03 : 0) + (statusRadio - 1) * 0.22 + (explicitLv === 'explicit' ? -0.03 : 0) + (fatigueVal > 60 ? -0.04 : 0)
@@ -1945,11 +1951,13 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if ((release.djSupportWeeks ?? 0) > 0) target += 0.12;
     if (year >= 2010 && (release.heat > 78 || (release.viralBoost?.weeksLeft ?? 0) > 0)) target += 0.07;
     if (inCycle) target += 0.02;
+    if (slowburn) target += 0.06; // r100.4：慢热型单曲靠电台逐周发酵，最终能拿到更高播放峰值
     if (banned) target = 0.02;
     target = clamp(target, 0.02, 1.25);
     const dealPressure = (release.radioDealWeeks ?? 0) > 0;
     const downSpeed = dealPressure ? 0.56 : (cEff.radioPromo > 0.05 ? (year >= 1999 && year <= 2012 ? 0.14 : 0.24) : 0.34);
-    const speed = target > release.radioMomentum ? 0.36 : downSpeed;
+    // r100.4：慢热型单曲的电台爬坡明显慢于常规打单（数月磨榜，而非首周即铺满）
+    const speed = target > release.radioMomentum ? (slowburn ? 0.16 : 0.36) : downSpeed;
     if (banned) release.radioMomentum *= 0.35;
     else release.radioMomentum = clamp(release.radioMomentum + (target - release.radioMomentum) * speed, 0, 1.25);
 
@@ -1980,7 +1988,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         * (countryFamily ? 0.86 : 1) * (rapFamily ? 1.06 : 1);
       // r100.2：核心/首周峰值产量保持 r100.1 校准（core 0.5 → Hot 100 点数不变），流媒体时代的长尾/目录消费加厚（2013–15 ×2.5、2016–19 ×3.5、2020+ ×5 的 tail）
       const streamTailMult = year >= 2020 ? 5 : year >= 2016 ? 3.5 : 2.5;
-      const tail = refs.streamsRaw * 1e6 * 0.008 * streamTailMult * Math.pow(fameIdx, 0.8) * Math.pow(fanIdx, 0.7) * appealIdx * sSeason * world.streamsMult * viralMult * explicitStreamMult;
+      // r100.4：目录/歌单长尾随歌龄缓慢衰减（0.985^周），不再是一条永不衰减的固定地板
+      const tail = refs.streamsRaw * 1e6 * 0.008 * streamTailMult * Math.pow(fameIdx, 0.8) * Math.pow(fanIdx, 0.7) * appealIdx * sSeason * world.streamsMult * viralMult * explicitStreamMult * singleTailAgeMult(wk, slowburn);
       // r70：流媒体发现加成（编辑歌单 / Release Radar / Discover Weekly / Daily Mix / Discovery Mode）
       const discBoost = weekDiscoveryBoost({
         year, wk, kind: 'single', quality, hook, fans: artist.fans, diehardRatio: retailCtx.diehardRatio,
@@ -2008,7 +2017,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const radioSalesLift = 1 + (year < 2013 ? 0.11 : 0.045) * radioLift;
     const tierMult = 1; // 售价由价格弹性单独处理
     void tierMult;
-    const firstWeekMult = wk === 0 ? ((slowburn || countryFamily) ? 0.88 : 1.06) : 1;
+    // r100.4：慢热型的首周压低已由 singleLifecycle 的爬坡曲线负责，这里只保留乡村家族的 0.88 与常规首周 1.06
+    const firstWeekMult = wk === 0 ? (countryFamily ? 0.88 : slowburn ? 1 : 1.06) : 1;
     // r66：死忠/粉丝盘预售基本盘（首周冲销量更有意义，普通周只保留温和加成）
     const fanPresale = fanPresaleBoost(artist, year, wk, false);
     const __pcomp = profStart();
@@ -2652,8 +2662,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const radioGain = clamp(release.radioMomentum, 0, 1.2) * (year < 2013 ? 1.7 : 0.85);
     // r99：歌曲也会听腻退热——发行 6 周后新鲜感流失加快，高热歌曲叠加“听腻”折减；即使热度仍高，流媒体/销量也会随歌龄衰减
     const fatigueAge = Math.max(0, wk - 6);
-    const ageHeatFade = Math.min(0.2, fatigueAge * 0.0055 + Math.max(0, release.heat - 70) * 0.0012);
-    const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.015 : 0) + (hasTrait(artist, 'slowburn') ? 0.01 : 0) + (countryFamily ? 0.03 : 0) - ageHeatFade, 0.42, 0.94);
+    // r100.4：慢热型单曲靠电台/歌单持续发酵，热度留存更高、听腻折减更慢（长尾磨榜）
+    const ageHeatFade = Math.min(0.2, fatigueAge * 0.0055 + Math.max(0, release.heat - 70) * 0.0012) * (slowburn ? 0.5 : 1);
+    const retention = clamp((hasTrait(artist, 'hype') ? 0.86 : 0.82) + (inCycle ? 0.015 : 0) + (hasTrait(artist, 'slowburn') ? 0.05 : 0) + (countryFamily ? 0.03 : 0) - ageHeatFade, 0.42, 0.94);
     const listenerFatiguePenalty = !isAlbum && wk > 8 ? Math.min(11, (wk - 8) * 0.5 + Math.max(0, release.heat - 60) * 0.08) : 0;
     // r91：打单维持专辑热度——同企划在宣单曲按当周名次 / 热度 / 电台每周为专辑补热（单曲退热后补热随之消失）
     if (isAlbum && !release.editionType && !release.compilation && release.category !== 'dvd') {
