@@ -2124,7 +2124,10 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     if (release.category === 'remix') { edSales *= 0.82; edStream *= 1.22; }
     if (release.category === 'live') { edSales *= 0.9; edStream *= 0.85; }
     if (comp?.kind === 'greatest') {
-      baseMult = 0.72 + 0.045 * Math.min(12, comp.hitCount);
+      // r1010：精选集不是「新专 + 加成」——此前 0.72–1.26 等于给精选比新专还高的乘数，配上长尾能 23 周卖 3457 万（比 Thriller 还猛）。
+  // 现实锚点：布兰妮《Greatest Hits: My Prerogative》(2004) 美国约 160 万 / 全球约 500 万；《The Singles Collection》(2009) 美国约 50–100 万；
+  // 精选靠的是「老歌号召力 + 粉丝盘复购」，顶天是普通专辑的 0.5–0.85 倍，不是 1.26 倍。
+  baseMult = 0.50 + 0.030 * Math.min(12, comp.hitCount);
       // r99：离队艺人离开越久，精选号召力越弱（1 年 ×0.72、2 年 ×0.52、3 年 ×0.37…保底 0.18）——不能离队多年还像当红一样能卖
       if (artist.leftAbsWeek != null) {
         const yearsLeft = Math.max(0, (absWeek - artist.leftAbsWeek) / 52);
@@ -2158,13 +2161,15 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       * seasonAlbum * world.salesMult * chartBoost * launchAdj * condSales * explicitSalesMult * (year >= 2013 && !release.streaming ? 1.18 : 1) * headBonus.revenueMult * fatigueMult * Math.pow(diehardIdx / 0.5, 0.45) * webEditionMultiplier(artist, release) * (release.webStore ? chM.webStoreMult : 1) * discDemand * fanBuzzMult * rng.range(0.93, 1.07) * albumLegacyFadeMult(artist) * annualMarketVariation(year, 'album');
     // r98/r99/r100.2：美国本土专辑自然饱和（按发行年锁定上限与购买力；2014+ 为等效消费量上限，越接近上限销量与流媒体平滑衰减，渐近小长尾，不硬停归零；累计自然收敛）
     const usAlbCapYear = release.releaseYear || year;
-    const usAlbCap = regionSalesCap('us', 'album', usAlbCapYear);
+    // r1010：精选集（greatest）有独立的更低上限（名义上限 ×0.25）：2011 美国专辑名义 1600 万 → 精选 400 万名义、800 万绝对顶；
+  // 布兰妮式的当红顶流精选美国 100–200 万、全球 500 万上下，而不是 23 周 3457 万
+  const usAlbCap = regionSalesCap('us', 'album', usAlbCapYear) * (comp?.kind === 'greatest' ? 0.25 : 1);
     const usAlbUsed = release.totalUnits ?? 0;
     const usAlbSoft = regionCapSaturation(usAlbUsed, usAlbCap) * regionPurchasingPower('us', usAlbCapYear);
     albumOverseasBaseUnits = pureSalesBase;
     // r100.2 修订：2013+ 美国纯专辑销量按流媒体时代萎缩曲线折减（长尾改由 SEA/TEA 等效消费量体现），纯销曲线回归首周化
     pureSalesBase *= usAlbumPureEraMult(usAlbCapYear) * usAlbSoft;
-    pureSalesBase = Math.min(pureSalesBase, regionWeeklyCap('us', 'album', usAlbCapYear));
+    pureSalesBase = Math.min(pureSalesBase, regionWeeklyCap('us', 'album', usAlbCapYear) * (comp?.kind === 'greatest' ? 0.25 : 1));
     // 专辑自然流媒体（不含已发单曲部分，约为整张作品流媒体的 55%）
     if (year >= 2013 && release.streaming) {
       const mix = streamMixFor(year);

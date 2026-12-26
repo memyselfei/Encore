@@ -712,14 +712,15 @@ export function computeOverseas(
     {
       const capYear = release.releaseYear || year;
       const kind: 'album' | 'single' = input.isAlbum ? 'album' : 'single';
-      const cap = regionSalesCap(r.id, kind, capYear);
+      const __ghMult = release.compilation?.kind === 'greatest' && kind === 'album' ? 0.25 : 1; // r1010：精选集上限 ×0.25
+      const cap = regionSalesCap(r.id, kind, capYear) * __ghMult;
       const already = Math.max(0, release.regionCumUnits?.[r.id] ?? 0);
       const soft = regionCapSaturation(already, cap);
       const pp = regionPurchasingPower(r.id, capYear);
       units *= soft * pp;
       streamRev *= soft * pp;
       streamVolRatio *= soft * pp;
-      const wkCap = regionWeeklyCap(r.id, kind, capYear);
+      const wkCap = regionWeeklyCap(r.id, kind, capYear) * __ghMult;
       if (units > wkCap) { const ratio = units > 0 ? wkCap / units : 0; units = wkCap; streamRev *= ratio; streamVolRatio *= ratio; }
       // r100.2：达到/超过名义上限后 soft 平滑衰减（r=1 → 0.657，r=1.2 → 0.349，r=1.5 → 0.097，r≥2 → 0 为绝对上限）→ 周销量/流媒体/等效销量不再到顶硬停归零，也不会无限滚雪球
     }

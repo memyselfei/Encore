@@ -108,7 +108,7 @@ export function albumLongevityParams(
   // 常卖占比
   let weight = (WEIGHT_BASE[region] + eraWeightAdj(year)) * (0.40 + 0.95 * qNorm) * star;
   if (q >= 80) weight += 0.04 * qNorm * qNorm * star;
-  if (opts.greatest) weight += 0.12;
+  if (opts.greatest) weight += 0.05; // r1010：0.12→0.05（精选长尾靠老歌目录，但不能再叠加高权重重演「3457 万精选」）
   if (opts.labelComp) weight -= 0.05;
   if (opts.live) weight -= 0.04;
   if (opts.remix) weight -= 0.02;
