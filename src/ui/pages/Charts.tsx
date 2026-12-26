@@ -181,8 +181,8 @@ export function ChartsPage() {
               {top3.map((r, i) => {
                 const meta = r.metrics;
                 const sub = tab === 'single'
-                  ? (meta ? `销量 ${fmtNum(meta.units)} · 电台 ${meta.airplay.toFixed(0)}M听众 · 流媒 ${fmtStreams(meta.streamsTotal)}` : '点击查看详情')
-                  : (meta ? `消费量 ${fmtNum(meta.chartUnits ?? meta.equivalentUnits ?? meta.units)} · 实销 ${fmtNum(meta.units)}${meta.sea ? ` · SEA ${fmtNum(meta.sea)}` : ''}${meta.tea ? ` · TEA ${fmtNum(meta.tea)}` : ''}` : '点击查看详情');
+                  ? (meta ? `纯销量 ${fmtNum(meta.units)} · 等效销量 ${fmtNum(meta.equivalentUnits ?? meta.units)} · 电台 ${meta.airplay.toFixed(0)}M听众 · 流媒 ${fmtStreams(meta.streamsTotal)}` : '点击查看详情')
+                  : (meta ? `等效销量 ${fmtNum(meta.equivalentUnits ?? meta.chartUnits ?? meta.units)} · 消费量 ${fmtNum(meta.chartUnits ?? meta.units)} · 纯销量 ${fmtNum(meta.units)}${meta.sea ? ` · SEA ${fmtNum(meta.sea)}` : ''}${meta.tea ? ` · TEA ${fmtNum(meta.tea)}` : ''}` : '点击查看详情');
                 return (
                   <div key={r.id} className="podium-card" style={{ background: i === 0 ? 'linear-gradient(135deg,#4c1d95 0%,#6d4aff 46%,#0ea5e9 100%)' : i === 1 ? 'linear-gradient(135deg,#0f172a 0%,#334155 52%,#0e7490 100%)' : 'linear-gradient(135deg,#78350f 0%,#b45309 52%,#f59e0b 100%)' }} onClick={() => setDetail(r)} title="点击查看详情">
                     <span className="rank-bg">#{i + 1}</span>
@@ -231,15 +231,15 @@ export function ChartsPage() {
                     <th className="right bb-th-points" title="本周 Hot 100 点数（按 Billboard 真实点数量级换算的整数）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
                     <th className="center bb-th-trend" title="最近 12 周名次走势（金色圆点 = 最高名次）">走势</th>
                     {tab === 'single' ? (<>
-                      <th className="right bb-col-sales bb-th-sales" title="单曲销量（实体 + 数字，来自榜单周指标）">销量</th><th className="right bb-col-sales bb-th-pct" title="销量较上周变化">%</th>
+                      <th className="right bb-col-sales bb-th-sales" title="单曲纯销量（实体 + 数字下载，不含流媒体折算）">纯销量</th><th className="right bb-col-sales bb-th-pct" title="纯销量较上周变化">%</th>
                       <th className="right bb-col-streams bb-th-streams" title="全平台流媒体播放总量">流媒体</th><th className="right bb-col-streams bb-th-pct" title="流媒体较上周变化">%</th>
                       <th className="right bb-col-airplay bb-th-airplay" title="电台听众（百万）">电台</th><th className="right bb-col-airplay bb-th-pct" title="电台听众较上周变化">%</th>
-                      <th className="right bb-col-units bb-th-units" title="销量 + 流媒体按年代折算后的等效单位">折算单位</th>
+                      <th className="right bb-col-units bb-th-units" title="等效销量（累计口径）= 纯销量 + 点播音频流 ÷ 100（2013–2015）或 150（2016+）；2013 年前 = 纯销量">等效销量</th>
                     </>) : (<>
-                      <th className="right bb-col-sales" title="专辑纯销量（实体 + 数字）">实销</th><th className="right bb-col-sales" title="实销较上周变化">%</th>
-                      <th className="right bb-col-streams" title="Streaming Equivalent Albums：流媒体折算专辑等价单位">SEA</th><th className="right bb-col-streams" title="流媒体折算较上周变化（按总流媒体同比）">%</th>
-                      <th className="right bb-col-airplay" title="Track Equivalent Albums：数字单曲折算专辑等价单位">TEA</th><th className="right bb-col-airplay" title="TEA 变化">%</th>
-                      <th className="right bb-col-units" title="专辑榜消费量（实销 + SEA + TEA 折算后）">总消费量</th>
+                      <th className="right bb-col-sales" title="专辑纯销量（实体 + 数字下载 + 俱乐部；不含流媒体折算）">纯销量</th><th className="right bb-col-sales" title="纯销量较上周变化">%</th>
+                      <th className="right bb-col-streams" title="Streaming Equivalent Albums：流媒体折算专辑等价单位（按年代权重：1500 / 付费 1250 与广告 3750 / 2026 起 1000 与 2500 等）">SEA</th><th className="right bb-col-streams" title="SEA 较上周变化（按总流媒体同比）">%</th>
+                      <th className="right bb-col-airplay" title="Track Equivalent Albums：10 首数字单曲 = 1 张专辑">TEA</th><th className="right bb-col-airplay" title="TEA 变化">%</th>
+                      <th className="right bb-col-units" title="等效销量 = 纯销量（含俱乐部）+ SEA + TEA；Billboard 200 排名用消费量（不含俱乐部）">等效销量</th>
                     </>)}
                   </tr>
                 </thead>
@@ -252,9 +252,7 @@ export function ChartsPage() {
                     const salesPct = pctOf(m?.units, prev?.units);
                     const streamsPct = pctOf(m?.streamsTotal, prev?.streams);
                     const airplayPct = pctOf(m?.airplay, prev?.airplay);
-                    const unitsCur = tab === 'single'
-                      ? (m ? ((m.equivalentUnits && m.equivalentUnits > 0) ? m.equivalentUnits : ((m.units ?? 0) + (m.streamsWeighted ?? 0))) : null)
-                      : (m ? ((m.chartUnits && m.chartUnits > 0) ? m.chartUnits : (m.equivalentUnits && m.equivalentUnits > 0 ? m.equivalentUnits : m.units)) : null);
+                    const unitsCur = m ? (m.equivalentUnits != null ? m.equivalentUnits : (tab === 'single' ? (m.units ?? 0) : (m.chartUnits ?? m.units ?? 0))) : null;
                     return (
                       <tr key={r.id} className={`clickable bb-row bb-row-${dir} ${r.isPlayer ? 'mine' : ''} ${r.pos === 1 ? 'top1' : ''}`} onClick={() => setDetail(r)}>
                         <td className="bb-rank-cell"><span className="rank-num">{r.pos}</span></td>
@@ -551,10 +549,10 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                     <div className="card-title" style={{ fontSize: 15 }}>🗓️ 每周点数与情况（走势图） <span className="more">共 {hist.length} 周{truncate ? ' · 专辑超 100 周：前 20 周 + 后 20 周' : ''}{peakVal != null ? ` · 金底 = 最高 #${peakVal}` : ''}</span></div>
                     <div style={{ maxHeight: 260, overflowY: 'auto' }}>
                       <table className="plain">
-                        <thead><tr><th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">销量</th><th className="right">流媒体</th><th className="right">收入</th></tr></thead>
+                        <thead><tr><th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">纯销量</th><th className="right">等效销量</th><th className="right">流媒体</th><th className="right">收入</th></tr></thead>
                         <tbody>
                           {rows.map((h, i) => h == null ? (
-                            <tr key={`gap-${i}`}><td colSpan={6} className="center tiny muted">… 中间省略 {hist.length - 40} 周 …</td></tr>
+                            <tr key={`gap-${i}`}><td colSpan={7} className="center tiny muted">… 中间省略 {hist.length - 40} 周 …</td></tr>
                           ) : (() => {
                             const hp = kind === 'single' ? h.singlePos : h.albumPos;
                             const isPeak = peakVal != null && hp != null && hp === peakVal;
@@ -564,6 +562,7 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                                 <td className="right mono b" style={isPeak ? { color: 'var(--gold)' } : undefined}>{hp ? (isPeak ? `【#${hp}】` : `#${hp}`) : <span className="muted" title="当周未上榜">—</span>}</td>
                                 <td className="right mono">{fmtPoints(h.points ?? 0)}</td>
                                 <td className="right mono">{fmtNum(h.units)}</td>
+                                <td className="right mono">{fmtNum(h.equivalentUnits ?? h.units)}</td>
                                 <td className="right mono">{fmtStreams(h.streamsTotal)}</td>
                                 <td className="right mono">{fmtMoney(h.revenue)}</td>
                               </tr>
@@ -579,7 +578,8 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                 <div className="card flat" style={{ padding: 12 }}>
                   <div className="card-title" style={{ fontSize: 15 }}>销量与流媒体</div>
                   <div className="kv">
-                    <span className="k">{kind === 'single' ? '单曲销量' : '纯销量'}</span><span className="v">{fmtNum(m.units)}</span>
+                    <span className="k">{kind === 'single' ? '本周纯销量' : '本周纯销量'}</span><span className="v">{fmtNum(m.units)}</span>
+                    <span className="k">本周等效销量（累计口径）</span><span className="v">{fmtNum(m.equivalentUnits ?? m.units)}</span>
                     <span className="k">实体 / 数字</span><span className="v">{fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}</span>
                     <span className="k">电台听众</span><span className="v">{m.airplay.toFixed(1)} 百万</span>
                     <span className="k">总流媒体播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
@@ -617,8 +617,8 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                 <div className="card flat" style={{ padding: 12 }}>
                   <div className="card-title" style={{ fontSize: 15 }}>海外地区销量与收入（不计入美国榜）</div>
                   <table className="plain">
-                    <thead><tr><th>地区</th><th className="right">周销量</th><th className="right">周收入</th><th className="right">总销量</th><th className="right">总收入</th></tr></thead>
-                    <tbody>{m.regions.map((r) => <tr key={r.id}><td>{r.flag} {r.name}</td><td className="right mono">{fmtNum(r.units)}</td><td className="right mono">{fmtMoney(r.revenue)}</td><td className="right mono">{rel ? fmtNum(rel.regionCumUnits?.[r.id] ?? 0) : '—'}</td><td className="right mono">{rel ? fmtMoney(rel.regionCumRevenue?.[r.id] ?? 0) : '—'}</td></tr>)}</tbody>
+                    <thead><tr><th>地区</th><th className="right">周销量（纯 / 等效）</th><th className="right">周收入</th><th className="right">总累计</th><th className="right">总收入</th></tr></thead>
+                    <tbody>{m.regions.map((r) => <tr key={r.id}><td>{r.flag} {r.name}</td><td className="right mono">{fmtNum(r.units)} / {fmtNum(r.equivalentUnits ?? r.units)}</td><td className="right mono">{fmtMoney(r.revenue)}</td><td className="right mono">{rel ? fmtNum(rel.regionCumUnits?.[r.id] ?? 0) : '—'}</td><td className="right mono">{rel ? fmtMoney(rel.regionCumRevenue?.[r.id] ?? 0) : '—'}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}
@@ -631,7 +631,7 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
           )}
           {rel && (
             <div className="notice small">
-              累计总销量 {fmtNum(rel.totalUnits)} · 累计收入 {fmtMoney(rel.totalRevenue)} · 发行于 {rel.releaseYear} 年 · 当前价格档 {rel.priceTier === 'low' ? '低价走量' : rel.priceTier === 'premium' ? '高端溢价' : '标准'} · 热度 {Math.round(rel.heat)} · 电台 momentum {(rel.radioMomentum * 100).toFixed(0)}%
+              累计总销量 {fmtNum(rel.totalUnits)}（{((rel.kind === 'single' && (rel.releaseYear ?? 0) >= 2013) || (rel.kind !== 'single' && (rel.releaseYear ?? 0) >= 2014)) ? '等效销量，含流媒体折算' : '纯销量'}）· 累计收入 {fmtMoney(rel.totalRevenue)} · 发行于 {rel.releaseYear} 年 · 当前价格档 {rel.priceTier === 'low' ? '低价走量' : rel.priceTier === 'premium' ? '高端溢价' : '标准'} · 热度 {Math.round(rel.heat)} · 电台 momentum {(rel.radioMomentum * 100).toFixed(0)}%
             </div>
           )}
         </div>

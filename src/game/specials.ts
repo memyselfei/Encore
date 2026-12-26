@@ -2,7 +2,7 @@
 import { FinanceReport, GameState, Release, SalesPlan, SpecialId } from './types';
 import type { SpecialDef } from './eras';
 import { Rng, clamp, makeRng } from './rng';
-import { availableFormats, dollarScale, genreFitLabel, refsFor, specialAvailable, specialCost, specialStrength, SPECIAL_MAP } from './eras';
+import { availableFormats, dollarScale, formatAvailable, genreFitLabel, nicheFormats, refsFor, specialAvailable, specialCost, specialStrength, SPECIAL_MAP } from './eras';
 import { addCondition, conditionMods, effectiveStats, hasCondition } from './conditions';
 import { addFans, bumpRadioRep, hasTrait } from './artists';
 import { applySalesBoost, applyStreamBoost, emptyMetrics, findArtistById, findProjectById, findReleaseById, news, releaseAvgHook, releasePromoBlocker } from './releases';
@@ -412,9 +412,13 @@ export function putSingleOnSale(s: GameState, releaseId: string, mode: 'full' | 
   if (!rel || rel.kind !== 'single') return { ok: false, error: '只有单曲可以进行商业发售控制' };
   if (rel.salesPlan === 'withheld') return { ok: false, error: '该单曲的发行方案是“不发售商业单曲”，无法上架' };
   if (rel.onSale) return { ok: false, error: '该单曲已经在售' };
-  // r100.1：1999–2004 电台统治时代实体单曲崩塌（1999–2003 无任何可售单曲格式），此时「择机上架」无货可卖，不允许空转上架
+  // r100.1/r100.2：1999–2004 电台时代实体单曲崩塌后默认 airplay-only；若玩家择机上架（radio_first）或旧存档没有可用格式，按当年最高需求的小众格式补齐（CD 单曲 / 2004 数字单曲）
   if (availableFormats('single', s.date.year).length === 0) {
-    return { ok: false, error: `${s.date.year} 年没有可发售的商业单曲格式（实体单曲市场已崩塌）：本作只能以电台/流媒体（airplay-only）形式发行，无法择机上架` };
+    return { ok: false, error: `${s.date.year} 年没有可发售的商业单曲格式：本作只能以电台/流媒体（airplay-only）形式发行，无法择机上架` };
+  }
+  if (!rel.formats.some((f) => formatAvailable(f, s.date.year))) {
+    const niche = nicheFormats('single', s.date.year);
+    if (niche.length) rel.formats = niche;
   }
   const artist = findArtistById(s, rel.artistId);
   const wasSuspended = !!rel.suspended;

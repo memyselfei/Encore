@@ -259,13 +259,16 @@ function setupFake(seed = 7201) {
   rel.usRadio!.buyHeat = 100;
   let caughtWeek = 0;
   let snapBeforeCatch = { pub: a.publicRep, fan: a.fandomRep, radio: radioRepOf(a), heat: rel.heat, mom: rel.radioMomentum };
-  for (let w = 1; w <= 24; w++) {
+  for (let w = 1; w <= 60; w++) {
+    // r100.2：数值轮次会改变周 RNG 序列；原版依赖随机序列在 24 周内必然命中（实际每周热度按 ×0.8 衰减，数学上并非必中）。
+    // 此处在每周结算前保持调查热度 100（验证「热度 100 时每周 22% 泄露、迟早曝光」的机制），并放宽窗口至 60 周（未命中概率 < 1e-6）。
+    rel.usRadio!.buyHeat = 100;
     snapBeforeCatch = { pub: a.publicRep, fan: a.fandomRep, radio: radioRepOf(a), heat: rel.heat, mom: rel.radioMomentum };
     advanceWeek(d);
     if (rel.usRadio?.buyScandalAbsWeek != null) { caughtWeek = w; break; }
   }
   const pubDrop = snapBeforeCatch.pub - a.publicRep, fanDrop = snapBeforeCatch.fan - a.fandomRep, radioDrop = snapBeforeCatch.radio - radioRepOf(a);
-  check('调查热度 100 持续泄露判定：最多数周内必被曝光——记录 buyScandalAbsWeek、buyHeat 清零、公众 −8 / 粉圈 −5 / 电台口碑 −10（容差含周常通告/漂移）、封杀 8 周、热度与 momentum 下滑、发黑幕新闻、无 NaN',
+  check('调查热度 100 持续泄露判定：数周内必被曝光——记录 buyScandalAbsWeek、buyHeat 清零、公众 −8 / 粉圈 −5 / 电台口碑 −10（容差含周常通告/漂移）、封杀 8 周、热度与 momentum 下滑、发黑幕新闻、无 NaN',
     caughtWeek > 0 && rel.usRadio?.buyScandalAbsWeek != null && (rel.usRadio?.buyHeat ?? 0) === 0
     && pubDrop >= 6 && pubDrop <= 9.5 && fanDrop >= 3.5 && fanDrop <= 6.5 && radioDrop >= 8 && radioDrop <= 11.5
     && (a.radioBanWeeks ?? 0) >= 8 && (a.radioBanReason ?? '').includes('买播') && rel.radioMomentum <= snapBeforeCatch.mom + 0.02 && rel.heat < snapBeforeCatch.heat

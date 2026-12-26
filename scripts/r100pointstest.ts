@@ -3,7 +3,7 @@ import { newGame, advanceWeek } from '../src/game/sim';
 import { makeRng } from '../src/game/rng';
 import {
   buildPointsBreakdown, conversionRows, formulaSummaryText, formatAvailable, formatDemand,
-  refPointScale, streamMixFor, availableFormats, suggestFormats,
+  refPointScale, streamMixFor, availableFormats, suggestFormats, nicheFormats,
 } from '../src/game/eras';
 import {
   createSingleRelease, defaultFormats, defaultSingleSalesPlan, singleChartEligible, withheldSingleAirplayAllowed,
@@ -122,22 +122,25 @@ function finishSingleProject(d: GameState, a: Artist) {
     { a: fmtPoints(35420), b: fmtPoints(291200), c: fmtPoints(1234.6) });
 }
 
-/* ============================== 3) 电台统治时代（1999–2004）实体单曲崩塌 ============================== */
+/* ============================== 3) 电台统治时代（1999–2004）：实体单曲崩塌但非归零（r100.2：非默认 / 低需求 / 低上限可手动选） ============================== */
 {
   const cd99 = formatDemand('cdsingle', 1999), cd00 = formatDemand('cdsingle', 2000), cd04 = formatDemand('cdsingle', 2004), cs99 = formatDemand('cassingle', 1999);
   const avail99 = availableFormats('single', 1999).map((f) => f.id), avail00 = availableFormats('single', 2000).map((f) => f.id);
   const avail02 = availableFormats('single', 2002).map((f) => f.id), avail03 = availableFormats('single', 2003).map((f) => f.id);
   const avail98 = availableFormats('single', 1998).map((f) => f.id), avail04 = availableFormats('single', 2004).map((f) => f.id), avail05 = availableFormats('single', 2005).map((f) => f.id);
-  check('1999–2004 CD/磁带单曲需求跌破阈值（< 0.02）：1999–2003 无任何可选单曲格式，2004 仅数字单曲；1998 仍有实体单曲',
-    cd99 < 0.02 && cd00 < 0.02 && cd04 < 0.02 && cs99 < 0.02 && !formatAvailable('cdsingle', 2000) && !formatAvailable('cassingle', 1999)
-    && [1999, 2000, 2001, 2002, 2003].every((y) => availableFormats('single', y).length === 0)
-    && avail04.length === 1 && avail04[0] === 'digitalSingle' && avail98.includes('cdsingle') && avail98.includes('cassingle')
+  check('1999–2004 CD/磁带单曲需求极低但未跌破阈值（0.02）：1999–2004 仍可手动选 CD 单曲（1999–2000 另有磁带单曲；2004 另有数字单曲）；1998 仍有实体单曲；2005 实体/数字并存',
+    cd99 > 0.02 && cd99 < 0.6 && cd00 > 0.02 && cd00 < 0.4 && cd04 > 0.02 && cd04 < 0.1 && cs99 > 0.02 && cs99 < 0.2
+    && formatAvailable('cdsingle', 2000) && formatAvailable('cassingle', 1999) && !formatAvailable('cassingle', 2001)
+    && [1999, 2000, 2001, 2002, 2003, 2004].every((y) => availableFormats('single', y).some((f) => f.id === 'cdsingle'))
+    && avail99.includes('cassingle') && avail00.includes('cassingle') && avail02.includes('cdsingle') && avail03.includes('cdsingle')
+    && avail04.includes('digitalSingle') && avail04.includes('cdsingle') && avail98.includes('cdsingle') && avail98.includes('cassingle')
     && avail05.includes('cdsingle') && avail05.includes('digitalSingle'),
     { cd99, cd00, cd04, cs99, avail98, avail99, avail00, avail02, avail03, avail04, avail05 });
-  check('suggestFormats/defaultFormats：1999–2003 单曲无默认格式；2004 默认只有数字单曲；1998 默认含 CD 单曲',
+  check('suggestFormats/defaultFormats：1999–2003 单曲默认不自动推荐实体单曲（空）；2004 默认只有数字单曲（CD 单曲小众不自动选）；1998 默认含 CD/磁带单曲；nicheFormats 手动默认给出 CD 单曲（2004 数字单曲）',
     suggestFormats('single', 2000).length === 0 && defaultFormats({} as any, 'single', 2001).length === 0
-    && defaultFormats({} as any, 'single', 2004).join(',') === 'digitalSingle' && defaultFormats({} as any, 'single', 1998).includes('cdsingle'),
-    { f00: suggestFormats('single', 2000), f04: defaultFormats({} as any, 'single', 2004), f98: defaultFormats({} as any, 'single', 1998) });
+    && defaultFormats({} as any, 'single', 2004).join(',') === 'digitalSingle' && defaultFormats({} as any, 'single', 1998).includes('cdsingle')
+    && nicheFormats('single', 1999).join(',') === 'cdsingle' && nicheFormats('single', 2002).join(',') === 'cdsingle' && nicheFormats('single', 2004).join(',') === 'digitalSingle',
+    { f00: suggestFormats('single', 2000), f04: defaultFormats({} as any, 'single', 2004), f98: defaultFormats({} as any, 'single', 1998), n99: nicheFormats('single', 1999), n04: nicheFormats('single', 2004) });
   check('默认发行节奏：1999–2004 单曲默认 withheld（airplay-only）；1998/2005 默认 wide；1998 第 49 周起才允许无商业单曲进榜',
     defaultSingleSalesPlan(1999) === 'withheld' && defaultSingleSalesPlan(2000) === 'withheld' && defaultSingleSalesPlan(2004) === 'withheld'
     && defaultSingleSalesPlan(1998) === 'wide' && defaultSingleSalesPlan(2005) === 'wide'
@@ -146,7 +149,7 @@ function finishSingleProject(d: GameState, a: Artist) {
     { p99: defaultSingleSalesPlan(1999), p98: defaultSingleSalesPlan(1998), w98_48: withheldSingleAirplayAllowed(1998, 48), w98_49: withheldSingleAirplayAllowed(1998, 49) });
 }
 
-/* ============================== 4) 端到端：2000 默认 airplay-only 单曲 / 非法商业单曲拒绝 ============================== */
+/* ============================== 4) 端到端：2000 默认 airplay-only 单曲 / 手动 CD 单曲可发售 / 非法格式拒绝 ============================== */
 {
   // 4a) 2000 年默认发行（不传 cfg）→ withheld、无格式、无商业销量，但上线后仍在榜（airplay-only）
   const { d, a } = makeWorld(8100, 2000);
@@ -169,16 +172,32 @@ function finishSingleProject(d: GameState, a: Artist) {
       launchedRel ? { launched: launchedRel.launched, eligible: launchedRel.chartEligible, airplay: +(launchedRel.metrics.airplay ?? 0).toFixed(2), points: Math.round(launchedRel.metrics.points), units: launchedRel.metrics.units, salesPts } : '未上线');
   }
 
-  // 4b) 显式选择商业首发/电台预热但无可售格式 → 明确拒绝
-  const { d: d2, a: a2 } = makeWorld(8110, 2000);
-  const fin2 = finishSingleProject(d2, a2);
-  if (fin2.ok) {
-    const tr = fin2.proj.tracks[0].id;
-    const wide = createSingleRelease(d2, makeRng(8111), fin2.proj.id, tr, { salesPlan: 'wide', formats: ['cdsingle'] });
-    const rf = createSingleRelease(d2, makeRng(8112), fin2.proj.id, tr, { salesPlan: 'radio_first' });
-    check('1999–2003 显式 wide + cdsingle / radio_first 均被拒绝，并提示无商业单曲格式、改选不发售商业单曲（airplay-only）',
-      !wide.ok && (wide.error ?? '').includes('没有可发售的商业单曲格式') && !rf.ok && (rf.error ?? '').includes('没有可发售的商业单曲格式'),
-      { wide: wide.error, rf: rf.error });
+  // 4b) 2000 显式 wide + cdsingle 可手动发售；radio_first 未指定格式时自动落小众默认（cdsingle）；非法格式（2012 才问世的 vinylSingle）被拒
+  const w2 = makeWorld(8110, 2000); const f2 = finishSingleProject(w2.d, w2.a);
+  if (f2.ok) {
+    const tr = f2.proj.tracks[0].id;
+    const wide = createSingleRelease(w2.d, makeRng(8111), f2.proj.id, tr, { salesPlan: 'wide', formats: ['cdsingle'] });
+    const rw = wide.release;
+    check('2000 年显式 wide + cdsingle 可手动发售（非默认）：onSale=true、实体 CD 单曲、商业发售成立',
+      wide.ok && !!rw && rw.salesPlan === 'wide' && rw.onSale === true && rw.formats.join(',') === 'cdsingle' && rw.streaming === false,
+      { ok: wide.ok, err: wide.error, plan: rw?.salesPlan, formats: rw?.formats, onSale: rw?.onSale });
+  }
+  const w3 = makeWorld(8112, 2002); const f3 = finishSingleProject(w3.d, w3.a);
+  if (f3.ok) {
+    const tr = f3.proj.tracks[0].id;
+    const rf = createSingleRelease(w3.d, makeRng(8113), f3.proj.id, tr, { salesPlan: 'radio_first' });
+    const rr = rf.release;
+    check('2002 年 radio_first 未指定格式：自动落小众默认 CD 单曲（formats=cdsingle），首发不上架（onSale=false），之后可择机上架',
+      rf.ok && !!rr && rr.salesPlan === 'radio_first' && rr.formats.join(',') === 'cdsingle' && rr.onSale === false,
+      { ok: rf.ok, err: rf.error, plan: rr?.salesPlan, formats: rr?.formats, onSale: rr?.onSale });
+  }
+  const w4 = makeWorld(8114, 2000); const f4 = finishSingleProject(w4.d, w4.a);
+  if (f4.ok) {
+    const tr = f4.proj.tracks[0].id;
+    const bad = createSingleRelease(w4.d, makeRng(8115), f4.proj.id, tr, { salesPlan: 'wide', formats: ['vinylSingle'] });
+    check('2000 年显式 wide + 尚未问世的格式（2012 vinylSingle）被拒绝并提示没有可发售格式；不产生半成品',
+      !bad.ok && (bad.error ?? '').includes('没有可发售的商业单曲格式') && w4.d.releases.filter((r) => r.projectId === f4.proj.id).length === 0 && !f4.proj.tracks[0].singleReleaseId,
+      { err: bad.error, n: w4.d.releases.filter((r) => r.projectId === f4.proj.id).length });
   }
 
   // 4c) 1998 第 48 周 vs 第 49 周：withheld 无流媒体在 48 被拒，49 允许
@@ -203,8 +222,8 @@ function finishSingleProject(d: GameState, a: Artist) {
   if (fin.ok) {
     const rel = createSingleRelease(d, makeRng(8201), fin.proj.id, fin.proj.tracks[0].id, { salesPlan: 'wide', formats: ['digitalSingle'], streaming: true });
     const r = rel.release;
-    check('2004 年可显式发售数字单曲（wide + digitalSingle 成立，实体 CD 单曲不可用）',
-      rel.ok && !!r && r.salesPlan === 'wide' && r.onSale === true && r.formats.join(',') === 'digitalSingle' && !formatAvailable('cdsingle', 2004) && rel.ok && defaultSingleSalesPlan(2004) === 'withheld',
+    check('2004 年可显式发售数字单曲（wide + digitalSingle 成立；默认仍 withheld；CD 单曲存在但为小众手动格式）',
+      rel.ok && !!r && r.salesPlan === 'wide' && r.onSale === true && r.formats.join(',') === 'digitalSingle' && formatAvailable('cdsingle', 2004) && suggestFormats('single', 2004).join(',') === 'digitalSingle' && defaultSingleSalesPlan(2004) === 'withheld',
       { ok: rel.ok, err: rel.error, plan: r?.salesPlan, formats: r?.formats });
     if (rel.ok && r) {
       // 释放前先手动给强电台热度，保证上线后有可观测的销量/榜单
@@ -221,18 +240,36 @@ function finishSingleProject(d: GameState, a: Artist) {
   }
 }
 
-/* ============================== 6) 端到端：2000 年发行主管/发行动作默认 withheld；商业首发非法时报错不产生半成品 ============================== */
+/* ============================== 6) 端到端：2000 年发行动作——默认 withheld；显式 wide+cdsingle 成功；无合法格式时不产生半成品 ============================== */
 {
-  const { d, a } = makeWorld(8300, 2000);
-  const fin = finishSingleProject(d, a);
-  if (fin.ok) {
-    const bad = releaseSingleAction(d, fin.proj.id, fin.proj.tracks[0].id, { salesPlan: 'wide', formats: ['cdsingle'] } as any);
-    const good = releaseSingleAction(d, fin.proj.id, fin.proj.tracks[0].id, {} as any);
-    const relGood = good.releaseId ? d.releases.find((r) => r.id === good.releaseId) : undefined;
-    check('releaseSingleAction：2000 年显式 wide+cdsingle 失败且不产生发行记录；默认 {} 成功生成 withheld（airplay-only）方案',
-      !bad.ok && (bad.error ?? '').includes('没有可发售的商业单曲格式') && good.ok && !!relGood && relGood.salesPlan === 'withheld' && relGood.formats.length === 0
-      && d.releases.filter((r) => r.projectId === fin.proj.id).length === 1,
-      { bad: bad.error, good: good.ok, plan: relGood?.salesPlan, n: d.releases.filter((r) => r.projectId === fin.proj.id).length });
+  // 6a) 默认 {} → withheld（airplay-only）
+  const { d: dDef, a: aDef } = makeWorld(8300, 2000);
+  const finDef = finishSingleProject(dDef, aDef);
+  if (finDef.ok) {
+    const good = releaseSingleAction(dDef, finDef.proj.id, finDef.proj.tracks[0].id, {} as any);
+    const relGood = good.releaseId ? dDef.releases.find((r) => r.id === good.releaseId) : undefined;
+    check('releaseSingleAction：2000 年默认 {} 成功生成 withheld（airplay-only）方案，onSale=false、无格式',
+      good.ok && !!relGood && relGood.salesPlan === 'withheld' && relGood.formats.length === 0 && relGood.onSale === false && dDef.releases.filter((r) => r.projectId === finDef.proj.id).length === 1,
+      { good: good.ok, err: good.error, plan: relGood?.salesPlan, n: dDef.releases.filter((r) => r.projectId === finDef.proj.id).length });
+  }
+  // 6b) 显式 wide + cdsingle 成功创建手动实体发售
+  const { d: dW, a: aW } = makeWorld(8301, 2000);
+  const finW = finishSingleProject(dW, aW);
+  if (finW.ok) {
+    const wide = releaseSingleAction(dW, finW.proj.id, finW.proj.tracks[0].id, { salesPlan: 'wide', formats: ['cdsingle'] } as any);
+    const relW = wide.releaseId ? dW.releases.find((r) => r.id === wide.releaseId) : undefined;
+    check('releaseSingleAction：2000 年显式 wide + cdsingle 成功（非默认的小众实体发售），onSale=true、formats=cdsingle',
+      wide.ok && !!relW && relW.salesPlan === 'wide' && relW.onSale === true && relW.formats.join(',') === 'cdsingle' && dW.releases.filter((r) => r.projectId === finW.proj.id).length === 1,
+      { ok: wide.ok, err: wide.error, plan: relW?.salesPlan, formats: relW?.formats, n: dW.releases.filter((r) => r.projectId === finW.proj.id).length });
+  }
+  // 6c) 非法格式（未问世）→ 拒绝且不产生发行记录
+  const { d: dB, a: aB } = makeWorld(8302, 2000);
+  const finB = finishSingleProject(dB, aB);
+  if (finB.ok) {
+    const bad = releaseSingleAction(dB, finB.proj.id, finB.proj.tracks[0].id, { salesPlan: 'wide', formats: ['vinylSingle'] } as any);
+    check('releaseSingleAction：2000 年显式 wide + 未问世格式 vinylSingle 失败且不产生发行记录、不写 singleReleaseId',
+      !bad.ok && (bad.error ?? '').includes('没有可发售的商业单曲格式') && dB.releases.filter((r) => r.projectId === finB.proj.id).length === 0 && !finB.proj.tracks[0].singleReleaseId,
+      { bad: bad.error, n: dB.releases.filter((r) => r.projectId === finB.proj.id).length });
   }
 }
 

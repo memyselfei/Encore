@@ -5,7 +5,7 @@ import {
 } from './types';
 import { Rng, clamp, round } from './rng';
 import {
-  allTimeCoefficient, albumUnitsSplit, conversionRows, deriveMetricsFromPoints, refPointScale, refsFor, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
+  allTimeCoefficient, albumUnitsSplit, conversionRows, deriveMetricsFromPoints, refPointScale, refsFor, singleEquivalentUnits, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
 } from './eras';
 import { GENRE_MAP, GENRE_MAP as GM, genreName, genreFit } from './genres';
 import { addFans, queueFans, hasTrait } from './artists';
@@ -42,15 +42,16 @@ export function metricsForRivalSingle(r: RivalRelease, year: number) {
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted;
   m.points = r.points;
-  // r89：与玩家单曲口径对齐（折算单位 = 点数口径），避免对手单曲的折算单位列退化成销量
-  m.equivalentUnits = r.points;
+  // r100.2：与玩家单曲口径对齐——等效销量 = 纯销量 + 点播音频流/100 或 150（2013+），2013 前 = 纯销量；点数另列
+  m.equivalentUnits = singleEquivalentUnits(year, d.units, d.streamsPaid + d.streamsAd);
   return m;
 }
 
 function metricsForRivalAlbum(r: RivalRelease, year: number) {
   const split = albumUnitsSplit(year, r.points);
   const m = emptyMetrics();
-  m.units = split.units; m.tea = split.tea; m.sea = split.sea; m.chartUnits = r.points; m.points = r.points; m.equivalentUnits = r.points;
+  // r100.2：专辑等效销量 = 纯销量 + TEA + SEA（albumUnitsSplit 拆分后三项之和 = chartUnits；2014 前 = 纯销量）
+  m.units = split.units; m.tea = split.tea; m.sea = split.sea; m.chartUnits = r.points; m.points = r.points; m.equivalentUnits = split.units + split.tea + split.sea;
   const refs = refsFor(year);
   // r100.1：对手专辑的估算流媒体/电台按专辑消费量量级反推（不再借用 Hot 100 单曲参考点数，否则专辑展示数据会缩小数倍）
   const d = deriveMetricsFromPoints(refs.album * Math.min(1.05, r.strength * 0.6), year, { ...r.skew, sales: 0.05, airplay: 0.5, streams: 1.0, video: 0.8 });

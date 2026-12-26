@@ -166,3 +166,10 @@
   - IPA 内 `public/index.html` 引用 `assets/index-h4eeJrUQ.js` / `assets/index-8crnGPvh.css`，bundle SHA-256 与本地 dist 及 `ios/App/App/public` 完全一致（CSS 一致），`sw.js` 缓存名 `encore-shell-v100`；
   - IPA 内 r100.1 规则串检查 **141/142**（唯一未命中为历史项「更新版 · 2026-12-25 · r97」旧页脚字符串，已不在新包中；含 r100.1 全部新文案）。
 - 本地 `dist/` 与 `ios/App/App/public/` 已同步为同一 bundle（旧 `index-DBcNKNrc.js` 已移除）；`dist/sw.js` 缓存保持 `encore-shell-v100`（不升版本），页面导航 network-first 确保在线/桌面更新即时生效。
+
+## 七、r100.2 销量写实校准（接续同版本 1.100.0 (100) / r100）
+
+- 完整规则、研究来源、公式、上限曲线、7 地区 × 13 年代模拟与测试见 **`docs/R100_SALES_REALISM.md`**。
+- 与 r100.1 的衔接：单曲 1999–2004 **默认仍为 withheld（airplay-only）**，但不再把 CD/磁带单曲需求压到 0.02 以下——改为低需求、不自动推荐、可手动勾选，并由发行年低上限硬封顶（美国 1999 150 万 → 2002 45 万 → 2004 20 万张；各海外市场同样压到 <400 万），绝无千万实体单曲。
+- 本文件前述 r99/r96/r98 的旧说明中「2% 永续长尾」「美国专辑 2000 上限 4000 万 / 2025 8M」「日本单曲 1998 4.5M」等为历史轮次记录，已在 r100.2 由 `docs/R100_SALES_REALISM.md` 与 `src/game/global.ts` / `src/game/eras.ts` 的新值取代。
+

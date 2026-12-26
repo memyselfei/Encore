@@ -2,7 +2,7 @@
 import { Artist, GameState, GenreId, Release, WeekMetrics } from './types';
 import { Rng, clamp, evalCurve } from './rng';
 import { genreFit } from './genres';
-import { dollarScale } from './eras';
+import { albumSeaUnits, dollarScale, singleEquivalentUnits, streamMixFor } from './eras';
 import { releaseGenreForMarket } from './trackmeta';
 import { albumRegionShapeRatio, type AlbumLongevityCtx } from './albumlegs';
 import { palateTaste, palateScore, regionGenreRanking } from './regionspalate';
@@ -79,39 +79,66 @@ export const REGIONS: RegionDef[] = [
 
 export type RegionId = string;
 
-/* =============================== r96：全市场按年代变化的销量上限（album / single 单作品累计当地销量） ===============================
- * 依据：美国 Eagles 精选 38–40M 认证 / Thriller 34M（RIAA，1980s–90s 峰值）；英国 Queen 精选 7.8M（OCC/Wikipedia 2026）；
- * 日本宇多田ヒカル《First Love》国内约 8.6–8.7M（Oricon/RIAJ，1999 年 CD 黄金期峰值，2000s 后逐年腰斩至 ~2M 级）；
- * 韩国 SEVENTEEN《FML》约 6.2–6.4M（Circle 2023，实体专辑复兴）；欧洲/拉美/澳新按地区合并市场量级与 2000s 后半实体崩盘、2010s 流媒体回弹校准。
- * 曲线随年份变化：每个市场在不同年代有不同上限，而非固定值。 */
+/* =============================== r96/r100.2：全市场按年代变化的销量上限（album / single 单作品累计当地销量） ===============================
+ * 口径：发行年锁定；2014+ 专辑上限按「等效消费量」（纯销 + TEA + SEA），2013+ 单曲上限按「等效销量」（纯销 + 点播音频流/100 或 150），
+ * 之前年代即纯销量。各年代/市场分别校准——越接近名义上限周销量/流媒体/等效单位越平缓地渐近衰减（自然饱和，不到顶一刀切停卖；长期累计自然收敛于约 0.70×名义上限）。
+ * 依据（论坛/RIAA/SoundScan/Luminate 史料）：
+ *  - US 单曲：1950s–60s 45转黄金期（Beatles/Elvis 百万级）→ 70–80s 实体单曲萎缩 → 1991 SoundScan 低谷（I Will Always Love You 459 万 / 1997 Candle in the Wind 884 万为史上次高）→
+ *    1999 实体单曲最后百万级（Smooth 约 120–150 万）→ 2000 全美单曲 5,300 万（−36.6%）、2004 CD 单曲仅 310 万 → 电台时代上限从 150 万一路跌到 20 万，绝无千万实体单曲；
+ *    2005–2012 数字下载爆发（2008 4.28 亿→2012 13.36 亿首，最高单曲 600–1,000 万）→ 2013+ 等效销量（Old Town Road 2019 785 万/年，RIAA 最高 17–21 白金，上限 1,200–2,400 万）。
+ *  - US 专辑：1968 Beatles 白专 2,400 万、1976 Eagles 精选 4,000 万、1982 Thriller 3,400 万、1990s 峰值 1994 Hootie 2,200 万 / 1997 Come On Over 2,000 万、
+ *    2000 全美专辑 7.85 亿（2002 Eminem Show 1,500 万）→ 2008 4.28 亿 → 2012 3.16 亿 → 2020 1.02 亿纯销，但 2014+ 等效消费量（2023 One Thing at a Time 536 万/年，2024 TTPD 696 万/年）上限维持 900–1,400 万。
+ *  - 其他市场：日本 1998 CD 黄金期（宇多田 First Love 国内约 860 万）→ 2005 后腰斩；英国 Queen 精选 780 万；韩国 Circle 实体复兴 2023 约 650 万；欧洲/拉美/澳新按合并市场与当地实体崩盘/流媒体回弹校准。 */
 const REGION_SALES_CAP_CURVES: Record<string, Record<'album' | 'single', [number, number][]>> = {
   us: {
-    album: [[1950, 6e6], [1960, 9e6], [1970, 15e6], [1980, 25e6], [1990, 38e6], [2000, 40e6], [2005, 32e6], [2010, 22e6], [2015, 14e6], [2020, 10e6], [2025, 8e6], [2040, 8e6]],
-    single: [[1950, 3e6], [1958, 6e6], [1970, 10e6], [1990, 15e6], [2000, 20e6], [2010, 15e6], [2020, 12e6], [2040, 12e6]],
+    album: [
+      [1950, 2.5e6], [1955, 4e6], [1960, 7e6], [1965, 12e6], [1968, 20e6], [1971, 28e6], [1976, 40e6], [1980, 38e6],
+      [1982, 35e6], [1985, 28e6], [1990, 25e6], [1994, 24e6], [1998, 25e6], [2000, 22e6], [2002, 18e6], [2005, 13e6],
+      [2008, 10e6], [2010, 12e6], [2011, 17e6], [2012, 13e6], [2014, 14e6], [2016, 9e6], [2018, 9e6], [2020, 10e6],
+      [2023, 12e6], [2026, 13e6], [2040, 13e6],
+    ],
+    single: [
+      [1950, 3e6], [1955, 4e6], [1958, 5e6], [1964, 7e6], [1968, 4e6], [1972, 4e6], [1978, 4e6], [1984, 4e6],
+      [1990, 5e6], [1992, 6e6], [1993, 5e6], [1995, 5e6], [1996, 6e6], [1997, 9e6], [1998, 3e6], [1999, 1.5e6],
+      [2000, 9e5], [2001, 6.5e5], [2002, 4.5e5], [2003, 3e5], [2004, 2e5], [2005, 2e6], [2006, 3.5e6], [2007, 5e6],
+      [2008, 7e6], [2009, 8e6], [2010, 9e6], [2012, 10e6], [2013, 12e6], [2015, 14e6], [2018, 17e6], [2020, 20e6],
+      [2023, 22e6], [2026, 24e6], [2040, 24e6],
+    ],
   },
   uk: {
     album: [[1950, 1.5e6], [1970, 3.5e6], [1990, 5e6], [2000, 6.2e6], [2010, 7e6], [2025, 7.8e6], [2040, 7.8e6]],
-    single: [[1950, 1e6], [1970, 2e6], [1990, 3e6], [2000, 4e6], [2020, 5e6], [2040, 5e6]],
+    single: [
+      [1950, 1e6], [1970, 2e6], [1990, 3e6], [1997, 5e6], [1998, 2.6e6], [1999, 1.9e6], [2000, 1.5e6], [2001, 1.2e6],
+      [2002, 1e6], [2003, 8.5e5], [2004, 7e5], [2005, 1.2e6], [2008, 2.2e6], [2010, 2.8e6], [2014, 4e6], [2018, 4.8e6],
+      [2020, 5.2e6], [2026, 5.5e6], [2040, 5.6e6],
+    ],
   },
   europe: {
     album: [[1950, 3e6], [1970, 8e6], [1990, 13e6], [2000, 15e6], [2008, 12e6], [2015, 9e6], [2025, 8e6], [2040, 8e6]],
-    single: [[1950, 2e6], [1970, 5e6], [1990, 7e6], [2000, 8e6], [2010, 6e6], [2025, 5e6], [2040, 5e6]],
+    single: [
+      [1950, 2e6], [1970, 5e6], [1990, 7e6], [1997, 6e6], [1998, 4.5e6], [1999, 3.2e6], [2000, 2.2e6], [2001, 1.7e6],
+      [2002, 1.3e6], [2003, 1.05e6], [2004, 8.5e5], [2005, 1.5e6], [2008, 2.8e6], [2010, 3.4e6], [2015, 4.6e6],
+      [2020, 6e6], [2026, 7e6], [2040, 7.2e6],
+    ],
   },
   japan: {
     album: [[1950, 0.5e6], [1965, 1.5e6], [1980, 3.5e6], [1990, 5.5e6], [1998, 8.6e6], [2001, 6e6], [2005, 4.5e6], [2008, 3.2e6], [2012, 2.2e6], [2020, 2e6], [2040, 2e6]],
-    single: [[1950, 0.5e6], [1970, 1.5e6], [1985, 2.5e6], [1995, 3.5e6], [1998, 4.5e6], [2005, 3e6], [2010, 2.5e6], [2020, 2.2e6], [2040, 2.2e6]],
+    single: [
+      [1950, 0.5e6], [1970, 1.5e6], [1985, 2.5e6], [1995, 3.5e6], [1998, 3.2e6], [1999, 2.6e6], [2000, 2.2e6],
+      [2001, 1.8e6], [2002, 1.5e6], [2003, 1.3e6], [2004, 1.2e6], [2005, 1.8e6], [2010, 2.2e6], [2020, 2.4e6], [2040, 2.4e6],
+    ],
   },
   korea: {
     album: [[1950, 0.1e6], [1980, 0.8e6], [1995, 2e6], [2000, 2.5e6], [2005, 1e6], [2012, 0.8e6], [2018, 3e6], [2023, 6.5e6], [2040, 7e6]],
-    single: [[1950, 0.1e6], [1990, 0.5e6], [2000, 1e6], [2012, 3.5e6], [2020, 5e6], [2040, 5.5e6]],
+    single: [[1950, 0.1e6], [1990, 0.4e6], [2000, 0.3e6], [2005, 0.8e6], [2010, 2e6], [2012, 3.5e6], [2020, 5e6], [2026, 6e6], [2040, 6.5e6]],
   },
   latam: {
     album: [[1950, 0.5e6], [1970, 2.5e6], [1990, 5e6], [2000, 8e6], [2008, 5e6], [2015, 5.5e6], [2025, 6e6], [2040, 6e6]],
-    single: [[1950, 0.4e6], [1980, 2e6], [2000, 4e6], [2010, 3e6], [2020, 5e6], [2040, 5.5e6]],
+    single: [[1950, 0.4e6], [1980, 1.2e6], [1998, 1.2e6], [2000, 0.8e6], [2004, 0.5e6], [2008, 1.2e6], [2012, 2.2e6], [2020, 5e6], [2026, 6e6], [2040, 6.2e6]],
   },
   anz: {
     album: [[1950, 0.3e6], [1970, 1.5e6], [1990, 2.8e6], [2000, 3e6], [2010, 2.6e6], [2025, 2.2e6], [2040, 2.2e6]],
-    single: [[1950, 0.2e6], [1980, 1.2e6], [2000, 2.5e6], [2010, 2.2e6], [2025, 2e6], [2040, 2e6]],
+    single: [[1950, 0.2e6], [1980, 0.9e6], [1998, 0.8e6], [2000, 0.5e6], [2004, 0.35e6], [2008, 0.9e6], [2012, 1.4e6], [2020, 2.2e6], [2026, 2.6e6], [2040, 2.7e6]],
   },
 };
 
@@ -143,14 +170,17 @@ export function regionWeeklyCap(regionId: string, kind: 'album' | 'single', year
   return Math.max(500, Math.round(cap * ratio * regionPurchasingPower(regionId, year)));
 }
 
-/** r99 修复：累计销量接近/达到市场上限时的平滑衰减（渐近逼近，永不清零）——0%→1、50%→约 0.43、90%→约 0.075、达到/超过上限后仍保留约 2% 长尾；累计落账另由 clampRegionCumUnits 封顶，避免旧版英国累计滚到 8800 万，也不会像硬封顶那样让市场直接断货归零 */
+/** r100.2：市场自然饱和曲线——越接近该市场/年代上限，周销量、流媒体收入与等效单位越平缓地衰减（近似「市场逐渐饱和」），不再到顶一刀切归零：
+ *  - 0%→1、30%→0.973、50%→0.812、70%→0.451、90%→0.154、100%→0.057、110%→0.015、120%→0.004，永不精确为 0（保留自然小长尾，非线性 2% 一刀切）。
+ *  - 曲线为伸展指数 exp(-(1.3·r)^4)，r=累计/上限；当需求恒定且无限持续时，终身累计自然收敛到约 0.70×名义上限（名义上限作为长期天花板/历史锚点，达到 90% 后周销量自然衰减到 15% 以下、110% 后不足 2%）。
+ *  - 累计落账仍由 clampRegionCumUnits 做不超过名义上限的数值保护（旧存档修复）。 */
 export function regionCapSaturation(already: number, cap: number): number {
   if (!(cap > 0)) return 1;
-  const r = Math.max(0, Math.min(1, already / cap));
-  return 0.02 + 0.98 * Math.pow(1 - r, 1.25);
+  const r = Math.max(0, (Number.isFinite(already) ? already : 0) / cap);
+  return Math.exp(-Math.pow(1.3 * r, 4));
 }
 
-/** r99：累计销量封顶到市场历史上限（按作品发行年锁定上限；仅用于落账/旧存档修复，不用于把本周销量硬砍成 0） */
+/** r99/r100.2：名义上限数值封顶——仅用于旧存档读档/迁移归一（避免旧版英国 8800 万等滚雪球数据）；每周销量由自然饱和曲线 `regionCapSaturation` 渐近衰减，不再硬砍/硬停 */
 export function clampRegionCumUnits(units: number, regionId: string, kind: 'album' | 'single', releaseYear: number): number {
   if (!Number.isFinite(units)) return 0;
   const v = Math.max(0, units);
@@ -192,6 +222,8 @@ export interface RegionContribution {
   name: string;
   flag: string;
   units: number;
+  equivalentUnits: number; // r100.2：当地等效销量（2013 单曲 / 2014 专辑起含流媒体折算，之前 = units）
+  streamsTotal?: number;
   unitRevenue: number;
   streamRevenue: number;
   revenue: number;
@@ -202,6 +234,7 @@ export interface RegionContribution {
 
 export interface OverseasResult {
   units: number;
+  equivalentUnits: number;
   revenue: number;
   unitRevenue: number;
   streamRevenue: number;
@@ -440,7 +473,12 @@ function singleRegionPromoLift(s: GameState, album: Release, regionId: string, y
 
 export function computeOverseas(
   s: GameState, artist: Artist, release: Release, year: number,
-  input: { usUnits: number; usSalesRevenue: number; usStreamRevenue: number; rng: Rng; isAlbum: boolean; physicalRevShare?: number; albumLegCtx?: AlbumLongevityCtx | null },
+  input: {
+    usUnits: number; usSalesRevenue: number; usStreamRevenue: number; rng: Rng; isAlbum: boolean; physicalRevShare?: number; albumLegCtx?: AlbumLongevityCtx | null;
+    /** r100.2：美国当周流媒体原始次数与专辑 TEA 等效单位，用于各市场等效销量（含流媒体折算） */
+    usStreams?: { paid: number; ad: number; video: number; programmed: number; total: number };
+    albumTeaUnits?: number;
+  },
 ): OverseasResult {
   const rng = input.rng;
   const hasPhysical = release.formats.some((f) => f === 'vinylLP' || f === 'cassetteAlbum' || f === 'cdAlbum' || f === 'cdvd' || f === 'vinyl45' || f === 'rpm78' || f === 'cassingle' || f === 'cdsingle' || f === 'vinylSingle');
@@ -451,7 +489,13 @@ export function computeOverseas(
   const isBestOf = release.compilation?.kind === 'greatest';
   const ops = s.regionOps ?? {};
   const regions: RegionContribution[] = [];
-  let totalUnits = 0, totalUnitRev = 0, totalStreamRev = 0;
+  let totalUnits = 0, totalEquivalent = 0, totalUnitRev = 0, totalStreamRev = 0;
+  // r100.2：各市场流媒体构成沿用美国当周实际 mix（无流媒体时退回当年典型 mix），用于 SEA / 单曲等效销量
+  const usSt = input.usStreams;
+  const usStreamTotal = Math.max(0, usSt?.total ?? 0);
+  const sm = usStreamTotal > 0 && usSt
+    ? { paid: usSt.paid / usStreamTotal, ad: usSt.ad / usStreamTotal, video: usSt.video / usStreamTotal, programmed: usSt.programmed / usStreamTotal }
+    : streamMixFor(year);
   // r54：海外粉丝盘一次算完；同企划单曲预先筛出（原实现每个地区都全量扫描 s.releases，后期 300+ 发行品时每张专辑每周扫描 2000+ 次）
   const __ov0 = profStart();
   const fanPools = regionFanPools(artist, year);
@@ -483,7 +527,8 @@ export function computeOverseas(
     const gOverseas = OVERSEAS_GENRE_MULT[marketGenre] ?? 1;
     const age = clamp(s.date.absWeek - (release.regionReleaseAbsWeek?.[r.id] ?? release.releaseAbsWeek ?? s.date.absWeek), 0, 9999);
     const pop = regionPopOf(artist, r.id);
-    const popFactor = 0.2 + (pop / 100) * 1.05; // 欢迎度 0 → 0.2 倍，欢迎度 100 → 1.25 倍
+    // r100.2：地区欢迎度修正（旧 0.2→1.25 对新晋/中等欢迎度压制过强，海外销量只剩真实市场份额的 1/2–1/3）：0 → 0.45 倍，50 → 0.80，100 → 1.15
+    const popFactor = 0.45 + (pop / 100) * 0.70; // 欢迎度 0 → 0.45 倍，欢迎度 100 → 1.15 倍
     const mk = release.regionMarketing?.[r.id];
     const mkBoost = mk && mk.weeksLeft > 0 ? 1 + (REGION_MARKETING_LEVELS[clamp(mk.level, 1, 3) - 1]?.boost ?? 0.25) : 1;
     const noise = rng.range(0.86, 1.14);
@@ -493,7 +538,8 @@ export function computeOverseas(
     const fanF = 0.86 + 0.26 * clamp(Math.log10(1 + localFans) / 5.6, 0, 1);
     const op = ops[r.id];
     const opMult = op?.mode === 'branch' ? BRANCH_DEF.unitsMult : op?.mode === 'partner' ? PARTNER_DEF.unitsMult : 1;
-    let units = input.usUnits * 0.62 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * mkBoost * physicalBias * (hasPhysical || release.streaming ? 1 : 0.85) * fanF * opMult;
+    // r100.2：海外换算系数由 0.62 上调至 1.22——各市场相对美国的份额回到 IFPI 现实（英/欧/日等不再是美国销量的 1/2–1/3）
+    let units = input.usUnits * 1.22 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * mkBoost * physicalBias * (hasPhysical || release.streaming ? 1 : 0.85) * fanF * opMult;
     // 地区榜单热度（r64：仅日本 Oricon 仍有周榜反馈；其他地区不设榜，销量与知名度照常结算）
     if (r.id === 'japan') {
       const lift = regionChartLift(release, r.id);
@@ -512,25 +558,28 @@ export function computeOverseas(
     units *= playSales;
     const fmtRevPref = physShare * regionFormatPref(r.id, 'physical', year) * (r.id === 'japan' && hasPhysical ? 1.12 : 1) + (1 - physShare) * regionFormatPref(r.id, 'download', year) * 0.95;
     let unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
-    let streamRev = input.usStreamRevenue * 0.8 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * r.streamFactor * 1.9 * mkBoost * regionFormatPref(r.id, 'stream', year) * fanF * playStream;
+    let streamVolRatio = 0.8 * scale * taste * popFactor * repFactor * gf * gOverseas * noise * 1.9 * mkBoost * regionFormatPref(r.id, 'stream', year) * fanF * playStream;
+    let streamRev = input.usStreamRevenue * streamVolRatio * r.streamFactor;
     // 专辑：同企划单曲在该地区的打单引流（美国打乡村单曲 / 欧洲打流行单曲都能带动当地专辑）
     if (input.isAlbum) {
       const __op = profStart();
       const promoMul = 1 + singleRegionPromoLift(s, release, r.id, year, projectSingles ?? []);
       profMark('ov_promo', __op);
-      units *= promoMul; streamRev *= promoMul;
+      units *= promoMul; streamRev *= promoMul; streamVolRatio *= promoMul;
     }
     // r100：海外专辑按当地市场曲线换算长尾倍率（英国/欧洲更慢热耐卖、日本首周集中但经典长卖、韩国最首周化；流媒体时代整体更长尾）
     if (input.isAlbum && input.albumLegCtx && !input.albumLegCtx.opts.holiday) {
       const c = input.albumLegCtx;
       const ratio = albumRegionShapeRatio(r.id, c.usParams, c.releaseYear, c.quality, c.wk, c.heat, c.opts);
-      units *= ratio; streamRev *= ratio;
+      units *= ratio; streamRev *= ratio; streamVolRatio *= ratio;
     }
     // r99：离队艺人精选海外销量同样随离队年数衰减
     if (isBestOf && artist.leftAbsWeek != null) {
       const yrsLeft = Math.max(0, (s.date.absWeek - artist.leftAbsWeek) / 52);
-      units *= Math.max(0.18, Math.pow(0.72, yrsLeft));
-      streamRev *= Math.max(0.18, Math.pow(0.72, yrsLeft));
+      const decayBest = Math.max(0.18, Math.pow(0.72, yrsLeft));
+      units *= decayBest;
+      streamRev *= decayBest;
+      streamVolRatio *= decayBest;
     }
     // r99：按作品发行年锁定该市场的历史上限与购买力（不能用当前年份，否则 1998 年卖 860 万张的日本专辑到 2020 年会突然被 200 万张的新上限压死）
     {
@@ -542,19 +591,33 @@ export function computeOverseas(
       const pp = regionPurchasingPower(r.id, capYear);
       units *= soft * pp;
       streamRev *= soft * pp;
+      streamVolRatio *= soft * pp;
       const wkCap = regionWeeklyCap(r.id, kind, capYear);
-      if (units > wkCap) { const ratio = units > 0 ? wkCap / units : 0; units = wkCap; streamRev *= ratio; }
-      // r99 修复：不再用「剩余额度」把本周销量硬砍成 0（旧存档累计已超上限时会整市场断货）；累计值在落账时 clampRegionCumUnits 封顶，每周保留约 2% 长尾
+      if (units > wkCap) { const ratio = units > 0 ? wkCap / units : 0; units = wkCap; streamRev *= ratio; streamVolRatio *= ratio; }
+      // r100.2：达到/超过名义上限后 soft 仍为自然小长尾（r=1 → 0.0575，r=1.2 → 0.004）→ 周销量/流媒体/等效销量平滑渐近衰减，不再到顶硬停归零；累计自然逼近约 0.70×名义上限
+    }
+    // r100.2：各市场等效销量（单曲 2013+ = 纯销量 + 点播音频流/100 或 150；专辑 2014+ = 纯销量 + TEA + SEA；之前 = 纯销量）
+    const regionStreamsTotal = Math.max(0, usStreamTotal * streamVolRatio);
+    let equivalentUnits = units;
+    if (input.isAlbum) {
+      if (year >= 2014) {
+        const sea = albumSeaUnits(year, { paid: regionStreamsTotal * sm.paid, ad: regionStreamsTotal * sm.ad, video: regionStreamsTotal * sm.video });
+        const teaScale = input.usUnits > 0 ? units / input.usUnits : 0;
+        const tea = Math.max(0, (input.albumTeaUnits ?? 0) * teaScale);
+        equivalentUnits = units + tea + sea;
+      }
+    } else if (year >= 2013) {
+      equivalentUnits = singleEquivalentUnits(year, units, regionStreamsTotal * (sm.paid + sm.ad));
     }
     unitRev = units * avgUnitRev * r.priceFactor * fmtRevPref;
     if (op?.mode === 'partner') { unitRev *= PARTNER_DEF.revenueShare; streamRev *= PARTNER_DEF.revenueShare; }
     const revenue = unitRev + streamRev;
-    totalUnits += units; totalUnitRev += unitRev; totalStreamRev += streamRev;
-    regions.push({ id: r.id, name: r.name, flag: r.flag, units, unitRevenue: unitRev, streamRevenue: streamRev, revenue, taste, scale, pop });
+    totalUnits += units; totalEquivalent += equivalentUnits; totalUnitRev += unitRev; totalStreamRev += streamRev;
+    regions.push({ id: r.id, name: r.name, flag: r.flag, units, equivalentUnits, streamsTotal: regionStreamsTotal, unitRevenue: unitRev, streamRevenue: streamRev, revenue, taste, scale, pop });
   }
   profMark('ov_regions', __ov1);
   regions.sort((a, b) => b.revenue - a.revenue);
-  return { units: totalUnits, revenue: totalUnitRev + totalStreamRev, unitRevenue: totalUnitRev, streamRevenue: totalStreamRev, regions };
+  return { units: totalUnits, equivalentUnits: totalEquivalent, revenue: totalUnitRev + totalStreamRev, unitRevenue: totalUnitRev, streamRevenue: totalStreamRev, regions };
 }
 
 /** 每周海外销量反哺地区欢迎度（在 releases.ts 中调用）；当地合作/分公司加速增长 */

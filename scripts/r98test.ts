@@ -1,13 +1,13 @@
-/* r98：软上限（不断货）+ 市场购买力差异 */
+/* r98/r100.2：自然饱和曲线（渐近衰减，不到顶硬停）+ 市场购买力差异 */
 import { regionCapSaturation, regionWeeklyCap, regionPurchasingPower, regionSalesCap } from '../src/game/global';
 import { newGame } from '../src/game/sim';
 import { applyAwardEffects } from '../src/game/charts';
 let fails = 0, oks = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { if (cond) oks++; else fails++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${extra === undefined ? '' : ' :: ' + JSON.stringify(extra)}`); };
 const s0 = regionCapSaturation(0, 100), s50 = regionCapSaturation(50, 100), s90 = regionCapSaturation(90, 100), s100 = regionCapSaturation(100, 100), s200 = regionCapSaturation(200, 100);
-check('软上限平滑衰减且绝不断货：0%→1、50%→约 0.432、90%→约 0.075，到达/超过上限后仍保留 2% 长尾（不归零）；累计落账另由 clampRegionCumUnits 封顶',
-  s0 === 1 && Math.abs(s50 - 0.432) < 0.002 && Math.abs(s90 - 0.075) < 0.002 && Math.abs(s100 - 0.02) < 1e-9 && Math.abs(s200 - 0.02) < 1e-9,
-  { s0, s50: +s50.toFixed(4), s90: +s90.toFixed(4), s100, s200 });
+check('r100.2 自然饱和曲线：0%→1、50%→约 0.837、90%→约 0.154、100%→约 0.058（不再到顶一刀切归零，保留平滑渐近小长尾）；远超上限后趋于极小但非负',
+  s0 === 1 && Math.abs(s50 - 0.8366) < 0.002 && Math.abs(s90 - 0.1536) < 0.002 && Math.abs(s100 - 0.0575) < 0.002 && s200 > 0 && s200 < 1e-6,
+  { s0, s50: +s50.toFixed(4), s90: +s90.toFixed(4), s100: +s100.toFixed(5), s200 });
 const jpWkA = regionWeeklyCap('japan', 'album', 1998), jpWkS = regionWeeklyCap('japan', 'single', 1998), usWkA = regionWeeklyCap('us', 'album', 1998), ukWkA = regionWeeklyCap('uk', 'album', 1998);
 check('各市场单周软顶不同（专辑 / 单曲分别不同）：1998 日本专辑周顶约 60 万级 → 可每周十几万–几十万磨 20+ 周；日本单曲 / 美国 / 英国周顶各不相同',
   jpWkA > 400_000 && jpWkA < 800_000 && jpWkA !== jpWkS && jpWkA !== usWkA && jpWkA !== ukWkA && usWkA > ukWkA,

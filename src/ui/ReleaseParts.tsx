@@ -4,7 +4,7 @@ import { useStore, reportResult } from '../store';
 import type { FormatId, GenreId, Release, SalesPlan, SpecialId, EditionType } from '../game/types';
 import { GENRE_MAP } from '../game/genres';
 import {
-  availableFormats, availableChannels, channelName, channelDesc, channelCost, channelStrength, channelAvailable, formatDemand,
+  availableFormats, availableChannels, channelName, channelDesc, channelCost, channelStrength, channelAvailable, formatDemand, nicheFormats,
   availableSpecials, specialCost, specialStrength, formatPrice as eraFormatPrice, FORMAT_MAP, streamRates, dollarScale, refsFor, SPECIAL_MAP,
 } from '../game/eras';
 import {
@@ -149,6 +149,12 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   const singleSellable = mode === 'single' && availFormats.length > 0;
   const radioEra = year >= 1999 && year <= 2004;
   const withheldAirplayOk = withheldSingleAirplayAllowed(year, s.date.week);
+  // r100.2：电台时代（1999–2004）实体单曲崩塌但并未归零——默认 withheld（airplay-only），玩家改选全面首发/电台预热时自动勾选当年小众默认格式（CD 单曲 / 2004 数字单曲），仍受该年代低上限封顶
+  const radioEraNiche = radioEra ? nicheFormats('single', year) : [];
+  const ensureRadioEraFormats = () => {
+    if (!radioEra || formats.length > 0 || radioEraNiche.length === 0) return;
+    setFormats(radioEraNiche); setPrices((p) => ({ ...p, ...defaultPricesForFormats(radioEraNiche, year, 1) }));
+  };
 
   if (!project || !artist) return <Modal title="筹备发行" onClose={onClose}><div className="empty">找不到企划或艺人。</div></Modal>;
   if (project.status !== 'finished' && kind !== 'album') {
@@ -227,8 +233,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
     if (!planPreset) { toast('这位艺人还没有同类型的已发行 / 已定档作品可沿用', 'info'); return; }
     // 电台时代（1999–2004）若旧方案是不可用的商业首发，则回退到默认 airplay-only；withheld 不沿用格式/定价
     const presetPlan: SalesPlan = mode === 'single' && planPreset.salesPlan !== 'withheld' && !singleSellable ? defaultSingleSalesPlan(year) : planPreset.salesPlan;
-    const presetFmts = mode === 'single' && presetPlan === 'withheld' ? [] : planPreset.formats;
-    setFormats(presetFmts); setPrices(mode === 'single' && presetPlan === 'withheld' ? {} : planPreset.prices); setDistChannels(planPreset.distChannels);
+    const presetFmts = mode === 'single' && presetPlan === 'withheld' ? [] : (planPreset.formats.length ? planPreset.formats : (mode === 'single' && radioEraNiche.length ? radioEraNiche : planPreset.formats));
+    setFormats(presetFmts); setPrices(mode === 'single' && presetPlan === 'withheld' ? {} : { ...planPreset.prices, ...(planPreset.formats.length ? {} : defaultPricesForFormats(presetFmts, year, 1)) }); setDistChannels(planPreset.distChannels);
     setSalesPlan(presetPlan); setLimited(planPreset.limited); setStreaming(planPreset.streaming);
     setWebStore(planPreset.webStore); setSignedEdition(planPreset.signedEdition); setLimitedEdition(planPreset.limitedEdition);
     setExplicitLevel(planPreset.explicitLevel); setCampaignAuto(planPreset.campaignAuto);
@@ -249,8 +255,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
       <div className="grid" style={{ gridTemplateColumns: '1.25fr .75fr', gap: 16 }}>
         <div className="col">
           <div className="row wrap" style={{ gap: 8 }}>
-            <button className="btn tiny teal" disabled={!planPreset} title={planPreset ? `把《${planPreset.sourceTitle}》的发行方案（格式 / 定价 / 渠道 / 版本配置 / 发行地区 / 自动投放）直接带入本次方案；首批备货量与预拍 MV 不沿用` : '这位艺人还没有同类型的已发行 / 已定档作品可沿用'} onClick={applyPlanPreset}>♻️ 沿用上次发行方案{planPreset ? `（${planPreset.sourceTitle}）` : ''}</button>
-            {isFollowUp ? (
+            <button className="btn tiny teal" disabled={!planPreset} title={planPreset ? `把《${planPreset.sourceTitle}》的发行方案（格式 / 定价 / 渠道 / 版本配置 / 发行地区 / 自动投放）直接带入本次方案；首批备货量与预拍 MV 不沿用` : '这位艺人还没有同类型的已发行 / 已定档作品可沿用'} onClick={applyPlanPreset}>♻️ 沿用上次发行方案{planPreset ? `（${planPreset.sourceTitle}）` : ''}</button>            {isFollowUp ? (
               <>
                 <span className="chip purple">💿 专辑《{project.title}》已发行</span>
                 <span className="chip blue">🎵 后续打单曲 · 选一首尚未打单的曲目发单曲</span>
@@ -313,20 +318,21 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
               <div className="section-label">发行节奏（打单策略）</div>
               <div className="grid g3" style={{ gap: 7 }}>
                 {([
-                  ['wide', '🚀 全面首发', singleSellable ? '发行当周就开卖商业单曲：首周冲销量与空降名次，最直接。' : '电台统治时代（1999–2004）实体单曲市场崩塌：没有可发售的商业单曲格式，此方案不可用。'],
-                  ['radio_first', '📻 电台预热 → 择机上架', singleSellable ? '先不卖单曲只打电台/宣传，等 momentum 起来后在发行档案里择机上架。上架首周销量 +36%（厚积薄发）！1999 年前未开卖不上榜。' : '电台统治时代（1999–2004）实体单曲市场崩塌：无商业单曲可择机上架，请改用「不发售商业单曲」（airplay-only）。'],
+                  ['wide', '🚀 全面首发', singleSellable ? (radioEra ? '电台时代仍可手动发售小众实体/数字单曲（如 CD 单曲 / 2004 数字单曲）：首周冲实体销量，但该年代实体市场崩塌、累计销量上限很低（美国 1999 约 150 万 → 2004 约 20 万），越接近上限越卖不动（平滑衰减，不硬停）。' : '发行当周就开卖商业单曲：首周冲销量与空降名次，最直接。') : `${year} 年没有可发售的商业单曲格式，此方案不可用。`],
+                  ['radio_first', '📻 电台预热 → 择机上架', singleSellable ? (radioEra ? '先只打电台/宣传，等 momentum 起来后再上架手动选择的小众单曲（上架首周销量 +36%，但受年代低上限封顶）。' : '先不卖单曲只打电台/宣传，等 momentum 起来后在发行档案里择机上架。上架首周销量 +36%（厚积薄发）！1999 年前未开卖不上榜。') : `${year} 年没有可发售的商业单曲格式，无商业单曲可择机上架，请改用「不发售商业单曲」。`],
                   ['withheld', radioEra ? '🙈 不发售商业单曲（airplay-only）' : '🙈 不发售商业单曲',
                     radioEra
-                      ? '电台统治时代默认：不发售实体/商业单曲，靠电台点播直接竞争 Hot 100（1998-12-05 起允许无商业单曲进榜），粉丝被引流去买专辑；无需选择发行格式。'
+                      ? '电台统治时代默认：不发售实体/商业单曲，靠电台点播直接竞争 Hot 100（1998-12-05 起允许无商业单曲进榜），粉丝被引流去买专辑；如需小众 CD/磁带单曲请切到「全面首发 / 电台预热」并手动勾选格式。'
                       : '把粉丝赶去买专辑（专辑引流蓄水更快），靠电台/流媒体仍在榜（需 2013+ 流媒体）；电台时代前不上榜。'],
                 ] as [SalesPlan, string, string][]).map(([id, label, desc]) => {
                   const planBlocked = id !== 'withheld' && !singleSellable;
                   return (
                     <button key={id} className={`pick-card ${salesPlan === id ? 'sel' : ''}`} style={{ padding: '8px 10px', opacity: planBlocked || (promotional && id === 'radio_first') ? 0.45 : 1 }}
                       onClick={() => {
-                        if (planBlocked) { toast(`${radioEra ? '电台统治时代（1999–2004）' : `${year} 年`}没有可发售的商业单曲格式：实体单曲市场已崩塌，请选择「不发售商业单曲」（airplay-only 发行）`, 'info'); return; }
+                        if (planBlocked) { toast(`${year} 年没有可发售的商业单曲格式：请选择「不发售商业单曲」（airplay-only 发行）`, 'info'); return; }
                         if (promotional && id === 'radio_first') { toast('宣传单不派台/不走电台预热：请选全面首发或仅流媒体，或取消宣传单选项。', 'info'); return; }
                         setSalesPlan(id);
+                        if (id !== 'withheld' && radioEra && formats.length === 0 && radioEraNiche.length > 0) { setFormats(radioEraNiche); setPrices((p) => ({ ...p, ...defaultPricesForFormats(radioEraNiche, year, 1) })); }
                       }}>
                       <div className="pick-title" style={{ fontSize: 12.5 }}>{label}</div>
                       <div className="pick-desc" style={{ fontSize: 11 }}>{desc}</div>
@@ -336,7 +342,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
               </div>
               {radioEra && (
                 <div className="notice small" style={{ marginTop: 8 }}>
-                  📻 <b>电台统治时代（1999–2004）：</b>实体单曲市场崩塌（CD / 磁带单曲卖不动，已不再提供实体单曲格式）。Hot 100 自 1998-12-05 起允许<b>无商业单曲（airplay-only）</b>靠电台播放进榜，因此本时代单曲默认以「不发售商业单曲」发行：电台分照常计入 Hot 100，粉丝被引流去买专辑，无需选择发行格式。{singleSellable ? `（${year} 年可选数字单曲发售，但 2005 年前数字销量不计入 Hot 100 榜分。）` : ''}
+                  📻 <b>电台统治时代（1999–2004）：</b>实体单曲市场崩塌（1999 全美单曲约 8,400 万张 → 2000 仅 5,300 万 → 2004 CD 单曲仅约 310 万张），本时代单曲<b>默认以「不发售商业单曲（airplay-only）」发行</b>：无需格式，电台分照常计入 Hot 100（1998-12-05 起），粉丝被引流去买专辑。{radioEraNiche.length > 0 && <> 仍可手动改选「全面首发 / 电台预热」发售小众格式（{radioEraNiche.map((f) => FORMAT_MAP[f]?.name ?? f).join('、')}），但需求极低且受发行年累计销量上限约束（自然饱和：越接近上限周销越平缓衰减；美国 1999 约 <b>150 万</b> → 2000 90 万 → 2002 45 万 → 2004 <b>20 万</b> 张的名义上限；各地区同理），<b>绝不可能出现千万实体单曲</b>。{year === 2004 ? ' 2004 年可选数字单曲，但 2005-02 前数字销量不计入 Hot 100 销量分。' : ''}</>}
                 </div>
               )}
               <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
@@ -696,6 +702,11 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   ];
   const runPerform = (fn: (d: any) => any, fallback?: string) => reportResult(perform(fn), fallback);
   const m = rel.metrics;
+  // r100.2：流媒体时代「累计销量 / 美国累计」= 等效销量（纯销量 + 流媒体折算 / TEA+SEA）；纯销年代两者相同
+  const relYear = rel.releaseYear ?? year;
+  const equivEra = isSingle ? relYear >= 2013 : relYear >= 2014;
+  const pureTotal = rel.totalPureUnits ?? rel.totalUnits;
+  const eqWeekly = m.equivalentUnits ?? m.units;
   const chartPos = isSingle ? rel.lastSinglePos : rel.lastAlbumPos;
   const chartLabel = isSingle ? (year < 1958 ? '畅销单曲榜' : 'Hot 100') : 'Billboard 200';
   const prevHistPos = rel.history.length >= 2 ? (isSingle ? (rel.history[rel.history.length - 2].singlePos ?? null) : (rel.history[rel.history.length - 2].albumPos ?? null)) : null;
@@ -773,7 +784,8 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               {isSingle && <div className="bar-row"><span className="lbl">电台 momentum</span><Bar value={Math.min(100, rel.radioMomentum * 80)} color="#2f6f68" /><span className="val">{(rel.radioMomentum * 100).toFixed(0)}%</span></div>}
               {!isSingle && <div className="tiny muted">专辑 / 现场专辑 / 精选 / 影像作品不走单曲电台打单，没有「电台 momentum」；热度与销量由作品质量、粉丝盘、宣传投放、特别企划与巡演驱动。</div>}
               <div className="kv" style={{ marginTop: 8 }}>
-                <span className="k">累计销量（美国口径）</span><span className="v">{fmtNum(rel.totalUnits)}</span>
+                <span className="k">{equivEra ? '累计等效销量（美国口径）' : '累计销量（美国口径）'}</span><span className="v">{fmtNum(rel.totalUnits)}</span>
+                {equivEra && <><span className="k">其中纯销量（不含折算）</span><span className="v">{fmtNum(pureTotal)}（{isSingle ? '实体+数字下载，流媒体按年代换算计入等效销量' : '实体+数字+俱乐部，另计 TEA/SEA'}）</span></>}
                 {!isSingle && (rel.totalClubUnits ?? 0) > 0 && <><span className="k">其中唱片俱乐部走量</span><span className="v">{fmtNum(rel.totalClubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）</span></>}
                 <span className="k">累计收入 / 成本</span><span className="v">{fmtMoney(rel.totalRevenue)} / {fmtMoney(rel.totalCost)}</span>
                 <span className="k">累计版税支出</span><span className="v">{fmtMoney(rel.totalRoyalties)}</span>
@@ -811,7 +823,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {rel.salesPlan === 'withheld' && !rel.onSale && <span className="tiny muted">本作不发售商业单曲：电台点播（与专辑联动）照常计入 Hot 100——1998 年第 49 周起无商业单曲也能靠电台进榜（airplay-only）；粉丝只能买专辑，专辑引流更快（此方案发行后不可切换上架；如需商业单曲请另行发行单曲）。</span>}
                 </div>
                 <div className="tiny muted" style={{ marginTop: 8, lineHeight: 1.65 }}>
-                  <b>节奏玩法：</b>电台预热（radio_first）期间电台/流媒体照常跑但无商业销量，1999 年前因未开卖无法进入 Hot 100；选中「上架」后拿到厚积薄发加成——上架首周销量最高 +36%（取决于当时 radioMomentum）。<b>不发售商业单曲（withheld / airplay-only）</b>：1999–2004 电台统治时代实体单曲崩塌后为默认方案，靠电台播放直接竞争 Hot 100（1998-12-05 起）；2013 年后也可靠流媒体在榜。<b>暂停/重新上架</b>（Loud 时期把二单下载关掉保首单冲冠）：暂停后电台与流媒体继续跑、仍在榜，但不再分流同艺人其他在售单曲的销量；重新上架带 +18% 销量与热度回升。<b>限量控货</b>：销量 ×0.25，把粉丝往专辑/流媒体赶。
+                  <b>节奏玩法：</b>电台预热（radio_first）期间电台/流媒体照常跑但无商业销量，1999 年前因未开卖无法进入 Hot 100；选中「上架」后拿到厚积薄发加成——上架首周销量最高 +36%（取决于当时 radioMomentum）。<b>不发售商业单曲（withheld / airplay-only）</b>：1999–2004 电台统治时代实体单曲崩塌后的默认方案（若手动选择了 CD/磁带单曲或 2004 数字单曲，仍可全面首发或电台预热后上架），靠电台播放直接竞争 Hot 100（1998-12-05 起）；2013 年后也可靠流媒体在榜。<b>暂停/重新上架</b>（Loud 时期把二单下载关掉保首单冲冠）：暂停后电台与流媒体继续跑、仍在榜，但不再分流同艺人其他在售单曲的销量；重新上架带 +18% 销量与热度回升。<b>限量控货</b>：销量 ×0.25，把粉丝往专辑/流媒体赶。各年代/地区累计等效销量越接近该市场上限越卖不动（自然饱和渐近衰减，不到顶硬停归零；电台时代物理单曲名义上限尤其低：美国 1999 约 150 万 → 2004 约 20 万张，绝无千万实体单曲）。
                 </div>
               </div>
             ) : (
@@ -884,7 +896,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <div className="card flat" style={{ padding: 12 }}>
                 <div className="card-title" style={{ fontSize: 15 }}>🎯 单曲当前周指标</div>
                 <div className="kv">
-                  <span className="k">销量 / 等效单位</span><span className="v">{fmtNum(m.units)} / {fmtNum(m.equivalentUnits ?? m.units + m.streamsWeighted)}</span>
+                  <span className="k">销量 / 等效销量</span><span className="v">{fmtNum(m.units)} / {fmtNum(m.equivalentUnits ?? m.units)}（{relYear >= 2013 ? '含点播音频流 ÷100 或 150' : '2013 年前无流媒体折算'}）</span>
                   <span className="k">电台听众</span><span className="v">{m.airplay.toFixed(1)} 百万</span>
                   <span className="k">流媒体总播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
                   <span className="k">综合点数</span><span className="v">{fmtPoints(m.points)}</span>
@@ -899,7 +911,8 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <div className="card-title" style={{ fontSize: 15 }}>🎯 专辑当前周指标</div>
                 <div className="kv">
                   <span className="k">纯销量</span><span className="v">{fmtNum(m.units)}</span>
-                  <span className="k">消费量（榜单口径）</span><span className="v">{fmtNum(m.chartUnits ?? m.equivalentUnits ?? m.units)}</span>
+                  <span className="k">等效销量（含折算）</span><span className="v">{fmtNum(m.equivalentUnits ?? m.units)}（{relYear >= 2014 ? '纯销 + TEA + SEA' : '2014 年前无流媒体折算'}）</span>
+                  <span className="k">消费量（榜单口径，不含俱乐部）</span><span className="v">{fmtNum(m.chartUnits ?? m.equivalentUnits ?? m.units)}</span>
                   <span className="k">TEA / SEA</span><span className="v">{fmtNum(m.tea ?? 0)} / {fmtNum(m.sea ?? 0)}</span>
                   <span className="k">流媒体总播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
                   <span className="k">本周收入 / 利润</span><span className="v">{fmtMoney(m.revenue)} / {fmtMoney(m.profit)}</span>
@@ -1028,6 +1041,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             ];
         const ovRegionRows = m.regions ?? [];
         const ovWeekUnits = ovRegionRows.reduce((t, r) => t + r.units, 0);
+        const ovWeekEq = ovRegionRows.reduce((t, r) => t + (r.equivalentUnits ?? r.units), 0);
         const ovWeekRev = ovRegionRows.reduce((t, r) => t + r.revenue, 0);
         const ovCumUnits = ovRegionRows.reduce((t, r) => t + (rel.regionCumUnits?.[r.id] ?? 0), 0);
         const ovCumRev = ovRegionRows.reduce((t, r) => t + (rel.regionCumRevenue?.[r.id] ?? 0), 0);
@@ -1060,36 +1074,37 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             <div className="card-title" style={{ fontSize: 15 }}>📊 本周指标拆解</div>
             {m.breakdown && m.breakdown.length > 0 ? m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 6 }}><div className="row between small"><span><b>{b.label}</b></span><span className="mono">{fmtPoints(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} /></div>) : <div className="tiny muted">暂无拆解数据。</div>}
             <div className="kv" style={{ marginTop: 8 }}>
-              <span className="k">本周销量（实 / 数 / 等效）</span><span className="v">{fmtNum(m.units)} · {fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}{m.chartUnits != null ? ` / ${fmtNum(m.chartUnits)}` : ''}</span>
+              <span className="k">本周销量（纯 / 等效）</span><span className="v">{fmtNum(m.units)} / {fmtNum(m.equivalentUnits ?? m.units)}{equivEra ? '（等效含流媒体折算）' : ''}</span>
+              <span className="k">本周构成（实体 / 数字）</span><span className="v">{fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}</span>
               <span className="k">流媒体：付费/广告/被动/视频</span><span className="v tiny">{fmtStreams(m.streamsPaid)} / {fmtStreams(m.streamsAd)} / {fmtStreams(m.streamsProgrammed)} / {fmtStreams(m.streamsVideo)}</span>
-              <span className="k">海外销量 / 收入</span><span className="v">{fmtNum(m.overseasUnits ?? 0)} / {fmtMoney(m.overseasRevenue ?? 0)}</span>
+              <span className="k">海外销量（纯 / 等效）/ 收入</span><span className="v">{fmtNum(m.overseasUnits ?? 0)} / {fmtNum(m.overseasEquivalentUnits ?? m.overseasUnits ?? 0)} / {fmtMoney(m.overseasRevenue ?? 0)}</span>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12, gridColumn: '1 / -1' }}>
             <div className="card-title" style={{ fontSize: 15 }}>🗓️ 周度数据记录（全部 {fullHist.length} 周{truncateTable ? ' · 专辑超 100 周：前 20 周 + 后 20 周' : ''}）</div>
             <div style={{ maxHeight: 320, overflowY: 'auto' }}>
               <table className="plain weekly-table">
-                <thead><tr><th>周</th><th className="right">销量</th><th className="right">流媒</th><th className="right">听众(M)</th><th className="right">名次</th><th className="right">点数</th><th className="right">收入</th><th className="right">利润</th></tr></thead>
+                <thead><tr><th>周</th><th className="right">纯销量</th><th className="right">等效销量</th><th className="right">流媒</th><th className="right">听众(M)</th><th className="right">名次</th><th className="right">点数</th><th className="right">收入</th><th className="right">利润</th></tr></thead>
                 <tbody>
                   {tableItems.map((it, i) => it.kind === 'gap' ? (
-                    <tr key={`gap-${i}`}><td colSpan={8} className="center tiny muted">… 中间省略 {it.omitted} 周（完整走势见左侧曲线与走势数字）…</td></tr>
+                    <tr key={`gap-${i}`}><td colSpan={9} className="center tiny muted">… 中间省略 {it.omitted} 周（完整走势见左侧曲线与走势数字）…</td></tr>
                   ) : (
-                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtPoints(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
+                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono" title="等效销量 = 纯销量 + 流媒体折算（单曲：点播音频流/100 或 150；专辑：TEA + SEA）；纯销年代与纯销量相同">{fmtNum(it.h.equivalentUnits ?? it.h.units)}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtPoints(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
                   ))}
-                  {fullHist.length === 0 && <tr><td colSpan={8}><div className="empty">尚无周度记录。</div></td></tr>}
+                  {fullHist.length === 0 && <tr><td colSpan={9}><div className="empty">尚无周度记录。</div></td></tr>}
                 </tbody>
               </table>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12, gridColumn: '1 / -1' }}>
-            <div className="card-title" style={{ fontSize: 15 }}>🌍 本周海外地区拆分 · 全球累计销量 <span className="more">美国本土 + 全部海外地区；所有作品均显示「所有地区合计」</span></div>
+            <div className="card-title" style={{ fontSize: 15 }}>🌍 本周海外地区拆分 · 全球累计销量 <span className="more">美国本土 + 全部海外地区；{equivEra ? '流媒体年代累计为等效销量（纯销 + 折算）' : '纯销量年代累计即销量'}</span></div>
             <div style={{ overflowX: 'auto' }}>
               <table className="plain weekly-table">
-                <thead><tr><th>地区</th><th className="right">周销量</th><th className="right">周收入</th><th className="right">总销量</th><th className="right">总收入</th></tr></thead>
+                <thead><tr><th>地区</th><th className="right">{equivEra ? '周销量（纯 / 等效）' : '周销量'}</th><th className="right">周收入</th><th className="right">{equivEra ? '总销量（等效）' : '总销量'}</th><th className="right">总收入</th></tr></thead>
                 <tbody>
                   <tr className="sum-row">
                     <td><b>🇺🇸 美国本土</b> <span className="tiny muted">· 美国榜 / RIAA 口径</span></td>
-                    <td className="right mono">{fmtNum(m.units ?? 0)}</td>
+                    <td className="right mono">{fmtNum(m.units ?? 0)}{equivEra ? ` / ${fmtNum(eqWeekly)}` : ''}</td>
                     <td className="right mono">{fmtMoney(usWeekRev)}</td>
                     <td className="right mono b">{fmtNum(rel.totalUnits ?? 0)}</td>
                     <td className="right mono">{fmtMoney(usCumRev)}</td>
@@ -1097,7 +1112,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {ovRegionRows.map((r) => (
                     <tr key={r.id}>
                       <td>{r.flag} {r.name} <span className="tiny muted">· 海外已发行</span></td>
-                      <td className="right mono">{fmtNum(r.units)}</td>
+                      <td className="right mono">{fmtNum(r.units)}{equivEra ? ` / ${fmtNum(r.equivalentUnits ?? r.units)}` : ''}</td>
                       <td className="right mono">{fmtMoney(r.revenue)}</td>
                       <td className="right mono b">{fmtNum(rel.regionCumUnits?.[r.id] ?? 0)}</td>
                       <td className="right mono">{fmtMoney(rel.regionCumRevenue?.[r.id] ?? 0)}</td>
@@ -1106,7 +1121,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {ovRegionRows.length === 0 && <tr><td colSpan={5} className="center tiny muted">尚未在海外地区发行或暂无海外销量；下方仍统计美国本土与所有地区合计。</td></tr>}
                   <tr className="total-row grand-total-row">
                     <td><b>🌍 所有地区合计（含美国）</b> <span className="tiny muted">· 全球累计销量 / 总收入</span></td>
-                    <td className="right mono b">{fmtNum((m.units ?? 0) + ovWeekUnits)}</td>
+                    <td className="right mono b">{fmtNum((m.units ?? 0) + ovWeekUnits)}{equivEra ? ` / ${fmtNum(eqWeekly + ovWeekEq)}` : ''}</td>
                     <td className="right mono b">{fmtMoney(m.revenue ?? 0)}</td>
                     <td className="right mono b">{fmtNum(allCumUnits)}</td>
                     <td className="right mono b">{fmtMoney(rel.totalRevenue ?? 0)}</td>
@@ -1114,7 +1129,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 </tbody>
               </table>
             </div>
-            <div className="tiny muted" style={{ marginTop: 6 }}>所有作品（单曲 / 专辑 / 混音专辑 / 影像作品等）都会显示「所有地区合计（含美国）」的全球累计销量：美国口径累计 {fmtNum(rel.totalUnits ?? 0)} + 海外累计 {fmtNum(ovCumUnits)}。海外销量不计入美国榜单与 RIAA 认证，只计收入；去「全球市场」可投放地区营销、与当地公司合作或设分公司（日本还有 O 榜与卖气）。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>所有作品（单曲 / 专辑 / 混音专辑 / 影像作品等）都会显示「所有地区合计（含美国）」的全球累计销量：美国口径累计 {fmtNum(rel.totalUnits ?? 0)}（{equivEra ? '等效销量，其中纯销量 ' + fmtNum(pureTotal) : '纯销量'}）+ 海外累计 {fmtNum(ovCumUnits)}（{equivEra ? '等效销量' : '纯销量'}）。各地区累计按该市场发行年历史名义上限自然饱和——越接近上限周销量与折算越平缓衰减（渐近小长尾，不到顶硬停归零），避免旧版无限长尾与千万级电台时代实体单曲。海外销量不计入美国榜单与 RIAA 认证，只计收入；去「全球市场」可投放地区营销、与当地公司合作或设分公司（日本还有 O 榜与卖气）。</div>
           </div>
         </div>
         );
@@ -1136,7 +1151,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <div className="kpi"><div className="k">累计全成本</div><div className="v">{fmtMoney(fullPL.totalCost)}</div><div className="s">运营 {fmtMoney(fullPL.releaseOpsCost)} + 版税 {fmtMoney(fullPL.royaltyCost)} + 录制分摊 {fmtMoney(fullPL.productionCost)}</div></div>
                 <div className="kpi"><div className="k">累计利润（全成本）</div><div className="v" style={{ color: fullPL.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(fullPL.profit)}</div><div className="s">{rel.totalRevenue > 0 ? `全成本利润率 ${(fullPL.margin * 100).toFixed(1)}%` : '—'}</div></div>
                 <div className="kpi"><div className="k">累计应计版税</div><div className="v">{fmtMoney(fullPL.royaltyCost)}</div><div className="s">现金已付 {fmtMoney(rel.totalRoyalties)}</div></div>
-                <div className="kpi"><div className="k">累计销量（美国）</div><div className="v">{fmtNum(rel.totalUnits)}</div></div>
+                <div className="kpi"><div className="k">{equivEra ? '累计等效销量（美国）' : '累计销量（美国）'}</div><div className="v">{fmtNum(rel.totalUnits)}</div>{equivEra && <div className="s">纯销量 {fmtNum(pureTotal)}</div>}</div>
                 <div className="kpi"><div className="k">累计流媒体</div><div className="v" style={{ fontSize: 13 }}>{fmtStreams(rel.totalStreams)}</div></div>
               </div>
               <div className="notice" style={{ marginTop: 8, fontSize: 11.5 }}>全成本口径：发行期运营（制造 / 宣传 / 发行履约 / 厂牌 8% 分摊 / 其他直接支出）+ 应计版税（艺人版税按全额计提，不因 recoup 抵扣而消失；含词曲 / 制作人）+ 录制分摊（同企划前期 / 周录制 / 母带成本按已上线作品均摊）。不含公司总部固定管理费与未回收预付坏账。</div>
@@ -1157,10 +1172,10 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             <div className="card-title" style={{ fontSize: 15 }}>📚 每周收入 / 利润（最近 52 周）</div>
             <div style={{ maxHeight: 420, overflowY: 'auto' }}>
               <table className="plain">
-                <thead><tr><th>周</th><th className="right">销量</th><th className="right">收入</th><th className="right">利润</th><th className="right">热度</th><th>名次</th></tr></thead>
+                <thead><tr><th>周</th><th className="right">纯销量</th><th className="right">等效销量</th><th className="right">收入</th><th className="right">利润</th><th className="right">热度</th><th>名次</th></tr></thead>
                 <tbody>
                   {rel.history.slice(-52).reverse().map((h, i) => (
-                    <tr key={i}><td>{h.year}·W{h.week}</td><td className="right mono">{fmtNum(h.units)}</td><td className="right mono">{fmtMoney(h.revenue)}</td><td className="right mono" style={{ color: h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(h.profit)}</td><td className="right mono">{Math.round(h.heat)}</td><td className="mono">{h.singlePos ? `#${h.singlePos}` : h.albumPos ? `#${h.albumPos}` : '—'}</td></tr>
+                    <tr key={i}><td>{h.year}·W{h.week}</td><td className="right mono">{fmtNum(h.units)}</td><td className="right mono">{fmtNum(h.equivalentUnits ?? h.units)}</td><td className="right mono">{fmtMoney(h.revenue)}</td><td className="right mono" style={{ color: h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(h.profit)}</td><td className="right mono">{Math.round(h.heat)}</td><td className="mono">{h.singlePos ? `#${h.singlePos}` : h.albumPos ? `#${h.albumPos}` : '—'}</td></tr>
                   ))}
                 </tbody>
               </table>

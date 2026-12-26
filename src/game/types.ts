@@ -999,7 +999,8 @@ export interface WeekMetrics {
   streamsVideo: number;      // 视频流媒体（YouTube 等）
   streamsTotal: number;      // 全部流媒体原始播放次数
   streamsWeighted: number;   // 按年代权重加权的等效流媒体（用于 SEA 与展示）
-  equivalentUnits?: number;  // 折算销量（单曲/专辑）
+  equivalentUnits?: number;  // 等效销量（单曲：纯销量 + 点播音频流/100 或 150；专辑：纯销量含俱乐部 + TEA + SEA；2013/2014 前 = 纯销量）
+  overseasEquivalentUnits?: number; // 海外等效销量（各地区等效销量合计；仅展示/累计，不计入美国榜）
   tea?: number;              // 曲目等价专辑
   sea?: number;              // 流媒体等价专辑
   clubUnits?: number;        // 俱乐部渠道销量（已含在 units 内）
@@ -1023,7 +1024,7 @@ export interface WeekMetrics {
   platforms?: { id: string; name: string; streams: number; revenue: number }[]; // 流媒体平台明细
   overseasUnits?: number;   // 海外销量（仅计入全球总销量与收入，不计入美国榜单/RIAA 认证）
   overseasRevenue?: number;
-  regions?: { id: string; name: string; flag: string; units: number; revenue: number; taste: number }[]; // 各地区销量与收入拆分
+  regions?: { id: string; name: string; flag: string; units: number; equivalentUnits?: number; streamsTotal?: number; revenue: number; taste: number }[]; // 各地区销量与等效销量/收入拆分
   // weekly metrics 结束
 }
 
@@ -1032,6 +1033,7 @@ export interface ReleaseWeekRecord {
   year: number;
   week: number;
   units: number;
+  equivalentUnits?: number; // r100.2：当周等效销量（单曲 = 纯销量 + 点播音频流/100 或 150；专辑 = 纯销量 + TEA + SEA；纯销年代 = units）
   clubUnits?: number; // 当周通过唱片俱乐部渠道走量的张数（已含在 units 与认证/专辑榜销量内）
   streamsTotal: number;
   airplay: number;
@@ -1323,12 +1325,12 @@ export interface Release {
   regionMarketing?: Record<string, { level: number; weeksLeft: number }>; // 海外各地区营销投放状态
   versions?: { absWeek: number; year: number; week: number; type: string; label: string; cost: number; note: string }[]; // 并入原版的版本记录（返工/Remaster/纪念版）
   regionChartPos?: Record<string, number>; // 上周各地区榜单名次（键：japan:single / japan:album / korea:single / korea:album）
-  regionWeekly?: { absWeek: number; units: Record<string, number> }; // 本周各地区销量（用于海外地区榜单；含 us 时用于美国 DVD 榜）
+  regionWeekly?: { absWeek: number; units: Record<string, number>; equivalentUnits?: Record<string, number> }; // 本周各地区销量（用于海外地区榜单；含 us 时用于美国 DVD 榜）；equivalentUnits 为 r100.2 等效销量
   overseasRegions?: string[]; // 已发行海外地区 id 列表（缺省 = 全部海外地区，兼容旧存档；[] = 仅美国本土）
   regionReleaseAbsWeek?: Record<string, number>; // 各地区开始发行的周（追加发行 / 地区首发周，用于首周加成与地区榜周期）
   regionEditions?: Record<string, RegionEditionPlan>; // 各地区封面数量与日本特别版本配置
   regionBoosts?: Partial<Record<string, ReleaseRegionBoost[]>>; // 地区商战加成池（市场打法/对撞，可叠加，按周倒计时）
-  regionCumUnits?: Record<string, number>; // 各地区累计销量（限量盘封顶 / 详情展示用）
+  regionCumUnits?: Record<string, number>; // 各地区累计销量（r100.2 起 2013/2014+ 为等效销量；限量盘封顶 / 详情展示用）
   regionCumRevenue?: Record<string, number>; // 各地区累计收入
   dvdInfo?: DvdReleaseInfo; // 演唱会 DVD 衍生信息（kind 仍为 album，进专辑榜并另进 DVD 榜）
   category?: 'standard' | 'dvd' | 'remix' | 'live'; // 作品品类：dvd=独立影像作品（只进影像榜）；remix=混音专辑；live=现场专辑（进专辑榜）
@@ -1363,7 +1365,8 @@ export interface Release {
   megaBacklashAbs?: number;
   totalRevenue: number;
   totalCost: number;
-  totalUnits: number;
+  totalUnits: number; // 累计销量：纯销年代=纯销量；单曲 2013+/专辑 2014+ 起=等效销量（含流媒体折算）
+  totalPureUnits?: number; // r100.2：累计纯销量（实体+数字+俱乐部，不含流媒体折算；旧存档缺省由 history 回填）
   totalStreams: number;
   totalRoyalties: number;
   totalRoyaltyAccrued?: number; // r81：累计应计版税（全成本口径；旧存档缺省用 totalRoyalties 回退）

@@ -557,12 +557,15 @@ export function EraPlanModal({ projectId, onClose }: { projectId: string; onClos
               <div className="field">
                 <label>发行节奏</label>
                 <select className="input" value={salesPlan} onChange={(e) => setSalesPlan(e.target.value as SalesPlan)}>
-                  <option value="wide" disabled={availableFormats('single', s.date.year).length === 0}>全面首发（首周开卖冲销量）{availableFormats('single', s.date.year).length === 0 ? '（当年无可售单曲格式，不可用）' : ''}</option>
+                  <option value="wide" disabled={availableFormats('single', s.date.year).length === 0}>全面首发（首周开卖冲销量）{availableFormats('single', s.date.year).length === 0 ? '（当年无可售单曲格式，不可用）' : (year >= 1999 && year <= 2004 ? ' · 电台时代可手动发售小众 CD / 磁带单曲，受年代低上限封顶' : '')}</option>
                   <option value="radio_first" disabled={availableFormats('single', s.date.year).length === 0}>电台预热 → 择机上架（1999 前不上榜；上架 +36%）</option>
                   <option value="withheld">不发售商业单曲（电台时代 airplay-only 进榜 / 专辑引流蓄水）</option>
                 </select>
+                {year >= 1999 && year <= 2004 && availableFormats('single', year).length > 0 && (
+                  <div className="tiny muted" style={{ marginTop: 4 }}>📻 电台统治时代（1999–2004）：实体单曲市场崩塌后<b>默认「不发售商业单曲（airplay-only）」</b>；仍可手动选择全面首发 / 电台预热发售小众 CD 单曲（2004 起还有数字单曲），但需求很低且受年代累计上限约束（自然饱和，越接近上限越卖不动；美国 1999 约 150 万 → 2000 90 万 → 2002 45 万 → 2004 20 万张的名义上限，各地区同理）。</div>
+                )}
                 {availableFormats('single', s.date.year).length === 0 && (
-                  <div className="tiny muted" style={{ marginTop: 4 }}>📻 电台统治时代（1999–2004）：实体单曲市场崩塌，没有可发售的商业单曲格式；本企划单曲只能以「不发售商业单曲（airplay-only）」形式靠电台进榜。</div>
+                  <div className="tiny muted" style={{ marginTop: 4 }}>{year} 年没有任何可发售的商业单曲格式；本企划单曲只能以「不发售商业单曲（airplay-only）」形式发行。</div>
                 )}
               </div>
             </div>

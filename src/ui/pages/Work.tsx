@@ -228,7 +228,11 @@ export function WorkPage() {
   const parent = rel.originalReleaseId ? s.releases.find((r) => r.id === rel.originalReleaseId) : undefined;
   // r57：特别版本（豪华版 / 现场版 / 周年纪念版）的累计销量 / 流媒体 / 榜单 / 认证已并入原版；本页展示该版本自身每周明细汇总
   const isEditionPage = !!rel.editionType;
-  const selfUnits = isEditionPage ? hist.reduce((t, h) => t + (h.units ?? 0), 0) : rel.totalUnits;
+  const relYear = rel.releaseYear ?? s.date.year;
+  const equivEra = isSingle ? relYear >= 2013 : relYear >= 2014;
+  const selfPureUnits = isEditionPage ? hist.reduce((t, h) => t + (h.units ?? 0), 0) : (rel.totalPureUnits ?? rel.totalUnits);
+  // r100.2：流媒体年代累计销量 = 等效销量（纯销量 + 流媒体折算）；纯销年代两者相同
+  const selfUnits = isEditionPage ? hist.reduce((t, h) => t + (h.equivalentUnits ?? h.units ?? 0), 0) : rel.totalUnits;
   const selfStreams = isEditionPage ? hist.reduce((t, h) => t + (h.streamsTotal ?? 0), 0) : rel.totalStreams;
   const cert = honors.cert;
   const fullPL = releaseFullyLoadedPL(s, rel);
@@ -535,12 +539,13 @@ export function WorkPage() {
             const released = isReleasedOverseas(rel, rd.id);
             return {
               id: rd.id, name: rd.name, flag: rd.flag, released,
-              units: r?.units ?? 0, revenue: r?.revenue ?? 0,
+              units: r?.units ?? 0, eqUnits: r?.equivalentUnits ?? r?.units ?? 0, revenue: r?.revenue ?? 0,
               cumUnits: rel.regionCumUnits?.[rd.id] ?? 0,
               cumRev: rel.regionCumRevenue?.[rd.id] ?? 0,
               rpos: rel.regionChartPos?.[`${rd.id}:${isSingle ? 'single' : 'album'}`] ?? null,
             };
           });
+          const regWeekEq = regRows.reduce((t, r) => t + (r.released ? r.eqUnits : 0), 0);
           return (
             <>
               {last8.length > 0 && (
@@ -562,12 +567,12 @@ export function WorkPage() {
                 <div className="card-title">🌍 全球区域表现 <span className="more">发行地区：🇺🇸 美国本土{overseasRegionsOf(rel).length ? ` + ${overseasRegionsOf(rel).map((id) => REGIONS.find((r) => r.id === id)?.name ?? id).join('、')}` : '（仅美国）'} · 美国榜/RIAA 口径 + 各市场当地榜、销量与收入</span></div>
                 <div style={{ overflowX: 'auto' }}>
                   <table className="plain">
-                    <thead><tr><th>地区</th><th className="right">本周销量</th><th className="right">累计销量</th><th className="right">累计收入</th><th className="right">当地榜位</th></tr></thead>
+                    <thead><tr><th>地区</th><th className="right">本周销量{equivEra ? '（纯 / 等效）' : ''}</th><th className="right">{equivEra ? '累计等效销量' : '累计销量'}</th><th className="right">累计收入</th><th className="right">当地榜位</th></tr></thead>
                     <tbody>
                       <tr>
                         <td><b>🇺🇸 美国</b> <span className="tiny muted">· 美国榜 / RIAA 认证口径</span></td>
-                        <td className="right mono">{fmtNum(m.units)}</td>
-                        <td className="right mono b">{fmtNum(selfUnits)}</td>
+                        <td className="right mono">{fmtNum(m.units)}{equivEra ? ` / ${fmtNum(m.equivalentUnits ?? m.units)}` : ''}</td>
+                        <td className="right mono b" title={equivEra ? `纯销量 ${fmtNum(selfPureUnits)}（实体+数字+俱乐部，不含流媒体折算）` : undefined}>{fmtNum(selfUnits)}</td>
                         <td className="right mono b">{fmtMoney(usCumRev)} <span className="tiny muted">本周 {fmtMoney(m.revenue)}</span></td>
                         <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">最高 #{peak ?? '—'}</span></td>
                       </tr>
@@ -576,7 +581,7 @@ export function WorkPage() {
                           <td>{r.flag} {r.name} <span className="tiny muted">· {r.released ? '海外已发行' : '未在该地区发行'}</span></td>
                           {r.released ? (
                             <>
-                              <td className="right mono">{fmtNum(r.units)}</td>
+                              <td className="right mono">{fmtNum(r.units)}{equivEra ? ` / ${fmtNum(r.eqUnits)}` : ''}</td>
                               <td className="right mono b">{fmtNum(r.cumUnits)}</td>
                               <td className="right mono">{fmtMoney(r.cumRev)}</td>
                               <td className="right mono">{r.rpos ? `#${r.rpos}` : '—'}</td>
@@ -588,7 +593,7 @@ export function WorkPage() {
                       ))}
                       <tr className="total-row">
                         <td><b>🌍 所有地区合计</b> <span className="tiny muted">· 美国 + 全部海外地区</span></td>
-                        <td className="right mono b">{fmtNum(m.units + regRows.reduce((t, r) => t + (r.released ? r.units : 0), 0))}</td>
+                        <td className="right mono b">{fmtNum(m.units + regRows.reduce((t, r) => t + (r.released ? r.units : 0), 0))}{equivEra ? ` / ${fmtNum((m.equivalentUnits ?? m.units) + regWeekEq)}` : ''}</td>
                         <td className="right mono b">{fmtNum(selfUnits + regRows.reduce((t, r) => t + (r.released ? r.cumUnits : 0), 0))}</td>
                         <td className="right mono b">{fmtMoney(rel.totalRevenue)}</td>
                         <td className="right mono b">{pos ? `#${pos}` : rel.recurrent ? 'Recurrent' : '—'} <span className="tiny muted">美国榜</span></td>
@@ -596,7 +601,7 @@ export function WorkPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="tiny muted" style={{ marginTop: 6 }}>未发行的海外地区不产生销量、流媒体与当地榜单成绩；海外销量不计入美国榜与 RIAA 认证，只计收入与当地榜单。专辑里的不同曲风曲目可分别打单：各市场会按当地最吃香的曲风计算需求与榜单风向。</div>
+                <div className="tiny muted" style={{ marginTop: 6 }}>未发行的海外地区不产生销量、流媒体与当地榜单成绩；海外销量不计入美国榜与 RIAA 认证，只计收入与当地榜单。{equivEra ? '流媒体年代（单曲 2013+ / 专辑 2014+）累计为等效销量：单曲 = 纯销量 + 点播音频流/100 或 150；专辑 = 纯销量（含俱乐部）+ TEA + SEA；每周海外地区同时显示纯销量 / 等效销量。' : '当前为纯销量年代（尚无流媒体折算），销量 = 实体 + 数字（+ 专辑俱乐部）。'}各地区累计越接近当地发行年名义上限越卖不动（自然饱和渐近衰减，不到顶硬停归零）；电台时代实体单曲名义上限极低（美国 1999 约 150 万 → 2004 约 20 万张），不可能卖出千万实体单曲。专辑里的不同曲风曲目可分别打单：各市场会按当地最吃香的曲风计算需求与榜单风向。</div>
               </div>
             </>
           );
@@ -669,9 +674,9 @@ export function WorkPage() {
             );
           })()}
           <div className="grid g4" style={{ marginTop: 12, gap: 8 }}>
-            <Kpi k="累计总销量" v={fmtNum(selfUnits)} s="实销 + 数字等销量单位" />
+            <Kpi k={equivEra ? '累计等效销量' : '累计总销量'} v={fmtNum(selfUnits)} s={equivEra ? `含流媒体折算${rel.totalClubUnits ? '与俱乐部' : ''} · 其中纯销量 ${fmtNum(selfPureUnits)}` : '实销 + 数字等销量单位'} />
             <Kpi k="本周销量" v={fmtNum(m.units)} s={`实体 ${fmtNum(m.physicalUnits)} · 数字 ${fmtNum(m.digitalUnits)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)}` : ''}`} />
-            {isSingle ? <Kpi k="本周等效单位" v={fmtNum(m.equivalentUnits ?? (m.units + m.streamsWeighted))} s="销量 + 流媒体折算" /> : <Kpi k="本周消费量（榜单口径）" v={fmtNum(m.chartUnits ?? m.equivalentUnits ?? m.units)} s={`TEA ${fmtNum(m.tea ?? 0)} · SEA ${fmtNum(m.sea ?? 0)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)} 张不计入榜单` : ''}`} />}
+            {isSingle ? <Kpi k="本周等效销量" v={fmtNum(m.equivalentUnits ?? m.units)} s={`纯销量 ${fmtNum(m.units)} + 流媒体折算${relYear >= 2013 ? '（点播音频流 ÷100 或 150）' : '（2013 年前不计流媒体）'}`} /> : <Kpi k="本周等效销量" v={fmtNum(m.equivalentUnits ?? m.chartUnits ?? m.units)} s={`榜单消费量 ${fmtNum(m.chartUnits ?? 0)} · TEA ${fmtNum(m.tea ?? 0)} · SEA ${fmtNum(m.sea ?? 0)}${(m.clubUnits ?? 0) > 0 ? ` · 俱乐部 ${fmtNum(m.clubUnits ?? 0)} 张` : ''}${relYear >= 2014 ? '' : '（2014 年前不计流媒体折算）'}`} />}
             <Kpi k="认证进度" v={`${Math.round(cert.progress * 100)}%`} s={`当前 ${cert.label} · 认证单位 ${fmtNum(cert.units)}`} />
           </div>
           <div className="row wrap" style={{ gap: 8, marginTop: 12, alignItems: 'center' }}>
@@ -852,7 +857,7 @@ export function WorkPage() {
         {children.map((c) => (
           <div key={c.id} className="list-row">
             <span className="chip blue">{c.editionType === 'deluxe' ? '豪华版' : c.editionType === 'live' ? '现场版' : c.editionType === 'anniversary' ? '周年纪念版' : '版本'}</span>
-            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 本版本累计销量 {fmtNum((c.history ?? []).reduce((t, h) => t + (h.units ?? 0), 0))}（已并入原版）<div className="tiny muted">特别版本：销量 / 流媒体 / 榜单 / 认证全部计入原版并带动原版回温（不单独上榜）；豪华版还能在自身作品页把附加曲目衍生为混音单曲。</div></div>
+            <div className="grow small"><b>{c.title}</b> · {c.releaseYear} 年 · 本版本累计销量 {fmtNum((c.history ?? []).reduce((t, h) => t + (h.equivalentUnits ?? h.units ?? 0), 0))}（已并入原版）<div className="tiny muted">特别版本：销量 / 流媒体 / 榜单 / 认证全部计入原版并带动原版回温（不单独上榜）；豪华版还能在自身作品页把附加曲目衍生为混音单曲。</div></div>
             <button className="btn tiny" onClick={() => useStore.getState().openWork(c.id)}>打开 →</button>
           </div>
         ))}
@@ -881,15 +886,17 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
   const sumRevenue = hist.reduce((t, h) => t + (h.revenue ?? 0), 0);
   const sumProfit = hist.reduce((t, h) => t + (h.profit ?? 0), 0);
   const sumUnits = hist.reduce((t, h) => t + (h.units ?? 0), 0);
+  const sumEq = hist.reduce((t, h) => t + (h.equivalentUnits ?? h.units ?? 0), 0);
   const sumPoints = hist.reduce((t, h) => t + (h.points ?? 0), 0);
   const sumClub = hist.reduce((t, h) => t + (h.clubUnits ?? 0), 0);
   const hasClub = !isSingle && (sumClub > 0 || (rel.totalClubUnits ?? 0) > 0);
+  const modalEquivEra = isSingle ? (rel.releaseYear ?? 0) >= 2013 : (rel.releaseYear ?? 0) >= 2014;
   const bestPos = hist.reduce<number | null>((best, h) => { const pos = isSingle ? (h.singlePos ?? null) : (h.albumPos ?? null); if (pos == null) return best; return best == null ? pos : Math.min(best, pos); }, null);
   const onChart = hist.filter((h) => (isSingle ? h.singlePos : h.albumPos) != null).length;
   const m = rel.metrics ?? {};
   return (
     <Modal title={`📅 每周点数与情况 · 《${rel.title}》`} sub={`${artistName} · ${isSingle ? '单曲' : '专辑'} · 共 ${hist.length} 周记录${truncate ? '（专辑超 100 周：显示前 20 周与后 20 周）' : ''}`} icon="📅" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">累计：销量 {fmtNum(sumUnits)} · 点数 {fmtPoints(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
+      footer={<><div className="grow small muted">{modalEquivEra ? `累计：纯销量 ${fmtNum(sumUnits)} · 等效销量 ${fmtNum(sumEq)}` : `累计：销量 ${fmtNum(sumUnits)}`} · 点数 {fmtPoints(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
       <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
         <span className="chip">共 {hist.length} 周记录</span>
         <span className="chip green">在榜 {onChart} 周</span>
@@ -904,7 +911,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
           <table className="chart-table">
             <thead>
               <tr>
-                <th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">销量</th>
+                <th>周次</th><th className="right">名次</th><th className="right">点数</th><th className="right">纯销量</th><th className="right" title="等效销量 = 纯销量 + 流媒体折算（单曲：点播音频流/100 或 150；专辑：TEA + SEA）">等效销量</th>
                 {hasClub && <th className="right">其中俱乐部</th>}
                 {isSingle && <><th className="right">流媒体</th><th className="right">电台(M)</th></>}
                 {!isSingle && <th className="right" title="来自先行曲蓄水 / 预热与同企划打单曲的销量加成（旧存档无记录显示 —）">打单联动</th>}
@@ -913,13 +920,14 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
             </thead>
             <tbody>
               {items.map((it, i) => it.kind === 'gap' ? (
-                <tr key={`gap-${i}`}><td colSpan={isSingle ? 9 : hasClub ? 9 : 8} className="center tiny muted">… 中间省略 {it.omitted} 周（专辑超过 100 周仅显示前 20 周与后 20 周）…</td></tr>
+                <tr key={`gap-${i}`}><td colSpan={isSingle ? 10 : hasClub ? 10 : 9} className="center tiny muted">… 中间省略 {it.omitted} 周（专辑超过 100 周仅显示前 20 周与后 20 周）…</td></tr>
               ) : (
                 <tr key={`${it.h.absWeek}-${i}`} className={((isSingle ? it.h.singlePos : it.h.albumPos) === 1) ? 'top1' : ''}>
                   <td>{it.h.year}·W{it.h.week}</td>
                   <td className="right mono b">{isSingle ? (it.h.singlePos ? `#${it.h.singlePos}` : <span className="muted" title="当周未上榜">—</span>) : (it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>)}</td>
                   <td className="right mono">{fmtPoints(it.h.points ?? 0)}</td>
                   <td className="right mono">{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtNum(it.h.clubUnits)}）</span> : null}</td>
+                  <td className="right mono">{fmtNum(it.h.equivalentUnits ?? it.h.units)}</td>
                   {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtNum(it.h.clubUnits!) : '—'}</td>}
                   {isSingle && <><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{(it.h.airplay ?? 0).toFixed(1)}</td></>}
                   {!isSingle && (() => {

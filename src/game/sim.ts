@@ -5,7 +5,7 @@ import {
 } from './types';
 import { Rng, clamp, makeRng, round, stateRng } from './rng';
 import {
-  availableFormats, dollarScale, eraForYear, nextEra, refsFor, specialAvailable, SPECIAL_MAP, ERAS, formulaFor, albumModeFor, allTimeCoefficient,
+  availableFormats, dollarScale, eraForYear, nextEra, refsFor, specialAvailable, SPECIAL_MAP, ERAS, formulaFor, albumModeFor, allTimeCoefficient, singleEquivalentUnits, streamMixFor,
 } from './eras';
 import { GENRES, GENRE_MAP, genreFit } from './genres';
 import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
@@ -317,10 +317,42 @@ export function healStuckProjects(s: GameState): void {
   for (const r of s.releases ?? []) {
     const kind: 'album' | 'single' = r.kind === 'single' ? 'single' : 'album';
     const ry = r.releaseYear || s.date.year;
-    if (!Number.isFinite(r.totalUnits)) {
-      r.totalUnits = (r.history ?? []).reduce((t, h) => t + (Number.isFinite(h.units) ? h.units : 0), 0);
+    const hist = r.history ?? [];
+    // r100.2：旧存档（没有 totalPureUnits）迁移到等效销量口径——流媒体年代作品的累计销量补上历史周流媒体/TEA/SEA 折算增量
+    if (!Number.isFinite(r.totalPureUnits)) {
+      let pureHist = 0, uplift = 0;
+      for (const h of hist) {
+        const hu = Number.isFinite(h.units) ? (h.units as number) : 0;
+        pureHist += hu;
+        const hy = Number.isFinite(h.year) ? (h.year as number) : ry;
+        if (Number.isFinite(h.equivalentUnits)) { uplift += Math.max(0, (h.equivalentUnits as number) - hu); continue; }
+        if (kind === 'single' && hy >= 2013) {
+          const sm = streamMixFor(hy);
+          const eq = singleEquivalentUnits(hy, hu, Math.max(0, h.streamsTotal ?? 0) * (sm.paid + sm.ad));
+          uplift += Math.max(0, eq - hu);
+        } else if (kind === 'album' && hy >= 2014) {
+          // 旧周记录 points 即 Billboard 200 消费量（不含俱乐部）；等效销量 = 消费量 + 俱乐部，且不低于纯销量
+          const eq = Math.max(hu, Number.isFinite(h.points) ? (h.points as number) : 0) + Math.max(0, h.clubUnits ?? 0);
+          uplift += Math.max(0, eq - hu);
+        }
+      }
+      r.totalPureUnits = hist.length > 0 ? pureHist : (Number.isFinite(r.totalUnits) ? r.totalUnits : 0);
+      if (uplift > 0 && Number.isFinite(r.totalUnits)) {
+        const oldTotal = r.totalUnits as number;
+        r.totalUnits = oldTotal + uplift;
+        if (r.regionCumUnits && oldTotal > 0) {
+          const f = (oldTotal + uplift) / oldTotal;
+          for (const rid of Object.keys(r.regionCumUnits)) {
+            const v = r.regionCumUnits[rid];
+            if (Number.isFinite(v)) r.regionCumUnits[rid] = (v as number) * f;
+          }
+        }
+      }
     }
-    // r99 修复：旧版软上限曾让英国等市场累计销量滚到几千万——读档时按发行年上限归一，修复历史显示并防止后续基数失真
+    if (!Number.isFinite(r.totalUnits)) {
+      r.totalUnits = hist.reduce((t, h) => t + (Number.isFinite(h.equivalentUnits) ? (h.equivalentUnits as number) : Number.isFinite(h.units) ? (h.units as number) : 0), 0);
+    }
+    // r99/r100.2 修复：旧版软上限曾让英国等市场累计销量滚到几千万——读档时按发行年上限（等效销量口径）归一，修复历史显示并防止后续基数失真
     r.totalUnits = clampRegionCumUnits(r.totalUnits, 'us', kind, ry);
     if (r.regionCumUnits) {
       for (const rid of Object.keys(r.regionCumUnits)) {
@@ -433,7 +465,7 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
       const albumOut = albumLaunched;
       const role = albumOut ? 'promo' : 'pre';
       if (role === 'pre' && project.preSinglesReleased >= 3) { sp.targetAbsWeek = absWeek + 1; sp.resultNote = '先行曲已满 3 首，等待专辑发行'; continue; }
-      // r100.1：1999–2004 电台时代实体单曲崩塌（无任何可售格式）时，旧存档/旧模板里的 wide / radio_first 自动降级为 withheld（airplay-only）
+      // r100.1/r100.2：1999–2004 电台时代实体单曲崩塌后默认 withheld（airplay-only）；若旧模板显式选了 wide / radio_first 且没有任何可用格式才降级（CD 单曲现为小众可选格式，默认模板不会自动选）
       const effectivePlan: SalesPlan = sp.salesPlan !== 'withheld' && availableFormats('single', s.date.year).length === 0
         ? defaultSingleSalesPlan(s.date.year) : sp.salesPlan;
       const res = createSingleRelease(s, rng, project.id, sp.trackId, { salesPlan: effectivePlan, limited: effectivePlan === 'withheld' ? false : sp.limited, campaignAuto: true, overseasRegions: sp.overseasRegions ?? suggestOverseasRegions(s, artist!, [trackGenreOf(project, track)], s.date.year) });
@@ -777,7 +809,7 @@ function pickThemeForArtist(artist: Artist, genre: GenreId, rng: Rng, week: numb
 function autoPickSinglePlan(s: GameState, artist: Artist, hook: number): { salesPlan: 'wide' | 'radio_first' | 'withheld'; limited: boolean } {
   const year = s.date.year;
   const skill = roleStaff(s, 'release')?.skill ?? 2;
-  // r100.1：电台统治时代（1999–2004）实体单曲市场崩塌——发行主管默认按 airplay-only（不发售商业单曲）发行，靠电台打榜
+  // r100.1/r100.2：电台统治时代（1999–2004）实体单曲市场崩塌——发行主管默认按 airplay-only（不发售商业单曲）发行，靠电台打榜；玩家仍可手动改选 CD/磁带单曲（非默认、低上限）
   if (year >= 1999 && year <= 2004) return { salesPlan: 'withheld', limited: false };
   if (year >= 2005 && year <= 2012 && skill >= 4 && hook >= 64) return { salesPlan: 'radio_first', limited: false };
   return { salesPlan: 'wide', limited: false };

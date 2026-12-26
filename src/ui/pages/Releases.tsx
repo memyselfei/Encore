@@ -82,7 +82,7 @@ export function ReleasesPage() {
         {list.length === 0 ? <div className="empty">{all.length === 0 ? '还没有发行任何作品。去「制作企划」完成一首歌并筹备发行吧！' : '该筛选条件下没有作品。'}</div> : (
           <table className="chart-table">
             <thead>
-              <tr><th>作品 / 艺人</th><th>类型</th><th>发行</th><th className="right">{era.singleChartName} / {era.albumChartName}</th><th className="right">最高</th><th className="right">在榜</th><th className="right">累计销量</th><th className="right">累计收入</th><th>状态</th><th></th></tr>
+              <tr><th>作品 / 艺人</th><th>类型</th><th>发行</th><th className="right">{era.singleChartName} / {era.albumChartName}</th><th className="right">最高</th><th className="right">在榜</th><th className="right" title="流媒体年代（单曲 2013+ / 专辑 2014+）为等效销量（含流媒体折算）；此前为纯销量">累计销量（等效）</th><th className="right">累计收入</th><th>状态</th><th></th></tr>
             </thead>
             <tbody>
               {list.slice(0, 80).map((r) => {
@@ -93,7 +93,9 @@ export function ReleasesPage() {
                 const peak = isSingle ? r.peakSingle : r.peakAlbum;
                 const pending = !r.launched;
                 // r57：特别版本的累计销量 / 榜单 / 认证并入原版；列表这里显示该版本自身每周明细汇总
-                const shownUnits = r.editionType ? (r.history ?? []).reduce((t, h) => t + (h.units ?? 0), 0) : r.totalUnits;
+                const shownUnits = r.editionType ? (r.history ?? []).reduce((t, h) => t + (h.equivalentUnits ?? h.units ?? 0), 0) : r.totalUnits;
+                const eqEraRow = isSingle ? (r.releaseYear ?? 0) >= 2013 : (r.releaseYear ?? 0) >= 2014;
+                const pureRow = r.totalPureUnits ?? r.totalUnits;
                 return (
                   <tr key={r.id} className={`clickable ${pos === 1 ? 'top1' : ''}`} onClick={() => openWork(r.id)}>
                     <td><div className="track-cell"><CoverArt cover={r.cover} title={r.title} artist={a?.name} size={44} /><div><div className="tt">{r.title}</div><div className="ta">{a?.name} · {GENRE_MAP[r.genre]?.name}</div></div></div></td>
@@ -102,7 +104,7 @@ export function ReleasesPage() {
                     <td className="right mono b">{pending ? '—' : pos ? `#${pos}` : '—'}</td>
                     <td className="right mono small">{peak ? `#${peak}` : '—'}</td>
                     <td className="right mono small">{r.weeksOnChart || '—'}</td>
-                    <td className="right mono">{fmtNum(shownUnits)}{r.editionType && <span className="tiny muted">（并入原版）</span>}</td>
+                    <td className="right mono" title={eqEraRow ? `等效销量 ${fmtNum(shownUnits)}（纯销量 ${fmtNum(pureRow)}，含流媒体折算）` : undefined}>{fmtNum(shownUnits)}{r.editionType && <span className="tiny muted">（并入原版）</span>}{eqEraRow && !r.editionType && <div className="tiny muted">纯销 {fmtNum(pureRow)}</div>}</td>
                     <td className="right mono">{fmtMoney(r.totalRevenue)}</td>
                     <td className="small">{r.soldCatalog ? <span className="chip dark">曲库已售</span> : r.editionType ? <span className="chip gold" title="豪华版 / 现场版 / 周年纪念版的销量、流媒体、榜单与认证已并入原版">并入原版</span> : r.recurrent ? <span className="chip">Recurrent</span> : !r.launched ? <span className="chip gold">已定档</span> : r.weeksAtNo1 > 0 ? <span className="chip gold">👑 冠军 ×{r.weeksAtNo1} 周</span> : r.onSale === false && isSingle ? <span className="chip">未在售</span> : <span className="chip green">在宣</span>}
                       {!isSingle && !r.editionType && !r.compilation && r.category !== 'dvd' && r.launched && (() => {
@@ -131,7 +133,7 @@ export function ReleasesPage() {
               <span className="rank-num" style={{ fontSize: 16, width: 24 }}>{i + 1}</span>
               <CoverArt cover={r.cover} title={r.title} size={34} />
               <div className="grow"><b className="small">{r.title}</b><div className="tiny muted">{(s.artists.find((a) => a.id === r.artistId) ?? s.alumni.find((a) => a.id === r.artistId))?.name ?? '—'} · {r.kind === 'single' ? '单曲' : '专辑'}</div></div>
-              <div className="right"><div className="mono b small">{fmtMoney(r.totalRevenue)}</div><div className="tiny muted">销量 {fmtNum(r.totalUnits)}</div></div>
+              <div className="right"><div className="mono b small">{fmtMoney(r.totalRevenue)}</div><div className="tiny muted">累计销量 {fmtNum(r.totalUnits)}</div></div>
             </div>
           ))}
         </div>

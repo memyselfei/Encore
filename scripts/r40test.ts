@@ -57,8 +57,9 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
     for (let i = 0; i < 40 && proj.status === 'recording'; i++) advanceWeek(d);
     if (proj.status !== 'finished') throw new Error('single project not finished: ' + proj.status);
     artist.energy = 100; artist.stress = 0;
-    // r100.1：不传 salesPlan——由引擎按年代决定（1999–2004 电台时代实体单曲崩塌 → 默认 airplay-only withheld）
-    const res = A.releaseSingleAction(d, proj.id, proj.tracks[0].id, { formats });
+    // r100.1：不传 salesPlan——由引擎按年代决定（1999–2004 电台时代实体单曲崩塌 → 默认 airplay-only withheld）；
+    // r100.2：电台时代实体单曲仍可手动选（非默认、低上限）——实体打法测试显式选择 wide + 实体格式
+    const res = A.releaseSingleAction(d, proj.id, proj.tracks[0].id, { formats, ...(def.requiresPhysical && physical && year >= 1999 && year <= 2004 ? { salesPlan: 'wide' as const } : {}) });
     if (!res.ok || !res.releaseId) throw new Error('release single: ' + res.error);
     return d.releases.find((r) => r.id === res.releaseId)!;
   }
@@ -83,7 +84,7 @@ function createPendingRelease(d: GameState, def: typeof MARKET_PLAYS[number]): R
     expectedLoop++;
     try {
       let startYear = def.toYear != null ? def.fromYear : Math.max(1950, def.fromYear);
-      // r100.1：1999–2004 电台时代无实体单曲格式；需要实体单曲的打法改用最近一个有实体单曲格式的年份验证
+      // r100.1：1999–2004 电台时代实体单曲需求极低但可选（非默认）；需要实体单曲的打法在当年可用 CD 单曲，无需跳年；若年份无实体格式才顺延到最近可用年份
       if (def.kinds[0] === 'single' && def.requiresPhysical && !availableFormats('single', startYear).some((f) => isPhysicalFormat(f.id))) {
         for (let y = startYear; y <= 2020; y++) { if (availableFormats('single', y).some((f) => isPhysicalFormat(f.id))) { startYear = y; break; } }
       }

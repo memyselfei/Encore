@@ -5,6 +5,7 @@ import { newGame, advanceWeek } from '../src/game/sim';
 import type { GameState } from '../src/game/types';
 import { ensureRivalsUpgraded, findRivalRelease, repairRivalChartHistory } from '../src/game/rivals';
 import { metricsForRivalSingle, recurrentRuleFor } from '../src/game/charts';
+import { singleEquivalentUnits } from '../src/game/eras';
 import { absWeekToYearWeek, getUSArchivedYear } from '../src/game/chartarchive';
 import { encodeUSArchive } from '../src/game/archivecodec';
 import { fillChartRows } from '../src/game/chartfill';
@@ -18,7 +19,11 @@ const mk = (startYear: number, seed: number) => newGame({ companyName: 'r89实�
   const rv: any = { id: 'rr_x', points: 482000, isHoliday: false, skew: { sales: 1, airplay: 1, streams: 1, video: 1, jukebox: 1 } };
   const m25 = metricsForRivalSingle(rv, 2025);
   const m65 = metricsForRivalSingle(rv, 1965);
-  check('对手单曲 metricsForRivalSingle：折算单位 = 点数（与玩家单曲口径对齐），1965 流媒体为 0、2025 流媒体 > 0', m25.equivalentUnits === rv.points && m25.streamsTotal > 0 && m25.units > 0 && m65.streamsTotal === 0 && m65.equivalentUnits === rv.points && m65.units > 0, { eq25: m25.equivalentUnits, streams25: Math.round(m25.streamsTotal), units25: Math.round(m25.units), streams65: m65.streamsTotal, units65: Math.round(m65.units) });
+  const exp25 = singleEquivalentUnits(2025, m25.units, m25.streamsPaid + m25.streamsAd);
+  check('对手单曲 metricsForRivalSingle：r100.2 等效销量 = 纯销量 + 点播音频流/150（2013+，与玩家单曲累计口径一致，不再等于点数）；1965 流媒体为 0、等效销量 = 纯销量',
+    Math.abs(m25.equivalentUnits - exp25) < 1e-6 && m25.equivalentUnits > m25.units && m25.streamsTotal > 0 && m25.units > 0
+    && m65.streamsTotal === 0 && m65.equivalentUnits === m65.units && m65.units > 0,
+    { eq25: m25.equivalentUnits, exp25, streams25: Math.round(m25.streamsTotal), units25: Math.round(m25.units), streams65: m65.streamsTotal, units65: Math.round(m65.units), eq65: m65.equivalentUnits });
 }
 
 /* 2) 实时回写修复：连续推进 11 周，对手在榜周数 / 上周名次 / 最高名次 / 走势 run 正确累计 */
