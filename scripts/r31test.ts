@@ -20,7 +20,7 @@ const artist = d.artists[0];
   const fakeAlbum = { kind: 'album', category: 'standard' } as never;
   const fakeDvd = { kind: 'album', category: 'dvd' } as never;
   check('默认补货倍数：单曲 2.6 / 专辑 3.0 / 影像 2.2', defaultReorderMult(fakeSingle) === 2.6 && defaultReorderMult(fakeAlbum) === 3.0 && defaultReorderMult(fakeDvd) === 2.2, { s: defaultReorderMult(fakeSingle), a: defaultReorderMult(fakeAlbum), d: defaultReorderMult(fakeDvd) });
-  check('首批备货系数覆盖第 2 周安全库存', firstPressingFactor(fakeSingle) === 2.2 && firstPressingFactor(fakeAlbum) === 2.1 && firstPressingFactor(fakeDvd) === 1.5, { s: firstPressingFactor(fakeSingle), a: firstPressingFactor(fakeAlbum), d: firstPressingFactor(fakeDvd) });
+  check('首批备货系数覆盖到第 2 次自动补货入库前（单曲 3.2 / 专辑 3.6 / 影像 2.2，避免第 3 周断货锯齿）', firstPressingFactor(fakeSingle) === 3.2 && firstPressingFactor(fakeAlbum) === 3.6 && firstPressingFactor(fakeDvd) === 2.2, { s: firstPressingFactor(fakeSingle), a: firstPressingFactor(fakeAlbum), d: firstPressingFactor(fakeDvd) });
 }
 
 // 2) 纯数字发行：向导残留的首批量/提前攒货选项不能延后发行

@@ -38,9 +38,8 @@ const makeGame = (seed: number, year = 2020) => newGame({ companyName: 'r100', c
     && jp98.frontBase < us84.frontBase && jp98.legsBase > us84.legsBase
     && kr20.frontBase < us20.frontBase && kr20.weight < us20.weight && kr20.legsBase < us20.legsBase,
     { us84, uk84, jp98, kr20 });
-  check('年代差异：流媒体时代（2020）比 1984 唱片时代更常卖（常卖权重与 legsBase 更高，热退后第 2 年仍有明显销量）',
-    us20.weight > us84.weight && us20.legsBase > us84.legsBase && us20.frontBase > us84.frontBase
-    && shapeAt(us20, 104) / shapeAt(us20, 0) > shapeAt(us84, 104) / shapeAt(us84, 0),
+  check('年代差异：流媒体时代（2020）热退第 2 年仍比 1984 唱片时代常卖（legsBase 更高、第 104 周保留系数明显更高）；2020 常卖权重保持 0.2–0.45 的合理区间（过高会把首周/前几周曲线压平）',
+    us20.weight > 0.2 && us20.weight < 0.45 && us20.legsBase > us84.legsBase && shapeAt(us20, 104) / basePeak(us20) > shapeAt(us84, 104) / basePeak(us84) && shapeAt(us20, 104) / shapeAt(us20, 0) > 0.1 && shapeAt(us84, 104) / shapeAt(us84, 0) > 0.03 && shapeAt(us84, 104) / shapeAt(us84, 0) < shapeAt(us20, 104) / shapeAt(us20, 0),
     { w84: +us84.weight.toFixed(3), w20: +us20.weight.toFixed(3), r104us84: +r104.toFixed(4), r104us20: +(shapeAt(us20, 104) / shapeAt(us20, 0)).toFixed(4) });
   check('质量/常卖盘：88 分高质量专辑比 62 分普通专辑长尾权重高得多；热退后第 2 年仍保留首周约 7.9% 系数、第 5 年约 1.5%（不是半年就归零）',
     us84.weight > us84low.weight * 2 && us84.legsBase > us84low.legsBase && r104 > 0.06 && r260 > 0.01,

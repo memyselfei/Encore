@@ -30,12 +30,14 @@ export function clampReorderMult(v: number | undefined): number | undefined {
   return Math.round(clamp(v, 0.5, 12) * 10) / 10;
 }
 
-/** 首批备货系数（含首周已售）：单曲 2.2×、专辑/EP 2.1×、影像 1.5× —— 首周完整供货后仍留安全库存 */
+/** 首批备货系数（含首周已售）——覆盖首周 + 约 2.5 周安全库存，避免第 3 周补货在途时断货造成销量曲线锯齿：
+ *  首周自动备货下单被延迟到首周台账建立后，补货最早在第 2 周末排产、第 3 周末入库（第 4 周可售）；
+ *  首周 1× + 第 2 周约 0.7–0.85× + 第 3 周约 0.6–0.8× 需要 2.3–2.65× 首周量。
+ *  单曲 3.2×、专辑/EP 3.6×、影像 2.2×。 */
 export function firstPressingFactor(release: Release): number {
-  // 留足约 1.1–1.2 周的安全库存：首周售罄后仍能覆盖第 2 周（自动补货在首周下单、第 2 周末入库，正好接上第 3 周）
-  if (release.kind === 'single') return 2.2;
-  if (release.category === 'dvd') return 1.5;
-  return 2.1;
+  if (release.kind === 'single') return 3.2;
+  if (release.category === 'dvd') return 2.2;
+  return 3.6;
 }
 
 function newPressingState(s: GameState, release: Release, initialStock: number): NonNullable<Release['pressing']> {

@@ -40,15 +40,17 @@ export interface AlbumLongevityParams {
   streamingBoost: boolean; // 2013+ 高质量专辑第 2 周后 +5% 流媒体长尾（旧口径）
 }
 
-/** 各地区前置衰减基准（唱片时代 / 流媒体时代）——日本、韩国更首周集中；英国/欧洲更慢热耐卖 */
+/** 各地区前置衰减基准（唱片时代 / 流媒体时代）——日本、韩国更首周集中；英国/欧洲更慢热耐卖。
+ *  r100.2 修订：流媒体时代前置段衰减从 0.947–0.962 下调到 0.75–0.82（旧值叠加 eraLegs/qualityLegs 后约 0.97+/周，
+ *  使新专辑首周到第 13 周几乎不降、首周峰值被长尾摊平）；现首周→W4→W13 平滑回落，长尾由 legs 与流媒体 tail 承担。 */
 const FRONT_BASE: Record<AlbumLegsRegion, { pre: number; stream: number }> = {
-  us: { pre: 0.916, stream: 0.955 },
-  uk: { pre: 0.930, stream: 0.962 },
-  europe: { pre: 0.926, stream: 0.960 },
-  japan: { pre: 0.900, stream: 0.947 },
-  korea: { pre: 0.870, stream: 0.928 },
-  latam: { pre: 0.920, stream: 0.958 },
-  anz: { pre: 0.927, stream: 0.960 },
+  us: { pre: 0.916, stream: 0.80 },
+  uk: { pre: 0.930, stream: 0.82 },
+  europe: { pre: 0.926, stream: 0.82 },
+  japan: { pre: 0.900, stream: 0.77 },
+  korea: { pre: 0.870, stream: 0.75 },
+  latam: { pre: 0.920, stream: 0.81 },
+  anz: { pre: 0.927, stream: 0.82 },
 };
 
 /** 各地区常卖段初始占比基数 */
@@ -71,13 +73,13 @@ function eraWeightAdj(year: number): number {
   if (year < 1990) return 0.045;
   if (year < 2000) return 0.025;
   if (year < 2010) return 0.000;
-  if (year < 2018) return 0.025;
-  return 0.085;
+  if (year < 2018) return 0.015;
+  return 0.040;
 }
 
 function eraLegsAdj(year: number): number {
-  if (year >= 2018) return 0.0045;
-  if (year >= 2013) return 0.0030;
+  if (year >= 2018) return 0.0035;
+  if (year >= 2013) return 0.0025;
   if (year >= 1990) return 0.0005;
   if (year >= 1970) return 0.0010;
   return 0.0;
@@ -99,14 +101,14 @@ export function albumLongevityParams(
 
   // 常卖占比
   let weight = (WEIGHT_BASE[region] + eraWeightAdj(year)) * (0.40 + 0.95 * qNorm) * star;
-  if (q >= 80) weight += 0.09 * qNorm * qNorm * star;
+  if (q >= 80) weight += 0.04 * qNorm * qNorm * star;
   if (opts.greatest) weight += 0.12;
   if (opts.labelComp) weight -= 0.05;
   if (opts.live) weight -= 0.04;
   if (opts.remix) weight -= 0.02;
   if (opts.holiday) weight *= 0.5;
   if (opts.dvd) weight *= 0.35;
-  weight = clamp(weight, 0.025, 0.62);
+  weight = clamp(weight, 0.025, 0.55);
 
   // 常卖段衰减速率
   let legsBase = LEGS_BASE[region] + eraLegsAdj(year) + clamp((q - 65) * 0.00006, -0.0018, 0.0018);

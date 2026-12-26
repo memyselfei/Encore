@@ -4,17 +4,17 @@ import { newGame } from '../src/game/sim';
 import { applyAwardEffects } from '../src/game/charts';
 let fails = 0, oks = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { if (cond) oks++; else fails++; console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${extra === undefined ? '' : ' :: ' + JSON.stringify(extra)}`); };
-const s0 = regionCapSaturation(0, 100), s50 = regionCapSaturation(50, 100), s90 = regionCapSaturation(90, 100), s100 = regionCapSaturation(100, 100), s200 = regionCapSaturation(200, 100);
-check('r100.2 温和自然饱和曲线 exp(-0.42r²)：0%→1、50%→约 0.900、90%→约 0.712、100%→约 0.657、200%→约 0.186（斜率平缓，即使周销很大也不会到顶腰斩/硬停；永不精确归零）',
-  s0 === 1 && Math.abs(s50 - 0.9003) < 0.002 && Math.abs(s90 - 0.7116) < 0.002 && Math.abs(s100 - 0.657) < 0.002 && Math.abs(s200 - 0.1864) < 0.002 && s200 > 0,
-  { s0, s50: +s50.toFixed(4), s90: +s90.toFixed(4), s100: +s100.toFixed(4), s200: +s200.toFixed(4) });
+const s0 = regionCapSaturation(0, 100), s50 = regionCapSaturation(50, 100), s90 = regionCapSaturation(90, 100), s100 = regionCapSaturation(100, 100), s120 = regionCapSaturation(120, 100), s150 = regionCapSaturation(150, 100), s200 = regionCapSaturation(200, 100);
+check('r100.2 温和自然饱和曲线 exp(-0.42r²)，r>1 再乘绝对上限因子 (2-r)²：0%→1、50%→约 0.900、90%→约 0.712、100%→0.657、120%→0.349、150%→0.097、200%→0（2× 名义上限为绝对物理上限；0–100% 区间斜率平缓不会到顶腰斩，超过后平滑趋零）',
+  s0 === 1 && Math.abs(s50 - 0.9003) < 0.002 && Math.abs(s90 - 0.7116) < 0.002 && Math.abs(s100 - 0.657) < 0.002 && Math.abs(s120 - 0.349) < 0.003 && Math.abs(s150 - 0.097) < 0.003 && s200 === 0 && s120 > s150 && s150 > 0,
+  { s0, s50: +s50.toFixed(4), s90: +s90.toFixed(4), s100: +s100.toFixed(4), s120: +s120.toFixed(4), s150: +s150.toFixed(4), s200 });
 {
-  // 单周增幅最多 +20% 名义上限的极端爆款：饱和曲线本身导致的相邻周降幅也不应接近腰斩（r≤2 时周保留率 ≥ 70%）
+  // 单周增幅达名义上限 10%（Δr=0.1）的极端爆款：0→120% 上限区间内饱和曲线导致的相邻周保留率始终 ≥70%（不腰斩）
   let worst = 1;
-  for (let i = 1; i <= 10; i++) { const r = i * 0.2; const ratio = regionCapSaturation(r * 100, 100) / regionCapSaturation((r - 0.2) * 100, 100); if (ratio < worst) worst = ratio; }
-  check('温和饱和：即使某周销量达名义上限 20%（Δr=0.2），r≤2 内单周因饱和造成的降幅始终平缓（相邻周保留率最差仍约 73%，绝不腰斩）',
-    worst > 0.70 && regionCapSaturation(100, 100) / regionCapSaturation(90, 100) > 0.90 && regionCapSaturation(125, 100) / regionCapSaturation(100, 100) > 0.78,
-    { worst: +worst.toFixed(4), r90to100: +(regionCapSaturation(100, 100) / regionCapSaturation(90, 100)).toFixed(4), r100to125: +(regionCapSaturation(125, 100) / regionCapSaturation(100, 100)).toFixed(4) });
+  for (let i = 1; i <= 12; i++) { const r = i * 0.1; const ratio = regionCapSaturation(r * 100, 100) / regionCapSaturation((r - 0.1) * 100, 100); if (ratio < worst) worst = ratio; }
+  check('温和饱和：即使单周销量达名义上限 10%（Δr=0.1），r≤1.2 内相邻周因饱和造成的保留率始终 >70%；100%→110% 保留 74%、110%→120% 保留 72%（绝不腰斩）；绝对上限 2× 名义上限',
+    worst > 0.70 && regionCapSaturation(110, 100) / regionCapSaturation(100, 100) > 0.72 && regionCapSaturation(120, 100) / regionCapSaturation(110, 100) > 0.70 && regionCapSaturation(200, 100) === 0,
+    { worst: +worst.toFixed(4), r100to110: +(regionCapSaturation(110, 100) / regionCapSaturation(100, 100)).toFixed(4), r110to120: +(regionCapSaturation(120, 100) / regionCapSaturation(110, 100)).toFixed(4) });
 }
 const jpWkA = regionWeeklyCap('japan', 'album', 1998), jpWkS = regionWeeklyCap('japan', 'single', 1998), usWkA = regionWeeklyCap('us', 'album', 1998), ukWkA = regionWeeklyCap('uk', 'album', 1998);
 check('各市场单周软顶不同（专辑 / 单曲分别不同）：1998 日本专辑周顶约 60 万级 → 可每周十几万–几十万磨 20+ 周；日本单曲 / 美国 / 英国周顶各不相同',

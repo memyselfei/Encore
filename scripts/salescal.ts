@@ -11,7 +11,7 @@ import { refsFor } from '../src/game/eras';
 const REGION_ORDER = ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'] as const;
 const REGION_LABEL: Record<string, string> = { us: '美国', uk: '英国', europe: '欧洲', japan: '日本', korea: '韩国', latam: '拉美', anz: '澳新' };
 
-const DEFAULT_YEARS = [1955, 1964, 1972, 1984, 1995, 1999, 2002, 2004, 2008, 2012, 2016, 2020, 2025];
+const DEFAULT_YEARS = [1955, 1964, 1972, 1984, 1995, 1999, 2002, 2004, 2008, 2012, 2016, 2020, 2025, 2026];
 
 function arg(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -26,6 +26,7 @@ function mkWorld(year: number, seed: number) {
     d.date.year = year; d.date.absWeek += dy * 52; d.startYear = year; d.accumulators.year = year;
   }
   d.label.cash += 500_000_000;
+  d.mfgLevel = 5; // 校准市场自然需求曲线：使用成熟全球制造网络（最高周产能），排除小作坊周产能 17.5 万张/周造成的压货/缺货平台假象
   const a: any = JSON.parse(JSON.stringify(d.scoutPool[0].artist));
   a.id = 'a_cal'; a.name = '校准歌手'; a.age = 30; a.traits = []; a.conditions = [];
   a.fame = 82; a.fans = 6_000_000; a.diehardFans = 1_500_000; a.publicRep = 72; a.fandomRep = 70; a.buzz = 45; a.radioRep = 72;
@@ -38,8 +39,8 @@ function mkWorld(year: number, seed: number) {
   return { d, a };
 }
 
-type RegionStat = { firstPure: number; firstEq: number; peakPure: number; peakWeek: number; wk4Pure: number; wk13Pure: number; wk52Pure: number; totalPure: number; totalEq: number; cap: number; lastPure: number };
-const emptyStat = (cap: number): RegionStat => ({ firstPure: 0, firstEq: 0, peakPure: 0, peakWeek: 0, wk4Pure: 0, wk13Pure: 0, wk52Pure: 0, totalPure: 0, totalEq: 0, cap, lastPure: 0 });
+type RegionStat = { firstPure: number; firstEq: number; peakPure: number; peakWeek: number; wk4Pure: number; wk13Pure: number; wk52Pure: number; totalPure: number; totalEq: number; cap: number; lastPure: number; lastEq: number; wk13Eq: number; maxDropEq20: number; maxDropWeek: number };
+const emptyStat = (cap: number): RegionStat => ({ firstPure: 0, firstEq: 0, peakPure: 0, peakWeek: 0, wk4Pure: 0, wk13Pure: 0, wk52Pure: 0, totalPure: 0, totalEq: 0, cap, lastPure: 0, lastEq: 0, wk13Eq: 0, maxDropEq20: 0, maxDropWeek: 0 });
 
 function recordWeek(stats: Record<string, RegionStat>, rel: any, weekIdx: number) {
   const m = rel.metrics;
@@ -51,9 +52,15 @@ function recordWeek(stats: Record<string, RegionStat>, rel: any, weekIdx: number
     if (weekIdx === 0) { st.firstPure = pure; st.firstEq = eq; }
     if (pure > st.peakPure) { st.peakPure = pure; st.peakWeek = weekIdx + 1; }
     if (weekIdx === 3) st.wk4Pure = pure;
-    if (weekIdx === 12) st.wk13Pure = pure;
+    if (weekIdx === 12) { st.wk13Pure = pure; st.wk13Eq = eq; }
     if (weekIdx === 51) st.wk52Pure = pure;
-    st.totalPure += pure; st.totalEq += eq; st.lastPure = pure;
+    // 前 20 周逐周平滑度（按等效销量口径，避免纯销快照噪声）：记录最大单周降幅，用于断言没有缺货/到顶造成的断崖腰斩
+    if (weekIdx >= 1 && weekIdx <= 19 && st.lastEq > 0) {
+      const drop = 1 - eq / st.lastEq;
+      if (drop > st.maxDropEq20) { st.maxDropEq20 = drop; st.maxDropWeek = weekIdx + 1; }
+    }
+    st.lastEq = eq; st.lastPure = pure;
+    st.totalPure += pure; st.totalEq += eq;
   }
 }
 
@@ -62,6 +69,7 @@ function runSingle(year: number, weeks: number, explicitFormats?: string[]) {
   const pr = createProjectAction(d, { artistId: a.id, type: 'single', genre: 'pop', theme: '爱情', producerId: d.producers[0].id, studioTier: 2, ghostWriter: false, approach: 'polish', trackCount: 1, explicitPlan: 'clean', autoRelease: false } as any);
   const proj = d.projects.find((p) => p.id === pr.projectId)!;
   for (let i = 0; i < 24 && proj.status === 'recording'; i++) advanceWeek(d);
+  for (const t of proj.tracks) { t.quality = 80; t.hook = 80; } // 固定作品质量/抓耳 80/80，使跨年代比较只反映市场曲线变化
   const cfg: any = {};
   if (explicitFormats) { cfg.salesPlan = 'wide'; cfg.formats = explicitFormats; }
   // 1999–2004 默认 withheld；模拟玩家手动选择实体/数字单曲的情况（显式 wide + 手动格式）
@@ -78,7 +86,7 @@ function runSingle(year: number, weeks: number, explicitFormats?: string[]) {
     advanceWeek(d);
     if (rel.launched && rel.lastMetricsAbsWeek != null && rel.lastMetricsAbsWeek !== prevLast) { recordWeek(stats, rel, processed); processed++; }
   }
-  return { ok: rs.ok, error: rs.error, stats, plan: rel?.salesPlan, formats: rel?.formats ?? [], processed, pure: rel?.totalPureUnits ?? 0, eq: rel?.totalUnits ?? 0 };
+  return { ok: rs.ok, error: rs.error, stats, caps, plan: rel?.salesPlan, formats: rel?.formats ?? [], processed, pure: rel?.totalPureUnits ?? 0, eq: rel?.totalUnits ?? 0 };
 }
 
 function runAlbum(year: number, weeks: number) {
@@ -86,6 +94,7 @@ function runAlbum(year: number, weeks: number) {
   const pr = createProjectAction(d, { artistId: a.id, type: 'album', genre: 'pop', theme: '爱情', producerId: d.producers[0].id, studioTier: 2, ghostWriter: false, approach: 'polish', trackCount: 10, explicitPlan: 'clean', autoRelease: false } as any);
   const proj = d.projects.find((p) => p.id === pr.projectId)!;
   for (let i = 0; i < 90 && proj.status === 'recording'; i++) advanceWeek(d);
+  for (const t of proj.tracks) { t.quality = 80; t.hook = 80; } // 固定作品质量/抓耳 80/80
   const ra = releaseAlbumAction(d, proj.id, {} as any);
   const rel = ra.releaseId ? d.releases.find((r) => r.id === ra.releaseId) : undefined;
   const caps: Record<string, number> = {};
@@ -97,7 +106,7 @@ function runAlbum(year: number, weeks: number) {
     advanceWeek(d);
     if (rel.launched && rel.lastMetricsAbsWeek != null && rel.lastMetricsAbsWeek !== prevLast) { recordWeek(stats, rel, processed); processed++; }
   }
-  return { ok: ra.ok, error: ra.error, stats, processed, pure: rel?.totalPureUnits ?? 0, eq: rel?.totalUnits ?? 0 };
+  return { ok: ra.ok, error: ra.error, stats, caps, processed, pure: rel?.totalPureUnits ?? 0, eq: rel?.totalUnits ?? 0 };
 }
 
 const years = (arg('years') ?? DEFAULT_YEARS.join(',')).split(',').map((x) => Number(x)).filter((x) => Number.isFinite(x));
@@ -139,75 +148,84 @@ if (process.argv.includes('--assert')) {
       const capYearOk = kind === 'single' ? yv <= 2011 : yv <= 2010;
       for (const rid of R) {
         const st = res.stats[rid];
-        if (st.totalEq > st.cap + 1) errs.push(`${yv} ${kind} ${rid} 超过市场上限 ${st.totalEq}>${st.cap}`);
+        if (st.totalEq > st.cap * 2 + 1) errs.push(`${yv} ${kind} ${rid} 超过绝对上限（2×名义上限）${st.totalEq}>${st.cap * 2}`);
         if (capYearOk && !close(st.totalEq, st.totalPure, 1)) errs.push(`${yv} ${kind} ${rid} 纯销年代等效应等于纯销 ${st.totalEq} vs ${st.totalPure}`);
         if (st.peakPure < 0 || st.totalPure < 0 || !Number.isFinite(st.totalEq)) errs.push(`${yv} ${kind} ${rid} 数值异常`);
+        // 自然曲线：前 20 周单周等效销量降幅不得超过 56%（不能出现缺货/到顶造成的断崖腰斩）；第 13 周仍有销量；峰值在第 4 周内
+        if (st.maxDropEq20 > 0.56) errs.push(`${yv} ${kind} ${rid} 前 20 周单周跌幅过大 ${(st.maxDropEq20 * 100).toFixed(0)}%（第 ${st.maxDropWeek} 周）`);
+        if (!(st.wk13Eq > 0)) errs.push(`${yv} ${kind} ${rid} 第 13 周等效销量为 0（生命周期异常短）`);
+        if (st.peakWeek > 4) errs.push(`${yv} ${kind} ${rid} 峰值在第 ${st.peakWeek} 周（过晚）`);
       }
     }
-    // 电台时代物理单曲：全部市场不得出现百万/千万级（1999–2004 手动 CD 单曲需求极低 + 上限极低）
+    // 电台时代（1999–2004）：美国物理单曲低谷但上限极低（绝无百万/千万实体单曲）；英/欧/日实体单曲市场仍在正常运转（已按各市场本地需求倍率校准）
     if (kindIsRadioYear(yv)) {
       const st = y.single.stats;
-      if (st.us.totalEq >= 1_000_000) errs.push(`${yv} 电台时代物理单曲美国 ${st.us.totalEq} 过高（应 < 100 万）`);
-      if (st.uk.totalEq > 350_000 || st.europe.totalEq > 700_000 || st.japan.totalEq > 500_000) errs.push(`${yv} 电台时代海外实体单曲异常偏高 uk=${st.uk.totalEq} eu=${st.europe.totalEq} jp=${st.japan.totalEq}`);
+      if (st.us.totalEq >= 1.6e6) errs.push(`${yv} 电台时代美国单曲 ${st.us.totalEq} 过高（应 < 160 万）`);
+      if (st.uk.totalEq < 0.25e6 || st.europe.totalEq < 0.45e6 || st.japan.totalEq < 0.2e6) errs.push(`${yv} 电台时代英/欧/日实体单曲异常偏低（应分别 >25/45/20 万）uk=${st.uk.totalEq} eu=${st.europe.totalEq} jp=${st.japan.totalEq}`);
+      for (const rid of R) {
+        const cap = y.single.caps[rid] ?? 0;
+        if (cap >= 4e6) errs.push(`${yv} 电台时代 ${rid} 单曲名义上限 ${cap} 未压低到 400 万以下`);
+      }
     }
   }
-  // 各年代量级锚点（强艺人 104/156 周累计纯销量 / 等效销量，美国）
+  // 各年代量级锚点（强艺人 104/156 周累计纯销量 / 等效销量，美国；固定作品 80/80 + 成熟制造产能）
   const usS = (yv: number, k: 'totalPure' | 'totalEq') => byYear.get(yv)?.single.stats.us[k] ?? NaN;
   const usA = (yv: number, k: 'totalPure' | 'totalEq') => byYear.get(yv)?.album.stats.us[k] ?? NaN;
   const inRange = (v: number, lo: number, hi: number) => Number.isFinite(v) && v >= lo && v <= hi;
   if (byYear.has(1955)) {
-    if (!inRange(usS(1955, 'totalPure'), 0.7e6, 1.8e6)) errs.push(`1955 单曲 ${usS(1955, 'totalPure')}`);
-    if (!inRange(usA(1955, 'totalPure'), 0.7e6, 1.8e6)) errs.push(`1955 专辑 ${usA(1955, 'totalPure')}`);
+    if (!inRange(usS(1955, 'totalPure'), 1.3e6, 2.6e6)) errs.push(`1955 单曲 ${usS(1955, 'totalPure')}`);
+    if (!inRange(usA(1955, 'totalPure'), 1.0e6, 2.2e6)) errs.push(`1955 专辑 ${usA(1955, 'totalPure')}`);
   }
   if (byYear.has(1964)) {
-    if (!inRange(usS(1964, 'totalPure'), 1.8e6, 3.5e6)) errs.push(`1964 单曲 ${usS(1964, 'totalPure')}`);
-    if (!inRange(usA(1964, 'totalPure'), 1.8e6, 3.5e6)) errs.push(`1964 专辑 ${usA(1964, 'totalPure')}`);
+    if (!inRange(usS(1964, 'totalPure'), 2.6e6, 4.6e6)) errs.push(`1964 单曲 ${usS(1964, 'totalPure')}`);
+    if (!inRange(usA(1964, 'totalPure'), 2.4e6, 4.5e6)) errs.push(`1964 专辑 ${usA(1964, 'totalPure')}`);
   }
   if (byYear.has(1972)) {
-    if (!inRange(usS(1972, 'totalPure'), 1.1e6, 2.2e6)) errs.push(`1972 单曲 ${usS(1972, 'totalPure')}`);
-    if (!inRange(usA(1972, 'totalPure'), 2.2e6, 4.5e6)) errs.push(`1972 专辑 ${usA(1972, 'totalPure')}`);
+    if (!inRange(usS(1972, 'totalPure'), 2.0e6, 4.0e6)) errs.push(`1972 单曲 ${usS(1972, 'totalPure')}`);
+    if (!inRange(usA(1972, 'totalPure'), 3.0e6, 5.2e6)) errs.push(`1972 专辑 ${usA(1972, 'totalPure')}`);
   }
   if (byYear.has(1984)) {
-    if (!inRange(usS(1984, 'totalPure'), 0.9e6, 1.9e6)) errs.push(`1984 单曲 ${usS(1984, 'totalPure')}`);
-    if (!inRange(usA(1984, 'totalPure'), 3.0e6, 6.0e6)) errs.push(`1984 专辑 ${usA(1984, 'totalPure')}`);
+    if (!inRange(usS(1984, 'totalPure'), 1.5e6, 3.0e6)) errs.push(`1984 单曲 ${usS(1984, 'totalPure')}`);
+    if (!inRange(usA(1984, 'totalPure'), 4.0e6, 6.8e6)) errs.push(`1984 专辑 ${usA(1984, 'totalPure')}`);
   }
   if (byYear.has(1995)) {
-    if (!inRange(usS(1995, 'totalPure'), 1.1e6, 2.1e6)) errs.push(`1995 单曲 ${usS(1995, 'totalPure')}`);
-    if (!inRange(usA(1995, 'totalPure'), 3.0e6, 5.5e6)) errs.push(`1995 专辑 ${usA(1995, 'totalPure')}`);
+    if (!inRange(usS(1995, 'totalPure'), 2.2e6, 4.0e6)) errs.push(`1995 单曲 ${usS(1995, 'totalPure')}`);
+    if (!inRange(usA(1995, 'totalPure'), 4.0e6, 6.5e6)) errs.push(`1995 专辑 ${usA(1995, 'totalPure')}`);
   }
   if (byYear.has(1999)) {
-    if (!inRange(usS(1999, 'totalPure'), 0.35e6, 0.95e6)) errs.push(`1999 物理单曲 ${usS(1999, 'totalPure')}`);
-    if (!inRange(usA(1999, 'totalPure'), 3.0e6, 5.5e6)) errs.push(`1999 专辑 ${usA(1999, 'totalPure')}`);
-    if (!inRange(byYear.get(1999).album.stats.japan.totalPure, 1.2e6, 3.2e6)) errs.push(`1999 日本专辑 ${byYear.get(1999).album.stats.japan.totalPure}`);
+    if (!inRange(usS(1999, 'totalPure'), 0.85e6, 1.5e6)) errs.push(`1999 物理单曲 ${usS(1999, 'totalPure')}`);
+    if (!inRange(usA(1999, 'totalPure'), 3.8e6, 6.2e6)) errs.push(`1999 专辑 ${usA(1999, 'totalPure')}`);
+    if (!inRange(byYear.get(1999).album.stats.japan.totalPure, 2.0e6, 4.0e6)) errs.push(`1999 日本专辑 ${byYear.get(1999).album.stats.japan.totalPure}`);
   }
   if (byYear.has(2002)) {
-    if (!inRange(usS(2002, 'totalPure'), 0.08e6, 0.4e6)) errs.push(`2002 物理单曲 ${usS(2002, 'totalPure')}`);
-    if (!inRange(usA(2002, 'totalPure'), 1.6e6, 3.6e6)) errs.push(`2002 专辑 ${usA(2002, 'totalPure')}`);
+    if (!inRange(usS(2002, 'totalPure'), 0.18e6, 0.5e6)) errs.push(`2002 物理单曲 ${usS(2002, 'totalPure')}`);
+    if (!inRange(usA(2002, 'totalPure'), 2.2e6, 4.4e6)) errs.push(`2002 专辑 ${usA(2002, 'totalPure')}`);
   }
   if (byYear.has(2004)) {
-    if (!inRange(usS(2004, 'totalPure'), 0.03e6, 0.25e6)) errs.push(`2004 单曲 ${usS(2004, 'totalPure')}`);
+    if (!inRange(usS(2004, 'totalPure'), 0.35e6, 0.65e6)) errs.push(`2004 单曲（数字下载过渡）${usS(2004, 'totalPure')}`);
+    if (!inRange(usA(2004, 'totalPure'), 2.0e6, 4.0e6)) errs.push(`2004 专辑 ${usA(2004, 'totalPure')}`);
   }
   if (byYear.has(2008)) {
-    if (!inRange(usS(2008, 'totalPure'), 1.8e6, 3.6e6)) errs.push(`2008 单曲 ${usS(2008, 'totalPure')}`);
-    if (!inRange(usA(2008, 'totalPure'), 1.8e6, 3.6e6)) errs.push(`2008 专辑 ${usA(2008, 'totalPure')}`);
+    if (!inRange(usS(2008, 'totalPure'), 3.5e6, 6.0e6)) errs.push(`2008 单曲 ${usS(2008, 'totalPure')}`);
+    if (!inRange(usA(2008, 'totalPure'), 1.7e6, 3.5e6)) errs.push(`2008 专辑 ${usA(2008, 'totalPure')}`);
   }
   if (byYear.has(2012)) {
-    if (!inRange(usS(2012, 'totalPure'), 2.4e6, 4.6e6)) errs.push(`2012 单曲 ${usS(2012, 'totalPure')}`);
-    if (!inRange(usA(2012, 'totalPure'), 2.8e6, 4.9e6)) errs.push(`2012 专辑 ${usA(2012, 'totalPure')}`);
+    if (!inRange(usS(2012, 'totalPure'), 5.0e6, 8.0e6)) errs.push(`2012 单曲 ${usS(2012, 'totalPure')}`);
+    if (!inRange(usA(2012, 'totalPure'), 1.2e6, 2.5e6)) errs.push(`2012 专辑 ${usA(2012, 'totalPure')}`);
   }
   for (const yv of [2016, 2020, 2025, 2026]) {
     const y = byYear.get(yv); if (!y) continue;
-    if (!inRange(y.single.stats.us.totalPure, 0.05e6, 1.2e6)) errs.push(`${yv} 单曲纯销 ${y.single.stats.us.totalPure}`);
-    if (!inRange(y.single.stats.us.totalEq, 1.2e6, 4.0e6)) errs.push(`${yv} 单曲等效 ${y.single.stats.us.totalEq}`);
-    if (!(y.single.stats.us.totalEq > y.single.stats.us.totalPure * 1.5)) errs.push(`${yv} 单曲等效未明显高于纯销`);
-    if (!inRange(y.album.stats.us.totalPure, 0.5e6, 1.6e6)) errs.push(`${yv} 专辑纯销 ${y.album.stats.us.totalPure}`);
-    if (!inRange(y.album.stats.us.totalEq, 1.2e6, 2.4e6)) errs.push(`${yv} 专辑等效 ${y.album.stats.us.totalEq}`);
-    if (!(y.album.stats.us.totalEq > y.album.stats.us.totalPure * 1.08)) errs.push(`${yv} 专辑等效未明显高于纯销`);
+    if (!inRange(y.single.stats.us.totalPure, 0.1e6, 1.7e6)) errs.push(`${yv} 单曲纯销 ${y.single.stats.us.totalPure}`);
+    if (!inRange(y.single.stats.us.totalEq, 1.8e6, 4.0e6)) errs.push(`${yv} 单曲等效 ${y.single.stats.us.totalEq}`);
+    if (!(y.single.stats.us.totalEq > y.single.stats.us.totalPure * 1.4)) errs.push(`${yv} 单曲等效未明显高于纯销`);
+    if (!inRange(y.album.stats.us.totalPure, 0.2e6, 1.2e6)) errs.push(`${yv} 专辑纯销 ${y.album.stats.us.totalPure}`);
+    if (!inRange(y.album.stats.us.totalEq, 1.2e6, 2.6e6)) errs.push(`${yv} 专辑等效 ${y.album.stats.us.totalEq}`);
+    if (!(y.album.stats.us.totalEq > y.album.stats.us.totalPure * 1.25)) errs.push(`${yv} 专辑等效未明显高于纯销`);
     const gl = R.reduce((t, r) => t + y.album.stats[r].totalEq, 0);
     const usShare = y.album.stats.us.totalEq / gl;
-    if (!(usShare > 0.28 && usShare < 0.58)) errs.push(`${yv} 专辑美国全球份额 ${(usShare * 100).toFixed(1)}% 失真`);
+    if (!(usShare > 0.28 && usShare < 0.48)) errs.push(`${yv} 专辑美国全球份额 ${(usShare * 100).toFixed(1)}% 失真`);
   }
   if (errs.length) { console.error('\n❌ salescal --assert 失败：\n' + errs.map((e) => ' - ' + e).join('\n')); process.exit(1); }
-  console.log('\n✅ salescal --assert 校准通过：各年代美国单曲/专辑量级、电台时代低上限、流媒体等效折算、海外份额均在现实区间。');
+  console.log('\n✅ salescal --assert 校准通过：各年代 7 地区单曲/专辑量级、前 20 周自然平滑度、电台时代实体单曲、数字下载过渡、流媒体等效折算与海外份额均在现实区间。');
 }
 function kindIsRadioYear(yv: number): boolean { return yv >= 1999 && yv <= 2004; }

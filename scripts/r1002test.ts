@@ -3,7 +3,7 @@ import { newGame, advanceWeek, healStuckProjects } from '../src/game/sim';
 import { makeRng } from '../src/game/rng';
 import { createProjectAction, releaseSingleAction, releaseAlbumAction } from '../src/game/actions';
 import { singleEquivalentUnits, albumSeaUnits, streamMixFor } from '../src/game/eras';
-import { regionSalesCap, regionCapSaturation, clampRegionCumUnits } from '../src/game/global';
+import { regionSalesCap, regionCapSaturation, clampRegionCumUnits, singleRegionShapeRatio, regionSingleRadioEraMult, usAlbumPureEraMult, regionAlbumEraMult } from '../src/game/global';
 import { computeAlbumChart } from '../src/game/releases';
 import type { Artist, GameState, Release } from '../src/game/types';
 
@@ -281,13 +281,41 @@ if (rel2022Album && d2022) {
   const d2 = newGame({ companyName: 'r1002-regcap', color: '#333333', logo: 0, startYear: 1998, difficulty: 'sandbox', seed: 10024 });
   const jpCap = regionSalesCap('japan', 'album', 1998);
   d2.releases.push({ id: 'rel_regcap', kind: 'album', releaseYear: 1998, totalUnits: 1_000_000, regionCumUnits: { japan: jpCap, uk: 0, europe: 0, korea: 0, latam: 0, anz: 0 }, regionCumRevenue: {}, launched: false, history: [] } as any);
-  check('海外各市场独立上限：日本 1998 专辑上限 860 万（非美上限 2500 万），clampRegionCumUnits 按市场/发行年分别封顶（旧存档修复）；温和自然饱和曲线 0.5→0.900、0.9→0.712、1.0→0.657、2.0→0.186、4.0→0.001（渐近衰减，不腰斩/不硬停）',
+  check('海外各市场独立上限：日本 1998 专辑上限 860 万（非美上限 2500 万），clampRegionCumUnits 按市场/发行年分别封顶（旧存档修复）；温和自然饱和 0.5→0.900、0.9→0.712、1.0→0.657、1.2→0.349、1.5→0.097、2.0→0（2× 为绝对上限）',
     jpCap === 8_600_000 && regionSalesCap('us', 'album', 1998) === 25_000_000 && clampRegionCumUnits(9_999_999, 'japan', 'album', 1998) === jpCap
     && near(regionCapSaturation(jpCap * 0.5, jpCap), 0.9003, 0.002) && near(regionCapSaturation(jpCap * 0.9, jpCap), 0.7116, 0.002)
-    && near(regionCapSaturation(jpCap, jpCap), 0.657, 0.002) && near(regionCapSaturation(jpCap * 2, jpCap), 0.1864, 0.002)
-    && regionCapSaturation(jpCap * 4, jpCap) > 0 && regionCapSaturation(jpCap * 4, jpCap) < 0.005
-    && regionCapSaturation(jpCap * 0.5, jpCap) > regionCapSaturation(jpCap * 0.9, jpCap) && regionCapSaturation(jpCap * 0.9, jpCap) > regionCapSaturation(jpCap, jpCap) && regionCapSaturation(jpCap, jpCap) > regionCapSaturation(jpCap * 2, jpCap),
-    { jpCap, usCap: regionSalesCap('us', 'album', 1998), sat50: +regionCapSaturation(jpCap * 0.5, jpCap).toFixed(4), sat90: +regionCapSaturation(jpCap * 0.9, jpCap).toFixed(4), sat100: +regionCapSaturation(jpCap, jpCap).toFixed(4), sat200: +regionCapSaturation(jpCap * 2, jpCap).toFixed(4) });
+    && near(regionCapSaturation(jpCap, jpCap), 0.657, 0.002) && near(regionCapSaturation(jpCap * 1.2, jpCap), 0.349, 0.003)
+    && near(regionCapSaturation(jpCap * 1.5, jpCap), 0.097, 0.003) && regionCapSaturation(jpCap * 2, jpCap) === 0
+    && regionCapSaturation(jpCap * 0.5, jpCap) > regionCapSaturation(jpCap * 0.9, jpCap) && regionCapSaturation(jpCap * 0.9, jpCap) > regionCapSaturation(jpCap, jpCap) && regionCapSaturation(jpCap, jpCap) > regionCapSaturation(jpCap * 1.2, jpCap),
+    { jpCap, usCap: regionSalesCap('us', 'album', 1998), sat50: +regionCapSaturation(jpCap * 0.5, jpCap).toFixed(4), sat90: +regionCapSaturation(jpCap * 0.9, jpCap).toFixed(4), sat100: +regionCapSaturation(jpCap, jpCap).toFixed(4), sat120: +regionCapSaturation(jpCap * 1.2, jpCap).toFixed(4), sat150: +regionCapSaturation(jpCap * 1.5, jpCap).toFixed(4), sat200: regionCapSaturation(jpCap * 2, jpCap) });
+}
+
+/* ============================== 9) r100.2 修订：各地区各年代真实曲线形状 / 电台时代海外需求 / 流媒体时代纯专辑 ============================== */
+{
+  // 单曲地区周龄形状（相对美国基准，发行首周 = 1）
+  const allOneWk0 = ['us', 'uk', 'europe', 'japan', 'korea', 'latam', 'anz'].every((r) => Math.abs(singleRegionShapeRatio(r, 1995, 0) - 1) < 1e-9 && Math.abs(singleRegionShapeRatio(r, 2020, 0) - 1) < 1e-9);
+  const jp98w2 = singleRegionShapeRatio('japan', 1998, 2), jp98w13 = singleRegionShapeRatio('japan', 1998, 13);
+  const uk98w13 = singleRegionShapeRatio('uk', 1998, 13), eu98w13 = singleRegionShapeRatio('europe', 1998, 13);
+  const jp20w2 = singleRegionShapeRatio('japan', 2020, 2), kr20w2 = singleRegionShapeRatio('korea', 2020, 2);
+  const lat20w26 = singleRegionShapeRatio('latam', 2020, 26), anz20w13 = singleRegionShapeRatio('anz', 2020, 13);
+  check('单曲地区曲线形状：首周=1；日本实体单曲高度首周化（1998 W3 约 0.60、W13 约 0.28，远短于美国）；英国/欧洲长跑（1998 W13 > 1.13 / > 1.2）；日本流媒体比实体略缓；韩国流媒体首周化（2020 W3 < 0.8）；拉美/澳新流媒体长尾 > 1',
+    allOneWk0 && Math.abs(jp98w2 - 0.6) < 0.02 && Math.abs(jp98w13 - 0.28) < 0.02 && jp98w13 < 0.4
+    && uk98w13 > 1.13 && eu98w13 > 1.2 && eu98w13 > uk98w13
+    && jp20w2 > jp98w2 && kr20w2 < 0.8 && lat20w26 > 1.1 && anz20w13 > 1.05,
+    { jp98w2, jp98w13, uk98w13, eu98w13, jp20w2, kr20w2, lat20w26, anz20w13 });
+  // 1999–2004 电台时代本地需求倍率：抵消美国实体单曲低谷，让英/欧/日实体单曲市场保持正常；2005 起回归 1
+  const uk02 = regionSingleRadioEraMult('uk', 2002), eu02 = regionSingleRadioEraMult('europe', 2002), jp04 = regionSingleRadioEraMult('japan', 2004), lat02 = regionSingleRadioEraMult('latam', 2002);
+  const y2005 = ['uk', 'europe', 'japan', 'latam', 'anz', 'korea'].every((r) => regionSingleRadioEraMult(r, 2005) === 1 && regionSingleRadioEraMult(r, 2010) === 1);
+  check('电台时代海外实体单曲本地需求倍率：英国 2002 >5、欧洲 2002 >3、日本 2004 >3、拉美 2002 >2；美国始终 1；2005 起所有市场回归 1（数字下载统一由 REF_SALES 驱动）',
+    uk02 > 5 && eu02 > 3 && jp04 > 3 && lat02 > 2 && regionSingleRadioEraMult('us', 2002) === 1 && y2005,
+    { uk02: +uk02.toFixed(2), eu02: +eu02.toFixed(2), jp04: +jp04.toFixed(2), lat02: +lat02.toFixed(2) });
+  // 2013+ 纯专辑萎缩/地区分化曲线
+  const usP13 = usAlbumPureEraMult(2013), usP20 = usAlbumPureEraMult(2020), usP25 = usAlbumPureEraMult(2025);
+  const ukP20 = regionAlbumEraMult('uk', 2020), jpP20 = regionAlbumEraMult('japan', 2020), krP20 = regionAlbumEraMult('korea', 2020), latP20 = regionAlbumEraMult('latam', 2020);
+  check('流媒体时代纯专辑地区分化：美区 2012=1 → 2020 约 1.7 → 2025 约 1.9（首周化后量级校准）；日本实体盘坚挺（2020 > 英/欧）、韩国实体复兴（2018 后上升）、拉美偏低；2012 前均为 1',
+    Math.abs(usAlbumPureEraMult(2012) - 1) < 1e-9 && usP13 > 1 && usP20 > 1.5 && usP25 > 1.8
+    && jpP20 > 3 && ukP20 > 2 && krP20 > 5 && latP20 > 1 && latP20 < ukP20 && regionAlbumEraMult('uk', 2012) === 1,
+    { usP13, usP20, usP25, ukP20, jpP20, krP20, latP20 });
 }
 
 console.log(`\n==== r100.2 销量写实（等效销量 / 地区上限 / 迁移）结果：${oks} PASS / ${fails} FAIL ====`);
