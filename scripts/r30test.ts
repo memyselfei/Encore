@@ -56,7 +56,7 @@ function makeAlbumGame(profile: 'new' | 'top') {
   check('对手活跃专辑池 ≥ 190（持续补新作）', activeA >= 190, { activeA });
   check('1984 Billboard 200 冠军点数现实（> 15 万）', A[0].points > 150000, { p1: Math.round(A[0].points), title: A[0].title });
   check('1984 Billboard 200 第 200 名不是 1 张（真实尾部署名 + 数千张量级）', !!A[199] && A[199].metrics.units > 500 && A[199].points > 800, { p200: Math.round(A[199].points), u200: Math.round(A[199].metrics.units ?? 0), isPlayer: A[199].isPlayer });
-  check('1984 Hot 100 第 100 名是真实对手作品且有实体量', !!S[99] && S[99].metrics != null && (S[99].metrics!.units ?? 0) > 100 && S[99].points > 800, { len: S.length, p100: Math.round(S[99]?.points ?? 0), hasMetrics: S[99]?.metrics != null, u100: Math.round(S[99]?.metrics?.units ?? 0), isPlayer: S[99]?.isPlayer, title: S[99]?.title });
+  check('1984 Hot 100 第 100 名是真实对手作品且有实体量（百点制点数 > 5、周销 > 100）', !!S[99] && S[99].metrics != null && (S[99].metrics!.units ?? 0) > 100 && S[99].points > 5, { len: S.length, p100: Math.round(S[99]?.points ?? 0), hasMetrics: S[99]?.metrics != null, u100: Math.round(S[99]?.metrics?.units ?? 0), isPlayer: S[99]?.isPlayer, title: S[99]?.title });
   check('1984 Hot 100 冠军单曲销量现实（> 5 万张/周）', S[0].metrics.units > 50000, { units: Math.round(S[0].metrics.units) });
 }
 

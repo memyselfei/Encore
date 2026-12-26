@@ -31,7 +31,7 @@ import { officialMvBlockerForTrack } from '../game/releaseextras';
 import { mfgDef, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgRegionCapacity } from '../game/companyplus';
 import { roleStaff } from '../game/roles';
 import { WIND_MARKETS, marketWindScore } from '../game/marketwind';
-import { CoverArt, CoverDesigner, Modal, Tabs, Seg, Bar, BarRow, Sparkline, Stars, fmtMoney, fmtNum, fmtPoints, fmtFans, fmtStreams, pct, TrendArrow, fmtPrice } from './components';
+import { CoverArt, CoverDesigner, Modal, Tabs, Seg, Bar, BarRow, Sparkline, Stars, fmtMoney, fmtNum, fmtPoints, fmtCompact, fmtFans, fmtStreams, pct, TrendArrow, fmtPrice } from './components';
 import { TrendChart, SequenceLine } from './TrendChart';
 import { RadioPromoPanel } from './RadioPromoPanel';
 
@@ -597,7 +597,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
                 </div>
                 <table className="plain" style={{ marginTop: 8 }}>
                   <thead><tr><th>周</th><th className="right">销量/消费</th><th className="right">流媒</th><th className="right">名次</th><th className="right">点数</th><th className="right">收入</th></tr></thead>
-                  <tbody>{forecast.weeks.map((w) => <tr key={w.offset}><td>+{w.offset} 周</td><td className="right mono">{fmtNum(w.units)}</td><td className="right mono">{fmtNum(w.streams)}</td><td className="right mono b">{w.pos ? `#${w.pos}` : '—'}</td><td className="right mono">{fmtPoints(w.points)}</td><td className="right mono">{fmtMoney(w.revenue)}</td></tr>)}</tbody>
+                  <tbody>{forecast.weeks.map((w) => <tr key={w.offset}><td>+{w.offset} 周</td><td className="right mono">{fmtCompact(w.units)}</td><td className="right mono">{fmtCompact(w.streams)}</td><td className="right mono b">{w.pos ? `#${w.pos}` : '—'}</td><td className="right mono">{fmtPoints(w.points)}</td><td className="right mono">{fmtMoney(w.revenue)}</td></tr>)}</tbody>
                 </table>
                 <div className="tiny muted" style={{ marginTop: 6 }}>预测由存档克隆真实走一遍发行与周榜结算，与正式结果高度接近（对手随机波动除外）。</div>
               </>
@@ -896,12 +896,12 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <div className="card flat" style={{ padding: 12 }}>
                 <div className="card-title" style={{ fontSize: 15 }}>🎯 单曲当前周指标</div>
                 <div className="kv">
-                  <span className="k">销量 / 等效销量</span><span className="v">{fmtNum(m.units)} / {fmtNum(m.equivalentUnits ?? m.units)}（{relYear >= 2013 ? '含点播音频流 ÷100 或 150' : '2013 年前无流媒体折算'}）</span>
+                  <span className="k">销量 / 等效销量</span><span className="v">{fmtCompact(m.units)} / {fmtCompact(m.equivalentUnits ?? m.units)}（{relYear >= 2013 ? '含点播音频流 ÷100 或 150' : '2013 年前无流媒体折算'}）</span>
                   <span className="k">电台听众</span><span className="v">{m.airplay.toFixed(1)} 百万</span>
                   <span className="k">流媒体总播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
                   <span className="k">综合点数</span><span className="v">{fmtPoints(m.points)}</span>
                   <span className="k">本周收入 / 利润</span><span className="v">{fmtMoney(m.revenue)} / {fmtMoney(m.profit)}</span>
-                  <span className="k">海外销量（计收入）</span><span className="v">{fmtNum(m.overseasUnits ?? 0)}（{fmtMoney(m.overseasRevenue ?? 0)}）</span>
+                  <span className="k">海外销量（计收入）</span><span className="v">{fmtCompact(m.overseasUnits ?? 0)}（{fmtMoney(m.overseasRevenue ?? 0)}）</span>
                 </div>
                 {m.breakdown && m.breakdown.length > 0 && <div style={{ marginTop: 8 }}>{m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 4 }}><div className="row between tiny"><span>{b.label}</span><span className="mono">{fmtPoints(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} thin /></div>)}</div>}
               </div>
@@ -910,13 +910,13 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
               <div className="card flat" style={{ padding: 12 }}>
                 <div className="card-title" style={{ fontSize: 15 }}>🎯 专辑当前周指标</div>
                 <div className="kv">
-                  <span className="k">纯销量</span><span className="v">{fmtNum(m.units)}</span>
-                  <span className="k">等效销量（含折算）</span><span className="v">{fmtNum(m.equivalentUnits ?? m.units)}（{relYear >= 2014 ? '纯销 + TEA + SEA' : '2014 年前无流媒体折算'}）</span>
-                  <span className="k">消费量（榜单口径，不含俱乐部）</span><span className="v">{fmtNum(m.chartUnits ?? m.equivalentUnits ?? m.units)}</span>
-                  <span className="k">TEA / SEA</span><span className="v">{fmtNum(m.tea ?? 0)} / {fmtNum(m.sea ?? 0)}</span>
+                  <span className="k">纯销量</span><span className="v">{fmtCompact(m.units)}</span>
+                  <span className="k">等效销量（含折算）</span><span className="v">{fmtCompact(m.equivalentUnits ?? m.units)}（{relYear >= 2014 ? '纯销 + TEA + SEA' : '2014 年前无流媒体折算'}）</span>
+                  <span className="k">消费量（榜单口径，不含俱乐部）</span><span className="v">{fmtCompact(m.chartUnits ?? m.equivalentUnits ?? m.units)}</span>
+                  <span className="k">TEA / SEA</span><span className="v">{fmtCompact(m.tea ?? 0)} / {fmtCompact(m.sea ?? 0)}</span>
                   <span className="k">流媒体总播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
                   <span className="k">本周收入 / 利润</span><span className="v">{fmtMoney(m.revenue)} / {fmtMoney(m.profit)}</span>
-                  <span className="k">认证折算销量</span><span className="v">{fmtNum(m.certifiedUnits ?? 0)}（累计 {fmtNum(rel.totalCertUnits ?? 0)}）</span>
+                  <span className="k">认证折算销量</span><span className="v">{fmtCompact(m.certifiedUnits ?? 0)}（累计 {fmtCompact(rel.totalCertUnits ?? 0)}）</span>
                 </div>
               </div>
             )}
@@ -1074,10 +1074,10 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             <div className="card-title" style={{ fontSize: 15 }}>📊 本周指标拆解</div>
             {m.breakdown && m.breakdown.length > 0 ? m.breakdown.map((b) => <div key={b.key} style={{ marginBottom: 6 }}><div className="row between small"><span><b>{b.label}</b></span><span className="mono">{fmtPoints(b.points)} 点 · {(b.share * 100).toFixed(1)}%</span></div><Bar value={b.share * 100} /></div>) : <div className="tiny muted">暂无拆解数据。</div>}
             <div className="kv" style={{ marginTop: 8 }}>
-              <span className="k">本周销量（纯 / 等效）</span><span className="v">{fmtNum(m.units)} / {fmtNum(m.equivalentUnits ?? m.units)}{equivEra ? '（等效含流媒体折算）' : ''}</span>
-              <span className="k">本周构成（实体 / 数字）</span><span className="v">{fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}</span>
+              <span className="k">本周销量（纯 / 等效）</span><span className="v">{fmtCompact(m.units)} / {fmtCompact(m.equivalentUnits ?? m.units)}{equivEra ? '（等效含流媒体折算）' : ''}</span>
+              <span className="k">本周构成（实体 / 数字）</span><span className="v">{fmtCompact(m.physicalUnits)} / {fmtCompact(m.digitalUnits)}</span>
               <span className="k">流媒体：付费/广告/被动/视频</span><span className="v tiny">{fmtStreams(m.streamsPaid)} / {fmtStreams(m.streamsAd)} / {fmtStreams(m.streamsProgrammed)} / {fmtStreams(m.streamsVideo)}</span>
-              <span className="k">海外销量（纯 / 等效）/ 收入</span><span className="v">{fmtNum(m.overseasUnits ?? 0)} / {fmtNum(m.overseasEquivalentUnits ?? m.overseasUnits ?? 0)} / {fmtMoney(m.overseasRevenue ?? 0)}</span>
+              <span className="k">海外销量（纯 / 等效）/ 收入</span><span className="v">{fmtCompact(m.overseasUnits ?? 0)} / {fmtCompact(m.overseasEquivalentUnits ?? m.overseasUnits ?? 0)} / {fmtMoney(m.overseasRevenue ?? 0)}</span>
             </div>
           </div>
           <div className="card flat" style={{ padding: 12, gridColumn: '1 / -1' }}>
@@ -1089,7 +1089,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                   {tableItems.map((it, i) => it.kind === 'gap' ? (
                     <tr key={`gap-${i}`}><td colSpan={9} className="center tiny muted">… 中间省略 {it.omitted} 周（完整走势见左侧曲线与走势数字）…</td></tr>
                   ) : (
-                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtNum(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono" title="等效销量 = 纯销量 + 流媒体折算（单曲：点播音频流/100 或 150；专辑：TEA + SEA）；纯销年代与纯销量相同">{fmtNum(it.h.equivalentUnits ?? it.h.units)}</td><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtPoints(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
+                    <tr key={it.h.absWeek}><td>{it.h.year}·W{it.h.week}</td><td className="right mono" title={(it.h.clubUnits ?? 0) > 0 ? `其中唱片俱乐部走量 ${fmtNum(it.h.clubUnits ?? 0)} 张（已计入累计销量与 RIAA 认证；不计入 Billboard 200 榜单消费量）` : undefined}>{fmtCompact(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含俱乐部 {fmtCompact(it.h.clubUnits ?? 0)}）</span> : null}</td><td className="right mono" title="等效销量 = 纯销量 + 流媒体折算（单曲：点播音频流/100 或 150；专辑：TEA + SEA）；纯销年代与纯销量相同">{fmtCompact(it.h.equivalentUnits ?? it.h.units)}</td><td className="right mono">{fmtStreams(it.h.streamsTotal)}</td><td className="right mono">{it.h.airplay.toFixed(1)}</td><td className="right mono b">{it.h.singlePos ? `#${it.h.singlePos}` : it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>}</td><td className="right mono">{fmtPoints(it.h.points ?? 0)}</td><td className="right mono">{fmtMoney(it.h.revenue)}</td><td className="right mono" style={{ color: it.h.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(it.h.profit)}</td></tr>
                   ))}
                   {fullHist.length === 0 && <tr><td colSpan={9}><div className="empty">尚无周度记录。</div></td></tr>}
                 </tbody>
@@ -1104,32 +1104,32 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
                 <tbody>
                   <tr className="sum-row">
                     <td><b>🇺🇸 美国本土</b> <span className="tiny muted">· 美国榜 / RIAA 口径</span></td>
-                    <td className="right mono">{fmtNum(m.units ?? 0)}{equivEra ? ` / ${fmtNum(eqWeekly)}` : ''}</td>
+                    <td className="right mono">{fmtCompact(m.units ?? 0)}{equivEra ? ` / ${fmtCompact(eqWeekly)}` : ''}</td>
                     <td className="right mono">{fmtMoney(usWeekRev)}</td>
-                    <td className="right mono b">{fmtNum(rel.totalUnits ?? 0)}</td>
+                    <td className="right mono b">{fmtCompact(rel.totalUnits ?? 0)}</td>
                     <td className="right mono">{fmtMoney(usCumRev)}</td>
                   </tr>
                   {ovRegionRows.map((r) => (
                     <tr key={r.id}>
                       <td>{r.flag} {r.name} <span className="tiny muted">· 海外已发行</span></td>
-                      <td className="right mono">{fmtNum(r.units)}{equivEra ? ` / ${fmtNum(r.equivalentUnits ?? r.units)}` : ''}</td>
+                      <td className="right mono">{fmtCompact(r.units)}{equivEra ? ` / ${fmtCompact(r.equivalentUnits ?? r.units)}` : ''}</td>
                       <td className="right mono">{fmtMoney(r.revenue)}</td>
-                      <td className="right mono b">{fmtNum(rel.regionCumUnits?.[r.id] ?? 0)}</td>
+                      <td className="right mono b">{fmtCompact(rel.regionCumUnits?.[r.id] ?? 0)}</td>
                       <td className="right mono">{fmtMoney(rel.regionCumRevenue?.[r.id] ?? 0)}</td>
                     </tr>
                   ))}
                   {ovRegionRows.length === 0 && <tr><td colSpan={5} className="center tiny muted">尚未在海外地区发行或暂无海外销量；下方仍统计美国本土与所有地区合计。</td></tr>}
                   <tr className="total-row grand-total-row">
                     <td><b>🌍 所有地区合计（含美国）</b> <span className="tiny muted">· 全球累计销量 / 总收入</span></td>
-                    <td className="right mono b">{fmtNum((m.units ?? 0) + ovWeekUnits)}{equivEra ? ` / ${fmtNum(eqWeekly + ovWeekEq)}` : ''}</td>
+                    <td className="right mono b">{fmtCompact((m.units ?? 0) + ovWeekUnits)}{equivEra ? ` / ${fmtCompact(eqWeekly + ovWeekEq)}` : ''}</td>
                     <td className="right mono b">{fmtMoney(m.revenue ?? 0)}</td>
-                    <td className="right mono b">{fmtNum(allCumUnits)}</td>
+                    <td className="right mono b">{fmtCompact(allCumUnits)}</td>
                     <td className="right mono b">{fmtMoney(rel.totalRevenue ?? 0)}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <div className="tiny muted" style={{ marginTop: 6 }}>所有作品（单曲 / 专辑 / 混音专辑 / 影像作品等）都会显示「所有地区合计（含美国）」的全球累计销量：美国口径累计 {fmtNum(rel.totalUnits ?? 0)}（{equivEra ? '等效销量，其中纯销量 ' + fmtNum(pureTotal) : '纯销量'}）+ 海外累计 {fmtNum(ovCumUnits)}（{equivEra ? '等效销量' : '纯销量'}）。各地区累计按该市场发行年历史名义上限自然饱和——越接近上限周销量与折算越平缓衰减（渐近小长尾，不到顶硬停归零），避免旧版无限长尾与千万级电台时代实体单曲。海外销量不计入美国榜单与 RIAA 认证，只计收入；去「全球市场」可投放地区营销、与当地公司合作或设分公司（日本还有 O 榜与卖气）。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>所有作品（单曲 / 专辑 / 混音专辑 / 影像作品等）都会显示「所有地区合计（含美国）」的全球累计销量：美国口径累计 {fmtCompact(rel.totalUnits ?? 0)}（{equivEra ? '等效销量，其中纯销量 ' + fmtCompact(pureTotal) : '纯销量'}）+ 海外累计 {fmtCompact(ovCumUnits)}（{equivEra ? '等效销量' : '纯销量'}）。各地区累计按该市场发行年历史名义上限自然饱和——越接近上限周销量与折算越平缓衰减（渐近小长尾，不到顶硬停归零），避免旧版无限长尾与千万级电台时代实体单曲。海外销量不计入美国榜单与 RIAA 认证，只计收入；去「全球市场」可投放地区营销、与当地公司合作或设分公司（日本还有 O 榜与卖气）。</div>
           </div>
         </div>
         );

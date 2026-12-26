@@ -74,8 +74,8 @@ function finishSingleProject(d: GameState, a: Artist) {
     { r26: conversionRows(2026).map((r) => `${r.key}:${r.divisor}`), r27: conversionRows(2027).map((r) => `${r.key}:${r.divisor}`) });
 
   const s2023 = refPointScale(2023), s1999 = refPointScale(1999), s2026 = refPointScale(2026), s1984 = refPointScale(1984);
-  check('典型冠军周点数回到真实 Hot 100 量级（约 3–5 万）：2023 / 2026 / 1999 / 1984 均在 1–6 万区间',
-    s2023 > 30000 && s2023 < 60000 && s2026 > 30000 && s2026 < 60000 && s1999 > 10000 && s1999 < 30000 && s1984 > 30000 && s1984 < 80000,
+  check('r100.3 归一至 Talk of the Charts 百点制：2023 参考冠军 ≈ 306 点、2026 ≈ 277 点、1999 ≈ 190 点、1984 ≈ 424 点（典型冠军约 200–450 点，不是 3–5 万）',
+    s2023 > 260 && s2023 < 360 && s2026 > 235 && s2026 < 330 && s1999 > 150 && s1999 < 250 && s1984 > 350 && s1984 < 520,
     { s1984: Math.round(s1984), s1999: Math.round(s1999), s2023: Math.round(s2023), s2026: Math.round(s2026) });
 
   // 2023 现实量级单曲：3300 万点播 + 6600 万电台听众 + 8000 销量
@@ -87,17 +87,17 @@ function finishSingleProject(d: GameState, a: Artist) {
     streamsTotal: streams, streamsWeighted: 0, formats: [],
   } as any, 2023);
   const part = (b: typeof b23, k: string) => b.breakdown.find((x) => x.key === k)?.points ?? 0;
-  check('2023 现实热单（3300 万流 + 6600M 电台 + 8 千销量）约 2–4.5 万点：销量/10、电台/8000、流媒加权 ÷1250 分别约 800 / 8250 / 1.8 万',
-    b23.points > 20000 && b23.points < 45000 && near(part(b23, 'sales'), 800, 1) && near(part(b23, 'airplay'), 8250, 1)
-    && near(part(b23, 'paid'), 33e6 * mix.paid / 1250, 1) && near(part(b23, 'programmed'), 33e6 * mix.programmed / 5000, 1)
+  check('2023 现实热单（3300 万流 + 6600M 电台 + 8 千销量）约 140–220 点：销量/10、电台/8000、流媒加权 ÷1250 后整体 ÷150（销量/电台/流媒分项约 5.3/55/106 点）',
+    b23.points > 140 && b23.points < 220 && near(part(b23, 'sales'), 800 / 150, 0.02) && near(part(b23, 'airplay'), 8250 / 150, 0.02)
+    && near(part(b23, 'paid'), 33e6 * mix.paid / 1250 / 150, 0.05) && near(part(b23, 'programmed'), 33e6 * mix.programmed / 5000 / 150, 0.05)
     && near(b23.breakdown.reduce((t, x) => t + x.points, 0), b23.points, 0.01) && near(b23.breakdown.reduce((t, x) => t + x.share, 0), 1, 1e-9),
-    { points: Math.round(b23.points), breakdown: b23.breakdown.map((x) => `${x.key}:${Math.round(x.points)}`) });
+    { points: +b23.points.toFixed(1), breakdown: b23.breakdown.map((x) => `${x.key}:${x.points.toFixed(1)}`) });
 
   const b26 = buildPointsBreakdown({ units: 0, airplay: 0, jukebox: 0, streamsPaid: 100000, streamsAd: 250000, streamsProgrammed: 400000, streamsVideo: 0, formats: [] } as any, 2026);
   const b27 = buildPointsBreakdown({ units: 0, airplay: 0, jukebox: 0, streamsPaid: 100000, streamsAd: 250000, streamsProgrammed: 400000, streamsVideo: 250000, formats: [] } as any, 2027);
-  check('2026/2027 点数口径不是 Luminate 专辑等效单位：10 万付费 + 25 万广告 + 40 万被动 = 240 点（不是 1000 SE 张）；2027 权重改为 1:2/3:0.4 且视频计入后 = 474.67 点',
-    near(b26.points, 240, 0.01) && near(b27.points, 100000 / 1250 + 250000 / 1875 + 400000 / 3125 + 250000 / 1875, 0.01) && b27.breakdown.some((x) => x.key === 'video'),
-    { p26: +b26.points.toFixed(2), p27: +b27.points.toFixed(2), parts27: b27.breakdown.map((x) => `${x.key}:${x.points.toFixed(1)}`) });
+  check('2026/2027 点数口径不是 Luminate 专辑等效单位：10 万付费 + 25 万广告 + 40 万被动 = 1.60 点（不是 1000 SE 张）；2027 权重改为 1:2/3:0.4 且视频计入后 = 3.16 点',
+    near(b26.points, 240 / 150, 0.01) && near(b27.points, (100000 / 1250 + 250000 / 1875 + 400000 / 3125 + 250000 / 1875) / 150, 0.01) && b27.breakdown.some((x) => x.key === 'video'),
+    { p26: +b26.points.toFixed(2), p27: +b27.points.toFixed(2), parts27: b27.breakdown.map((x) => `${x.key}:${x.points.toFixed(2)}`) });
 
   check('2004 年数字单曲销量不计入 Hot 100 榜分（2005-02 前）；2005 年同量数字单曲按 ÷5 计分',
     (() => {
@@ -106,7 +106,7 @@ function finishSingleProject(d: GameState, a: Artist) {
       const m05 = buildPointsBreakdown({ units: 50000, airplay: 20, jukebox: 0, streamsPaid: 0, streamsAd: 0, streamsProgrammed: 0, streamsVideo: 0, formats: fmts } as any, 2005);
       const sales04 = m04.breakdown.find((x) => x.key === 'sales')!.points;
       const sales05 = m05.breakdown.find((x) => x.key === 'sales')!.points;
-      return sales04 === 0 && near(m04.points, 20 * 1e6 / 10000, 0.01) && near(sales05, 50000 / 5, 0.01) && near(m05.points, 50000 / 5 + 20 * 1e6 / 10000, 0.01);
+      return sales04 === 0 && near(m04.points, 20 * 1e6 / 10000 / 150, 0.01) && near(sales05, 50000 / 5 / 150, 0.01) && near(m05.points, 50000 / 5 / 150 + 20 * 1e6 / 10000 / 150, 0.01);
     })(), { y04: buildPointsBreakdown({ units: 50000, airplay: 20, jukebox: 0, formats: [{ formatId: 'digitalSingle', units: 50000 }] } as any, 2004).points });
 
   check('折算摘要公式不再把销量写成 1:1：2023「销量 10:1 · 电台 8000:1 · 付费流 1250:1 …」；1999「销量 10:1 · 电台 10000:1」',
@@ -117,9 +117,9 @@ function finishSingleProject(d: GameState, a: Artist) {
 
 /* ============================== 2) 点数显示不用 K 缩写 ============================== */
 {
-  check('点数显示为完整整数 + 千分位：35420 → "35,420"、291200 → "291,200"（无 K/M）、999 → "999"、四舍五入 1234.6 → "1,235"',
-    fmtPoints(35420) === '35,420' && fmtPoints(291200) === '291,200' && !/K|M/i.test(fmtPoints(291200)) && fmtPoints(999) === '999' && fmtPoints(1234.6) === '1,235' && fmtPoints(0) === '0' && fmtPoints(NaN) === '0',
-    { a: fmtPoints(35420), b: fmtPoints(291200), c: fmtPoints(1234.6) });
+  check('r100.3 点数与 K/M 显示：百点制下 290 → "290"、999 → "999"；≥1000 自动紧凑单位 1234.6 → "1.2k"、35420 → "35.4k"、291200 → "291.2k"、NaN → "0"',
+    fmtPoints(290) === '290' && fmtPoints(999) === '999' && fmtPoints(1234.6) === '1.2k' && fmtPoints(35420) === '35.4k' && fmtPoints(291200) === '291.2k' && fmtPoints(0) === '0' && fmtPoints(NaN) === '0' && /k/i.test(fmtPoints(35420)) && /m/i.test(fmtPoints(2912000)),
+    { a: fmtPoints(290), b: fmtPoints(1234.6), c: fmtPoints(35420), d: fmtPoints(291200), e: fmtPoints(2912000) });
 }
 
 /* ============================== 3) 电台统治时代（1999–2004）：实体单曲崩塌但非归零（r100.2：非默认 / 低需求 / 低上限可手动选） ============================== */

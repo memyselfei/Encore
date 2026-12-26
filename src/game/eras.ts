@@ -316,7 +316,7 @@ export function hotFeatBoost(s: GameState, _artist: Artist, track: Track | undef
 export function streamPointsFor(streamsWeighted: number, year: number): number {
   const sd = streamDivisors(year);
   if (!sd) return 0;
-  return Math.max(0, streamsWeighted) / Math.max(1, sd.paid);
+  return Math.max(0, streamsWeighted) / Math.max(1, sd.paid) * HOT100_POINT_SCALE;
 }
 
 export function weightedStreams(s: { paid: number; ad: number; video: number; programmed?: number }, year: number): number {
@@ -327,6 +327,10 @@ export function weightedStreams(s: { paid: number; ad: number; video: number; pr
   return s.paid + (2 / 3) * (s.ad + s.video) + 0.4 * prog; // 2027：YouTube 回归，广告/视频权重升至 2/3
 }
 
+/** r100.3：Hot 100 点数归一化倍率——Billboard 原始分项点（销量÷10、电台÷8,000、付费流÷1,250 …）再整体 ÷150，
+ *  归一至 Talk of the Charts / 社区预测榜的「冠军约 200–400 点」量级（2023 参考冠军 ≈ 306 点、2026 ≈ 277 点）。 */
+export const HOT100_POINT_SCALE = 1 / 150;
+
 type RawConversionRow = ConversionRow & { refPoints: number };
 
 function buildConversionRows(year: number): RawConversionRow[] {
@@ -336,7 +340,7 @@ function buildConversionRows(year: number): RawConversionRow[] {
   const mix = streamMixFor(year);
   const refs = refsFor(year);
   const rows: (Omit<ConversionRow, 'typicalShare'> & { refPoints: number })[] = [];
-  // r100.1：销量不再按 1 份 = 1 点；按 Billboard Hot 100 点数量级分年代折算（见 SALES_DIVISOR 注释）
+  // r100.3：分项按 Billboard 原始 Hot 100 口径计算后整体 × HOT100_POINT_SCALE（÷150）归一至 Talk of the Charts 百点制
   const salesNote = year < 1991 ? `1958–1991 历史榜按榜单积分口径归一至 Hot 100 点数量级：销量 ÷${Math.round(salesDiv)}`
     : year < 2005 ? `实体单曲销量 ÷10（Billboard 2005 说明：实体单曲此前除以 10）`
     : year < 2008 ? `实体/数字单曲销量 ÷5（2005-02 数字下载计入后；2007-08 起再调回 ÷10）`
@@ -345,9 +349,9 @@ function buildConversionRows(year: number): RawConversionRow[] {
     : year < 2023 ? `单曲销量 ÷7.5（2022 过渡：11 月起 ÷10）`
     : `数字/实体单曲销量 ÷10（2023 起抑制核心粉丝销量冲首周）`;
   rows.push({
-    key: 'sales', label: '数字 / 实体单曲销量', short: '销量', metricLabel: '份', divisor: salesDiv, coefficient: 1 / salesDiv,
+    key: 'sales', label: '数字 / 实体单曲销量', short: '销量', metricLabel: '份', divisor: salesDiv, coefficient: HOT100_POINT_SCALE / salesDiv,
     note: salesNote,
-    refPoints: refs.sales / salesDiv,
+    refPoints: refs.sales * HOT100_POINT_SCALE / salesDiv,
   });
   const airNote = year < 1991 ? `电台听众 ÷${Math.round(airDiv)}（历史榜按原折算比例统一缩小 10 倍至 Hot 100 点数量级）`
     : year < 2005 ? `电台听众 ÷10,000（Billboard 官方口径：1 亿听众 ≈ 10,000 点；电台统治时代）`
@@ -357,49 +361,49 @@ function buildConversionRows(year: number): RawConversionRow[] {
     : year < 2023 ? `电台听众 ÷7,000（2022 过渡）`
     : `电台听众 ÷8,000（ChartEssentials / Firebird 2023 起估算）`;
   rows.push({
-    key: 'airplay', label: '电台播放听众人次', short: '电台', metricLabel: '百万听众', divisor: airDiv, coefficient: 1e6 / airDiv,
+    key: 'airplay', label: '电台播放听众人次', short: '电台', metricLabel: '百万听众', divisor: airDiv, coefficient: 1e6 * HOT100_POINT_SCALE / airDiv,
     note: airNote,
-    refPoints: refs.airplay * 1e6 / airDiv,
+    refPoints: refs.airplay * 1e6 * HOT100_POINT_SCALE / airDiv,
   });
   if (year <= 1958) {
     const jd = evalCurve(JUKEBOX_DIVISOR, year);
     rows.push({
-      key: 'jukebox', label: '点唱机播放指数', short: '点唱机', metricLabel: '百万指数', divisor: jd, coefficient: 1e6 / jd,
-      note: '餐厅、酒吧点唱机播放折算（r65 校准：1957 年停刊点唱机榜，1958–59 年逐出 Hot 100；1959 起不计入；r100.1 归一至点数量级）',
-      refPoints: refs.jukebox * 1e6 / jd,
+      key: 'jukebox', label: '点唱机播放指数', short: '点唱机', metricLabel: '百万指数', divisor: jd, coefficient: 1e6 * HOT100_POINT_SCALE / jd,
+      note: '餐厅、酒吧点唱机播放折算（r65 校准：1957 年停刊点唱机榜，1958–59 年逐出 Hot 100；1959 起不计入；r100.3 归一至百点制）',
+      refPoints: refs.jukebox * 1e6 * HOT100_POINT_SCALE / jd,
     });
   }
   if (sd) {
     const refStreamsM = refs.streamsRaw; // 百万次
     rows.push({
-      key: 'paid', label: '付费订阅主动点播流', short: '付费流', metricLabel: '次播放', divisor: sd.paid, coefficient: 1 / sd.paid,
+      key: 'paid', label: '付费订阅主动点播流', short: '付费流', metricLabel: '次播放', divisor: sd.paid, coefficient: HOT100_POINT_SCALE / sd.paid,
       note: year >= 2018 ? `付费订阅主动点播流 ÷${Math.round(sd.paid)}（权重 1.0；ChartEssentials 口径）` : `流媒体计入初期，付费与广告、视频同权；÷${Math.round(sd.paid)} 折算至 Hot 100 点数量级`,
-      refPoints: refStreamsM * 1e6 * mix.paid / sd.paid,
+      refPoints: refStreamsM * 1e6 * mix.paid * HOT100_POINT_SCALE / sd.paid,
     });
     rows.push({
-      key: 'ad', label: '免费广告档主动点播流', short: '广告流', metricLabel: '次播放', divisor: sd.ad, coefficient: 1 / sd.ad,
+      key: 'ad', label: '免费广告档主动点播流', short: '广告流', metricLabel: '次播放', divisor: sd.ad, coefficient: HOT100_POINT_SCALE / sd.ad,
       note: year === 2026 ? `2026 新规：付费:广告 = 1:2.5（Luminate 100:250）→ ÷${Math.round(sd.ad)}`
         : year >= 2027 ? `2027 新规：付费:广告 = 1:1.5（Luminate 100:150）→ ÷${Math.round(sd.ad)}`
         : year >= 2018 ? `免费广告档主动点播流 ÷${Math.round(sd.ad)}（相对付费流权重 ${(sd.paid / sd.ad).toFixed(2)}）`
         : `广告支持点播流（与付费同权）÷${Math.round(sd.ad)}`,
-      refPoints: refStreamsM * 1e6 * mix.ad / sd.ad,
+      refPoints: refStreamsM * 1e6 * mix.ad * HOT100_POINT_SCALE / sd.ad,
     });
     if (sd.programmed !== null) {
       rows.push({
-        key: 'programmed', label: '程序化被动播放流', short: '被动流', metricLabel: '次播放', divisor: sd.programmed, coefficient: 1 / sd.programmed,
+        key: 'programmed', label: '程序化被动播放流', short: '被动流', metricLabel: '次播放', divisor: sd.programmed, coefficient: HOT100_POINT_SCALE / sd.programmed,
         note: year === 2026 ? `2026 新规：Luminate 100:400 → ÷${Math.round(sd.programmed)}（相对付费权重 ${(sd.paid / sd.programmed).toFixed(2)}）`
           : year >= 2027 ? `2027 新规：Luminate 100:250 → ÷${Math.round(sd.programmed)}（相对付费权重 ${(sd.paid / sd.programmed).toFixed(2)}）`
           : `程序化被动播放流（Pandora 等）÷${Math.round(sd.programmed)}（相对付费权重 ${(sd.paid / sd.programmed).toFixed(2)}）`,
-        refPoints: refStreamsM * 1e6 * mix.programmed / sd.programmed,
+        refPoints: refStreamsM * 1e6 * mix.programmed * HOT100_POINT_SCALE / sd.programmed,
       });
     }
     if (sd.video != null) {
       rows.push({
-        key: 'video', label: '视频流媒体播放', short: '视频流', metricLabel: '次播放', divisor: sd.video, coefficient: 1 / sd.video,
+        key: 'video', label: '视频流媒体播放', short: '视频流', metricLabel: '次播放', divisor: sd.video, coefficient: HOT100_POINT_SCALE / sd.video,
         note: year >= 2027 ? `2027 新规：YouTube 恢复报送，视频流与广告档同权 ÷${Math.round(sd.video)}`
           : year >= 2018 ? `YouTube 等官方视频流 ÷${Math.round(sd.video)}（按广告支持档计）`
           : `YouTube 等视频播放与音频同权 ÷${Math.round(sd.video)}`,
-        refPoints: refStreamsM * 1e6 * mix.video / sd.video,
+        refPoints: refStreamsM * 1e6 * mix.video * HOT100_POINT_SCALE / sd.video,
       });
     }
   }
@@ -433,7 +437,7 @@ const refPointScaleCache = new Map<number, number>();
 export function refPointScale(year: number): number {
   const hit = refPointScaleCache.get(year);
   if (hit !== undefined) return hit;
-  // r100.1：直接用折算表的参考点数求和（销量/电台/流媒体全部按当年 Hot 100 点数量级），避免与 buildPointsBreakdown 口径漂移
+  // r100.3：先用折算表的参考点数（已含 ÷150 归一）求和，避免与 buildPointsBreakdown 口径漂移
   const total = rawConversionRows(year).reduce((t, r) => t + r.refPoints, 0);
   if (refPointScaleCache.size > 256) refPointScaleCache.clear();
   refPointScaleCache.set(year, total);
@@ -1175,8 +1179,8 @@ export function buildPointsBreakdown(metrics: WeekMetrics, year: number): { poin
         }
         coeff = r.coefficient; break;
       }
-      case 'airplay': metric = metrics.airplay ?? 0; coeff = 1e6 / r.divisor; metricLabel = '百万听众'; break;
-      case 'jukebox': metric = metrics.jukebox ?? 0; coeff = 1e6 / r.divisor; metricLabel = '百万指数'; break;
+      case 'airplay': metric = metrics.airplay ?? 0; coeff = 1e6 * HOT100_POINT_SCALE / r.divisor; metricLabel = '百万听众'; break;
+      case 'jukebox': metric = metrics.jukebox ?? 0; coeff = 1e6 * HOT100_POINT_SCALE / r.divisor; metricLabel = '百万指数'; break;
       case 'paid': metric = metrics.streamsPaid ?? 0; metricLabel = '次播放'; break;
       case 'ad': metric = metrics.streamsAd ?? 0; metricLabel = '次播放'; break;
       case 'programmed': metric = metrics.streamsProgrammed ?? 0; metricLabel = '次播放'; break;

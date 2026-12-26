@@ -11,8 +11,8 @@ import { blobToCoverDataUrl, fileIsImage, fileToCoverDataUrl, generateAiCover } 
 import { makeRng } from '../game/rng';
 import { statusOf } from '../game/status';
 import { useStore } from '../store';
-import { fmtPoints } from '../game/format';
-export { fmtPoints };
+import { fmtCompact, fmtPoints } from '../game/format';
+export { fmtPoints, fmtCompact };
 
 /* ------------------------------- 格式化 ------------------------------- */
 
@@ -56,9 +56,7 @@ export function fmtFans(n: number): string {
 
 export function fmtStreams(n: number): string {
   if (!Number.isFinite(n)) return '0';
-  if (n >= 1e8) return `${(n / 1e8).toFixed(2)} 亿次`;
-  if (n >= 1e4) return `${(n / 1e4).toFixed(1)} 万次`;
-  return `${Math.round(n).toLocaleString('en-US')} 次`;
+  return fmtCompact(n, 1);
 }
 
 export function fmtDate(year: number, week: number): string {

@@ -5,7 +5,7 @@ import {
 } from './types';
 import { Rng, clamp, round } from './rng';
 import {
-  allTimeCoefficient, albumUnitsSplit, conversionRows, deriveMetricsFromPoints, refPointScale, refsFor, singleEquivalentUnits, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
+  allTimeCoefficient, albumUnitsSplit, conversionRows, deriveMetricsFromPoints, HOT100_POINT_SCALE, refPointScale, refsFor, singleEquivalentUnits, streamMixFor, weightedStreams, streamPointsFor, eraForYear,
 } from './eras';
 import { GENRE_MAP, GENRE_MAP as GM, genreName, genreFit } from './genres';
 import { addFans, queueFans, hasTrait } from './artists';
@@ -356,7 +356,7 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       if (tracks.length < 2) continue;
       const m = album.metrics;
       const teaSales = Math.max(0, (m.tea ?? 0) * 10); // TEA 折算出的数字曲目销量（首）
-      const teaPts = teaSales / Math.max(1, salesDiv);   // 按当年销量除数折算为 Hot 100 点数（r100.1）
+      const teaPts = teaSales / Math.max(1, salesDiv) * HOT100_POINT_SCALE;   // 按当年销量除数折算并 ÷150 归一至百点制（r100.3）
       const streamPts = streamPointsFor(m.streamsWeighted ?? 0, year);
       if (teaPts <= 0 && streamPts <= 0) continue;
       const qualSum = tracks.reduce((t, x) => t + (x.hook * 0.55 + x.quality * 0.45), 0);

@@ -219,7 +219,7 @@ const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
     signArtistAction(d, cand.id, { ...terms });
   }
   const a = d.artists[0];
-  a.fame = 68; a.fans = 2_200_000; a.diehardFans = 450_000; a.energy = 92; a.stress = 8; a.happiness = 65; a.genre = 'pop'; a.policy = 'manual'; a.autoProduce = false;
+  a.fame = 76; a.fans = 3_400_000; a.diehardFans = 650_000; a.energy = 92; a.stress = 8; a.happiness = 65; a.genre = 'pop'; a.policy = 'manual'; a.autoProduce = false;
   a.stats = { ...a.stats, writing: 76, vocal: 78, charm: 76, stage: 72 };
   d.automation.masterAutopilot = true;
   const prod = d.producers.find((p) => p.genres.includes('pop')) ?? d.producers[0];

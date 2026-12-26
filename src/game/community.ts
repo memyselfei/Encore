@@ -1051,7 +1051,7 @@ export function weeklyOfficialChart(s: GameState): OfficialChartEntry[] {
     let h = 7;
     for (let i = 0; i < r.title.length; i++) h = (h * 31 + r.title.charCodeAt(i)) % 9973;
     const votes = Math.round(180 + (h % 320) + (r.isPlayer ? 70 : 0) + (r.weeks <= 2 ? 40 : 0));
-    const points = Math.round(((21 - r.pos) * 3.2 + Math.log10(1 + Math.max(0, r.points)) * 3.2 + votes * 0.11 + (r.isPlayer ? 3 : 0)) * 10) / 10;
+    const points = Math.round(((21 - r.pos) * 3.2 + Math.log10(1 + Math.max(0, r.points) * 150) * 3.2 + votes * 0.11 + (r.isPlayer ? 3 : 0)) * 10) / 10;
     return { billboardPos: r.pos, title: r.title, artist: r.artist, isPlayer: r.isPlayer, releaseId: r.releaseId, votes, points };
   });
   mapped.sort((a, b) => b.points - a.points || a.billboardPos - b.billboardPos);

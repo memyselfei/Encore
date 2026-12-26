@@ -11,7 +11,7 @@ import { randomCover } from '../../game/avatar';
 import { makeRng } from '../../game/rng';
 import { eraForYear } from '../../game/eras';
 import { riaaCertRuleFor } from '../../game/riaa';
-import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtPoints, fmtStreams } from '../components';
+import { Avatar, CoverArt, CoverDesigner, Sparkline, Bar, StatusBadge, Tabs, Modal, fmtMoney, fmtNum, fmtPoints, fmtCompact, fmtStreams } from '../components';
 import { TrendChart } from '../TrendChart';
 import { WorkExtrasPanel, CollectorEditionsCard } from '../WorkExtras';
 import { RadioPromoPanel } from '../RadioPromoPanel';
@@ -896,7 +896,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
   const m = rel.metrics ?? {};
   return (
     <Modal title={`📅 每周点数与情况 · 《${rel.title}》`} sub={`${artistName} · ${isSingle ? '单曲' : '专辑'} · 共 ${hist.length} 周记录${truncate ? '（专辑超 100 周：显示前 20 周与后 20 周）' : ''}`} icon="📅" size="wide" onClose={onClose}
-      footer={<><div className="grow small muted">{modalEquivEra ? `累计：纯销量 ${fmtNum(sumUnits)} · 等效销量 ${fmtNum(sumEq)}` : `累计：销量 ${fmtNum(sumUnits)}`} · 点数 {fmtPoints(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
+      footer={<><div className="grow small muted">{modalEquivEra ? `累计：纯销量 ${fmtCompact(sumUnits)} · 等效销量 ${fmtCompact(sumEq)}` : `累计：销量 ${fmtCompact(sumUnits)}`} · 点数 {fmtPoints(sumPoints)} · 收入 {fmtMoney(sumRevenue)} · 利润 {fmtMoney(sumProfit)}</div><button className="btn primary" onClick={onClose}>关闭</button></>}>
       <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
         <span className="chip">共 {hist.length} 周记录</span>
         <span className="chip green">在榜 {onChart} 周</span>
@@ -926,10 +926,10 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
                   <td>{it.h.year}·W{it.h.week}</td>
                   <td className="right mono b">{isSingle ? (it.h.singlePos ? `#${it.h.singlePos}` : <span className="muted" title="当周未上榜">—</span>) : (it.h.albumPos ? `#${it.h.albumPos}` : <span className="muted" title="当周未上榜">—</span>)}</td>
                   <td className="right mono">{fmtPoints(it.h.points ?? 0)}</td>
-                  <td className="right mono">{fmtNum(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtNum(it.h.clubUnits)}）</span> : null}</td>
-                  <td className="right mono">{fmtNum(it.h.equivalentUnits ?? it.h.units)}</td>
-                  {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtNum(it.h.clubUnits!) : '—'}</td>}
-                  {isSingle && <><td className="right mono">{fmtNum(it.h.streamsTotal)}</td><td className="right mono">{(it.h.airplay ?? 0).toFixed(1)}</td></>}
+                  <td className="right mono">{fmtCompact(it.h.units)}{(it.h.clubUnits ?? 0) > 0 ? <span className="tiny muted">（含 {fmtCompact(it.h.clubUnits)}）</span> : null}</td>
+                  <td className="right mono">{fmtCompact(it.h.equivalentUnits ?? it.h.units)}</td>
+                  {hasClub && <td className="right mono">{(it.h.clubUnits ?? 0) > 0 ? fmtCompact(it.h.clubUnits!) : '—'}</td>}
+                  {isSingle && <><td className="right mono">{fmtStreams(it.h.streamsTotal)}</td><td className="right mono">{(it.h.airplay ?? 0).toFixed(1)}</td></>}
                   {!isSingle && (() => {
                     const p = it.h.promoLiftPct ?? 0, f = it.h.funnelLiftPct ?? 0, h = it.h.preHypeLiftPct ?? 0;
                     const tot = p + f + h;
@@ -944,7 +944,7 @@ function WeeklyDetailModal({ rel, artistName, onClose }: { rel: any; artistName:
           </table>
         </div>
       )}
-      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为一个 OUT，不逐周重复）。每周点数 = 各指标按 Billboard Hot 100 点数量级换算后求和（完整整数显示），明细可回「走势与数据」页查看曲线与序列数字。</div>
+      <div className="tiny muted" style={{ marginTop: 8 }}>周度数据按时间倒序排列（最新在上）；未上榜周在名次列记为「—」（走势数字里连续未上榜合并为一个 OUT，不逐周重复）。每周点数 = 各指标按 Billboard Hot 100 分项权重换算后整体 ÷150（Talk of the Charts 式百点制：冠军约 200–400 点，&lt;1,000 显示整数、≥1,000 自动 k/m）；销量 / 等效销量 / 流媒体使用 k/m 紧凑单位。</div>
     </Modal>
   );
 }

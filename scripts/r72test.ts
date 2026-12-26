@@ -254,8 +254,11 @@ function setupFake(seed = 7201) {
   check('买播 4 周到期自动清除：第 5 周结算时 boughtUntilAbs / boughtAtAbs 清空、Power（status 3）退回普通在播 / 已降温，不再强制；购买热度仍在（等待衰减或泄露）',
     d.date.absWeek >= untilAbs + 2 && pExp.boughtUntilAbs == null && pExp.boughtAtAbs == null && pExp.status !== 3 && (rel.usRadio?.buyHeat ?? 0) >= 0,
     { abs: d.date.absWeek, until: untilAbs, status: pExp.status, bought: pExp.boughtUntilAbs, heat: rel.usRadio?.buyHeat });
-  // 强制调查热度 100 → 每周按概率泄露，最多 24 周必被曝光（清空待决事件，避免事件选项附带的口碑变化干扰精确核对）
+  // 强制调查热度 100 → 每周按概率泄露，最多 24 周必被曝光（清空待决事件与前面购播阶段可能已产生的旧曝光状态，确保验证的是本次清零后新触发的曝光）
   d.pendingEvents = [];
+  rel.usRadio!.buyScandalAbsWeek = undefined;
+  rel.usRadio!.buyHeat = 0;
+  a.radioBanWeeks = 0; a.radioBanReason = undefined;
   rel.usRadio!.buyHeat = 100;
   let caughtWeek = 0;
   let snapBeforeCatch = { pub: a.publicRep, fan: a.fandomRep, radio: radioRepOf(a), heat: rel.heat, mom: rel.radioMomentum };

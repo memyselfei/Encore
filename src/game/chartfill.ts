@@ -63,8 +63,9 @@ export function fillChartRows(s: GameState, realRows: ChartRow[], kind: 'single'
   const absWeek = s.date.absWeek;
   // 每周平移 7 位（池子远大于榜位）：大部分虚构条目连续在榜，少量每周进出，形成自然的低位换血
   const offset = (((absWeek * 7 + (kind === 'album' ? 61 : 0)) % pool.length) + pool.length) % pool.length;
+  // r100.3：单曲补位地板与参考点数同用百点制（旧 400 分 → 约 3 分）；专辑仍按消费量张数（旧地板 400 张）
   const lastRealPts = realRows.length ? realRows[realRows.length - 1].points
-    : Math.max(400, (kind === 'album' ? refsFor(s.date.year).album : refPointScale(s.date.year)) * 0.22);
+    : kind === 'album' ? Math.max(400, refsFor(s.date.year).album * 0.22) : Math.max(3, refPointScale(s.date.year) * 0.22);
   let prevPts = Math.max(2, lastRealPts * 0.86);
   const out = realRows.slice();
   let pos = out.length + 1;

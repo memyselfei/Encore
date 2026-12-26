@@ -7,7 +7,7 @@ import { recurrentRuleFor, metricsForRivalSingle } from '../../game/charts';
 import { absWeekToYearWeek, getUSArchivedYear } from '../../game/chartarchive';
 import { ukChartRulesNote } from '../../game/ukcharts';
 import { GENRE_MAP } from '../../game/genres';
-import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtPoints, fmtMoney, fmtStreams, StatusBadge } from '../components';
+import { CoverArt, Modal, Sparkline, TrendArrow, Bar, fmtNum, fmtPoints, fmtCompact as fmtCompactNum, fmtMoney, fmtStreams, StatusBadge } from '../components';
 import { TrendChart, SequenceLine } from '../TrendChart';
 import { REGION_CHART_DEFS, TOUR_CHART_DEF, regionChartHistory, japanBaiqiOf, baiqiLabel, regionYearChart, regionYearList, regionMarketDef, regionChartTitle, regionLiveYearChart } from '../../game/regioncharts';
 import { marketFormulaText, marketSpec, type ChartMarketId } from '../../game/multicharts';
@@ -88,11 +88,7 @@ export function ChartsPage() {
   const selAbsWeek = selWeek?.absWeek ?? s.date.absWeek;
   const fmtCompact = (v: number | null | undefined, digits = 1): string => {
     if (v == null || !Number.isFinite(v)) return '—';
-    const a = Math.abs(v);
-    if (a >= 1e9) return `${(v / 1e9).toFixed(digits)}B`;
-    if (a >= 1e6) return `${(v / 1e6).toFixed(digits)}M`;
-    if (a >= 1e3) return `${(v / 1e3).toFixed(digits)}k`;
-    return `${Math.round(v)}`;
+    return fmtCompactNum(v, digits);
   };
   const rivalOfRow = (r: ChartRow) => s.rivals.activeSingles.concat(s.rivals.activeAlbums).find((x) => x.id === r.id || x.id === r.rivalId);
   const prevOfRow = (r: ChartRow): { points?: number; units?: number; streams?: number; airplay?: number } | null => {
@@ -147,11 +143,7 @@ export function ChartsPage() {
   };
   const fmtSheet = (v: number | null | undefined, digits = 1): string => {
     if (v == null || !Number.isFinite(v)) return '—';
-    const a = Math.abs(v);
-    if (a >= 1e9) return `${(v / 1e9).toFixed(digits)}b`;
-    if (a >= 1e6) return `${(v / 1e6).toFixed(digits)}m`;
-    if (a >= 1e3) return `${(v / 1e3).toFixed(digits)}k`;
-    return `${Math.round(v)}`;
+    return fmtCompactNum(v, digits);
   };
 
 
@@ -228,7 +220,7 @@ export function ChartsPage() {
                 <thead>
                   <tr>
                     <th style={{ width: 48 }} className="bb-th-rank">名次</th><th style={{ width: 46 }} className="bb-th-move">±</th><th style={{ minWidth: 240 }} className="bb-song-head">{tab === 'single' ? (<><span className="bb-head-song-label">歌曲</span><span className="bb-head-brand"><span className="bb-head-logo">♪</span><span>@encorecharts</span></span></>) : '专辑'}</th>
-                    <th className="right bb-th-points" title="本周 Hot 100 点数（按 Billboard 真实点数量级换算的整数）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
+                    <th className="right bb-th-points" title="本周 Hot 100 点数（Talk of the Charts 式百点制：冠军约 200–400 点，≥1000 自动 k/m 紧凑显示）">点数</th><th className="right bb-th-pct" title="较上周点数变化百分比">%</th><th className="right bb-th-peak" title="在榜最高名次">最高</th><th className="right bb-th-woc" title="Weeks on Chart 在榜周数">在榜</th>
                     <th className="center bb-th-trend" title="最近 12 周名次走势（金色圆点 = 最高名次）">走势</th>
                     {tab === 'single' ? (<>
                       <th className="right bb-col-sales bb-th-sales" title="单曲纯销量（实体 + 数字下载，不含流媒体折算）">纯销量</th><th className="right bb-col-sales bb-th-pct" title="纯销量较上周变化">%</th>
@@ -307,7 +299,7 @@ export function ChartsPage() {
             </div>
           </div>
           <div className="notice" style={{ marginTop: 12 }}>
-            📐 <b>{year} 年计分规则</b>：{formulaSummaryText(year)}。{tab === 'album' ? albumRuleNoteFor(year) : '单曲榜点数 = 各指标按 Billboard Hot 100 点数量级换算后求和（典型冠军周约 3–5 万点，整数显示、不用 K 缩写）；点击任意条目即可打开走势图与每周点数详情。'}<div style={{ marginTop: 4 }}>🌎 <b>市场现实</b>：乡村 / Americana / 蓝草 / 洛卡比里在美国电台友好，首周不炸但衰减慢、更晚转 Recurrent，能长期磨榜并累计高销量（海外一般）；嘻哈 / 陷阱说唱主要吃美国市场，美国销量/流媒体加成、海外表现一般；青少年偶像不讨电台 DJ 喜欢（电台听众 ×0.72），单曲成绩更依赖粉丝盘。自有电台喜欢/不喜欢某曲风会实际加成/扣减旗下作品的电台听众与电台 momentum。</div>
+            📐 <b>{year} 年计分规则</b>：{formulaSummaryText(year)}。{tab === 'album' ? albumRuleNoteFor(year) : '单曲榜点数 = 各指标按 Billboard Hot 100 分项权重换算后整体 ÷150 归一至 Talk of the Charts 式百点制（典型冠军周约 200–400 点；销量/流媒体/等效销量列以 k/m 紧凑单位显示）；点击任意条目即可打开走势图与每周点数详情。'}<div style={{ marginTop: 4 }}>🌎 <b>市场现实</b>：乡村 / Americana / 蓝草 / 洛卡比里在美国电台友好，首周不炸但衰减慢、更晚转 Recurrent，能长期磨榜并累计高销量（海外一般）；嘻哈 / 陷阱说唱主要吃美国市场，美国销量/流媒体加成、海外表现一般；青少年偶像不讨电台 DJ 喜欢（电台听众 ×0.72），单曲成绩更依赖粉丝盘。自有电台喜欢/不喜欢某曲风会实际加成/扣减旗下作品的电台听众与电台 momentum。</div>
           </div>
         </>
       )}
@@ -339,7 +331,7 @@ function RulesModal({ onClose }: { onClose: () => void }) {
         <div className="notice"><b>单曲榜（{era.singleChartName}）</b>：{formulaSummaryText(year)}</div>
         <div className="card flat" style={{ padding: 12 }}>
           <div className="card-title" style={{ fontSize: 15 }}>单曲榜指标折算表</div>
-          <div className="small" style={{ marginBottom: 8 }}>本周各计分指标按年代规则换算为 Billboard Hot 100 点数后相加，得到每首歌曲的综合点数（真实点数量级：典型冠军周约 3–5 万点；完整整数显示，不用 K/M 缩写）。不同年代侧重不同：早期看实体销量与电台，数字时代看下载与流媒体。</div>
+          <div className="small" style={{ marginBottom: 8 }}>本周各计分指标按年代规则换算为 Billboard Hot 100 分项点数后相加，再整体 ÷150 归一至 Talk of the Charts 式百点制（典型冠军周约 200–400 点，如 2023 参考冠军 ≈ 306 点、2026 ≈ 277 点；≥1000 自动显示为 1.2k 紧凑单位；销量/流媒体/等效销量列使用 9.5k / 23.7m / 203.0k 式 k/m 单位）。不同年代侧重不同：早期看实体销量与电台，数字时代看下载与流媒体。</div>
           <table className="plain">
             <thead><tr><th>计分指标</th><th>说明</th></tr></thead>
             <tbody>
@@ -561,8 +553,8 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                                 <td>{h.year}·W{h.week}</td>
                                 <td className="right mono b" style={isPeak ? { color: 'var(--gold)' } : undefined}>{hp ? (isPeak ? `【#${hp}】` : `#${hp}`) : <span className="muted" title="当周未上榜">—</span>}</td>
                                 <td className="right mono">{fmtPoints(h.points ?? 0)}</td>
-                                <td className="right mono">{fmtNum(h.units)}</td>
-                                <td className="right mono">{fmtNum(h.equivalentUnits ?? h.units)}</td>
+                                <td className="right mono">{fmtCompactNum(h.units)}</td>
+                                <td className="right mono">{fmtCompactNum(h.equivalentUnits ?? h.units)}</td>
                                 <td className="right mono">{fmtStreams(h.streamsTotal)}</td>
                                 <td className="right mono">{fmtMoney(h.revenue)}</td>
                               </tr>
@@ -578,14 +570,14 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                 <div className="card flat" style={{ padding: 12 }}>
                   <div className="card-title" style={{ fontSize: 15 }}>销量与流媒体</div>
                   <div className="kv">
-                    <span className="k">{kind === 'single' ? '本周纯销量' : '本周纯销量'}</span><span className="v">{fmtNum(m.units)}</span>
-                    <span className="k">本周等效销量（累计口径）</span><span className="v">{fmtNum(m.equivalentUnits ?? m.units)}</span>
-                    <span className="k">实体 / 数字</span><span className="v">{fmtNum(m.physicalUnits)} / {fmtNum(m.digitalUnits)}</span>
-                    <span className="k">电台听众</span><span className="v">{m.airplay.toFixed(1)} 百万</span>
+                    <span className="k">{kind === 'single' ? '本周纯销量' : '本周纯销量'}</span><span className="v">{fmtCompactNum(m.units)}</span>
+                    <span className="k">本周等效销量（累计口径）</span><span className="v">{fmtCompactNum(m.equivalentUnits ?? m.units)}</span>
+                    <span className="k">实体 / 数字</span><span className="v">{fmtCompactNum(m.physicalUnits)} / {fmtCompactNum(m.digitalUnits)}</span>
+                    <span className="k">电台听众</span><span className="v">{m.airplay.toFixed(1)}m</span>
                     <span className="k">总流媒体播放</span><span className="v">{fmtStreams(m.streamsTotal)}</span>
                     <span className="k">付费 / 广告 / 被动 / 视频</span><span className="v tiny">{fmtStreams(m.streamsPaid)} / {fmtStreams(m.streamsAd)} / {fmtStreams(m.streamsProgrammed)} / {fmtStreams(m.streamsVideo)}</span>
-                    {m.chartUnits != null && <><span className="k">专辑榜消费量</span><span className="v">{fmtNum(m.chartUnits)}</span></>}
-                    {m.tea != null && <><span className="k">TEA / SEA</span><span className="v">{fmtNum(m.tea)} / {fmtNum(m.sea ?? 0)}</span></>}
+                    {m.chartUnits != null && <><span className="k">专辑榜消费量</span><span className="v">{fmtCompactNum(m.chartUnits)}</span></>}
+                    {m.tea != null && <><span className="k">TEA / SEA</span><span className="v">{fmtCompactNum(m.tea)} / {fmtCompactNum(m.sea ?? 0)}</span></>}
                     {m.ringtoneUnits ? <><span className="k">彩铃下载</span><span className="v">{fmtNum(m.ringtoneUnits)}</span></> : null}
                   </div>
                 </div>
@@ -594,13 +586,13 @@ function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; ki
                   <div className="kv">
                     <span className="k">本周收入</span><span className="v">{fmtMoney(m.revenue)}</span>
                     <span className="k">本周利润</span><span className="v" style={{ color: m.profit >= 0 ? 'var(--good)' : 'var(--bad)' }}>{fmtMoney(m.profit)}</span>
-                    <span className="k">海外销量（计收入）</span><span className="v">{fmtNum(m.overseasUnits ?? 0)}</span>
-                    <span className="k">本周认证折算销量</span><span className="v">{fmtNum(m.certifiedUnits ?? 0)}</span>
+                    <span className="k">海外销量（计收入）</span><span className="v">{fmtCompactNum(m.overseasUnits ?? 0)}</span>
+                    <span className="k">本周认证折算销量</span><span className="v">{fmtCompactNum(m.certifiedUnits ?? 0)}</span>
                   </div>
                   {m.formats && m.formats.length > 0 && (
                     <table className="plain" style={{ marginTop: 8 }}>
                       <thead><tr><th>格式</th><th className="right">销量</th><th className="right">收入</th></tr></thead>
-                      <tbody>{m.formats.map((f) => <tr key={f.formatId}><td>{f.formatId}</td><td className="right mono">{fmtNum(f.units)}</td><td className="right mono">{fmtMoney(f.revenue)}</td></tr>)}</tbody>
+                      <tbody>{m.formats.map((f) => <tr key={f.formatId}><td>{f.formatId}</td><td className="right mono">{fmtCompactNum(f.units)}</td><td className="right mono">{fmtMoney(f.revenue)}</td></tr>)}</tbody>
                     </table>
                   )}
                 </div>

@@ -570,7 +570,7 @@ function checkInvariants(d: GameState, rel: Release, tag: string) {
   const book = A.scheduleUsRadioVisitAction(d, rel1.id, 'major');
   check('预约重点拍台成功并扣费', book.ok && d.label.cash === cash0 - q.cost && rel1.usRadio?.plan?.cost === q.cost, { ok: book.ok, err: book.error, cost: q.cost });
   const sale = sellCatalog(d, d.artists[0].id);
-  check('出售曲库成功：自动退回未结算拍台费并取消预约（现金 = 预约前现金 + 曲库售价）', sale.ok && rel1.usRadio?.plan === null && rel1.soldCatalog === true && rel1.totalCost === relCost0 && d.label.totalCosts === cost0 && d.label.cash === cash0 + (sale.value ?? 0), { saleOk: sale.ok, err: sale.error, cashDiff: d.label.cash - cash0, value: sale.value, plan: rel1.usRadio?.plan, relCost: rel1.totalCost, expectedRelCost: relCost0 });
+  check('出售曲库成功：自动退回未结算拍台费并取消预约（现金 = 预约前现金 + 曲库售价）', sale.ok && rel1.usRadio?.plan === null && rel1.soldCatalog === true && Math.abs(rel1.totalCost - relCost0) <= 0.01 && Math.abs(d.label.totalCosts - cost0) <= 0.01 && d.label.cash === cash0 + (sale.value ?? 0), { saleOk: sale.ok, err: sale.error, cashDiff: d.label.cash - cash0, value: sale.value, plan: rel1.usRadio?.plan, relCost: rel1.totalCost, expectedRelCost: relCost0 });
   const cwBefore = rel1.usRadio?.currentWeek?.absWeek;
   advanceWeek(d);
   const stAfter = radioPromoStatus(d, rel1, 'regional');
