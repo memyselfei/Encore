@@ -145,5 +145,9 @@ export interface SingleLifecycleOpts {
 - **版本**：保持 **1.100.0 (100)** / 页脚 `r100` / Service Worker `encore-shell-v100`（同轮不升版本号）。
 - **本地验证**：`tsc --noEmit` 通过；`r1004test` **18/18 PASS**；`salescal-archetypes --assert` **PASS**；`salescal --assert` **PASS**；全量快测 **82/82 PASS**；长测三项（`longtest 1990 40 390` Coverage 195/195、`longtest 1958 35 389 partial`、`autolong 1995 15 395`）全 PASS，Anomalies none；Electron UI 审计主巡检 **42/42**、电台 **5/5**、流媒体 **4/4**（console errors 0）。
 - **构建产物**：`dist/assets/index-DSezoZRZ.js` 3,256,380 B（SHA-256 `3ABE6F2F7E2D2696DD6F5FBA08CBEE86481AB922245FD73F932557A5110F0027`）+ `dist/assets/index-8crnGPvh.css` 139,452 B（SHA-256 `975FDB203A98D0B099EB5AB92BA9DE02C1A7344B4991667E7CFEA5104CD0CF95`），已同步 `ios/App/App/public/`（哈希一致）。
-- **Pages 在线校验**：（推送后回填）
-- **iOS 未签名 IPA**：（手动 `runner: macos-15-intel` 构建后回填）
+- **远端交付**：r100.4 代码已推送远端 `main` **`9146c41d8b98f78bbb27c11c0f60a8c0100470a8`**（tree `94cc373b831dd9b616f90da538b0f53c5a152cda`，本地 `84171ae` 同树）。
+- **Pages 在线校验**：Deploy Pages run **51951921074** success；线上 `index.html` 引用 `assets/index-DSezoZRZ.js` + `assets/index-8crnGPvh.css`；`sw.js` 含 `encore-shell-v100` 且旧 `encore-shell-v99` 已移除；线上 JS 200 / **3,256,380 B**、CSS 200 / **139,452 B**，SHA-256 与本地 `dist` 完全一致；bundle 内 **188/188** 项 r100.4 + 既有规则文案检查全部 PASS（含 `r100.4 单曲原型生命周期`、`singlelife.ts`、`0.985^周`、`docs/R100_SALES_ARCHETYPES.md`）。
+- **iOS 未签名 IPA**：push 自动触发的 `macos-26` run 51951921193 与一份重复 dispatch run 51951946914 已取消；手动 `workflow_dispatch`（`inputs: { runner: 'macos-15-intel' }`）run **51951944364** success：
+  - 产物：`release/Encore-unsigned-ipa-r1004/Encore-unsigned.ipa` **38,948,634 B**，SHA-256 **`8E8998E4E57569CC051335E24E87F837CB5BDFE65423A31B80594FF67BCB168A`**；`release/Encore-unsigned-ipa-r1004.zip` **38,948,994 B**，SHA-256 **`05C61A0FC2209F7794943116FC997C1BCBBAF3596550B168C2C4200C9F2FCBEF`**（artifact `Encore-unsigned-ipa` id `17913970687`）。
+  - 包体校验：IPA 58 条目 / 解压 42,527,846 B；`Payload/App.app/Info.plist` → `com.encore.labelgame`、`1.100.0` (100)、`MinimumOSVersion 16.0`；`public/index.html` 引用 `assets/index-DSezoZRZ.js` + `assets/index-8crnGPvh.css`，`public/sw.js` 为 `encore-shell-v100`；JS / CSS / `index.html` / `sw.js` 哈希与本地 `dist` 及 `ios/App/App/public` 完全一致；包内 bundle **188/188** 项 r100.4 + 既有规则文案检查 PASS。
+- **收尾文档提交**：本交付记录回填后以 `[skip ci]` 推送文档提交。
