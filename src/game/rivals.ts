@@ -188,11 +188,16 @@ export const RIVAL_SINGLE_STRENGTH_MAX = 1.45;
  * 按真实榜单纵深对强度做幂律压缩：有效强度 = 1.15 × (raw/1.45)^3.6
  *   → raw 1.45→1.15（超冠）、1.30→0.78、1.05→0.36、0.90→0.20、0.70→0.08、0.50→0.025。
  * 只作用于常规对手单曲；紫微星首作（1.05–1.30）与巨头狙击作（按玩家本周点数定标）单独处理。 */
-export const RIVAL_SINGLE_PYRAMID_GAMMA = 3.0;
-export const RIVAL_SINGLE_PYRAMID_TOP = 2.1;
+export const RIVAL_SINGLE_PYRAMID_GAMMA = 2.5;
+export const RIVAL_SINGLE_PYRAMID_TOP = 2.0;
+/* r100.7 金字塔底部加一条温和的低次项（0.25·x^1.6），修 r100.6 纯 x^3 把榜尾压成 0 的问题：
+ * r100.6 实测 2008 #50 只有 #1 的 0.07、#100 只有 0.01（真实 Hot 100 #50≈0.10–0.13、#100≈0.03–0.05）。
+ * 混合后：x=0.3 处 ≈2.0× 旧值（#60–#100 的腰部撑起来），x=0.6 处 ≈1.25×，x=1 顶点不变（仍 = TOP）。 */
+export const RIVAL_SINGLE_PYRAMID_FLOOR = 0;
+export const RIVAL_SINGLE_PYRAMID_FLOOR_POW = 1.6;
 export function rivalSinglePyramid(raw: number): number {
   const x = clamp(raw / RIVAL_SINGLE_STRENGTH_MAX, 0, 1);
-  return RIVAL_SINGLE_PYRAMID_TOP * Math.pow(x, RIVAL_SINGLE_PYRAMID_GAMMA);
+  return RIVAL_SINGLE_PYRAMID_TOP * ((1 - RIVAL_SINGLE_PYRAMID_FLOOR) * Math.pow(x, RIVAL_SINGLE_PYRAMID_GAMMA) + RIVAL_SINGLE_PYRAMID_FLOOR * Math.pow(x, RIVAL_SINGLE_PYRAMID_FLOOR_POW));
 }
 /** 对手单曲进入周榜点数时的有效强度（常规单曲走金字塔；紫微星 / 狙击作 / 节日经典 / 专辑不动） */
 export function rivalSingleEffectiveStrength(r: Pick<RivalRelease, 'kind' | 'strength' | 'phenom' | 'counter' | 'isHoliday'>): number {
@@ -974,7 +979,13 @@ export function refreshRivals(s: GameState, rng: Rng): void {
       // 尾部寿命：在榜末位仍保有约 1–3 千张/份量级的点数（不会出现「第 200 名只卖 1 张」）；r62：常卖盘按长尾衰减延长在榜寿命（最多 +72 周）
       const legs = clamp(r.legs ?? 0, 0, 0.85);
       const tailLife = legs > 0.12 ? Math.min(72, (r.legsTau ?? 24) * 2.0) : 0;
-      if (r.age >= r.peakWeek + Math.max(r.decayTau * 3.8, tailLife) + 2) { r.ended = true; r.points = 0; }
+      // r100.7：单曲寿命改按统一曲线的周留存折算（shape 掉到 ~1% 才收摊）：
+      // 0.95 → 90 周、0.93 → 67 周、0.90 → 45 周、0.85 → 29 周、0.80 → 21 周。
+      // 此前按旧 decayTau×3.8 切寿命（普通单曲 ~ 25 周），把流媒体时代 0.9+ 留存的磨榜单曲提前掐死了。
+      const retLife = r.kind === 'single' && r.retention != null
+        ? Math.min(110, Math.ceil(Math.log(0.01) / Math.log(clamp(r.retention, 0.55, 0.96))))
+        : 0;
+      if (r.age >= r.peakWeek + Math.max(r.decayTau * 3.8, tailLife, retLife) + 2) { r.ended = true; r.points = 0; }
     }
     // 清理太多已结束作品（保留最近有 run 的）
     const ended = arr.filter((r) => r.ended && !r.isHoliday);

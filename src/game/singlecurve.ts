@@ -96,19 +96,25 @@ export function playerSingleCurve(o: PlayerCurveOpts): SingleCurveShape {
  *    （在榜周数更长，低位磨榜 Heat Waves / Snooze 型才可能出现）。 */
 export function chartMomentumRetention(pos: number | null | undefined, year: number): number {
   const streaming = year >= 2013;
-  if (pos == null) return streaming ? 0.68 : 0.60;
-  if (pos <= 3) return streaming ? 0.95 : 0.84;
-  if (pos <= 10) return streaming ? 0.93 : 0.82;
-  if (pos <= 25) return streaming ? 0.90 : 0.80;
-  if (pos <= 50) return streaming ? 0.86 : 0.76;
-  if (pos <= 100) return streaming ? 0.79 : 0.70;
-  return streaming ? 0.68 : 0.60;
+  if (pos == null) return streaming ? 0.72 : 0.60;
+  if (pos <= 3) return streaming ? 0.97 : 0.86;
+  if (pos <= 10) return streaming ? 0.955 : 0.84;
+  if (pos <= 25) return streaming ? 0.935 : 0.82;
+  if (pos <= 50) return streaming ? 0.91 : 0.78;
+  if (pos <= 100) return streaming ? 0.86 : 0.71;
+  return streaming ? 0.72 : 0.60;
 }
 
-/** 榜单动量倍率（累计）：每周把「榜位目标留存 / 曲线基础留存」乘进 momAdj（上限 6、下限 0.15），
- *  让高位热单靠榜位续命（磨榜），跌出榜后加速退热。返回新值，不修改入参。 */
+/** 榜单动量倍率：把「榜位目标留存」与「曲线基础留存」几何平均成当周的**实际周留存**：
+ *    实际周留存 = 基础留存 × momAdj = √(基础留存 × 榜位目标留存)
+ *  r100.7 修正：此前是「prev × (target/base)」逐周累乘，等于每周都把比值再乘一遍 ——
+ *  0.8 的基础留存遇上 0.84 的目标，momAdj 会 1→1.05→1.10→…→ 指数放大/塌缩（第 10 周把歌直接弄死），
+ *  这不是「动量」而是失控的复利：榜单在榜中位数被压到 10 周、≥20 周仅 3%。
+ *  改为无状态反馈：每周直接按上周榜位给出倍率（不乘 prev），高位保命、跌榜加速退热，玩家与对手同函数。 */
 export function nextMomentumAdj(prev: number | undefined, pos: number | null | undefined, year: number, baseRetention: number): number {
+  void prev;
   const target = chartMomentumRetention(pos, year);
-  const ratio = target / Math.max(0.5, baseRetention);
-  return clamp((prev ?? 1) * ratio, 0.15, 6);
+  const base = Math.max(0.5, baseRetention);
+  // 0.75 次方：实际周留存 = base^0.25 × target^0.75 —— 榜位话事权更大（高位热单＝磨榜），基础留存仍保留一点影响
+  return clamp(Math.pow(target / base, 0.75), 0.15, 6);
 }
