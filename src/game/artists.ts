@@ -814,34 +814,38 @@ export function addFans(artist: Artist, fansTotalMult: number, diehardExtraPct =
   artist.diehardFans = Math.round(clamp(Number.isFinite(die) ? die : oldDie, 40, artist.fans));
 }
 
-/** r1014：衰老衰减（每周，全游戏统一尺）——年龄越大，人气（粉丝盘 + 知名度）掉得越快；唱功差掉得更多，
- *  没有创作能力（纯靠公司喂饭）掉得最多。例外：出道即爆红、攒下厚死忠基本盘的人（peakTier≥4 且死忠≥12%）
- *  衰减按 35% 计——基本盘托底（Britney 型：过气了老粉还在）。
- *  年衰减基数：30–34 1.5% / 35–44 4% / 45–54 7% / 55+ 10%；
- *  才艺系数 = 1 + 1.1×唱功缺口 + 1.5×创作缺口（唱功 70+、创作 65+ 不罚；两项都缺 → 2.3–3.6×）。 */
-/** r1015：曲风过时（全游戏同一把尺）——艺人绑定的曲风流行度跌破 0.32（teen pop / crunk / EDM pop 退潮）时，
- *  每年额外掉粉：最多 14%/年（pop=0 时）。全游戏玩家艺人（agingDecayWeekly）与对手（rivalArtistVeteranFactor）共用。 */
+/** r1016：曲风过时（全游戏同一把尺）——艺人绑定的曲风流行度跌破 0.45 时，每年额外掉粉，最多 25%/年。
+ *  全游戏玩家艺人（agingDecayWeekly）与对手（rivalArtistVeteranFactor）共用。 */
 export function genreObsolescenceAnnual(genre: GenreId | undefined, year: number): number {
   if (!genre) return 0;
   const pop = genrePopularity(genre, year);
-  if (pop >= 0.32) return 0;
-  return ((0.32 - pop) / 0.32) * 0.14;
+  if (pop >= 0.45) return 0;
+  return ((0.45 - pop) / 0.45) * 0.25;
+}
+
+/** r1016：衰老/才艺/曲风「年衰减率」（0–1）——玩家与对手共用同一把尺。
+ *  现实锚点：Ciara 2006《The Evolution》首周 33.8 万 → 2009《Fantasy Ride》8.1 万 → 2010《Basic Instinct》3.7 万（4 年掉到 1/9）；
+ *  Jessica Simpson 2003 巅峰 → 2008 首周 6.6 万。r1014 的 1.5%/4%/7%/10% 一年只掉几个点，太轻。
+ *  新基数：<26 不衰减 / 26–30 3% / 31–35 8% / 36–40 13% / 41–50 18% / 51+ 22%；
+ *  才艺系数 = 1 + 1.6×唱功缺口 + 2.2×创作缺口（vocal<70、writing<65 才算缺口）。
+ *  基本盘（peakTier≥4 且死忠≥12%，Britney 型）→ 系数 ×0.35 托底。 */
+export function artistAgingAnnualRate(age: number, vocal: number, writing: number, hasBasePlate: boolean, genre: GenreId | undefined, year: number): number {
+  const obs = genreObsolescenceAnnual(genre, year);
+  const base = age < 26 ? 0 : age < 31 ? 0.03 : age < 36 ? 0.08 : age < 41 ? 0.13 : age < 51 ? 0.18 : 0.22;
+  if (base <= 0 && obs <= 0) return 0;
+  const vocalLow = clamp((70 - vocal) / 50, 0, 1);
+  const writeLow = clamp((65 - writing) / 50, 0, 1);
+  let mult = 1 + 1.6 * vocalLow + 2.2 * writeLow;
+  if (hasBasePlate) mult *= 0.35;
+  return clamp(base * mult + obs, 0, 0.75);
 }
 
 export function agingDecayWeekly(artist: Artist, year?: number): { fansMult: number; fameMult: number } {
   const age = artist.age ?? 0;
-  const obs = year != null ? genreObsolescenceAnnual(artist.genre as GenreId, year) : 0;
-  const vocal = artist.stats?.vocal ?? 60;
-  const writing = artist.stats?.writing ?? 50;
-  if (age < 30 && obs <= 0) return { fansMult: 1, fameMult: 1 };
-  const annual = age < 30 ? 0 : age < 35 ? 0.015 : age < 45 ? 0.04 : age < 55 ? 0.07 : 0.10;
-  const vocalLow = clamp((70 - vocal) / 50, 0, 1);
-  const writeLow = clamp((65 - writing) / 50, 0, 1);
-  let mult = 1 + 1.1 * vocalLow + 1.5 * writeLow;
   const dieRatio = artist.fans > 0 ? (artist.diehardFans ?? 0) / artist.fans : 0;
   const hasBasePlate = (artist.peakTier ?? 0) >= 4 && dieRatio >= 0.12;
-  if (hasBasePlate) mult *= 0.35;
-  const total = annual * mult + obs;
+  const total = artistAgingAnnualRate(age, artist.stats?.vocal ?? 60, artist.stats?.writing ?? 50, hasBasePlate, artist.genre as GenreId, year ?? 2000);
+  if (total <= 0) return { fansMult: 1, fameMult: 1 };
   return { fansMult: 1 - total / 52, fameMult: 1 - (total * 0.6) / 52 };
 }
 

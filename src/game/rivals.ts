@@ -7,7 +7,8 @@ import { getUSArchivedYear } from './chartarchive';
 import { encodeUSArchive } from './archivecodec';
 import { DIFFICULTY_DEFS } from './content';
 import { Rng, clamp, evalCurve, makeRng, round } from './rng';
-import { GENRES, genreFit, genrePopularity } from './genres';
+import { GENRES, genreFit } from './genres';
+import { artistAgingAnnualRate } from './artists';
 import { refPointScale, refsFor, genreFitLabel } from './eras';
 import { holidaySeasonStrengthFor } from './season';
 import { randomCover, randomLook } from './avatar';
@@ -215,21 +216,14 @@ export const RIVAL_VETERAN_DECAY_RATE = 0.87;
 export const RIVAL_VETERAN_FLOOR = 0.16;
 export function rivalArtistVeteranFactor(artist: { debutYear?: number; vocal?: number; writing?: number; prodigy?: boolean; genre?: GenreId }, year: number): number {
   const yrs = year - (artist.debutYear ?? year);
-  if (!Number.isFinite(yrs) || yrs <= RIVAL_VETERAN_GRACE_YEARS) return 1;
-  let f = Math.pow(RIVAL_VETERAN_DECAY_RATE, yrs - RIVAL_VETERAN_GRACE_YEARS);
-  // r1015：与玩家艺人同一把尺——唱功差掉得更多、没有创作能力（纯靠公司喂）掉得最多。
-  // 平均才艺（vocal 60 / writing 50）→ 指数 1（保持 r1013 基准）；天才（vocal 90+、writing 85+）→ 0.66（掉得慢）；
-  // 没唱功没创作（vocal 40 / writing 30）→ 1.52（掉得狠）。
-  const vocalLow = clamp((70 - (artist.vocal ?? 60)) / 50, 0, 1);
-  const writeLow = clamp((65 - (artist.writing ?? 50)) / 50, 0, 1);
-  const talentExp = clamp(1 + 0.55 * (vocalLow - 0.20) + 0.75 * (writeLow - 0.30), 0.35, 2.2);
-  f = Math.pow(f, talentExp);
-  // r1015：出道即爆红的天降紫微星（Britney 型）→ 有基本盘托底，衰减打 3.5 折
-  if (artist.prodigy) f = Math.pow(f, 0.35);
-  // r1015：曲风过时——绑定的曲风凉了（pop < 0.32），新作号召力再打一折（最多 ×0.5）
-  if (artist.genre) {
-    const pop = genrePopularity(artist.genre, year);
-    if (pop < 0.32) f *= Math.max(0.5, 1 - ((0.32 - pop) / 0.32) * 0.5);
+  if (!Number.isFinite(yrs) || yrs <= 0) return 1;
+  // r1016：与玩家艺人完全同一把尺——逐年累乘 artistAgingAnnualRate（对手按出道 21 岁推算年龄）。
+  // 才艺差 / 没创作能力 / 曲风过时 → 衰减更快；prodigy（出道爆红）→ 基本盘 ×0.35 托底。
+  const vocal = artist.vocal ?? 60, writing = artist.writing ?? 50;
+  const startYear = year - yrs;
+  let f = 1;
+  for (let i = 0; i < Math.min(yrs, 70); i++) {
+    f *= 1 - artistAgingAnnualRate(21 + i, vocal, writing, !!artist.prodigy, artist.genre, startYear + i);
   }
   return Math.max(RIVAL_VETERAN_FLOOR, f);
 }
@@ -803,7 +797,7 @@ export function ensureRivalsUpgraded(s: GameState): boolean {
       rv.labels.push(label);
       newlyAdded.push(label);
       const n = rosterSizeForTier(seed.tier, rng);
-      for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 8));
+      for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 4));
     }
   }
   // 3) 老厂牌阵容补到档位下限（旧版每家约 5–7 人；巨无霸/大型需要更厚的阵容）
@@ -812,7 +806,7 @@ export function ensureRivalsUpgraded(s: GameState): boolean {
     if (!seed) continue;
     const have = rv.artists.filter((a) => a.labelId === label.id).length;
     const min = ROSTER_MIN[rivalLabelTier(label)];
-    for (let i = have; i < min; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 8));
+    for (let i = have; i < min; i++) makeRivalArtist(s, rng, label, seed.genres, s.date.year - rng.int(0, 4));
   }
   // 4) 给新增公司补少量初始作品，避免旧存档读入后新公司全部空白；其余随每周新作自然进入榜单
   for (const label of newlyAdded) {
@@ -862,7 +856,7 @@ export function initRivals(s: GameState, rng: Rng): void {
     const seed = SEED_BY_ID[label.id];
     const genres = (seed?.genres ?? ['pop']) as GenreId[];
     const n = rosterSizeForTier(rivalLabelTier(label), rng);
-    for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, genres, s.date.year - rng.int(0, 8));
+    for (let i = 0; i < n; i++) makeRivalArtist(s, rng, label, genres, s.date.year - rng.int(0, 4));
   }
   // 2) 初始在榜作品池：按 36/28/24/12 的公司档位份额精确配额铺开，让 Hot 100 与 Billboard 200 头尾在开局就是真实量级竞争
   const tierQuota = (total: number): Record<RivalCompanyTier, number> => {
