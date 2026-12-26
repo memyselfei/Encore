@@ -195,10 +195,45 @@ export const RIVAL_SINGLE_PYRAMID_TOP = 2.0;
  * 混合后：x=0.3 处 ≈2.0× 旧值（#60–#100 的腰部撑起来），x=0.6 处 ≈1.25×，x=1 顶点不变（仍 = TOP）。 */
 export const RIVAL_SINGLE_PYRAMID_FLOOR = 0;
 export const RIVAL_SINGLE_PYRAMID_FLOOR_POW = 1.6;
+/* r1013 榜尾“存在感”地板（单位=TOP 的倍数）：现实 2024-09-14 期 Hot 100 第 76–100 名单曲点数 49→35 分几乎是一条平线
+ * （#76=49、#90≈39、#100=35，约顶点的 0.10–0.14），说明“能进前 100 的歌”本身就有最低限度的体量；
+ * 而 r100.7 的幂律曲线到 x≈0.1 只剩 0.02 倍顶点（实测周榜 #100 仅 3–17 分、#76/#100 达 6 倍），严重不符。
+ * 这里给常规对手单曲加一条“榜尾地板”：曲线低于 0.10×TOP（≈#1 的 10%，约 35 分）时按地板计。 */
+export const RIVAL_SINGLE_PYRAMID_SHELF = 0.12;
 export function rivalSinglePyramid(raw: number): number {
   const x = clamp(raw / RIVAL_SINGLE_STRENGTH_MAX, 0, 1);
-  return RIVAL_SINGLE_PYRAMID_TOP * ((1 - RIVAL_SINGLE_PYRAMID_FLOOR) * Math.pow(x, RIVAL_SINGLE_PYRAMID_GAMMA) + RIVAL_SINGLE_PYRAMID_FLOOR * Math.pow(x, RIVAL_SINGLE_PYRAMID_FLOOR_POW));
+  const curve = RIVAL_SINGLE_PYRAMID_TOP * ((1 - RIVAL_SINGLE_PYRAMID_FLOOR) * Math.pow(x, RIVAL_SINGLE_PYRAMID_GAMMA) + RIVAL_SINGLE_PYRAMID_FLOOR * Math.pow(x, RIVAL_SINGLE_PYRAMID_FLOOR_POW));
+  return Math.max(curve, RIVAL_SINGLE_PYRAMID_TOP * RIVAL_SINGLE_PYRAMID_SHELF);
 }
+/** r1013 老将黄昏：出道 12 年后新作号召力逐年衰减（麦当娜 / 玛丽亚·凯莉式生涯尾声）
+ * 现实：Madonna《MDNA》首周 35.9 万 → 次周 −87%，《Rebel Heart》12.1 万，《Madame X》9.5 万后迅速出榜；
+ * 原因：主流电台按 18–34 岁口味编排、流媒体编辑/算法不推老面孔、核心粉丝老化购买力缩水，专辑只是巡演周边。
+ * 规则：出道满 12 年起，每年 ×0.87（15 年 0.77 / 20 年 0.55 / 25 年 0.37 / 30 年 0.23 / 35 年 0.16 触底），
+ * 且老将新作没有长尾（legs 同比例砍），周留存封顶（粉丝首周之后就散）。 */
+export const RIVAL_VETERAN_GRACE_YEARS = 12;
+export const RIVAL_VETERAN_DECAY_RATE = 0.87;
+export const RIVAL_VETERAN_FLOOR = 0.16;
+export function rivalArtistVeteranFactor(artist: { debutYear?: number }, year: number): number {
+  const yrs = year - (artist.debutYear ?? year);
+  if (!Number.isFinite(yrs) || yrs <= RIVAL_VETERAN_GRACE_YEARS) return 1;
+  return Math.max(RIVAL_VETERAN_FLOOR, Math.pow(RIVAL_VETERAN_DECAY_RATE, yrs - RIVAL_VETERAN_GRACE_YEARS));
+}
+/* r1013 老来俏（回春）：不是所有老将都一路下坠——Tina Turner 44 岁《Private Dancer》（What's Love Got to Do with It 登顶）、
+ * Cher 52 岁《Believe》拿下生涯最大单曲，Mariah 2005《We Belong Together》14 周冠、2019 圣诞神曲登顶。
+ * 回春的共同点：换班底踩中当红曲风 + 大歌（Tina 换 Capitol 走新浪潮，Cher 走 Eurodance/Auto-Tune）。
+ * 规则：出道 >12 年、有过冠军（hits ≥ 1）、当年其曲风正红（genreFit ≥ 1.02）→ 每次发片按确定哈希掷 RIVAL_RESURGENCE_CHANCE，
+ * 中则这一张不吃老将折扣（veteranFactor = 1），并进入 6 年回春期（老将折扣保底 0.70）。
+ * 注意：老将折扣只砍「新作唱片」的号召力——巡演/现场口碑是另一套账（老将演唱会场场爆满），不进这张折扣表。 */
+export const RIVAL_RESURGENCE_MIN_FIT = 1.02;
+export const RIVAL_RESURGENCE_CHANCE = 0.08;
+export const RIVAL_RESURGENCE_YEARS = 6;
+export const RIVAL_RESURGENCE_FLOOR = 0.70;
+function rivalHash01(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (h % 1000003) / 1000003;
+}
+
 /** 对手单曲进入周榜点数时的有效强度（常规单曲走金字塔；紫微星 / 狙击作 / 节日经典 / 专辑不动） */
 export function rivalSingleEffectiveStrength(r: Pick<RivalRelease, 'kind' | 'strength' | 'phenom' | 'counter' | 'isHoliday'>): number {
   if (r.kind !== 'single' || r.isHoliday || r.counter) return r.strength;
@@ -388,13 +423,28 @@ export function makeRivalRelease(
   // r100.5：非紫微星、非常年圣诞经典的单曲强度统一回落到参考冠军口径（1.0 = 典型冠军周）；狙击作随后会按玩家点数重新定标，这里不影响
   // （圣诞经典走假日季曲线，强度自带 0.88–1.08×(0.94+prestige/500)，本来就在参考口径，不再乘校准系数）
   if (!phenom && !opts.holidayClassic && kind === 'single') strength *= RIVAL_SINGLE_STRENGTH_CAL;
-  strength = clamp(strength, 0.24, 2.30);
+  // r1013 老将黄昏：出道越久，新作号召力越低（紫微星 / 圣诞经典不参与）
+  let veteranFactor = (!phenom && !opts.holidayClassic && !opts.holiday) ? rivalArtistVeteranFactor(artist, s.date.year) : 1;
+  // r1013 老来俏：老将踩中风向也能回春（Tina Turner 44 岁《Private Dancer》、Cher 52 岁《Believe》）
+  let comeback = false;
+  if (veteranFactor < 1) {
+    if ((artist.resurgenceUntilYear ?? -1) >= s.date.year) {
+      veteranFactor = Math.max(veteranFactor, RIVAL_RESURGENCE_FLOOR); // 回春期内不再继续掉，保底 0.70
+    } else if ((artist.hits ?? 0) >= 1 && gf >= RIVAL_RESURGENCE_MIN_FIT
+      && rivalHash01(`${artist.id}:${s.date.year}:comeback`) < RIVAL_RESURGENCE_CHANCE) {
+      comeback = true;
+      veteranFactor = 1;
+      artist.resurgenceUntilYear = s.date.year + RIVAL_RESURGENCE_YEARS;
+    }
+  }
+  strength = clamp(strength * veteranFactor, 0.24, 2.30);
 
   const peakWeek = kind === 'album' ? rng.int(0, 3) : rng.int(1, 6);
   // r100.5：大热判定线随单曲校准同比例下调（否则校准后几乎无「大热」，衰减曲线会集体变短）
   const hotLine = (companyTier >= 2 ? 0.76 : 0.86) * (kind === 'single' && !phenom && !opts.holidayClassic ? RIVAL_SINGLE_STRENGTH_CAL : 1);
   const hot = phenom || strength > hotLine;
-  const decayTau = phenom ? rng.range(9, 15) : hot ? rng.range(6.2, 12) : rng.range(2.8, 6.6); // 大热单曲/紫微星在榜更久
+  let decayTau = phenom ? rng.range(9, 15) : hot ? rng.range(6.2, 12) : rng.range(2.8, 6.6); // 大热单曲/紫微星在榜更久
+  if (veteranFactor < 1) decayTau = Math.max(1.2, decayTau * (0.45 + 0.55 * veteranFactor)); // r1013：老将次周就雪崩
   const accent = clamp((acclaimBase(artist.genre) + rng.range(-13, 15) + (artist.tier === 0 ? 5 : 0) + (companyTier >= 2 ? 2 : 0) + (phenom ? 8 : 0) - (hot ? 2 : 0)), 38, 96);
 
   const year = s.date.year;
@@ -414,6 +464,8 @@ export function makeRivalRelease(
     if (opts.counter) { legs = Math.max(legs, 0.45); legsTau = Math.max(legsTau, 26); }
     if (phenom) { legs = Math.max(legs, 0.5); legsTau = Math.max(legsTau, 32); }
     legs = clamp(legs, 0, 0.85);
+    // r1013：老将新作没有长尾——粉丝首周冲完就散
+    if (veteranFactor < 1) legs = clamp(legs * veteranFactor, 0, 0.85);
   }
   // r100.6：单曲统一曲线的基础周留存（由 decayTau 与 legs 混合折算）——之后每周再由榜位动量刷新（refreshRivals）
   let retention: number | undefined;
@@ -422,6 +474,12 @@ export function makeRivalRelease(
     const slow = legs > 0.01 ? Math.exp(-1 / Math.max(6, legsTau)) : fast;
     retention = clamp((1 - legs) * fast + legs * slow, 0.55, 0.95);
     if (year >= 2013) retention = Math.min(0.95, retention + 0.015);
+    // r1013：踩到榜尾地板的小歌走「慢热磨榜」曲线（现实 Hot 100 第 76–100 名是长驻低位的慢歌，不是一周就消失的快闪）
+    if (rivalSinglePyramid(strength) <= RIVAL_SINGLE_PYRAMID_TOP * RIVAL_SINGLE_PYRAMID_SHELF + 1e-9) {
+      retention = Math.max(retention, 0.945);
+    }
+    // r1013：老将新单的快闪化——周留存封顶（veteranFactor=1 时 0.96，不触发）
+    if (veteranFactor < 1) retention = Math.min(retention, 0.65 + 0.31 * veteranFactor);
   }
   const rel: RivalRelease = {
     id: `rr${s.seq++}`, kind, title, artistId: artist.id, genre: artist.genre, labelId: label.id,
@@ -435,6 +493,12 @@ export function makeRivalRelease(
     isHoliday: !!opts.holiday, phenom: phenom || undefined, counter: opts.counter || undefined,
     legs, legsTau, retention, momentumAdj: retention != null ? 1 : undefined,
   };
+  // r1013 老来俏新闻：给老将回春一个可见节点（像 Tina 44 岁、Cher 52 岁）
+  if (comeback) {
+    const gname = GENRES.find((g) => g.id === artist.genre)?.name ?? artist.genre;
+    news(s, `🌱 老来俏：${artist.name} 出道 ${year - (artist.debutYear ?? year)} 年回春`, 'info',
+      `${artist.name} 换了班底、踩中当红${gname}风口，新${kind === 'single' ? '单曲' : '专辑'}《${title}》被视为「第二春」——唱片号召力重回巅峰，接下来 6 年不再吃老将折扣。`, 'rival', '🌱');
+  }
   return rel;
 }
 

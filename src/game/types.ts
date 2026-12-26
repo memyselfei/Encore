@@ -1603,6 +1603,7 @@ export interface RivalArtist {
   look: AvatarLook;
   hits: number;
   prodigy?: boolean; // r46 天降紫微星：小公司（初创/中等地区）签下的世代级天才新人，后续作品也有加成
+  resurgenceUntilYear?: number; // r1013 老来俏：回春期截止年份（期间老将折扣保底 0.70）
 }
 
 export interface RivalRelease {
