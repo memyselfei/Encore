@@ -8,7 +8,7 @@ import { dollarScale } from '../../game/eras';
 import { roleEnabled, roleTeamInfo } from '../../game/roles';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
-  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, cancelImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
+  setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, cancelImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, setArtistAutoProduce, assignAgent,
   sellCatalogAction, sellPublishingAction, buyRadioGroupAction, acquireTargetAction, dueDiligenceAction, divestAcquisitionAction, takeLoanAction, repayLoanAction,
 } from '../../game/actions';
 import { LOAN_TERMS, loanApr, loanCreditLimit, loanMinAmount, quoteLoan, type LoanTerm } from '../../game/loans';
@@ -31,7 +31,10 @@ import { RADIO_FORMATS } from '../../game/names';
 import { radioStationTaste, radioTasteFor, radioProfile, availableRadioProfiles } from '../../game/radioformats';
 import { GENRE_MAP } from '../../game/genres';
 import { currentImprintPlan, planProgress } from '../../game/labelplan';
+import { delegationSummary, delegationOf } from '../../game/delegation';
 import { Avatar, Stars, Tabs, Modal, Bar, fmtMoney, fmtNum, fmtFans, StatusBadge } from '../components';
+import { ArtistAutomationCard } from '../ArtistAutomationCard';
+import { artistPresetOf } from '../../game/delegation';
 
 const HEAD_ROLE_META = { icon: '🎨', title: '厂牌主理人', divisionName: '唱片事业部', desc: '子厂牌主理人：负责子厂牌经营，技能星级为旗下匹配定位艺人提供额外作品质量与发行加成。' };
 function roleMeta(role: any) { return (ROLE_MAP as any)[role] ?? HEAD_ROLE_META; }
@@ -57,7 +60,7 @@ export function CompanyPage() {
     { id: 'ops', label: '制造与渠道', icon: '🏭', desc: '全球制造网络 / 渠道与平台', tabs: [{ id: 'mfg', label: '全球制造网络' }, { id: 'channels', label: '渠道与平台' }] },
     { id: 'fans', label: '粉丝经济', icon: '💎', desc: '超级粉丝与直营 / 会员订阅 / 专属内容 / D2C 限定掉落 / VIP 粉丝体验 / 粉丝众筹 / 粉圈打投作战室（流媒体听歌派对 / 短视频挑战 / 多版本矩阵 / 论坛控评）', tabs: [{ id: 'superfan', label: '超级粉丝与直营' }, { id: 'fanops', label: '粉圈打投作战室' }] },
     { id: 'ai', label: 'AI 与合规', icon: '🤖', desc: 'AI 实验室与治理 / AI 制作辅助 / 生成式单曲 / AI 翻唱 / 训练授权 / 平台检测与诉讼', tabs: [{ id: 'ai', label: 'AI 实验室与治理' }] },
-    { id: 'auto', label: '自动化', icon: '🤖', desc: '一键托管与各岗位自动化', tabs: [{ id: 'auto', label: '自动化与托管' }] },
+    { id: 'auto', label: '自动化', icon: '🤖', desc: '公司权责 + 每位歌手独立自动化 / 分工', tabs: [{ id: 'auto', label: '公司权责' }, { id: 'artistAuto', label: '艺人自动化' }] },
   ];
   const curGroup = GROUPS.find((g) => g.id === group) ?? GROUPS[0];
   const selectGroup = (gid: string) => { const g = GROUPS.find((x) => x.id === gid) ?? GROUPS[0]; setGroup(g.id); if (!g.tabs.some((x) => x.id === tab)) setTab(g.tabs[0].id); };
@@ -102,6 +105,7 @@ export function CompanyPage() {
       {tab === 'fanops' && <FanOpsPanel />}
       {tab === 'ai' && <AiMusicPanel />}
       {tab === 'auto' && <AutoTab />}
+      {tab === 'artistAuto' && <ArtistAutoTab />}
     </div>
   );
 }
@@ -710,7 +714,7 @@ function ImprintCreateModal({ onClose }: { onClose: () => void }) {
 /* ------------------------------- 自动化与托管 ------------------------------- */
 
 function AutoTab() {
-  const { state, perform, toast } = useStore();
+  const { state, perform, toast, openModal } = useStore();
   const s = state!;
   const a = s.automation;
   const scale = dollarScale(s.date.year);
@@ -809,12 +813,24 @@ function AutoTab() {
             </div>
           </div>
           <div className="card">
-            <div className="card-title">🎯 艺人自动企划开关</div>
-            <div className="tiny muted" style={{ marginBottom: 6 }}>只有开启「自动企划」的艺人才会被制作主管/托管自动立项；可逐个开关，或在艺人档案里设定方针。</div>
+            <div className="card-title">🎯 逐人自动化状态 <span className="more">完整 9 项分工见上方「艺人自动化」页签</span></div>
+            <div className="tiny muted" style={{ marginBottom: 6 }}>这里只列制作企划是否下放；排期、公关、粉丝、巡演、周边、商务、续约等逐项分工请到「艺人自动化」逐人调整。</div>
             {s.artists.map((ar) => (
-              <div key={ar.id} className="row between" style={{ padding: '5px 0', borderBottom: '1px dashed var(--line)' }}>
-                <div className="row" style={{ gap: 6 }}><Avatar look={ar.look} size={26} /><div><b className="small">{ar.name}</b><div className="tiny muted">{GENRE_MAP[ar.genre]?.name} · {ar.contract.type === 'management' ? '经纪约不可发片' : ar.policy === 'manual' ? '手动经营' : ar.policy === 'balanced' ? '均衡发展' : ar.policy === 'hit' ? '冲榜导向' : '休整恢复'}</div></div></div>
-                <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={ar.autoProduce} disabled={ar.contract.type === 'management'} onChange={(e) => perform((d) => { const x = d.artists.find((z) => z.id === ar.id); if (x) x.autoProduce = e.target.checked; })} /> 自动企划</label>
+              <div key={ar.id} className="row between" style={{ padding: '5px 0', borderBottom: '1px dashed var(--line)', gap: 8 }}>
+                <div className="row" style={{ gap: 6, minWidth: 0 }}>
+                  <Avatar look={ar.look} size={26} />
+                  <div style={{ minWidth: 0 }}>
+                    <b className="small">{ar.name}</b>
+                    <div className="tiny muted">{delegationSummary(s, ar)}</div>
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <label className="row small" style={{ gap: 5, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={delegationOf(s, ar).produce} disabled={ar.contract.type === 'management'} onChange={(e) => perform((d) => setArtistAutoProduce(d, ar.id, e.target.checked))} />
+                    制作企划
+                  </label>
+                  <button className="btn tiny" onClick={() => openModal({ type: 'artist', artistId: ar.id })}>分工</button>
+                </div>
               </div>
             ))}
             {s.artists.length === 0 && <div className="tiny muted">还没有签约艺人。</div>}
@@ -824,6 +840,56 @@ function AutoTab() {
       <div className="notice">
         🤖 <b>托管说明</b>：一键托管会强制开启经纪人、商务、巡演与周边、宣传、制作、发行、财务、自动续约、后续单曲、回归企划执行器与自动巡演，并把手动方针的艺人改为「均衡发展 + 自动企划」。关闭一键托管不会重置各权责开关，可自由组合（例如只开制作与发行自动排期，宣传与通告亲自操盘）。游戏性上，手动操盘（定制企划、精准投放、特别企划与营销活动、巡演与周边）总能比全托管打得更高。
       </div>
+    </div>
+  );
+}
+
+function ArtistAutoTab() {
+  const { state } = useStore();
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<'all' | 'boss' | 'staff' | 'imprint' | 'custom'>('all');
+  if (!state) return null;
+  const s = state;
+  const impName = (id?: string) => s.imprints.find((x) => x.id === id)?.name ?? '';
+  const list = s.artists.filter((a) => {
+    const preset = artistPresetOf(s, a);
+    if (filter !== 'all' && preset !== filter) return false;
+    const needle = q.trim().toLowerCase();
+    if (!needle) return true;
+    return [a.name, GENRE_MAP[a.genre]?.name, impName(a.imprintId)].some((x) => x?.toLowerCase().includes(needle));
+  });
+  const counts = {
+    all: s.artists.length,
+    boss: s.artists.filter((a) => artistPresetOf(s, a) === 'boss').length,
+    staff: s.artists.filter((a) => artistPresetOf(s, a) === 'staff').length,
+    imprint: s.artists.filter((a) => artistPresetOf(s, a) === 'imprint').length,
+    custom: s.artists.filter((a) => artistPresetOf(s, a) === 'custom').length,
+  };
+  const filters: { id: typeof filter; label: string; count: number }[] = [
+    { id: 'all', label: `全部 ${counts.all}`, count: counts.all },
+    { id: 'boss', label: `老板全管 ${counts.boss}`, count: counts.boss },
+    { id: 'staff', label: `团队代管 ${counts.staff}`, count: counts.staff },
+    { id: 'imprint', label: `厂牌全权 ${counts.imprint}`, count: counts.imprint },
+    { id: 'custom', label: `自定义分工 ${counts.custom}`, count: counts.custom },
+  ];
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <div className="card" style={{ padding: 12 }}>
+        <div className="row between wrap" style={{ gap: 8 }}>
+          <div>
+            <div className="card-title">🎚️ 每位歌手的独立自动化 / 分工</div>
+            <div className="tiny muted" style={{ marginTop: 2, lineHeight: 1.55 }}>每张卡片只对应一位歌手：负责人、9 项下放 / 保留、厂牌规划条目互不跟随。A 全权交厂牌、B 只保留发片打单时，两者不会连体；B 除发片打单外的排期、制作、公关、粉丝、巡演、周边、商务、续约都有人管。</div>
+          </div>
+          <input className="input" style={{ width: 210 }} placeholder="搜歌手 / 流派 / 厂牌" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
+          {filters.map((f) => (
+            <button key={f.id} className={`opt-btn ${filter === f.id ? 'sel' : ''}`} onClick={() => setFilter(f.id)}>{f.label}</button>
+          ))}
+        </div>
+      </div>
+      {list.map((a) => <ArtistAutomationCard key={a.id} artist={a} showProfileButton />)}
+      {list.length === 0 && <div className="empty">没有符合条件的旗下艺人。</div>}
     </div>
   );
 }

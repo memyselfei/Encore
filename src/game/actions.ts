@@ -6,7 +6,7 @@ import {
 import { Rng, clamp, round, stateRng } from './rng';
 import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, rollTrackDuration } from './eras';
 import { GENRES, GENRE_MAP, genreMatches } from './genres';
-import { applyDelegationPreset, ensureArtistDelegation, syncDelegationFlags, labelHeadOfArtist, DELEGATION_META, type DelegateDomain } from './delegation';
+import { applyDelegationPreset, ensureArtistDelegation, syncDelegationFlags, labelHeadOfArtist, isAllDelegated, delegationOf, DELEGATION_META, type DelegateDomain } from './delegation';
 import { currentImprintPlan, ensureImprintAnnualPlanFor, refreshImprintPlanRoster } from './labelplan';
 import { APPROACHES, IMPRINT_ARCHETYPES, OFFICES, REINVENTION_ARCHETYPES, STUDIO_TIERS, THEMES } from './content';
 import {
@@ -127,13 +127,23 @@ export function setArtistPolicy(d: GameState, artistId: string, policy: ArtistPo
     if (a.delegation) a.delegation = { ...a.delegation, produce: autoProduce };
   }
   if (policy !== 'manual' && autoProduce == null && !a.delegation) a.autoProduce = true;
-  // r1023：旧接口「手动经营」= 回到旧的老板全管（清掉明确分工，保留 r1021 交接行为）；
-  // 新的逐板块分工走 setArtistDelegationPresetAction / toggleArtistDelegationAction，不会被自动流程覆盖。
+  // r1024：旧接口「手动经营」兼容两套口径：全团队代管切回手动 = 整套收回；自定义分工切回手动 = 只收回日常排期，其余板块保留。
+  // 逐板块分工走 setArtistDelegationPresetAction / toggleArtistDelegationAction，不会被自动流程覆盖。
   if (policy === 'manual') {
-    if (autoProduce == null) a.autoProduce = false;
-    delete a.delegation; delete a.delegationPreset;
+    // 从「全团队代管」切回手动 = 整套收回老板；从自定义分工切回手动 = 只收回日常排期，其余保留。
+    const fullTeam = a.delegation ? isAllDelegated(a.delegation) : false;
+    if (a.delegation && !fullTeam) {
+      a.delegation = { ...a.delegation, schedule: false };
+      syncDelegationFlags(d, a);
+    } else {
+      if (autoProduce == null) a.autoProduce = false;
+      delete a.delegation; delete a.delegationPreset;
+    }
     clearTakeover(d, artistId);
-  } else if (!a.delegation) {
+  } else if (a.delegation) {
+    a.delegation = { ...a.delegation, schedule: true };
+    syncDelegationFlags(d, a);
+  } else {
     applyDelegationPreset(d, a, labelHeadOfArtist(d, a) ? 'imprint' : 'staff');
   }
 }
@@ -192,12 +202,13 @@ export function toggleArtistDelegationAction(d: GameState, artistId: string, dom
   const a = d.artists.find((x) => x.id === artistId);
   if (!a) return fail('找不到艺人');
   ensureArtistDelegation(d, a);
-  if (a.delegationPreset === 'imprint' && labelHeadOfArtist(d, a)) {
-    // 从厂牌全权改成自定义：保留其余板块，老板收回这一块
-  }
+  const oldPreset = a.delegationPreset;
   const next = { ...a.delegation!, [domain]: on };
   a.delegation = next;
   syncDelegationFlags(d, a);
+  // 厂牌名下的艺人逐项收回某块时，身份仍保留为「厂牌全权 / 厂牌托管」，老板保留项单独写进规划；
+  // 不要被通用全开/全关判定重新打成公司团队代管，避免 A/B 归属看起来像被换了一套。
+  if (oldPreset === 'imprint' && labelHeadOfArtist(d, a)) a.delegationPreset = 'imprint';
   // 若收回 / 下放的是发片节奏，确保旧 release 自动投放不会越权
   if (domain === 'release' && !on) {
     for (const r of d.releases) if (r.artistId === a.id) r.campaign.auto = false;

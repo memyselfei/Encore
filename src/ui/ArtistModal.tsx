@@ -12,9 +12,9 @@ import {
   updateArtistLook, renameArtist, setArtistThemePref, setArtistPolicy, setArtistAutoProduce, setArtistAssignment,
   assignAgent, setArtistImprint, renewArtistAction, buyoutArtistAction, computeBuyoutPrice, startTreatmentAction,
   startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction, resignAlumniAction,
-  markTakeoverSeenAction, setArtistDelegationPresetAction, setArtistKeepReleaseOnlyAction, toggleArtistDelegationAction,
+  markTakeoverSeenAction,
 } from '../game/actions';
-import { DELEGATE_DOMAINS, DELEGATION_META, delegationOf, delegationSummary, isDelegated, labelHeadOfArtist, syncDelegationFlags } from '../game/delegation';
+import { isDelegated } from '../game/delegation';
 import { TAKEOVER_SOURCE_LABEL } from '../game/staffhandover';
 import { alumniLifeView, alumniResignCheck } from '../game/alumni';
 import { albumCommitmentOf, contractRecordingBlocker, albumWaiverPrice, extraAlbumNegotiationCost } from '../game/contracts';
@@ -26,6 +26,7 @@ import { dollarScale } from '../game/eras';
 import { PUB_RATE } from '../game/economics';
 import { ensureVocalCondition, vocalStateInfo } from '../game/vocal';
 import { Avatar, AvatarEditor, Modal, Tabs, Seg, Bar, BarRow, StatusBadge, Stars, fmtMoney, fmtFans, fmtNum, CoverArt } from './components';
+import { ArtistAutomationCard } from './ArtistAutomationCard';
 import { CONTRACT_LABEL, CONTRACT_DESC, POLICY_LABEL, POLICY_DESC, ASSIGN_LABEL, DEFAULT_LOOK } from './labels';
 import { REGIONS, regionFansOf, regionPopOf, regionTaste, regionScale, BRANCH_DEF, PARTNER_DEF } from '../game/global';
 import { japanBaiqiOf, baiqiLabel, artistRegionChartBest, REGION_CHART_DEFS } from '../game/regioncharts';
@@ -167,37 +168,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
           </div>
 
           <div className="col">
-            <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 14 }}>🧩 管理分工 <span className="tiny muted" style={{ fontWeight: 400 }}>· 只影响这一位艺人</span></div>
-              <div className="tiny" style={{ marginBottom: 6, lineHeight: 1.5 }}><b>{delegationSummary(s, a)}</b></div>
-              {(() => {
-                const lh = labelHeadOfArtist(s, a);
-                const keepReleaseOnly = a.delegationPreset === 'custom' && !isDelegated(s, a, 'release') && DELEGATE_DOMAINS.filter((k) => k !== 'release').every((k) => isDelegated(s, a, k));
-                return (
-                  <div className="row wrap" style={{ gap: 6 }}>
-                    <button className={`opt-btn ${a.delegationPreset === 'boss' ? 'sel' : ''}`} title="所有板块由老板亲自安排" onClick={() => reportResult(perform((d) => setArtistDelegationPresetAction(d, a.id, 'boss')))}>老板全管</button>
-                    <button className={`opt-btn ${a.delegationPreset === 'staff' ? 'sel' : ''}`} title="9 个板块全部交给公司员工，按经营风格执行" onClick={() => reportResult(perform((d) => setArtistDelegationPresetAction(d, a.id, 'staff')))}>团队代管</button>
-                    <button className={`opt-btn ${keepReleaseOnly ? 'sel' : ''}`} title="发片时间、先行曲 / 后续单曲、电台派台与打单投放由老板拍板；日常排期、制作、公关、粉丝经济、巡演、周边、商务、续约交给团队 / 厂牌" onClick={() => reportResult(perform((d) => setArtistKeepReleaseOnlyAction(d, a.id)))}>只保留发片与打单</button>
-                    {lh && <button className={`opt-btn ${a.delegationPreset === 'imprint' ? 'sel' : ''}`} title={`把这位艺人全权交给「${lh.imprint.name}」主理人 ${lh.head.name}，按厂牌年度规划经营`} onClick={() => reportResult(perform((d) => setArtistDelegationPresetAction(d, a.id, 'imprint')))}>厂牌全权 · {lh.head.name}</button>}
-                  </div>
-                );
-              })()}
-              <div className="hr-dashed" />
-              {DELEGATE_DOMAINS.map((dom) => {
-                const meta = DELEGATION_META[dom];
-                const on = delegationOf(s, a)[dom];
-                return (
-                  <label key={dom} className="row small" style={{ gap: 6, alignItems: 'flex-start', marginTop: 4, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={on} style={{ marginTop: 2 }} onChange={(e) => reportResult(perform((d) => toggleArtistDelegationAction(d, a.id, dom, e.target.checked)))} />
-                    <span style={{ lineHeight: 1.45 }}>
-                      <b>{meta.icon} {meta.label}</b> <span className={`chip ${on ? 'green' : 'gold'}`} style={{ fontSize: 10.5, padding: '1px 5px' }}>{on ? '员工 / 厂牌负责' : '老板亲自'}</span>
-                      <span className="tiny muted"> {meta.desc}</span>
-                    </span>
-                  </label>
-                );
-              })}
-              <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.55 }}>每一项都只对当前艺人生效：把 A 全权交给厂牌、B 只保留「发片与打单节奏」——A 不会跟着 B 变，B 的其他事也照常有人管。B 的发片与打单由老板亲自操作，制作完成的项目会停在「待发行」等你来发。老板保留项会自动写进厂牌年度规划。</div>
-            </div>
+            <ArtistAutomationCard artist={a} defaultExpanded />
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 14 }}>经营风格与排期</div>
               {(() => {

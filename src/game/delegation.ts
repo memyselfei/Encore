@@ -120,6 +120,15 @@ export function isImprintManaged(s: GameState, a: Artist): boolean {
   return false;
 }
 
+/** 当前艺人的分工预设（补齐旧档缺省值后返回，UI 列表 / 筛选统一用这个口径） */
+export function artistPresetOf(s: GameState, a: Artist): NonNullable<Artist['delegationPreset']> {
+  const d = delegationOf(s, a);
+  if (a.delegationPreset) return a.delegationPreset;
+  if (isAllDelegated(d)) return labelHeadOfArtist(s, a) ? 'imprint' : 'staff';
+  if (isNoneDelegated(d)) return 'boss';
+  return 'custom';
+}
+
 /** 老板亲自保留的领域（中文标签） */
 export function bossReservedDomains(s: GameState, a: Artist): string[] {
   const d = delegationOf(s, a);
