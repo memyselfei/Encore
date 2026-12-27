@@ -157,10 +157,10 @@ function releaseAlbumDurationSec(project: ReturnType<typeof findProjectById>, re
 export const GRAMMY_2027_START_YEAR = 2027;
 export const GRAMMY_2027_NEW_CATEGORIES = ['最佳亚洲流行表演', '最佳 R&B 合作 / 组合表演', '最佳传统流行演唱', '最佳传统民谣专辑', '最佳拉丁歌曲'] as const;
 export const GRAMMY_ASIAN_POP_GENRES: GenreId[] = ['kpop', 'jpop', 'citypop'];
-export const GRAMMY_RNB_COLLAB_GENRES: GenreId[] = ['rnb', 'soul'];
-export const GRAMMY_TRAD_POP_GENRES: GenreId[] = ['swing', 'jazz'];
-export const GRAMMY_TRAD_FOLK_GENRES: GenreId[] = ['folk', 'bluegrass', 'americana'];
-export const GRAMMY_LATIN_GENRES: GenreId[] = ['latin', 'reggaeton'];
+export const GRAMMY_RNB_COLLAB_GENRES: GenreId[] = ['rnb', 'soul', 'contemporaryrnb', 'newjackswing', 'neosoul', 'altrnb', 'funk'];
+export const GRAMMY_TRAD_POP_GENRES: GenreId[] = ['swing', 'jazz', 'smoothjazz', 'adultpop'];
+export const GRAMMY_TRAD_FOLK_GENRES: GenreId[] = ['folk', 'bluegrass', 'americana', 'classiccountry', 'neotraditional', 'outlawcountry'];
+export const GRAMMY_LATIN_GENRES: GenreId[] = ['latin', 'reggaeton', 'latinpop'];
 
 /** r93：最佳 R&B 合作 / 组合表演资格——已成立的组合 / 乐队艺人，或含 Feat. 合作的作品。
  *  玩家：乐队艺人 (artist.kind === 'band') 或该单曲曲目带 feat.（feat. 字段 / 标题兜底）；对手世界无此细分字段，按行业组合作品处理。 */

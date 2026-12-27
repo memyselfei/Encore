@@ -8,6 +8,7 @@
 import type { FormatAirplayChart, FormatAirplayRow, FormatAirplayState, FormatAirplayStat, FormatChartId, GameState, GenreId, Release } from './types';
 import { formatRecurrentRule } from './radioferment';
 import { RADIO_FORMAT_PROFILES } from './radioformats';
+import { genreAffinity } from './genres';
 import { usRadioStationUniverse } from './radiopromo';
 import { metricsForRivalSingle } from './charts';
 import { rivalArtistName, rivalLabelOf } from './rivals';
@@ -107,7 +108,9 @@ function genreChartWeights(genre: GenreId): Record<FormatChartId, number> {
     for (const fmt of d.formats) {
       const prof = RADIO_FORMAT_PROFILES.find((p) => p.name === fmt);
       if (!prof) continue;
-      score += prof.likes.includes(genre) ? 1 : prof.dislikes.includes(genre) ? -0.6 : 0.15;
+      const la = genreAffinity(prof.likes, genre);
+      const da = genreAffinity(prof.dislikes, genre);
+      score += la > 0 ? la : da > 0 ? -0.6 * da : 0.15;
     }
     const w = Math.max(0.03, score / Math.max(1, d.formats.length) + 0.08);
     raw[d.id] = w; total += w;

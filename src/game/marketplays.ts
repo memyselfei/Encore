@@ -13,6 +13,7 @@ import { hasPhysicalFormat, japanBaiqiOf } from './regioncharts';
 import { bumpRegionPop, regionTaste, REGIONS } from './global';
 import { rivalArtistName, rivalLabelOf, RIVAL_SINGLE_STRENGTH_CAL } from './rivals';
 import { unsingledTracks } from './projects';
+import { genreAffinity, genreFamilyOf } from './genres';
 
 export type PlayMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz' | 'global';
 
@@ -935,7 +936,7 @@ function extraRequirement(s: GameState, rel: Release, artist: Artist, def: Marke
   if (rel.compilation && !def.allowCompilation && !def.compilationOnly) return '精选集/合辑请使用专属的「精选正撞」或发行策略';
   if (def.compilationOnly && rel.compilation?.kind !== 'greatest') return '仅限精选集（Greatest Hits）使用';
   if (def.requiresPhysical && !hasPhysicalFormat(rel)) return '需要带实体格式（CD/黑胶/卡带等）的作品才能使用该实体打法';
-  if (def.genres && !def.genres.includes(rel.genre)) return `该打法更适配其他曲风（当前：${rel.genre}）`;
+  if (def.genres && genreAffinity(def.genres, rel.genre) < 0.5) return `该打法更适配其他曲风（当前：${rel.genre}）`;
   if (def.minFame && artist.fame < def.minFame) return `需要艺人知名度 ≥ ${def.minFame}（当前 ${Math.round(artist.fame)}）`;
   if (def.kinds.length && !def.kinds.includes(rel.kind === 'single' ? 'single' : 'album')) return def.kinds.length === 1 && def.kinds[0] === 'single' ? '仅限单曲作品' : '仅限专辑作品';
   if (rel.category === 'dvd') return '影像作品不适用该音乐市场打法';
@@ -1023,12 +1024,13 @@ export interface MarketPlayResult {
 }
 
 function radioFormatForGenre(genre: GenreId, year: number): string {
-  if (['country', 'americana', 'bluegrass', 'rockabilly'].includes(genre)) return 'Country';
-  if (['hiphop', 'trap', 'rnb', 'soul', 'funk'].includes(genre)) return 'Urban / Rhythmic';
-  if (['rock', 'altrock', 'grunge', 'punk', 'metal', 'indie', 'emo'].includes(genre)) return 'Rock / Alternative';
-  if (['edm', 'house', 'disco'].includes(genre)) return 'Top 40 / Dance';
-  if (['smoothjazz', 'jazz', 'folk', 'classical', 'swing'].includes(genre)) return 'AC / AAA / Smooth Jazz';
   if (genre === 'kpop' && year < 2015) return 'Top 40 / Rhythmic';
+  const fam = genreFamilyOf(genre);
+  if (fam === 'country') return 'Country';
+  if (fam === 'hiphop' || fam === 'rnb' || ['soul', 'funk'].includes(genre)) return 'Urban / Rhythmic';
+  if (fam === 'rock') return 'Rock / Alternative';
+  if (fam === 'edm' || genre === 'disco') return 'Top 40 / Dance';
+  if (fam === 'jazz' || ['folk', 'classical'].includes(fam)) return 'AC / AAA / Smooth Jazz';
   return 'Top 40';
 }
 

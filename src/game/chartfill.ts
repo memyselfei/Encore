@@ -7,12 +7,13 @@ import type { ChartRow, CoverArt, GameState, GenreId } from './types';
 import { makeRng } from './rng';
 import { genBandName, genPersonName, genSongTitle } from './names';
 import { refPointScale, refsFor } from './eras';
-import { genreAvailable } from './genres';
+import { GENRES, genreAvailable } from './genres';
 
 interface FillerItem { id: string; title: string; artist: string; labelName: string; genre: GenreId; cover: CoverArt }
 
 const FILLER_LABELS = ['Cobalt Records', 'Halcyon Music', 'Aurora Sound', 'Bluebird Records', 'Northstar Entertainment', 'Empire Sound', 'Sunset Records', 'Atlas Music', 'Riverside Tapes', 'Mercury Lane', 'Liberty Groove', 'Copperline Music'];
-const FILLER_GENRES: GenreId[] = ['pop', 'rock', 'rnb', 'hiphop', 'country', 'folk', 'soul', 'funk', 'disco', 'punk', 'metal', 'edm', 'synthpop', 'grunge', 'reggae', 'latin', 'jazz', 'blues', 'gospel', 'classical', 'swing', 'rockabilly', 'altrock', 'indie', 'emo', 'bluegrass', 'americana', 'smoothjazz', 'house', 'kpop', 'jpop', 'reggaeton', 'citypop', 'trap'];
+// r1022：补位池只从非 parentOnly 的具体流派里抽（含全部子流派），避免榜单出现大类标签
+const FILLER_GENRES: GenreId[] = GENRES.filter((g) => !g.parentOnly).map((g) => g.id);
 
 function buildPool(seed: number, kind: 'single' | 'album', count: number): FillerItem[] {
   const rng = makeRng(seed);

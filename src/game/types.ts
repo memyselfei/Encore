@@ -9,7 +9,14 @@ export type GenreId =
   | 'pop' | 'rock' | 'soul' | 'country' | 'folk' | 'jazz' | 'disco' | 'funk'
   | 'punk' | 'metal' | 'hiphop' | 'rnb' | 'edm' | 'synthpop' | 'grunge' | 'reggae' | 'latin'
   | 'blues' | 'gospel' | 'classical' | 'swing' | 'rockabilly' | 'altrock' | 'indie' | 'emo'
-  | 'bluegrass' | 'americana' | 'smoothjazz' | 'house' | 'kpop' | 'jpop' | 'reggaeton' | 'citypop' | 'trap';
+  | 'bluegrass' | 'americana' | 'smoothjazz' | 'house' | 'kpop' | 'jpop' | 'reggaeton' | 'citypop' | 'trap'
+  // r1022：流派细化（子流派）
+  | 'dancepop' | 'teenpop' | 'electropop' | 'poprock' | 'adultpop' | 'altpop'
+  | 'classicrock' | 'hardrock' | 'glammetal' | 'poppunk' | 'postgrunge'
+  | 'contemporaryrnb' | 'newjackswing' | 'neosoul' | 'altrnb'
+  | 'boombap' | 'gangstarap' | 'crunk' | 'drill' | 'poprap'
+  | 'classiccountry' | 'neotraditional' | 'brocountry' | 'outlawcountry' | 'countrypop'
+  | 'latinpop' | 'eurodance' | 'trance' | 'dubstep' | 'tropicalhouse';
 
 export type ChannelId =
   | 'radio' | 'press' | 'tv' | 'tvad' | 'mv' | 'tour' | 'billboard'
@@ -1629,6 +1636,7 @@ export interface RivalArtist {
   careerAlbumPoints?: number; // r1020：生涯累计专辑榜分（BB200 点数即消费量）
   careerNo1Weeks?: number; // r1020：生涯冠军周数
   works?: RivalWorkLog[]; // r1020：历代作品档案（作品结束退池时归档；最多 40 张/首）
+  genreEraLog?: { genre: GenreId; absWeek: number; weight: number }[]; // r1022-C：同流派重复疲劳用的历史 era 记录（最多 16 条）
 }
 
 /** r1020：对手艺人历代作品档案条目（歌手榜详情用） */
@@ -1700,6 +1708,7 @@ export interface RivalRelease {
   tacticMult?: number; // 当前手段对点数的倍率
   tacticWeeksLeft?: number;
   lastTacticAbs?: number; // 上次使用手段的绝对周（冷却）
+  genreFatigueMult?: number; // r1022-C：发行时的同流派重复疲劳倍率（0.60–1.00）
 }
 
 /* --------------------------------- 员工 --------------------------------- */

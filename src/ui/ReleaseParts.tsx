@@ -22,6 +22,7 @@ import {
   putSingleOnSaleAction, suspendSingleSaleAction, setSingleLimitedAction, startClubAction, setCrossPromoAction,
   setReleaseChannelAction, setReleaseAutoCampaignAction, updateReleaseOptionsAction, cancelScheduledReleaseAction, startTreatmentAction,
   applyRegionMarketingAction, regionCollabAction, expandReleaseRegionsAction,
+  updateReleaseMetaAction,
 } from '../game/actions';
 import { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionCollabCost, regionPopOf, regionTaste, regionFansOf, regionScale, regionExpandCost, isReleasedOverseas, overseasRegionsOf, suggestOverseasRegions, BRANCH_DEF, PARTNER_DEF } from '../game/global';
 import { projectGenreForMarket, projectGenres, recommendAlbumSingleByMarket, releaseGenreForMarket, sparkIcon, trackGenreOf } from '../game/trackmeta';
@@ -671,6 +672,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
   const state = useStore((st) => st.state);
   const { perform, openModal, toast, setPage } = useStore();
   const [tab, setTab] = useState('control');
+  const [coverEdit, setCoverEdit] = useState(false);
   const s = state;
   const rel = s?.releases.find((r) => r.id === releaseId);
   const [priceDraft, setPriceDraft] = useState<Record<string, number>>({});
@@ -721,6 +723,15 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
       sub={`${artist?.name ?? ''} · ${isSingle ? '单曲' : rel.editionType ? rel.editionLabel : rel.compilation ? (rel.compilation.kind === 'greatest' ? '精选集' : '厂牌合集') : rel.category === 'dvd' ? (rel.dvdInfo ? '巡演现场 DVD' : '影像作品') : rel.category === 'remix' ? '混音专辑' : (project?.type === 'ep' ? 'EP' : '专辑')} · ${GENRE_MAP[rel.genre]?.name} · ${rel.releaseYear} 年发行 · 第 ${rel.weeksSinceRelease + 1} 周`}
       icon="" size="xwide" onClose={onClose}>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 6 }}>
+        <button className="btn tiny" title="修改这张专辑/单曲的封面（自定义配色/图案/字体/形状或上传图片；已正式发行也可改，实时生效）" onClick={() => setCoverEdit((v) => !v)}>🎨 {coverEdit ? '收起封面编辑' : '修改封面'}</button>
+      </div>
+      {coverEdit && (
+        <div className="card flat" style={{ padding: 10, marginBottom: 10 }}>
+          <div className="card-title" style={{ fontSize: 14 }}>🎨 自定义《{rel.title}》封面 <span className="more">实时生效 · 同步制作企划</span></div>
+          <CoverDesigner cover={rel.cover} onChange={(c) => { runPerform((d) => updateReleaseMetaAction(d, rel.id, { cover: c }), '封面修改失败'); }} title={rel.title} artist={artist?.name} genre={rel.genre} year={rel.releaseYear} />
+        </div>
+      )}
 
       {!rel.launched && (
         <div className="notice small" style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

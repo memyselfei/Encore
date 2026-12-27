@@ -3,7 +3,7 @@ import { palateTaste, palateScore, regionGenreRanking, regionTasteInfo, getRegio
 import { regionTaste, regionTrendScore, topTastes, REGIONS } from '../src/game/global';
 import { marketWindScore, marketWindTable } from '../src/game/marketwind';
 import { pickGenreForMarket, recommendAlbumSingleByMarket } from '../src/game/trackmeta';
-import { genreAvailable } from '../src/game/genres';
+import { genreAvailable, availableGenres, genreFamilyOf, GENRES } from '../src/game/genres';
 import type { Track } from '../src/game/types';
 
 let fails = 0;
@@ -24,18 +24,21 @@ const top = (rid: string, y = 2020, n = 5) => regionGenreRanking(rid, y).slice(0
 const t2020: Record<string, string[]> = {};
 for (const rid of PALATE_MARKET_IDS) t2020[rid] = top(rid, 2020);
 console.log('  TOP5@2020:', JSON.stringify(t2020));
-check('美国前 5 含乡村/嘻哈/R&B/流行中的多数', ['country', 'hiphop', 'rnb', 'pop'].filter((g) => t2020.us.includes(g)).length >= 3, t2020.us);
-check('英国前 6 含摇滚/独立/流行/电子类', ['rock', 'indie', 'pop', 'edm', 'house', 'synthpop', 'altrock', 'rock'].some((g) => true) && t2020.uk.some((g) => ['rock', 'indie', 'altrock'].includes(g)) && t2020.uk.some((g) => ['pop', 'synthpop', 'edm', 'house'].includes(g)), t2020.uk);
-check('欧洲大陆前 5 含 EDM/浩室/迪斯科/金属/流行中的多数', ['edm', 'house', 'disco', 'metal', 'pop', 'synthpop'].filter((g) => t2020.europe.includes(g)).length >= 3, t2020.europe);
-check('日本前 5 含 J-Pop/City Pop/摇滚/K-Pop/合成器流行', ['jpop', 'citypop', 'rock', 'kpop', 'synthpop', 'pop'].filter((g) => t2020.japan.includes(g)).length >= 3, t2020.japan);
-check('韩国前 5 含 K-Pop/嘻哈/R&B/流行/EDM', ['kpop', 'hiphop', 'rnb', 'pop', 'edm', 'trap'].filter((g) => t2020.korea.includes(g)).length >= 3, t2020.korea);
+const famOf = (g: string) => genreFamilyOf(g as any) as string;
+const famList = (arr: string[]) => arr.map(famOf);
+const famHits = (arr: string[], fams: string[]) => arr.filter((g) => fams.includes(famOf(g))).length;
+check('美国前 5 含乡村/嘻哈/R&B/流行中的多数', new Set(famList(t2020.us).filter((f) => ['country', 'hiphop', 'rnb', 'pop'].includes(f))).size >= 3, { top: t2020.us, fams: famList(t2020.us) });
+check('英国前 6 含摇滚/独立/流行/电子类', t2020.uk.some((g) => ['rock', 'indie', 'altrock'].includes(famOf(g)) || ['indie', 'altrock'].includes(g)) && t2020.uk.some((g) => ['pop', 'synthpop', 'edm', 'house'].includes(g) || ['pop', 'edm'].includes(famOf(g))), t2020.uk);
+check('欧洲大陆前 5 含 EDM/浩室/迪斯科/金属/流行中的多数', new Set(famList(t2020.europe).filter((f) => ['edm', 'house', 'disco', 'metal', 'pop'].includes(f))).size >= 3, { top: t2020.europe, fams: famList(t2020.europe) });
+check('日本前 5 含 J-Pop/City Pop/摇滚/K-Pop/合成器流行', t2020.japan.filter((g) => ['jpop', 'citypop', 'kpop', 'synthpop'].includes(g) || ['rock', 'pop'].includes(famOf(g))).length >= 3, t2020.japan);
+check('韩国前 5 含 K-Pop/嘻哈/R&B/流行/EDM', new Set(famList(t2020.korea).filter((f) => ['kpop', 'hiphop', 'rnb', 'pop', 'edm'].includes(f))).size >= 3, { top: t2020.korea, fams: famList(t2020.korea) });
 check('拉美前 5 含雷鬼顿/拉丁/流行/EDM/陷阱', ['reggaeton', 'latin'].every((g) => t2020.latam.includes(g)) && t2020.latam.filter((g) => ['reggaeton', 'latin'].includes(g)).length >= 1, t2020.latam);
-check('澳新前 6 含摇滚/乡村/独立/另类摇滚/流行', ['rock', 'country', 'indie', 'altrock', 'pop'].filter((g) => top('anz', 2020, 7).includes(g)).length >= 4, top('anz', 2020, 7));
+check('澳新前 6 含摇滚/乡村/独立/另类摇滚/流行', new Set(famList(top('anz', 2020, 7)).filter((f) => ['rock', 'country', 'pop'].includes(f))).size >= 3 && top('anz', 2020, 7).some((g) => ['indie', 'altrock'].includes(g) || famOf(g) === 'rock'), top('anz', 2020, 7));
 
 // 3) 冷门口味现实：乡村在日韩拉美冷门；拉美在日韩冷门
 for (const rid of ['japan', 'korea', 'latam']) {
   const list = regionGenreRanking(rid, 2020);
-  const countryRank = list.find((x) => x.genre === 'country')!;
+  const countryRank = list.find((x) => x.genre === 'classiccountry')!;
   check(`${names[rid]}：乡村属于冷门档（排名后 1/3）`, countryRank.rank > list.length * 0.66, { rank: countryRank.rank, total: list.length, taste: countryRank.taste });
 }
 {
@@ -99,7 +102,7 @@ check('marketWindTable 只列当年可用曲风', marketWindTable('us', 1960).le
   console.log('  PICK@2020:', JSON.stringify(p2020));
   check('2020 各市场选曲差异明显', new Set(Object.values(p2020)).size >= 5, p2020);
   check('2020 美国选乡村/说唱/RNB类，欧洲选电子/浩室类，日本选 J-Pop/City Pop 类，韩国选 K-Pop 类，拉美选雷鬼顿/拉丁类',
-    ['country', 'hiphop', 'rnb', 'pop'].includes(p2020.us) && ['edm', 'house', 'disco', 'synthpop', 'pop'].includes(p2020.europe) && ['jpop', 'citypop', 'kpop', 'pop', 'rock'].includes(p2020.japan) && ['kpop', 'trap', 'hiphop', 'edm', 'rnb', 'pop'].includes(p2020.korea) && ['reggaeton', 'latin'].includes(p2020.latam), p2020);
+    ['country', 'hiphop', 'rnb', 'pop'].includes(famOf(p2020.us)) && ['edm', 'house', 'disco', 'pop'].includes(famOf(p2020.europe)) && ['jpop', 'citypop', 'kpop', 'rock', 'pop'].includes(famOf(p2020.japan)) && ['kpop', 'hiphop', 'rnb', 'pop', 'edm'].includes(famOf(p2020.korea)) && ['reggaeton', 'latin'].includes(famOf(p2020.latam)), p2020);
   const uk78 = pick('uk', 1978), uk95 = pick('uk', 1995), uk20 = pick('uk', 2020);
   const eu78 = pick('europe', 1978), eu96 = pick('europe', 1996), eu20 = pick('europe', 2020);
   check('英国：1978（朋克/迪斯科/摇滚）→1995（独立/流行）→2020 主打会变', new Set([uk78, uk95, uk20]).size >= 2, { uk78, uk95, uk20 });
@@ -118,7 +121,7 @@ check('marketWindTable 只列当年可用曲风', marketWindTable('us', 1960).le
   check('genreTasteSeries 走势完整', series.length === 13 && series[0].year === 1970 && series[series.length - 1].year === 2030 && new Set(series.map((x) => x.score)).size >= 4, series.map((x) => x.score));
   // 当年不可用的老曲风（回看旧作时）：仍返回合理参考名次，不出现 #总数+1 的怪数字
   const oldDisco = regionTasteInfo('us', 'disco', 1990);
-  check('回看当年不可用的旧曲风（1990 美国·迪斯科）时排行参考合理（不越界）', oldDisco.rank >= 1 && oldDisco.rank <= oldDisco.total && oldDisco.total === 34 && oldDisco.nextRank >= 1 && oldDisco.nextRank <= 34, { rank: oldDisco.rank, total: oldDisco.total, taste: oldDisco.taste, nextRank: oldDisco.nextRank });
+  check('回看当年不可用的旧曲风（1990 美国·迪斯科）时排行参考合理（不越界）', oldDisco.rank >= 1 && oldDisco.rank <= oldDisco.total && oldDisco.total === GENRES.length && oldDisco.nextRank >= 1 && oldDisco.nextRank <= oldDisco.total, { rank: oldDisco.rank, total: oldDisco.total, taste: oldDisco.taste, nextRank: oldDisco.nextRank });
   const def = getRegionPalateDef('japan');
   check('每个地区有调研说明与年代资料', !!def && def.overview.length > 20 && def.eras.length >= 7);
   for (const rid of PALATE_MARKET_IDS) {

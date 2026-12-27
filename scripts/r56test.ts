@@ -33,7 +33,7 @@ function mkStaff(role: RoleId, skill: number, enabled = true, i = 0): StaffMembe
 
 /* ---------------- 1) 内容计数与岗位职责 / 难度说明 ---------------- */
 check('ROLES 定义 9 项（head 主理人单列，岗位总览共 10 类，含 ar / supply）', ROLES.length === 9 && ROLES.some((r) => r.id === 'ar') && ROLES.some((r) => r.id === 'supply'), ROLES.map((r) => r.id));
-check('GENRES = 34 种流派', GENRES.length === 34, GENRES.length);
+check('GENRES = 64 种流派（5 大类兼容 + 59 可选子流派）', GENRES.length === 64 && GENRES.filter((g) => g.parentOnly).length === 5, GENRES.length);
 check('SPECIALS = 16 种特别企划', SPECIALS.length === 16, SPECIALS.length);
 
 const bookingDuty = ROLE_MAP.booking.duties.join(' | ');

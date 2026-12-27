@@ -10,6 +10,7 @@
 import type { Artist, FinanceReport, GameState, GenreId, Release } from './types';
 import { Rng, clamp } from './rng';
 import { dollarScale } from './eras';
+import { genreAffinity } from './genres';
 import { radioProfile, radioFormatAvailable, radioStationTaste, RADIO_FORMAT_PROFILES } from './radioformats';
 import { roleStaff } from './roles';
 import { radioRepOf, bumpRadioRep } from './artists';
@@ -330,8 +331,10 @@ export function usRadioStationUniverse(s: GameState): ResolvedRadioStation[] {
 }
 
 export function stationFit(st: Pick<ResolvedRadioStation, 'likes' | 'dislikes'>, genre: GenreId): -1 | 0 | 1 {
-  if (st.likes.includes(genre)) return 1;
-  if (st.dislikes.includes(genre)) return -1;
+  const like = genreAffinity(st.likes, genre);
+  const dislike = genreAffinity(st.dislikes, genre);
+  if (like >= 0.5 && like >= dislike * 1.1) return 1;
+  if (dislike >= 0.5) return -1;
   return 0;
 }
 
@@ -615,7 +618,12 @@ function buyRiskCalc(s: GameState, rel: Release, artist: Artist | undefined, sta
   const repeatPenalty = clamp(bu * 0.008, 0, 0.16);
   const stats = releaseBuyStats(s, rel);
   const weakRisk = clamp((66 - stats.score) / 100, 0, 0.16) + clamp((36 - (artist?.fame ?? 30)) / 120, 0, 0.08);
-  const offFit = stations.reduce((t, st) => t + ((st as ResolvedRadioStation).likes?.includes(rel.genre) ? 0 : (st as ResolvedRadioStation).dislikes?.includes(rel.genre) ? 1 : 0), 0) * 0.012;
+  const offFit = stations.reduce((t, st) => {
+    const likes = (st as ResolvedRadioStation).likes ?? [];
+    const dislikes = (st as ResolvedRadioStation).dislikes ?? [];
+    if (genreAffinity(likes, rel.genre) >= 0.5) return t;
+    return t + (genreAffinity(dislikes, rel.genre) >= 0.5 ? 1 : 0);
+  }, 0) * 0.012;
   const riskNow = clamp(0.08 + weightSum * 0.022 * eraRisk + repeatPenalty + weakRisk + offFit, 0.05, 0.92);
   const heatAdd = clamp(weightSum * 4.2 * eraRisk + weakRisk * 30, 0, 100);
   const heatAfter = clamp((rel.usRadio?.buyHeat ?? 0) + heatAdd, 0, 100);

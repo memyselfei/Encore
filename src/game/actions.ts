@@ -5,7 +5,7 @@ import {
 } from './types';
 import { Rng, clamp, round, stateRng } from './rng';
 import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, rollTrackDuration } from './eras';
-import { GENRES, GENRE_MAP } from './genres';
+import { GENRES, GENRE_MAP, genreMatches } from './genres';
 import { APPROACHES, IMPRINT_ARCHETYPES, OFFICES, REINVENTION_ARCHETYPES, STUDIO_TIERS, THEMES } from './content';
 import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
@@ -196,7 +196,7 @@ export function setArtistImprint(d: GameState, artistId: string, imprintId: stri
   const imp = d.imprints.find((i) => i.id === imprintId);
   if (!a || !imp) return fail('找不到艺人或厂牌');
   a.imprintId = imp.id;
-  return ok(`${a.name} 已划归「${imp.name}」${!imp.isMain && imp.specialties.includes(a.genre) ? '（流派契合，作品质量 +4、发行 +6%）' : ''}。`);
+  return ok(`${a.name} 已划归「${imp.name}」${!imp.isMain && genreMatches(imp.specialties, a.genre) ? '（流派契合，作品质量 +4、发行 +6%）' : ''}。`);
 }
 
 /* ------------------------------- 星探 / 签约 ------------------------------- */
@@ -1467,8 +1467,29 @@ export function updateReleaseMetaAction(d: GameState, releaseId: string, patch: 
     if (rel.kind === 'album' && project && project.releaseId === rel.id && !rel.editionType && !rel.compilation) project.title = rel.title;
     if (old !== rel.title) news(d, `✏️ 作品正式定名《${rel.title}》`, 'info', `原名《${old}》已由老板更名为《${rel.title}》。`, 'player', '✏️');
   }
-  if (patch.cover) rel.cover = patch.cover;
+  if (patch.cover) {
+    rel.cover = patch.cover;
+    // r1022-C：已发行作品换封面时同步回制作企划，避免 Studio 项目卡片 / 后续再版仍显示旧封面
+    const proj = rel.projectId ? findProjectById(d, rel.projectId) : undefined;
+    if (proj && !rel.editionType && !rel.compilation && (!proj.releaseId || proj.releaseId === rel.id)) proj.cover = patch.cover;
+  }
   return ok('作品信息已更新。');
+}
+
+/** r1022-C：修改制作企划封面（发行前即可改，不必等到发行；已定档/已发行时同步对应作品封面） */
+export function updateProjectCoverAction(d: GameState, projectId: string, cover: any): ActionResult {
+  const proj = findProjectById(d, projectId);
+  if (!proj) return fail('找不到企划');
+  if (!cover) return fail('缺少封面数据');
+  proj.cover = cover;
+  const rel = proj.releaseId ? findReleaseById(d, proj.releaseId) : undefined;
+  if (rel && !rel.editionType && !rel.compilation) rel.cover = cover;
+  else if (proj.type === 'single') {
+    const tr = proj.tracks[0];
+    const srel = tr ? d.releases.find((r) => r.projectId === proj.id && r.kind === 'single' && r.trackIds.includes(tr.id)) : undefined;
+    if (srel && !srel.editionType) srel.cover = cover;
+  }
+  return ok('企划封面已更新。');
 }
 
 

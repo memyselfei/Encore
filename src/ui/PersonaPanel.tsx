@@ -4,7 +4,7 @@ import { useStore, reportResult } from '../store';
 import type { Artist, GenreId } from '../game/types';
 import { PERSONAS, personaName, APPEARANCE_TYPES, changePersona, doAppearance } from '../game/artistplus';
 import { changePersonaAction, doAppearanceAction } from '../game/actions';
-import { GENRES, GENRE_MAP } from '../game/genres';
+import { GENRE_MAP, pickerGenreGroups } from '../game/genres';
 import { dollarScale } from '../game/eras';
 import { fmtMoney } from './components';
 
@@ -15,6 +15,7 @@ export function PersonaAppearanceCard({ artist }: { artist: Artist }) {
   const [genre, setGenre] = useState<GenreId | ''>('');
   const [lastMsg, setLastMsg] = useState('');
   const scale = dollarScale(s.date.year);
+  const genreGroups = pickerGenreGroups(s.date.year);
   const genreChanged = !!genre && genre !== artist.genre;
   const cost = Math.round((genreChanged ? 90000 : 30000) * scale);
   const cd = artist.personaChangedAbsWeek != null ? Math.max(0, 26 - (s.date.absWeek - artist.personaChangedAbsWeek)) : 0;
@@ -54,7 +55,11 @@ export function PersonaAppearanceCard({ artist }: { artist: Artist }) {
         <span className="small b">同时改曲风（可选）</span>
         <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={genre} onChange={(e) => setGenre(e.target.value as any)}>
           <option value="">保持 {GENRE_MAP[artist.genre]?.name}</option>
-          {GENRES.map((g) => <option key={g.id} value={g.id}>{g.name}{g.id === artist.genre ? '（当前）' : ''}</option>)}
+          {genreGroups.map((grp) => (
+            <optgroup key={grp.key} label={`${grp.icon} ${grp.name}`}>
+              {grp.genres.map((g) => <option key={g.id} value={g.id}>{g.name}{g.id === artist.genre ? '（当前）' : ''}</option>)}
+            </optgroup>
+          ))}
         </select>
         <span className="chip">After：{personaName(persona)} × {GENRE_MAP[(genre || artist.genre) as GenreId]?.name}</span>
         <button className="btn small primary" disabled={inRv ? persona === (rvPersona ?? artist.persona ?? 'clean') : (cd > 0 || (persona === (artist.persona ?? 'clean') && !genreChanged))} onClick={doPersona}>{inRv ? `🦋 并入转型企划（不另收费${rvPersona ? ` · 已选 ${personaName(rvPersona)}` : ''}）` : `🦋 执行转型（${fmtMoney(cost)}）`}</button>

@@ -1,6 +1,7 @@
 /* 形象定制：非像素风扁平矢量人物的可选项、SVG 绘制与随机造型 */
 import { AvatarLook, GenreId } from './types';
 import { Rng } from './rng';
+import { genreFamilyOf } from './genres';
 
 export const SKINS = [
   { color: '#f9dcc9', shadow: '#e9bda5', name: '瓷白' },
@@ -397,7 +398,7 @@ export function smartCoverFor(title: string, artist?: string, hints?: { genre?: 
   if (best.sc > 0) {
     reason = `命中关键词「${Array.from(new Set(best.hits)).slice(0, 2).join('、')}」`;
   } else {
-    themeId = (hints?.genre && GENRE_THEME[hints.genre]) || COVER_THEMES[h % COVER_THEMES.length].id;
+    themeId = (hints?.genre && (GENRE_THEME[hints.genre] || GENRE_THEME[genreFamilyOf(hints.genre)])) || COVER_THEMES[h % COVER_THEMES.length].id;
     best = { th: COVER_THEMES.find((x) => x.id === themeId)!, sc: 0, hits: [] };
     reason = hints?.genre ? `按流派「${hints.genre}」默认气质` : '按标题哈希随机选主题';
   }

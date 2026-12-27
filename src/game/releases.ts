@@ -11,7 +11,7 @@ import {
   genreFitLabel, nicheFormats, refsFor, refPointScale, singleEquivalentUnits, specialAvailable, streamMixFor, streamRates, suggestFormats, weightedStreams, annualMarketVariation, hotFeatBoost,
 } from './eras';
 import { riaaCertUnitsFor } from './riaa';
-import { GENRE_MAP, genreFit, genrePopularity } from './genres';
+import { GENRE_MAP, genreAffinity, genreFamilyOf, genreFit, genrePopularity } from './genres';
 import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { effectiveStats, hasCondition, conditionMods, addCondition } from './conditions';
 import { FAN_CAP, queueFans, hasTrait, isTeenIdol, radioRepOf, bumpRadioRep, statAvg } from './artists';
@@ -54,6 +54,58 @@ import { randomCover } from './avatar';
 export const SINGLE_BASE_PRICE_UNIT = 1;
 
 export type ChannelLevels = Partial<Record<ChannelId, 0 | 1 | 2 | 3>>;
+
+/* ---------------- r1022-C：同流派重复疲劳（全游戏通用：玩家、本地乐坛、对手共用同一把尺） ----------------
+ * 现实规律：歌手连续几张专辑/几个 era 都做同一细分曲风，听众会腻（套路化、换汤不换药）；
+ * 换到同家族其他子流派（如 dancepop → electropop）或亲缘曲风损失很小，完全跨大类则清零。
+ * 公式：raw = Σ era权重 × exp(-相隔周数/360) × 相似度系数（≈7 年半衰期）；惩罚 = min(0.40, raw × 0.17)。
+ * 效果：单次同曲风新 era（1 年内）约 ×0.85，连续 3 个同曲风 era（每 1–2 年一张）约 ×0.65，再多也封顶 -40%。
+ * 只统计「早于本次发行」的 era（按 projectId 去重，同一张专辑的多个单曲不重复计），因此发行后倍率稳定、不会因后续发片被追溯打折。 */
+export interface GenreHistoryEntry { genre: GenreId; absWeek: number; weight?: number }
+export interface GenreFreshness { mult: number; raw: number; repeatEras: number }
+export function genreRepetitionFatigue(history: GenreHistoryEntry[], genre: GenreId, nowAbsWeek: number): GenreFreshness {
+  let raw = 0;
+  let repeatEras = 0;
+  for (const h of history) {
+    if (!h || !h.genre) continue;
+    const aff = genreAffinity([h.genre], genre);
+    if (aff <= 0) continue;
+    const age = Math.max(0, nowAbsWeek - h.absWeek);
+    const rec = Math.exp(-age / 360);
+    const sim = aff >= 0.95 ? 1 : aff >= 0.6 ? 0.35 : 0.15; // 完全相同 1 / 家族·亲缘 0.35 / 同家族兄弟 0.15
+    raw += (h.weight ?? 1) * rec * sim;
+    if (aff >= 0.6) repeatEras += 1;
+  }
+  const penalty = Math.min(0.40, Math.max(0, raw) * 0.17);
+  return { mult: Math.round((1 - penalty) * 1000) / 1000, raw: Math.round(raw * 100) / 100, repeatEras };
+}
+
+const __genreFreshCache = new WeakMap<object, { key: string; value: GenreFreshness }>();
+export function artistGenreFreshness(
+  s: GameState, artistId: string, genre: GenreId,
+  opts: { beforeAbsWeek?: number; excludeProjectId?: string; excludeReleaseId?: string } = {},
+): GenreFreshness {
+  const before = opts.beforeAbsWeek ?? s.date.absWeek;
+  const key = `${artistId}|${genre}|${before}|${opts.excludeProjectId ?? ''}|${opts.excludeReleaseId ?? ''}`;
+  const cached = __genreFreshCache.get(s);
+  if (cached && cached.key === key) return cached.value;
+  // 每个 era（projectId；旧存档无 projectId 则按单张作品）只取权重最大的一张：专辑 1.0 / EP 0.7 / 单曲 0.45
+  const byEra = new Map<string, GenreHistoryEntry>();
+  for (const r of s.releases) {
+    if (!r.launched || r.artistId !== artistId) continue;
+    if (opts.excludeReleaseId && r.id === opts.excludeReleaseId) continue;
+    if (opts.excludeProjectId && r.projectId === opts.excludeProjectId) continue;
+    if (r.releaseAbsWeek >= before) continue;
+    if (r.compilation) continue;
+    const w = r.kind === 'album' ? (r.editionType ? 0.5 : ((r.trackIds?.length ?? 99) <= 7 ? 0.7 : 1)) : 0.45;
+    const eraKey = r.projectId ? `p:${r.projectId}` : `r:${r.id}`;
+    const prev = byEra.get(eraKey);
+    if (!prev || w > (prev.weight ?? 0)) byEra.set(eraKey, { genre: r.genre, absWeek: r.releaseAbsWeek, weight: w });
+  }
+  const value = genreRepetitionFatigue([...byEra.values()], genre, before);
+  __genreFreshCache.set(s, { key, value });
+  return value;
+}
 
 /* 可选性能剖析（同 sim.ts：仅当 globalThis.__ENCORE_PROF__ 存在时累计，正常游玩零开销） */
 function profStart(): number { return typeof (globalThis as any).__ENCORE_PROF__ === 'object' && (globalThis as any).__ENCORE_PROF__ !== null ? performance.now() : 0; }
@@ -1052,7 +1104,7 @@ export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId:
   const scale = dollarScale(s.date.year);
   const cost = Math.round((djFee(s, dj) + 12000 * scale) / 50) * 50;
   if (s.label.cash < cost) return { ok: false, error: `现金不足：制作混音单曲需要 $${cost.toLocaleString()}` };
-  const djMatch = dj.genres.includes(deluxe.genre) || dj.genres.includes(project.genre);
+  const djMatch = genreAffinity(dj.genres ?? [], deluxe.genre) >= 0.5 || genreAffinity(dj.genres ?? [], project.genre) >= 0.5;
   const q = Math.round(clamp(baseQ * 0.84 + dj.skill * 2.2 * (djMatch ? 1.15 : 0.7) + rng.range(-3, 4), 20, 98));
   const h = Math.round(clamp(baseH * 0.84 + dj.skill * 1.7 * (djMatch ? 1.12 : 0.75) + rng.range(-2, 4), 20, 98));
   s.label.cash -= cost; s.label.totalCosts += cost;
@@ -1431,6 +1483,12 @@ const RINGTONE_FIT_LOCAL: Record<GenreId, number> = {
   disco: 0.86, punk: 0.82, reggae: 0.9, folk: 0.62, jazz: 0.55, metal: 0.68, grunge: 0.7,
   blues: 0.7, gospel: 0.95, classical: 0.35, swing: 0.5, rockabilly: 0.8, altrock: 0.88, indie: 0.9, emo: 1.05,
   bluegrass: 0.5, americana: 0.85, smoothjazz: 0.7, house: 1.05, kpop: 1.3, jpop: 1.18, reggaeton: 1.22, citypop: 0.95, trap: 1.28,
+  dancepop: 1.24, teenpop: 1.26, electropop: 1.12, poprock: 0.92, adultpop: 0.9, altpop: 0.95,
+  classicrock: 0.82, hardrock: 0.78, glammetal: 0.72, poppunk: 1.02, postgrunge: 0.82,
+  contemporaryrnb: 1.3, newjackswing: 1.18, neosoul: 0.9, altrnb: 1.08,
+  boombap: 1.08, gangstarap: 1.05, crunk: 1.3, drill: 1.22, poprap: 1.3,
+  classiccountry: 0.92, neotraditional: 0.95, brocountry: 1.04, outlawcountry: 0.78, countrypop: 1.08,
+  latinpop: 1.18, eurodance: 1.16, trance: 1.04, dubstep: 1.0, tropicalhouse: 1.08,
 };
 
 /** 彩铃 / 铃声下载收入（2003–2008 单曲额外收入流，不计入 Hot 100 点数） */
@@ -1820,8 +1878,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     report.divisions.label.costs += aiWeek.fine;
   }
   // 现实市场规律：乡村/ Americana 家族在美国电台友好、首周不炸但衰减慢易磨榜、累计销量高；说唱/陷阱主要吃美国；青少年偶像不讨电台 DJ 喜欢。
-  const countryFamily = ['country', 'americana', 'bluegrass', 'rockabilly'].includes(release.genre);
-  const rapFamily = ['hiphop', 'trap'].includes(release.genre);
+  const countryFamily = genreFamilyOf(release.genre) === 'country' || ['country', 'americana', 'bluegrass', 'rockabilly'].includes(release.genre);
+  const rapFamily = genreFamilyOf(release.genre) === 'hiphop' || ['hiphop', 'trap'].includes(release.genre);
   const teenIdol = isTeenIdol(artist);
   const ownedRadioPref = ownedRadioPreference(s.radioMarket?.owned ?? [], release.genre);
   // 全品类折扣：单品折扣 + 官网 D2C 折扣（需求弹性放大、按折后价结算收入）
@@ -1865,6 +1923,8 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
       genreF = bestGF * 0.55 + (sumGF / gs.length) * 0.45;
     }
   }
+  // r1022-C：同流派重复疲劳（只按早于本作的 era 计算；同家族换风格损失很小，跨流派清零）
+  genreF *= artistGenreFreshness(s, artist.id, release.genre, { beforeAbsWeek: release.releaseAbsWeek, excludeProjectId: release.projectId, excludeReleaseId: release.id }).mult;
   const aff = artist.affinity[release.genre] ?? 60;
   const affIdx = 0.8 + 0.25 * (aff / 100);
   const imprintB = imprintMatch(s, artist) ? 1.06 : 1.0;
@@ -1878,7 +1938,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
   // ---------- 脏标 / 销售渠道 / 公众疲劳 / 口碑 / 巡演 参数 ----------
   const explicitLv = release.explicitLevel ?? project?.explicitPlan ?? 'clean';
-  const isHardcoreGenre = ['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'].includes(release.genre);
+  const isHardcoreGenre = genreAffinity(['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'], release.genre) >= 0.7;
   const explicitRadioMult = explicitLv === 'explicit' ? 0.78 : explicitLv === 'clean' ? 1.03 : 1.02;
   const explicitStreamMult = explicitLv === 'explicit' ? 0.94 : explicitLv === 'clean' ? 0.97 : 1.03;
   const explicitSalesMult = explicitLv === 'explicit' ? (isHardcoreGenre ? 1.03 : 0.97) : explicitLv === 'clean' ? (isHardcoreGenre ? 0.96 : 1.0) : 1.04;

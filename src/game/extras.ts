@@ -399,6 +399,12 @@ const RINGTONE_FIT: Record<GenreId, number> = {
   hiphop: 1.32, rnb: 1.28, pop: 1.2, edm: 1.12, latin: 1.1, country: 0.98, rock: 0.9, soul: 1.0, funk: 1.0, synthpop: 1.02, disco: 0.86, punk: 0.82, reggae: 0.9, folk: 0.62, jazz: 0.55, metal: 0.68, grunge: 0.7,
   blues: 0.7, gospel: 0.95, classical: 0.35, swing: 0.5, rockabilly: 0.8, altrock: 0.88, indie: 0.9, emo: 1.05,
   bluegrass: 0.5, americana: 0.85, smoothjazz: 0.7, house: 1.05, kpop: 1.3, jpop: 1.18, reggaeton: 1.22, citypop: 0.95, trap: 1.28,
+  dancepop: 1.24, teenpop: 1.26, electropop: 1.12, poprock: 0.92, adultpop: 0.9, altpop: 0.95,
+  classicrock: 0.82, hardrock: 0.78, glammetal: 0.72, poppunk: 1.02, postgrunge: 0.82,
+  contemporaryrnb: 1.3, newjackswing: 1.18, neosoul: 0.9, altrnb: 1.08,
+  boombap: 1.08, gangstarap: 1.05, crunk: 1.3, drill: 1.22, poprap: 1.3,
+  classiccountry: 0.92, neotraditional: 0.95, brocountry: 1.04, outlawcountry: 0.78, countrypop: 1.08,
+  latinpop: 1.18, eurodance: 1.16, trance: 1.04, dubstep: 1.0, tropicalhouse: 1.08,
 };
 
 export function calcRingtone(s: GameState, release: Release, hook: number, appealIdx: number, heatIdx: number, rng: Rng): { units: number; revenue: number } {

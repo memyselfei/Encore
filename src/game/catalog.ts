@@ -64,6 +64,12 @@ const GENRE_LABEL: Record<GenreId, string> = {
   reggae: '雷鬼', latin: '拉丁', blues: '布鲁斯', gospel: '福音', classical: '古典', swing: '摇摆乐', rockabilly: '洛卡比里',
   altrock: '另类摇滚', indie: '独立', emo: 'Emo', bluegrass: '蓝草', americana: '美式根源', smoothjazz: '顺畅爵士',
   house: '浩室', kpop: 'K-Pop', jpop: 'J-Pop', reggaeton: '雷鬼顿', citypop: 'City Pop', trap: 'Trap',
+  dancepop: '舞曲流行', teenpop: '青少年流行', electropop: '电子流行', poprock: '流行摇滚', adultpop: '成人抒情', altpop: '另类流行',
+  classicrock: '经典摇滚', hardrock: '硬摇滚', glammetal: '华丽金属', poppunk: '流行朋克', postgrunge: '后垃圾摇滚',
+  contemporaryrnb: '当代R&B', newjackswing: '新杰克摇摆', neosoul: '新灵魂乐', altrnb: '另类R&B',
+  boombap: '老派说唱', gangstarap: '匪帮说唱', crunk: '旷克说唱', drill: '钻头说唱', poprap: '流行说唱',
+  classiccountry: '传统乡村', neotraditional: '新传统乡村', brocountry: '哥们乡村', outlawcountry: '亡命乡村', countrypop: '乡村流行',
+  latinpop: '拉丁流行', eurodance: '欧陆舞曲', trance: '迷幻舞曲', dubstep: '回响贝斯', tropicalhouse: '热带浩室',
 };
 const GENRE_IDS = Object.keys(GENRE_LABEL) as GenreId[];
 

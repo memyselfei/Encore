@@ -9,7 +9,7 @@ import { makeRng } from '../src/game/rng';
 let fails = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => { console.log(`${cond ? 'OK ' : 'FAIL'} ${name}${extra !== undefined ? ' :: ' + JSON.stringify(extra) : ''}`); if (!cond) fails++; };
 
-check('曲风共 34 个', GENRES.length === 34, GENRES.length);
+check('曲风共 64 个（5 大类 + 59 子流派）', GENRES.length === 64 && GENRES.filter((g) => g.parentOnly).length === 5, GENRES.length);
 check('电台分类共 34 类', RADIO_FORMAT_PROFILES.length === 34 && new Set(RADIO_FORMAT_PROFILES.map((p) => p.name)).size === 34);
 check('1960 无嘻哈/陷阱/K-Pop/EDM', !genreAvailable('hiphop', 1960) && !genreAvailable('trap', 1960) && !genreAvailable('kpop', 1960) && !genreAvailable('edm', 1960) && genreAvailable('rockabilly', 1960));
 check('1980 有嘻哈/合成器/城市流行，无 K-Pop/陷阱/Grunge', genreAvailable('hiphop', 1980) && genreAvailable('synthpop', 1980) && genreAvailable('citypop', 1980) && !genreAvailable('kpop', 1980) && !genreAvailable('trap', 1980) && !genreAvailable('grunge', 1980));

@@ -43,7 +43,12 @@ export function metricsForRivalSingle(r: RivalRelease, year: number) {
   // 封顶用软饱和（0.62×上限以上按 tanh 压缩，渐近逼近上限 1.1×ref）：硬 min 会让 20 多首歌同时卡在同一个 105M 上，一眼假。
   const airCap = refsFor(year).airplay * 1.1;
   const airKnee = airCap * 0.62;
-  if (m.airplay > airKnee) m.airplay = airKnee + (airCap - airKnee) * Math.tanh((m.airplay - airKnee) / (airCap - airKnee));
+  if (m.airplay > airKnee) {
+    // r1022：用有理饱和 x/(1+x) 代替 tanh——两者都单调渐近 1.1×ref，但 x 很大时 tanh 在双精度里会直接等于 1，
+    // 导致 1.6× 与 2.4× 的极端单曲卡在同一个精确封顶值；x/(1+x) 对任意有限 x 都不会等于上限，保留区分度。
+    const x = (m.airplay - airKnee) / (airCap - airKnee);
+    m.airplay = airKnee + (airCap - airKnee) * (x / (1 + x));
+  }
   m.jukebox = d.jukebox;
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted;

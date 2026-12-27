@@ -2,6 +2,7 @@
 import { ChannelId, EraTheme, GenreId, EditionType, FormatId, SpecialId, Artist, GameState, Track } from './types';
 import { evalCurve, clamp } from './rng';
 import type { PointsPart, Release, WeekMetrics } from './types';
+import { genreFamilyOf, genreKinOf } from './genres';
 
 export type FormulaKey = 'sales' | 'airplay' | 'jukebox' | 'streams';
 
@@ -274,7 +275,9 @@ export function rollTrackDuration(rng: { range: (a: number, b: number) => number
   const base = evalCurve(TRACK_DURATION_ERA, year);
   const shortGenres = ['hiphop', 'trap', 'pop', 'rnb', 'kpop', 'jpop', 'citypop', 'synthpop', 'reggaeton'];
   const longGenres = ['classical', 'jazz', 'metal', 'rock', 'progrock', 'edm', 'house', 'disco', 'punk', 'grunge'];
-  const gf = genre && shortGenres.includes(genre) ? 0.94 : genre && longGenres.includes(genre) ? 1.10 : 1;
+  const fam = genre ? genreFamilyOf(genre) : undefined;
+  const gf = genre && (shortGenres.includes(genre) || ['pop', 'hiphop', 'rnb', 'latin'].includes(fam ?? '')) ? 0.94
+    : genre && (longGenres.includes(genre) || ['rock', 'metal', 'jazz', 'classical', 'edm'].includes(fam ?? '')) ? 1.10 : 1;
   const shape = opts.filler ? 0.82 : opts.single ? 0.94 : 1;
   const v = base * gf * shape * rng.range(0.76, 1.24);
   return Math.round(Math.max(90, Math.min(opts.single ? 420 : 600, v)));
@@ -627,10 +630,12 @@ const RADIO_GENRE_ALIAS: Partial<Record<GenreId, GenreId[]>> = {
 export function radioFit(genre: GenreId, year: number): number {
   const ls = radioLandscape(year);
   const alias = RADIO_GENRE_ALIAS[genre] ?? [];
+  const kin = genreKinOf(genre).filter((g) => g !== genre);
   let raw = 0;
   for (const f of ls.formats) {
     if (f.genres.includes(genre)) raw += f.share;
     else if (alias.some((g) => f.genres.includes(g))) raw += f.share * 0.6;
+    else if (kin.some((g) => f.genres.includes(g))) raw += f.share * 0.75;
   }
   return clamp(0.84 + 0.72 * Math.pow(raw, 0.82), 0.84, 1.24);
 }

@@ -2,7 +2,7 @@
 import { Artist, FinanceReport, GameState, GenreId, Producer, Project, ProjectApproach, ProjectType, Release, Track, VaultTrack } from './types';
 import { Rng, clamp, round } from './rng';
 import { dollarScale, rollTrackDuration } from './eras';
-import { availableGenres, GENRE_MAP, genreAvailable, genreFit } from './genres';
+import { availableGenres, GENRE_MAP, genreAffinity, genreAvailable, genreFit, genreMatches } from './genres';
 import { APPROACH_MAP, APPROACHES, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { hasTrait } from './artists';
 import { genAlbumTitle, genSongTitle, NameLang } from './names';
@@ -67,12 +67,13 @@ export function makeProducers(s: GameState, rng: Rng): Producer[] {
 }
 
 export function producerMatch(producer: Producer, genre: GenreId): number {
-  return producer.genres.includes(genre) ? 1 : 0;
+  // r1022：支持流派家族（精确 1 / 家族 ~0.82 / 亲缘 ~0.74 / 同家族兄弟 ~0.58）
+  return Math.min(1, genreAffinity(producer.genres ?? [], genre) * 1.05);
 }
 
-/** r69：企划多主题里是否有任一主题与某流派契合（兼容旧单主题） */
+/** r69：企划多主题里是否有任一主题与某流派契合（兼容旧单主题；r1022 支持家族匹配） */
 function projectThemeSynergyFor(project: Pick<Project, 'theme' | 'themes'>, genre: GenreId): boolean {
-  return projectThemesOf(project).some((name) => (THEME_MAP[name]?.synergy ?? []).includes(genre));
+  return projectThemesOf(project).some((name) => genreMatches(THEME_MAP[name]?.synergy ?? [], genre));
 }
 
 export function producerFee(s: GameState, producer: Producer, type: ProjectType): number {
@@ -112,7 +113,7 @@ export function imprintMatch(s: GameState, artist: Artist): boolean {
   if (!artist.imprintId) return false;
   const imp = s.imprints.find((i) => i.id === artist.imprintId);
   if (!imp || imp.isMain) return false;
-  return imp.specialties.includes(artist.genre);
+  return genreMatches(imp.specialties, artist.genre);
 }
 
 export function imprintNameOf(s: GameState, artist: Artist): string {
@@ -131,8 +132,7 @@ export function careerTitleFor(artist: Artist): string {
   else if (top === s.stage) second = artist.kind === 'band' ? '现场王牌' : '舞台王牌';
   else if (top === s.charm) second = artist.kind === 'band' ? '人气天团' : '偶像魅力';
   else second = artist.kind === 'band' ? '实力声线' : '实力唱将';
-  const prefix = { pop: '流行', rock: '摇滚', soul: '灵魂乐', country: '乡村', folk: '民谣', jazz: '爵士', disco: '迪斯科', funk: '放克', punk: '朋克', metal: '金属', hiphop: '嘻哈', rnb: 'R&B', edm: '电子舞曲', synthpop: '合成器流行', grunge: '垃圾摇滚', reggae: '雷鬼', latin: '拉丁', blues: '布鲁斯', gospel: '福音', classical: '古典', swing: '摇摆大乐队', rockabilly: '洛卡比里', altrock: '另类摇滚', indie: '独立', emo: '情绪摇滚', bluegrass: '蓝草', americana: '美式民谣', smoothjazz: '顺畅爵士', house: '浩室', kpop: 'K-Pop', jpop: 'J-Pop', reggaeton: '雷鬼顿', citypop: '城市流行', trap: '陷阱说唱' }[artist.genre];
-  void g;
+  const prefix = (g?.name ?? artist.genre).replace('（大类）', '');
   return `${prefix}${kind} · ${second}`;
 }
 
@@ -414,7 +414,7 @@ export function rollOpenEndedTrack(s: GameState, rng: Rng, project: Project, art
     }
     if (!src) { src = pool[0]; dj = djsUse[0]; style = dj.styles[0]; title = `${stripMixSuffix(src.title)} (${dj.name} ${style})`; }
     const baseMain = trackBase(s, project, artist, prod, src.genre);
-    const djMatch = dj.genres.includes(src.genre) || dj.genres.includes(project.genre);
+    const djMatch = genreAffinity(dj.genres ?? [], src.genre) >= 0.5 || genreAffinity(dj.genres ?? [], project.genre) >= 0.5;
     const q = Math.round(clamp(src.quality * 0.7 + baseMain.q * 0.3 + dj.skill * 1.5 * (djMatch ? 1.15 : 0.72) + (src.isRemix ? 2 : 0) + (project.approach === 'experimental' ? 2.5 : 0) + rng.range(-4, 4), 20, 98));
     const h = Math.round(clamp(src.hook * 0.78 + baseMain.h * 0.22 + dj.skill * 0.8 * (djMatch ? 1.1 : 0.8) + (src.isRemix ? 1 : 0) + rng.range(-3, 3), 20, 98));
     const tone = ['Club Mix', 'Extended 12" Mix', 'Dance Remix', 'House Remix', 'Groove Mix'].some((x) => style.includes(x.split(' ')[0])) ? '舞池律动强化' : style.includes('Acoustic') || style.includes('Slow') ? '原声/慢板重新编配' : style.includes('Instrumental') ? '纯器乐重编' : style.includes('Dub') ? '回声与低音空间感强化' : '电台更顺耳的结构重排';
@@ -700,7 +700,7 @@ export function evaluateSpark(rng: Rng, project: Project, artist: Artist, produc
   const aff = genreMixAffinity(artist, trackMix);
   const themes = projectThemesOf(project);
   const themeLabel = themes.join(' × ') || project.theme;
-  const synergy = themes.some((name) => (THEME_MAP[name]?.synergy ?? []).includes(genre));
+  const synergy = themes.some((name) => genreMatches(THEME_MAP[name]?.synergy ?? [], genre));
   let score = (aff - 58) / 70 + (match ? 0.42 : matchW > 0 ? 0.1 : -0.28) + (artist.creativity - 50) / 260 + (synergy ? 0.18 : 0);
   if (isNewGenre) score += 0.26; // 跨流派碰撞
   if (trackMix.length >= 2) score += 0.12; // r69：单曲内流派混搭的融合火花
@@ -860,7 +860,7 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   const weightForGenre = (g: GenreId): number => {
     const a = artist.affinity[g] ?? 38;
     let w = Math.max(0.05, (a - 30) / 55);
-    if (producer && producerMatch(producer, g)) w += 0.6;
+    if (producer) w += producerMatch(producer, g) * 0.6;
     if (projectThemeSynergyFor(project, g)) w += 0.35;
     w += Math.max(0, genreFit(g, year) - 0.7) * 0.6;
     return w;
@@ -982,7 +982,7 @@ export function finalizeProject(s: GameState, project: Project, artist: Artist, 
   const prefThemes = artist.prefs?.themes ?? [];
   const likesTheme = themePreferenceMatch(trackThemes, prefThemes);
   const mixAff = genreMixAffinity(artist, genreMix);
-  const likesGenre = mixAff >= 78 || genreMix.includes(artist.genre);
+  const likesGenre = mixAff >= 78 || genreMix.some((g) => genreAffinity([artist.genre], g) >= 0.55);
   const artistic = artist.prefs?.artistic ?? 45;
   let prefNote = '';
   if (project.variant === 'remix') {

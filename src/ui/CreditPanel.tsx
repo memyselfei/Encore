@@ -5,6 +5,7 @@ import type { CreditDeal, GameState, GenreId, Project, ProjectType } from '../ga
 import { PRODUCER_SOURCES, WRITER_KINDS, writerBuyoutFee, ensureSongwriters, type CreditPatch } from '../game/credits';
 import { GENRE_MAP } from '../game/genres';
 import { mechanicalRate, streamingMechanicalRate, STANDARD_PUB_WRITER_SHARE, STANDARD_PUB_PUBLISHER_SHARE, PUB_ADMIN_FEE_RATE } from '../game/publishing';
+import { PUB_RATE } from '../game/economics';
 import { Stars, fmtMoney } from './components';
 
 export interface CreditBase {
@@ -141,7 +142,7 @@ export function CreditControls({ s, base, draft, onChange }: { s: GameState; bas
   return (
     <div style={{ marginTop: 2, padding: '10px 12px', background: 'var(--card-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
       <div className="notice small" style={{ marginBottom: 8, lineHeight: 1.55 }}>
-        🎼 <b>词曲版税参考（r74 写实）：</b>{s.date.year} 年法定机械复制权费率约 <b>{(mechanicalRate(s.date.year) * 100).toFixed(1)}¢</b> / 首（实体·下载；流媒体机械权池约占平台收入 <b>{(streamingMechanicalRate(s.date.year) * 100).toFixed(2)}%</b>）。标准出版分成 词曲作者 {Math.round(STANDARD_PUB_WRITER_SHARE * 100)}% / 出版商 {Math.round(STANDARD_PUB_PUBLISHER_SHARE * 100)}%（共同出版作者 75%、管理协议常见 10%–{Math.round(PUB_ADMIN_FEE_RATE * 100)}% 管理费）。本作词曲池按作品收入 14% 计提、再按合约词曲份额分成；可在「公司与财务 → 曲库交易 → 词曲版权交易」按 NPS × 倍数出售公司份额套现。
+        🎼 <b>词曲版税参考（r74 写实）：</b>{s.date.year} 年法定机械复制权费率约 <b>{(mechanicalRate(s.date.year) * 100).toFixed(1)}¢</b> / 首（实体·下载；流媒体机械权池约占平台收入 <b>{(streamingMechanicalRate(s.date.year) * 100).toFixed(2)}%</b>）。标准出版分成 词曲作者 {Math.round(STANDARD_PUB_WRITER_SHARE * 100)}% / 出版商 {Math.round(STANDARD_PUB_PUBLISHER_SHARE * 100)}%（共同出版作者 75%、管理协议常见 10%–{Math.round(PUB_ADMIN_FEE_RATE * 100)}% 管理费）。本作词曲池按作品收入 {Math.round(PUB_RATE * 100)}% 计提、再按合约词曲份额分成；可在「公司与财务 → 曲库交易 → 词曲版权交易」按 NPS × 倍数出售公司份额套现。
       </div>
       {base.ghostWriter ? (
         <div style={{ padding: '8px 10px', background: 'var(--card)', borderRadius: 9 }}>
@@ -186,7 +187,7 @@ export function CreditControls({ s, base, draft, onChange }: { s: GameState; bas
           {draft.writerKind !== 'artist' && (
             <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
               <span className="small b">词曲合作方式</span>
-              <button type="button" className={`opt-btn ${draft.writerDeal === 'pool_share' ? 'sel' : ''}`} title="词曲作者持续分走词曲池（10%）的约定比例" onClick={() => upd({ writerDeal: 'pool_share' })}>📜 词曲池分成</button>
+              <button type="button" className={`opt-btn ${draft.writerDeal === 'pool_share' ? 'sel' : ''}`} title={`词曲作者持续分走词曲池（${Math.round(PUB_RATE * 100)}%）的约定比例`} onClick={() => upd({ writerDeal: 'pool_share' })}>📜 词曲池分成</button>
               <button type="button" className={`opt-btn ${draft.writerDeal === 'buyout' ? 'sel' : ''}`} title="一次性买断版权，之后词曲池全归公司" onClick={() => upd({ writerDeal: 'buyout' })}>💼 一次性买断（{fmtMoney(buyoutFee)}）</button>
               {draft.writerDeal === 'pool_share' && (
                 <span className="row" style={{ gap: 4, alignItems: 'center' }}>
@@ -199,7 +200,7 @@ export function CreditControls({ s, base, draft, onChange }: { s: GameState; bas
           {draft.writerKind === 'artist' && (
             <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
               <span className="small b">词曲合作方式</span>
-              <span className="chip">📜 歌手本人创作 · 词曲池分成（10% 版权池中归艺人）</span>
+              <span className="chip">📜 歌手本人创作 · 词曲池分成（{Math.round(PUB_RATE * 100)}% 版权池中归艺人）</span>
               <span className="row" style={{ gap: 4, alignItems: 'center' }}>
                 <span className="small">池分成</span>
                 <div className="stepper"><button type="button" onClick={() => upd({ share: Math.max(10, draft.share - 10) })}>−</button><span>{draft.share}%</span><button type="button" onClick={() => upd({ share: Math.min(100, draft.share + 10) })}>＋</button></div>

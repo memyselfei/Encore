@@ -20,6 +20,7 @@ import { queueFans } from './artists';
 import { roleEnabled, roleStaff } from './roles';
 import { news } from './releases';
 import { recoupAdvanceFromAncillary } from './contracts';
+import { genreAffinity } from './genres';
 
 export interface BrandDef {
   id: string;
@@ -141,7 +142,7 @@ export function brandEligibility(s: GameState, artist: Artist, brand: BrandDef, 
 
 /** 艺人外观 / 气质与品牌契合度（0–100） */
 export function brandFitScore(artist: Artist, brand: BrandDef): number {
-  const genreBonus = brand.genres.includes(artist.genre) ? 12 : 0;
+  const genreBonus = Math.round(12 * genreAffinity(brand.genres, artist.genre));
   const fameBonus = clamp((artist.fame - brand.minFame) * 0.35, 0, 18);
   const repBonus = clamp(((artist.publicRep ?? 55) - brand.minPublicRep) * 0.5, 0, 16);
   const fandomBonus = clamp(((artist.fandomRep ?? 55) - 45) * 0.5, -8, 10);

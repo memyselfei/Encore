@@ -1,6 +1,6 @@
 /* 市场风向：7 个市场 × 34 个流派的逐年受欢迎程度（0–100）。完整版不简化：年代曲线 + 市场偏好倍率 + 本地乐坛微调 + 预测 */
 import type { GenreId } from './types';
-import { genreAvailable } from './genres';
+import { GENRE_MAP, genreAvailable } from './genres';
 import { palateScore, ALL_GENRE_IDS } from './regionspalate';
 
 export type MarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
@@ -39,7 +39,7 @@ export interface MarketWindRow {
 
 /** 某市场某年的完整流派风向表（按分数降序） */
 export function marketWindTable(market: MarketId, year: number): MarketWindRow[] {
-  const genres = ALL_GENRE_IDS.filter((g) => genreAvailable(g, year));
+  const genres = ALL_GENRE_IDS.filter((g) => !GENRE_MAP[g]?.parentOnly && genreAvailable(g, year));
   return genres.map((genre) => {
     const score = marketWindScore(market, genre, year);
     const prevScore = marketWindScore(market, genre, year - 1);

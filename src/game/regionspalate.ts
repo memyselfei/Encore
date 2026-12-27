@@ -364,6 +364,51 @@ const DEFS: Record<string, RegionPalateDef> = {
   },
 };
 
+/* r1022：子流派的地区结构性口味覆盖（未列出的子流派继承家族的 base / wave；这里只写与家族不同的部分） */
+const SUB_REGION_BASE: Record<string, Partial<Record<GenreId, number>>> = {
+  uk: {
+    dancepop: 1.22, electropop: 1.18, poprock: 1.12, teenpop: 1.1, altpop: 1.2, adultpop: 1.08,
+    classicrock: 1.22, hardrock: 1.08, glammetal: 0.9, poppunk: 1.24, postgrunge: 0.95,
+    contemporaryrnb: 1.02, newjackswing: 0.96, neosoul: 0.98, altrnb: 1.05,
+    boombap: 0.9, gangstarap: 0.85, crunk: 0.7, drill: 1.15, poprap: 1.0,
+    classiccountry: 0.7, neotraditional: 0.68, brocountry: 0.6, outlawcountry: 0.76, countrypop: 0.72,
+    latinpop: 0.85, eurodance: 1.12, trance: 1.12, dubstep: 1.18, tropicalhouse: 1.15,
+  },
+  europe: {
+    dancepop: 1.2, electropop: 1.22, eurodance: 1.38, trance: 1.34, tropicalhouse: 1.05, dubstep: 1.05,
+    teenpop: 1.05, poprock: 1.0, altpop: 1.02, classicrock: 1.02, hardrock: 1.12, glammetal: 1.1,
+    poppunk: 1.05, postgrunge: 0.9, contemporaryrnb: 0.9, newjackswing: 0.88, altrnb: 0.95,
+    boombap: 0.85, drill: 0.95, poprap: 0.95, brocountry: 0.52, countrypop: 0.55, latinpop: 1.05,
+  },
+  japan: {
+    electropop: 1.18, dancepop: 1.12, teenpop: 1.05, adultpop: 1.0, altpop: 0.95, poprock: 1.12,
+    classicrock: 1.02, hardrock: 1.0, poppunk: 1.1, contemporaryrnb: 0.95, neosoul: 0.9, boombap: 0.9,
+    latinpop: 0.85, eurodance: 1.0, trance: 0.95, dubstep: 0.85, tropicalhouse: 0.95,
+    classiccountry: 0.5, countrypop: 0.5, brocountry: 0.42, neotraditional: 0.46,
+  },
+  korea: {
+    dancepop: 1.22, electropop: 1.12, teenpop: 1.05, altpop: 1.0, poprap: 1.12,
+    contemporaryrnb: 1.15, altrnb: 1.12, boombap: 0.95, gangstarap: 0.8, crunk: 0.75, drill: 0.9,
+    poprock: 0.8, eurodance: 1.05, tropicalhouse: 1.05,
+    classiccountry: 0.42, countrypop: 0.46, brocountry: 0.4, neotraditional: 0.42,
+  },
+  latam: {
+    latinpop: 1.45, countrypop: 0.55, brocountry: 0.4, classiccountry: 0.45, neotraditional: 0.45,
+    dancepop: 1.1, electropop: 1.0, altpop: 0.95, poprock: 1.0,
+    contemporaryrnb: 1.0, altrnb: 1.0, drill: 0.95, poprap: 1.05, eurodance: 1.0, tropicalhouse: 1.15, dubstep: 0.85,
+  },
+  anz: {
+    dancepop: 1.12, poprock: 1.1, altpop: 1.15, adultpop: 1.05,
+    countrypop: 1.2, brocountry: 1.15, classiccountry: 1.05, neotraditional: 1.05,
+    poprap: 1.05, hardrock: 1.05, poppunk: 1.12, postgrunge: 1.05,
+    contemporaryrnb: 1.05, altrnb: 1.08, boombap: 0.95, drill: 1.05,
+    eurodance: 1.05, tropicalhouse: 1.1, dubstep: 1.0,
+  },
+};
+for (const [rid, m] of Object.entries(SUB_REGION_BASE)) {
+  if (DEFS[rid]) Object.assign(DEFS[rid].base, m);
+}
+
 export function getRegionPalateDef(regionId: string): RegionPalateDef | undefined {
   return DEFS[regionId];
 }
@@ -400,13 +445,18 @@ function tasteTable(year: number): TasteTable {
     for (let gIdx = 0; gIdx < N_GENRE; gIdx++) {
       const genre = ALL_GENRE_IDS[gIdx];
       const cyc = cycleFactor(rIdx, gIdx, year);
-      const wave = def.waves[genre] ? evalCurve(def.waves[genre]!, year) : 1;
+      // r1022：新子流派未单独定义时继承家族的地区基础偏好与年代浪潮（浪潮按 0.75 次幂弱化）
+      const gd = GENRE_MAP[genre];
+      const fam = gd?.family && gd.family !== genre ? gd.family : undefined;
+      const ownWave = def.waves[genre];
+      const famWave = fam ? def.waves[fam] : undefined;
+      const wave = ownWave ? evalCurve(ownWave, year) : famWave ? Math.pow(evalCurve(famWave, year), 0.75) : 1;
       let t: number;
       if (def.id === 'us') {
         const fit = genreFit(genre, year);
         t = (0.76 + (fit - 0.62) * 1.85) * wave * cyc;
       } else {
-        const base = def.base[genre] ?? DEFAULT_BASE;
+        const base = def.base[genre] ?? (fam ? (def.base[fam] ?? DEFAULT_BASE) : DEFAULT_BASE);
         t = base * wave * cyc;
       }
       const val = Math.round(Math.min(1.9, Math.max(0.3, t)) * 1000) / 1000;
@@ -479,10 +529,12 @@ export function regionGenreRanking(regionId: string, year: number): RegionGenreR
   const cacheKey = `${regionId}:${year}`;
   const cached = RANKING_CACHE.get(cacheKey);
   if (cached) return cached;
-  const genres = ALL_GENRE_IDS.filter((g) => genreAvailable(g, year));
+  // r1022：口味排行只列可选的具体流派（排除 parentOnly 大类）
+  const rankingIds = (y: number) => GENRES.filter((g) => !g.parentOnly && genreAvailable(g.id, y)).map((g) => g.id);
+  const genres = rankingIds(year);
   const rankedNow = genres.map((g) => ({ g, taste: palateTaste(regionId, g, year) })).sort((a, b) => b.taste - a.taste || a.g.localeCompare(b.g));
-  const prevList = ALL_GENRE_IDS.filter((g) => genreAvailable(g, year - 1)).map((g) => ({ g, taste: palateTaste(regionId, g, year - 1) })).sort((a, b) => b.taste - a.taste || a.g.localeCompare(b.g));
-  const nextList = ALL_GENRE_IDS.filter((g) => genreAvailable(g, year + 1)).map((g) => ({ g, taste: palateTaste(regionId, g, year + 1) })).sort((a, b) => b.taste - a.taste || a.g.localeCompare(b.g));
+  const prevList = rankingIds(year - 1).map((g) => ({ g, taste: palateTaste(regionId, g, year - 1) })).sort((a, b) => b.taste - a.taste || a.g.localeCompare(b.g));
+  const nextList = rankingIds(year + 1).map((g) => ({ g, taste: palateTaste(regionId, g, year + 1) })).sort((a, b) => b.taste - a.taste || a.g.localeCompare(b.g));
   const prevRankOf = new Map<GenreId, number>(); prevList.forEach((x, i) => prevRankOf.set(x.g, i + 1));
   const nextRankOf = new Map<GenreId, number>(); nextList.forEach((x, i) => nextRankOf.set(x.g, i + 1));
   const nextTasteOf = new Map<GenreId, number>(); nextList.forEach((x) => nextTasteOf.set(x.g, x.taste));

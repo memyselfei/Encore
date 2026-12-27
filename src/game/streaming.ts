@@ -87,6 +87,15 @@ const GENRE_PLAYLISTS: Record<GenreId, string> = {
   altrock: 'Alternative Hits 另类热单', indie: 'Indie Bloom 独立新声', emo: 'Emo Forever 情绪摇滚', bluegrass: 'Bluegrass Junction 蓝草小站',
   americana: 'Americana Roads 美式根源', smoothjazz: 'Smooth Jazz Café 深夜爵士', house: 'House Werk 浩室舞池', kpop: 'K-Pop Rising 韩流新声',
   jpop: 'J-Pop Now 日系新声', citypop: 'City Pop 都市夜行',
+  // r1022 子流派歌单
+  dancepop: 'Dance Pop Hits 舞曲流行', teenpop: 'Teen Pop Throwbacks 青春流行', electropop: 'Electropop Now 电子流行',
+  poprock: 'Pop Rock Radio 流行摇滚', adultpop: 'Adult Pop Ballads 成人抒情', altpop: 'Alt-Pop Rising 另类流行',
+  classicrock: 'Classic Rock Essentials 经典摇滚', hardrock: 'Hard Rock Drive 硬摇滚', glammetal: '80s Hair Metal 华丽金属',
+  poppunk: 'Pop Punk Forever 流行朋克', postgrunge: 'Post-Grunge Radio 后垃圾摇滚',
+  contemporaryrnb: "Contemporary R&B Now 当代 R&B", newjackswing: 'New Jack Swing 90s 新杰克摇摆', neosoul: 'Neo Soul Cafe 新灵魂乐', altrnb: 'Alt-R&B After Dark 另类 R&B',
+  boombap: 'Boom Bap Classics 老派说唱', gangstarap: 'Gangsta Rap West Coast 匪帮说唱', crunk: 'Crunk Club 旷克说唱', drill: 'Drill UK/USA 钻头说唱', poprap: 'Pop Rap Hits 流行说唱',
+  classiccountry: 'Classic Country Roads 传统乡村', neotraditional: '90s Country 新传统乡村', brocountry: 'Bro-Country Party 哥们乡村', outlawcountry: 'Outlaw Country 亡命乡村', countrypop: 'Country Pop Hits 乡村流行',
+  latinpop: 'Latin Pop Hits 拉丁流行', eurodance: '90s Eurodance 欧陆舞曲', trance: 'Trance Classics 迷幻舞曲', dubstep: 'Dubstep Drops 回响贝斯', tropicalhouse: 'Tropical House Summer 热带浩室',
 };
 
 const MOOD_PLAYLISTS = ['Chill Hits 轻松一下', 'Late Night Vibes 深夜耳机', 'Songs to Sing in the Shower 浴室金曲', 'Commuters 通勤路上', 'Feel Good Friday 周五好心情'];

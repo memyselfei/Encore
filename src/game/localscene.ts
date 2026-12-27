@@ -2,13 +2,13 @@
  * 本地乐坛的流派选择受「市场风向」驱动，产出（本地单曲/专辑/影像）进入 7 市场地区榜单。
  */
 import type { GameState, GenreId } from './types';
-import { availableGenres, genreAvailable } from './genres';
+import { availableGenres } from './genres';
 import type { Rng } from './rng';
 import { clamp, evalCurve } from './rng';
 import { refsFor } from './eras';
 import { regionScale } from './global';
 import { marketWindScore } from './marketwind';
-import { news } from './releases';
+import { genreRepetitionFatigue, news } from './releases';
 import { artistAgingAnnualRate } from './artists';
 
 export type SceneMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
@@ -132,10 +132,12 @@ function pickGenre(rng: Rng, market: SceneMarketId, year: number): GenreId {
   let items = byMarket[mIdx];
   if (!items) {
     items = [];
-    for (const g of SCENE_GENRES) {
-      if (!genreAvailable(g, year)) continue;
+    // r1022：本地乐坛也从当年可选的（非 parentOnly）流派池抽曲风，含全部新子流派
+    for (const def of availableGenres(year)) {
+      const g = def.id;
       items.push({ value: g, weight: Math.pow(Math.max(4, marketWindScore(market, g, year)), 1.9) });
     }
+    if (!items.length) items.push({ value: 'adultpop', weight: 1 });
     byMarket[mIdx] = items;
   }
   return rng.weighted(items);
@@ -181,24 +183,32 @@ export function localArtistCap(market: SceneMarketId): number {
   return market === 'uk' || market === 'europe' || market === 'japan' ? 36 : ARTISTS_PER_MARKET;
 }
 
+/** r1022-C：本地乐坛同样吃同流派重复疲劳（与玩家/对手共用 genreRepetitionFatigue 同一把尺） */
+function localGenreFresh(a: LocalArtist, g: GenreId, absWeek: number): number {
+  const hist = a.releases.filter((r) => r.absWeek < absWeek).map((r) => ({ genre: r.genre, absWeek: r.absWeek, weight: r.kind === 'album' ? 1 : 0.4 }));
+  return genreRepetitionFatigue(hist, g, absWeek).mult;
+}
+
 /** r1019：抽一条本地单曲（发行周强度/质量/抓耳度按艺人档位与当下热度） */
 function rollLocalSingle(rng: Rng, a: LocalArtist, market: SceneMarketId, year: number, absWeek: number, week: number, wind: number): LocalRelease {
   const g = rng.chance(0.62) ? a.genre : pickGenre(rng, market, year);
+  const fresh = localGenreFresh(a, g, absWeek);
   const quality = clamp(rng.gauss() * 12 + 52 + a.tier * 4 + (wind - 50) * 0.06, 20, 94);
   const hook = clamp(rng.gauss() * 13 + 50 + a.tier * 3 + a.heat * 0.1, 18, 96);
   return {
     id: `lr_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'single', genre: g,
-    absWeek, year, week, power: (0.6 + a.tier * 0.22) * (0.72 + a.heat / 160) * rng.range(0.85, 1.18), quality, hook,
+    absWeek, year, week, power: (0.6 + a.tier * 0.22) * (0.72 + a.heat / 160) * rng.range(0.85, 1.18) * fresh, quality, hook,
   };
 }
 
 /** r1019：抽一张本地专辑 */
 function rollLocalAlbum(rng: Rng, a: LocalArtist, market: SceneMarketId, year: number, absWeek: number, week: number, wind: number): LocalRelease {
   const g = rng.chance(0.7) ? a.genre : pickGenre(rng, market, year);
+  const fresh = localGenreFresh(a, g, absWeek);
   const quality = clamp(rng.gauss() * 11 + 54 + a.tier * 4 + (wind - 50) * 0.06, 22, 95);
   return {
     id: `la_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'album', genre: g,
-    absWeek, year, week, power: (0.62 + a.tier * 0.22) * (0.72 + a.heat / 170) * rng.range(0.85, 1.16), quality, hook: clamp(quality + rng.range(-8, 8), 15, 97),
+    absWeek, year, week, power: (0.62 + a.tier * 0.22) * (0.72 + a.heat / 170) * rng.range(0.85, 1.16) * fresh, quality, hook: clamp(quality + rng.range(-8, 8), 15, 97),
   };
 }
 

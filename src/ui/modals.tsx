@@ -3,10 +3,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useStore, reportResult } from '../store';
 import type { ContractType, AvatarLook, GenreId } from '../game/types';
 import type { ContractOffer } from '../game/artists';
-import { GENRE_MAP, GENRES, genrePopularity } from '../game/genres';
+import { GENRE_MAP, GENRES, availableGenres, genrePopularity, pickerGenreGroups } from '../game/genres';
 import { demandForType, evaluateOffer } from '../game/artists';
 import { albumCommitmentForYears } from '../game/contracts';
 import { dollarScale } from '../game/eras';
+import { PUB_RATE } from '../game/economics';
 import { addCustomCandidate, signArtistAction, updateArtistLook } from '../game/actions';
 import { BOSS_AGENT_CAP, officeDef } from '../game/staff';
 import { Avatar, AvatarEditor, Modal, Seg, Stars, fmtMoney, Bar } from './components';
@@ -185,7 +186,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
               <div className="field" style={{ marginBottom: 10 }}>
                 <label>公司享有的词曲版权分成：<b>{(offer.publishingShare * 100).toFixed(0)}%</b> <span className="muted">{type === 'recording' ? '（唱片约通常 0%：创作型歌手要求词曲 100% 归自己）' : type === 'indentured' ? '（卖身契可抽走 50–85%，含作者份额）' : `· 对方期望 ${(base.publishingShare * 100).toFixed(0)}%`}</span></label>
                 <input type="range" min={0} max={type === 'indentured' ? 0.85 : 0.6} step={0.01} value={offer.publishingShare} onChange={(e) => upd({ publishingShare: Number(e.target.value) })} />
-                <div className="tiny muted">词曲版权池 = 唱片收入 × 10%，公司按此比例分成；其余计入成本支付给创作方。卖身契可连作者份额一起抽走（现实中 Little Richard 以 $50 卖掉《Tutti Frutti》出版权、TLC 每张专辑仅分 $0.56 皆属此类）。</div>
+                <div className="tiny muted">词曲版权池 = 唱片收入 × {Math.round(PUB_RATE * 100)}%，公司按此比例分成；其余计入成本支付给创作方。卖身契可连作者份额一起抽走（现实中 Little Richard 以 $50 卖掉《Tutti Frutti》出版权、TLC 每张专辑仅分 $0.56 皆属此类）。</div>
               </div>
             )}
             {(type === 'full360' || type === 'management' || type === 'indentured') && (
@@ -236,9 +237,11 @@ function CustomArtistModal({ onClose }: { onClose: () => void }) {
   const { state, perform, toast } = useStore();
   const s = state!;
   const rng = useMemo(() => makeRng((Date.now() % 99991) + 5), []);
+  const availG = availableGenres(s.date.year);
+  const genreGroups = pickerGenreGroups(s.date.year);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'solo' | 'band'>('solo');
-  const [genre, setGenre] = useState<GenreId>('pop');
+  const [genre, setGenre] = useState<GenreId>(() => availG[0]?.id ?? 'adultpop');
   const [arch, setArch] = useState<'vocal' | 'idol' | 'writer' | 'allround'>('vocal');
   const [age, setAge] = useState(22);
   const [gender, setGender] = useState<'m' | 'f'>('f');
@@ -260,9 +263,14 @@ function CustomArtistModal({ onClose }: { onClose: () => void }) {
           </div>
           <div className="field"><label>性别（{kind === 'band' ? '主唱性别' : '歌手性别'}）</label><div className="seg"><button className={gender === 'f' ? 'on' : ''} onClick={() => setGender('f')}>女{kind === 'band' ? '主唱' : '歌手'}</button><button className={gender === 'm' ? 'on' : ''} onClick={() => setGender('m')}>男{kind === 'band' ? '主唱' : '歌手'}</button></div></div>
           <div className="field"><label>主攻流派（今年流行度 {Math.round(genrePopularity(genre, s.date.year))}）</label>
-            <div className="row wrap" style={{ gap: 5 }}>
-              {GENRES.map((g) => <button key={g.id} className={`opt-btn ${genre === g.id ? 'sel' : ''}`} onClick={() => setGenre(g.id)}>{g.name}</button>)}
-            </div>
+            {genreGroups.map((grp) => (
+              <div key={grp.key} style={{ marginBottom: 6 }}>
+                <div className="tiny muted" style={{ marginBottom: 3, fontWeight: 600 }}>{grp.icon} {grp.name}</div>
+                <div className="row wrap" style={{ gap: 5 }}>
+                  {grp.genres.map((g) => <button key={g.id} className={`opt-btn ${genre === g.id ? 'sel' : ''}`} onClick={() => setGenre(g.id)}>{g.name}</button>)}
+                </div>
+              </div>
+            ))}
           </div>
           <div className="notice">创作歌手定位更容易成为创作型歌手（writing 高，极度看重词曲版权）；偶像定位更容易接受苛刻全约与大额预付；实力唱将唱功突出；全能型均衡。</div>
         </div>

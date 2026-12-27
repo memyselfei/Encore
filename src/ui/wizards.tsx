@@ -4,7 +4,7 @@ import { useStore, reportResult } from '../store';
 import type { Project, ProjectApproach, ProjectType, GenreId, SalesPlan, SpecialId, EraPlan, EraSinglePlan, EraSpecialPlan } from '../game/types';
 import { THEMES, STUDIO_TIERS, APPROACHES, APPROACH_MAP } from '../game/content';
 import { MAX_SONG_THEMES, MAX_SONG_GENRES, genreMixWeights, producerGenreMatch, mixSummaryLines, themeMixEffect } from '../game/songmix';
-import { GENRES, GENRE_MAP, genreFit, trendingGenres, availableGenres, genreAvailable } from '../game/genres';
+import { GENRES, GENRE_MAP, genreFit, genreMatches, trendingGenres, availableGenres, pickerGenreGroups, defaultSelectableGenre } from '../game/genres';
 import { createProjectAction, updateEraPlanAction } from '../game/actions';
 import { projectWeeks, projectWeeklyCost, computeUpfrontCost, defaultTrackCount, producerMatch, imprintMatch, unsingledTracks, isTrackSingled, pickLeadTrack, remixSourcePool, producerFee, singleBundledRemixCost, recordingQueueOf, RECORDING_QUEUE_MAX, estimateProjectQuality } from '../game/projects';
 import { contractRecordingBlocker } from '../game/contracts';
@@ -14,7 +14,7 @@ import { randomCover, randomLook } from '../game/avatar';
 import { marketWindScore, marketWindTrend, marketWindTop } from '../game/marketwind';
 import { stateRng } from '../game/rng';
 import { CoverArt, CoverDesigner, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, Avatar } from './components';
-import { createSingleRelease, createAlbumRelease, defaultSingleSalesPlan } from '../game/releases';
+import { artistGenreFreshness, createSingleRelease, createAlbumRelease, defaultSingleSalesPlan } from '../game/releases';
 import { makeRng } from '../game/rng';
 import { CreditControls, type CreditBase, type CreditDraft, makeDefaultCreditDraft, creditDraftBuyoutFee, creditDraftError, creditDraftPatch } from './CreditPanel';
 
@@ -32,10 +32,13 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const [step, setStep] = useState(1);
   const [type, setType] = useState<WizType>(initialVariant === 'remix' ? 'remix' : 'single');
   const availGenres = availableGenres(s.date.year);
-  const initG = (a?: typeof artist): GenreId => { if (!a) return availGenres[0]?.id ?? 'pop'; if (genreAvailable(a.genre, s.date.year)) return a.genre; if (a.secondaryGenre && genreAvailable(a.secondaryGenre, s.date.year)) return a.secondaryGenre; return availGenres[0]?.id ?? 'pop'; };
+  const genreGroups = pickerGenreGroups(s.date.year);
+  // r1022：旧档/旧企划里的大类 pop/rock/rnb/hiphop/country（parentOnly）自动落到当年可选的具体子流派
+  const initG = (a?: typeof artist): GenreId => a ? defaultSelectableGenre(a.genre, s.date.year, a.secondaryGenre) : (availGenres[0]?.id ?? 'adultpop');
   // r69：流派混搭（[0] 主流派，最多 3 个）+ 主题多选（[0] 主主题，最多 3 个）
   const [genreMix, setGenreMix] = useState<GenreId[]>(() => [initG(artist)]);
   const genre = genreMix[0] ?? initG(artist);
+  const genreFresh = artist ? artistGenreFreshness(s, artist.id, genre) : null;
   const [themes, setThemes] = useState<string[]>(() => [artist?.prefs?.themes[0] ?? THEMES[0].name]);
   const themeName = themes[0] ?? THEMES[0].name;
   const [title, setTitle] = useState('');
@@ -227,14 +230,24 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
               )}
             </div>
             <div>
-              <div className="section-label">流派（主流派 · 当前年份契合度）{genreMix.length > 1 && <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 已混搭 {genreMix.length} 个流派</span>}</div>
-              <div className="row wrap" style={{ gap: 5 }}>
-                {availGenres.map((g) => {
-                  const fit = genreFit(g.id, s.date.year);
-                  const aff = artist?.affinity[g.id] ?? 55;
-                  return <button key={g.id} className={`opt-btn ${genre === g.id ? 'sel' : ''}`} title={`${g.name}：今年流行度 ${Math.round(fit * 100)}，${artist?.name ?? '艺人'}亲和度 ${Math.round(aff)}，全美 Market 风向 ${marketWindScore('us', g.id, s.date.year)}（${marketWindTrend('us', g.id, s.date.year).dir === 'up' ? '↑升温' : marketWindTrend('us', g.id, s.date.year).dir === 'down' ? '↓降温' : '→平稳'}）`} onClick={() => setGenreMix((prev) => [g.id, ...prev.filter((x) => x !== g.id)])}>{g.name} <span style={{ opacity: .65, fontSize: 10 }}>{Math.round((artist?.affinity[g.id] ?? 60))}</span></button>;
-                })}
-              </div>
+              <div className="section-label">流派（主流派 · 按大类分组 · 当前年份契合度）{genreMix.length > 1 && <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}> · 已混搭 {genreMix.length} 个流派</span>}</div>
+              {genreGroups.map((grp) => (
+                <div key={grp.key} style={{ marginBottom: 7 }}>
+                  <div className="tiny muted" style={{ marginBottom: 3, fontWeight: 600 }}>{grp.icon} {grp.name}</div>
+                  <div className="row wrap" style={{ gap: 5 }}>
+                    {grp.genres.map((g) => {
+                      const fit = genreFit(g.id, s.date.year);
+                      const aff = artist?.affinity[g.id] ?? 55;
+                      return <button key={g.id} className={`opt-btn ${genre === g.id ? 'sel' : ''}`} title={`${g.name}（${g.nameEn}）：今年流行度 ${Math.round(fit * 100)}，${artist?.name ?? '艺人'}亲和度 ${Math.round(aff)}，全美 Market 风向 ${marketWindScore('us', g.id, s.date.year)}（${marketWindTrend('us', g.id, s.date.year).dir === 'up' ? '↑升温' : marketWindTrend('us', g.id, s.date.year).dir === 'down' ? '↓降温' : '→平稳'}）`} onClick={() => setGenreMix((prev) => [g.id, ...prev.filter((x) => x !== g.id)])}>{g.name} <span style={{ opacity: .65, fontSize: 10 }}>{Math.round((artist?.affinity[g.id] ?? 60))}</span></button>;
+                    })}
+                  </div>
+                </div>
+              ))}
+              {genreFresh && (
+                <div className="tiny" style={{ marginBottom: 5, color: genreFresh.mult < 0.9 ? 'var(--warn, #c47a2c)' : 'var(--muted, #888)' }}>
+                  同流派重复疲劳：当前主流派 ×{genreFresh.mult.toFixed(2)}（近 5 年已有 {genreFresh.repeatEras} 个同曲风/近亲 era{genreFresh.mult < 0.99 ? '；换同家族其他子流派只受轻罚，跨大类清零' : '，暂无重复'}）
+                </div>
+              )}
               <div className="row wrap" style={{ gap: 5, marginTop: 6, alignItems: 'center' }}>
                 <span className="tiny muted">流派混搭（可选，最多 {MAX_SONG_GENRES} 个）：</span>
                 {genreMix.map((gid, i) => {
@@ -266,7 +279,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
                   const liked = artist?.prefs?.themes.includes(t.name);
                   const selected = themes.includes(t.name);
                   const order = themes.indexOf(t.name);
-                  const syn = t.synergy.some((g) => genreMix.includes(g));
+                  const syn = genreMix.some((mg) => genreMatches(t.synergy, mg));
                   return (
                     <button key={t.name} className={`pick-card ${selected ? 'sel' : ''}`} style={{ padding: '7px 9px' }} onClick={() => setThemes((prev) => {
                       if (prev.includes(t.name)) return prev.length <= 1 ? prev : prev.filter((x) => x !== t.name);

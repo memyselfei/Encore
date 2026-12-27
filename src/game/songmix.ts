@@ -6,13 +6,14 @@
  * Havana（Latin × pop × hip-hop）等跨流派热单；以及“专辑 deep cut / B 面遗珠”现象（Silver Springs、Let Down、Running Up That Hill 等）。 */
 import type { Artist, GenreId, Producer, Project, Track, VaultTrack } from './types';
 import { APPROACH_MAP, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
-import { GENRE_MAP, availableGenres } from './genres';
+import { GENRE_MAP, availableGenres, genreAffinity, genreMatches } from './genres';
 
 export const MAX_SONG_THEMES = 3;
 export const MAX_SONG_GENRES = 3;
 
-const HARD_GENRES: GenreId[] = ['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'];
-const COMMERCIAL_GENRES: GenreId[] = ['pop', 'hiphop', 'disco', 'edm'];
+const HARD_GENRES: GenreId[] = ['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge', 'hardrock', 'glammetal', 'poppunk', 'gangstarap', 'drill', 'crunk', 'boombap'];
+const COMMERCIAL_GENRES: GenreId[] = ['pop', 'hiphop', 'disco', 'edm', 'dancepop', 'electropop', 'poprap', 'teenpop', 'eurodance', 'tropicalhouse', 'contemporaryrnb', 'countrypop', 'latinpop'];
+const DEFAULT_GENRE: GenreId = 'adultpop';
 
 /** 规范化主题多选：去重、过滤未知主题、最多 3 个；allowEmpty 时允许返回 [] */
 export function normalizeThemes(input: unknown, fallback?: string, allowEmpty = false): string[] {
@@ -101,20 +102,20 @@ export function genreMixWeighted(mix: GenreId[], valueFn: (g: GenreId) => number
 
 /** 混搭流派下艺人的综合亲和度（主流派 72%/60% 权重） */
 export function genreMixAffinity(artist: Pick<Artist, 'affinity'> | null | undefined, mix: GenreId[]): number {
-  const list = mix.length ? mix : ['pop' as GenreId];
+  const list = mix.length ? mix : [DEFAULT_GENRE];
   return genreMixWeighted(list, (g) => artist?.affinity?.[g] ?? 55);
 }
 
-/** 制作人对混搭流派的匹配度（0–1；1 个流派时等价于旧 producerMatch 的 0/1） */
+/** 制作人对混搭流派的匹配度（0–1；r1022 支持流派家族：精确 1 / 家族 ~0.82 / 亲缘 ~0.74 / 同家族兄弟 ~0.58） */
 export function producerGenreMatch(producer: Pick<Producer, 'genres'> | null | undefined, mix: GenreId[]): number {
-  const list = mix.length ? mix : ['pop' as GenreId];
+  const list = mix.length ? mix : [DEFAULT_GENRE];
   if (!producer) return 0;
-  return genreMixWeighted(list, (g) => (producer.genres ?? []).includes(g) ? 1 : 0);
+  return genreMixWeighted(list, (g) => Math.min(1, genreAffinity(producer.genres ?? [], g) * 1.05));
 }
 
 /** 硬核流派占比（用于脏标审核：流派混搭按加权占比是否 ≥50% 判定） */
 export function hardGenreShare(mix: GenreId[]): number {
-  return genreMixWeighted(mix.length ? mix : ['pop' as GenreId], (g) => HARD_GENRES.includes(g) ? 1 : 0);
+  return genreMixWeighted(mix.length ? mix : [DEFAULT_GENRE], (g) => HARD_GENRES.includes(g) ? 1 : 0);
 }
 export function isHardGenreMix(mix: GenreId[]): boolean {
   return hardGenreShare(mix) >= 0.5;
@@ -122,7 +123,7 @@ export function isHardGenreMix(mix: GenreId[]): boolean {
 
 /** 商业抓耳流派加成（旧：pop/hiphop/disco/edm +4 hook，单流派完全一致；混搭按权重） */
 export function commercialGenreHookBonus(mix: GenreId[]): number {
-  return 4 * genreMixWeighted(mix.length ? mix : ['pop' as GenreId], (g) => COMMERCIAL_GENRES.includes(g) ? 1 : 0);
+  return 4 * genreMixWeighted(mix.length ? mix : [DEFAULT_GENRE], (g) => COMMERCIAL_GENRES.includes(g) ? 1 : 0);
 }
 
 /** 流派混搭的融合创意加成与整体性代价（只对 2–3 个流派生效） */
@@ -150,13 +151,13 @@ export interface ThemeMixEffect {
 /** 多主题对流派契合、质量/抓耳与整体性的影响（单主题时与旧规则完全一致：契合 +4/+2，不契合 -2/-2） */
 export function themeMixEffect(themesInput: unknown, genreMix: GenreId[], fallbackTheme?: string): ThemeMixEffect {
   const themes = normalizeThemes(themesInput, fallbackTheme, true);
-  const mix = genreMix.length ? genreMix : ['pop' as GenreId];
+  const mix = genreMix.length ? genreMix : [DEFAULT_GENRE];
   if (themes.length === 0) {
     return { themes: [], primaryTheme: '', label: '', holiday: false, synergy: false, quality: 0, hook: 0, cohesion: 0, note: '' };
   }
   const flags = themes.map((name) => {
     const t = THEME_MAP[name];
-    return !!t && mix.some((g) => t.synergy.includes(g));
+    return !!t && mix.some((g) => genreMatches(t.synergy, g));
   });
   const synergy = flags.some(Boolean);
   const baseQ = synergy ? 4 : -2;
@@ -229,7 +230,7 @@ export function projectBaseStats(opts: {
   year?: number;
 }): { q: number; h: number; aff: number; match: number } {
   const { artist, producer } = opts;
-  const mix = opts.genreMix.length ? opts.genreMix : ['pop' as GenreId];
+  const mix = opts.genreMix.length ? opts.genreMix : [DEFAULT_GENRE];
   const themeFx = themeMixEffect(opts.themes, mix);
   const fusion = genreFusionBonus(mix);
   const aff = genreMixAffinity(artist, mix);

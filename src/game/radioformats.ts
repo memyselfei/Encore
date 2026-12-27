@@ -2,6 +2,7 @@
  * 用于电台收购邀约（本地单频 / 区域多频 / 全国联播）、电台详情页、以及自有电台对旗下艺人电台表现的偏好加成。 */
 import type { GenreId } from './types';
 import { clamp } from './rng';
+import { genreAffinity } from './genres';
 
 export interface RadioFormatProfile {
   name: string;
@@ -68,10 +69,18 @@ export function radioStationTaste(st?: { format?: string; likes?: string[]; disl
   return { likes: p?.likes ?? [], dislikes: p?.dislikes ?? [] };
 }
 
-export function radioTasteFor(st: { format?: string; likes?: string[]; dislikes?: string[] } | null | undefined, genre: GenreId): 'like' | 'dislike' | 'neutral' {
+/** r1022：电台口味匹配分（喜欢 0~1 /  dislike 0~1；支持流派家族与亲缘） */
+export function radioGenreMatchScore(st: { format?: string; likes?: string[]; dislikes?: string[] } | null | undefined, genre: GenreId): number {
   const t = radioStationTaste(st);
-  if (t.likes.includes(genre)) return 'like';
-  if (t.dislikes.includes(genre)) return 'dislike';
+  const like = Math.max(genreAffinity(t.likes, genre), 0);
+  const dislike = Math.max(genreAffinity(t.dislikes, genre), 0);
+  return like - dislike * 1.15;
+}
+
+export function radioTasteFor(st: { format?: string; likes?: string[]; dislikes?: string[] } | null | undefined, genre: GenreId): 'like' | 'dislike' | 'neutral' {
+  const sc = radioGenreMatchScore(st, genre);
+  if (sc >= 0.5) return 'like';
+  if (sc <= -0.5) return 'dislike';
   return 'neutral';
 }
 

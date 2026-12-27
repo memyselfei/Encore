@@ -11,6 +11,12 @@ const CRITIC_BIAS: Record<GenreId, number> = {
   reggae: 1, latin: 0, metal: -1, pop: -2, disco: -3, edm: -3,
   blues: 4, gospel: 3, classical: 8, swing: 3, rockabilly: 2, altrock: 6, indie: 6, emo: 3,
   bluegrass: 4, americana: 6, smoothjazz: 1, house: 0, kpop: -1, jpop: -2, reggaeton: -2, citypop: 3, trap: 0,
+  dancepop: -2, teenpop: -4, electropop: 0, poprock: 1, adultpop: 1, altpop: 4,
+  classicrock: 5, hardrock: 1, glammetal: -4, poppunk: 1, postgrunge: -3,
+  contemporaryrnb: 3, newjackswing: 0, neosoul: 6, altrnb: 5,
+  boombap: 5, gangstarap: 2, crunk: -3, drill: -1, poprap: -3,
+  classiccountry: 3, neotraditional: 1, brocountry: -4, outlawcountry: 5, countrypop: 0,
+  latinpop: 0, eurodance: -3, trance: -1, dubstep: -2, tropicalhouse: -3,
 };
 
 export function mediaLabel(score: number): string {

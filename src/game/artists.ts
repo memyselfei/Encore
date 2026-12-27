@@ -47,7 +47,7 @@ export function genderLabel(g?: 'm' | 'f'): string {
 export function isTeenIdol(a: Pick<Artist, 'age' | 'persona' | 'kind' | 'stats' | 'genre' | 'traits' | 'fame'>): boolean {
   if (a.kind === 'band') return false;
   if (a.age > 25) return false;
-  if (!['pop', 'kpop', 'jpop', 'rnb', 'citypop', 'synthpop', 'disco', 'reggaeton'].includes(a.genre)) return false;
+  if (!['pop', 'kpop', 'jpop', 'rnb', 'citypop', 'synthpop', 'disco', 'reggaeton', 'dancepop', 'teenpop', 'electropop', 'poprock', 'altpop', 'contemporaryrnb'].includes(a.genre)) return false;
   const personaIdol = a.persona === 'sunny' || a.persona === 'clean' || a.persona === 'sexy';
   const charmHeavy = a.stats.charm >= 72 && a.stats.writing < 62;
   return personaIdol || charmHeavy;
@@ -92,6 +92,37 @@ const RELATED_GENRES: Record<GenreId, GenreId[]> = {
   reggaeton: ['latin', 'reggae', 'hiphop', 'pop', 'edm'],
   citypop: ['synthpop', 'jpop', 'funk', 'jazz', 'pop'],
   trap: ['hiphop', 'rnb', 'edm', 'pop', 'reggaeton'],
+  // r1022 子流派
+  dancepop: ['pop', 'electropop', 'synthpop', 'disco', 'edm'],
+  teenpop: ['pop', 'dancepop', 'poprock', 'kpop'],
+  electropop: ['pop', 'dancepop', 'synthpop', 'edm'],
+  poprock: ['pop', 'rock', 'adultpop', 'poppunk'],
+  adultpop: ['pop', 'soul', 'contemporaryrnb', 'poprock'],
+  altpop: ['pop', 'indie', 'synthpop', 'electropop'],
+  classicrock: ['rock', 'hardrock', 'blues', 'folk'],
+  hardrock: ['rock', 'metal', 'glammetal', 'punk'],
+  glammetal: ['rock', 'hardrock', 'metal', 'poprock'],
+  poppunk: ['rock', 'punk', 'pop', 'emo'],
+  postgrunge: ['rock', 'grunge', 'metal', 'altrock'],
+  contemporaryrnb: ['rnb', 'soul', 'hiphop', 'pop'],
+  newjackswing: ['rnb', 'hiphop', 'funk', 'soul'],
+  neosoul: ['rnb', 'soul', 'jazz', 'funk'],
+  altrnb: ['rnb', 'hiphop', 'trap', 'synthpop'],
+  boombap: ['hiphop', 'trap', 'soul', 'jazz'],
+  gangstarap: ['hiphop', 'trap', 'rnb'],
+  crunk: ['hiphop', 'trap', 'rnb', 'edm'],
+  drill: ['hiphop', 'trap', 'rnb', 'edm'],
+  poprap: ['hiphop', 'pop', 'rnb', 'dancepop'],
+  classiccountry: ['country', 'folk', 'bluegrass', 'rockabilly'],
+  neotraditional: ['country', 'classiccountry', 'countrypop', 'americana'],
+  brocountry: ['country', 'countrypop', 'rock', 'classiccountry'],
+  outlawcountry: ['country', 'folk', 'blues', 'americana'],
+  countrypop: ['country', 'pop', 'adultpop', 'dancepop'],
+  latinpop: ['latin', 'reggaeton', 'pop', 'dancepop'],
+  eurodance: ['edm', 'house', 'disco', 'dancepop'],
+  trance: ['edm', 'house', 'synthpop'],
+  dubstep: ['edm', 'trap', 'synthpop'],
+  tropicalhouse: ['edm', 'house', 'latinpop', 'dancepop'],
 };
 
 const GENRE_STAT_BIAS: Record<GenreId, Partial<ArtistStats>> = {
@@ -129,6 +160,37 @@ const GENRE_STAT_BIAS: Record<GenreId, Partial<ArtistStats>> = {
   reggaeton: { stage: 8, charm: 8, writing: -3, vocal: 2 },
   citypop: { writing: 5, charm: 5, vocal: 4, stage: 2 },
   trap: { writing: 9, charm: 5, stage: 5, vocal: -6 },
+  // r1022 子流派
+  dancepop: { charm: 8, stage: 7, writing: -4 },
+  teenpop: { charm: 12, stage: 6, vocal: -2, writing: -6 },
+  electropop: { charm: 7, stage: 5, writing: 0 },
+  poprock: { stage: 6, writing: 4, charm: 2 },
+  adultpop: { vocal: 8, charm: 4 },
+  altpop: { writing: 8, vocal: 3, charm: 2 },
+  classicrock: { stage: 7, writing: 5, charm: 0 },
+  hardrock: { stage: 9, writing: 2, charm: -3 },
+  glammetal: { stage: 9, charm: 7, writing: -4, vocal: 1 },
+  poppunk: { stage: 8, writing: 4, charm: 2 },
+  postgrunge: { writing: 4, stage: 5, charm: 0 },
+  contemporaryrnb: { vocal: 9, charm: 6 },
+  newjackswing: { stage: 9, charm: 6, vocal: 4, writing: -2 },
+  neosoul: { vocal: 7, writing: 7, charm: 2 },
+  altrnb: { writing: 8, vocal: 5, charm: 3 },
+  boombap: { writing: 12, vocal: -8, charm: 1 },
+  gangstarap: { writing: 10, charm: 5, stage: 5, vocal: -8 },
+  crunk: { stage: 10, charm: 6, writing: 2, vocal: -8 },
+  drill: { writing: 9, charm: 4, vocal: -8 },
+  poprap: { charm: 9, writing: 5, stage: 6, vocal: -5 },
+  classiccountry: { writing: 8, vocal: 4 },
+  neotraditional: { writing: 8, vocal: 4 },
+  brocountry: { charm: 8, stage: 6, writing: 0, vocal: 1 },
+  outlawcountry: { writing: 10, vocal: 2, charm: -2 },
+  countrypop: { writing: 6, vocal: 4, charm: 5 },
+  latinpop: { charm: 9, stage: 8, vocal: 2, writing: -3 },
+  eurodance: { stage: 9, charm: 6, vocal: 1, writing: -4 },
+  trance: { stage: 6, writing: 4, charm: 2 },
+  dubstep: { stage: 7, writing: 3, charm: 1 },
+  tropicalhouse: { stage: 5, charm: 5, writing: 0 },
 };
 
 const MEMBER_ROLE_BIAS: Record<string, Partial<MemberStats>> = {

@@ -8,7 +8,7 @@ import {
   cancelProjectAction, masterProjectAction, addTrackToProjectAction, collectTrackToProjectAction, removeTrackToVaultAction,
   addVaultTrackToProjectAction, finishProjectAction, renameTrackAction, setTrackFeatAction,
   createAlbumCollectionAction, addRecordedSongToAlbumAction, createAlbumAndAddSongAction, moveRecordedSongToVaultAction, renameAlbumCollectionAction,
-  addReleasedSingleToAlbumAction, createAlbumAndCollectSingleAction, cancelScheduledReleaseAction,
+  addReleasedSingleToAlbumAction, createAlbumAndCollectSingleAction, cancelScheduledReleaseAction, updateProjectCoverAction,
 } from '../../game/actions';
 import {
   addTrackCost, collectableSingles, projectQualitySummary, pickLeadTrack, unsingledTracks, albumPromoProject, producerMatch, artistVaultTracks, vaultReclaimCost, trackSingleRelease, isTrackSingled,
@@ -20,7 +20,7 @@ import { projectThemesOf, projectGenreMixOf, trackGenreMixOf, trackThemesOf, the
 import { contractRecordingBlocker } from '../../game/contracts';
 import { dollarScale, FORMAT_MAP } from '../../game/eras';
 import { actualPrice, greatestHitsEligibleArtists, suggestedUnitPrice } from '../../game/releases';
-import { Avatar, CoverArt, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, fmtPrice } from '../components';
+import { Avatar, CoverArt, CoverDesigner, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, fmtPrice } from '../components';
 import { EraPlanModal, ProjectWizardModal } from '../wizards';
 import { FillerBatchModal } from '../FillerBatchModal';
 
@@ -61,6 +61,7 @@ export function StudioPage() {
   const [albumPicker, setAlbumPicker] = useState<{ songId: string | null; releaseId?: string | null } | null>(null);
   const [shelfId, setShelfId] = useState<string | null>(null);
   const [fillerId, setFillerId] = useState<string | null>(null);
+  const [coverId, setCoverId] = useState<string | null>(null);
   if (!state) return null;
   const s = state;
   const scale = dollarScale(s.date.year);
@@ -288,11 +289,21 @@ export function StudioPage() {
                   ? <button className="btn tiny primary" title={`从已发行的《${p.title}》里选曲发后续单曲（还剩 ${unsingled.length} 首未打单）：每首歌只能打单一次，后续单曲上线当周带动专辑热度 +6、3 周销量 +12%、企划蓄水 funnel +3.5%，在榜期间还会持续为专辑引流`} onClick={() => openModal({ type: 'releaseWizard', projectId: p.id, kind: 'single', trackId: unsingled[0].id })}>🎵 选曲打单（后续单曲 · 剩 {unsingled.length} 首）</button>
                   : <span className="chip" style={{ fontSize: 11 }}>🎵 全部曲目已打单</span>
               )}
+              {p.status !== 'abandoned' && <button className="btn tiny" title="修改这张企划的专辑/单曲封面（发行前也能改；实时生效，并同步到已定档/已发行的对应作品）" onClick={() => setCoverId(coverId === p.id ? null : p.id)}>🎨 改封面</button>}
               {primaryRel && <button className="btn tiny" title="打开发行档案：商业发售控制、渠道投放、特别企划、营销活动、电台拍台（单曲）与财务数据" onClick={() => openModal({ type: 'releaseDetail', releaseId: primaryRel.id })}>📂 发行档案</button>}
               {(p.status === 'recording' || p.status === 'finished' || (done && p.type !== 'single')) && p.variant !== 'live' && p.type !== 'single' && !p.collection && <button className="btn tiny" onClick={() => setEraId(p.id)}>📅 回归企划（排期/宣传节点/巡演）</button>}
               {p.variant === 'live' && <span className="chip gold">🎤 现场专辑不打单 · 直接筹备发行</span>}
               {p.status === 'finished' && needsRelease(p) && lead && <span className="tiny muted">{p.type === 'single' ? `歌曲：《${lead.title}》` : `主打候选：《${lead.title}》`}（质 {lead.quality} / 钩 {lead.hook}）</span>}
             </div>
+            {coverId === p.id && (
+              <div className="card flat" style={{ marginTop: 8, padding: 10 }}>
+                <div className="row between" style={{ marginBottom: 4 }}>
+                  <b className="small">🎨 修改《{p.title}》封面（发行前/后同步生效）</b>
+                  <button className="btn tiny ghost" onClick={() => setCoverId(null)}>收起</button>
+                </div>
+                <CoverDesigner cover={p.cover} onChange={(c) => { const r = perform((d) => updateProjectCoverAction(d, p.id, c)); if (r && r.ok === false) toast(r.error ?? '封面修改失败', 'bad'); }} title={p.title} artist={artist?.name} genre={p.genre} year={s.date.year} />
+              </div>
+            )}
           </div>
         </div>
         {p.notes.length > 0 && !done && (

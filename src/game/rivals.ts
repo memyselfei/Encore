@@ -7,13 +7,13 @@ import { getUSArchivedYear } from './chartarchive';
 import { encodeUSArchive } from './archivecodec';
 import { DIFFICULTY_DEFS } from './content';
 import { Rng, clamp, evalCurve, makeRng, round } from './rng';
-import { GENRES, genreFit } from './genres';
+import { GENRES, GENRE_MAP, availableGenres, defaultSelectableGenre, genreAffinity, genreAvailable, genreFamilyOf, genreFit, selectableChildrenOf } from './genres';
 import { artistAgingAnnualRate } from './artists';
 import { refPointScale, refsFor, genreFitLabel } from './eras';
 import { holidaySeasonStrengthFor } from './season';
 import { randomCover, randomLook } from './avatar';
 import { genAlbumTitle, genArtistName, genPersonName, genSongTitle } from './names';
-import { news, releaseDateInfo } from './releases';
+import { genreRepetitionFatigue, news, releaseDateInfo } from './releases';
 import { singleCurveAt, nextMomentumAdj } from './singlecurve';
 
 export type RivalCompanyTier = 0 | 1 | 2 | 3; // 0 初创公司 / 1 中等地区公司 / 2 大型公司 / 3 巨无霸公司
@@ -300,6 +300,31 @@ export function rivalLabelOf(s: GameState, labelId: string): RivalLabel | undefi
   return rivalLabelIndex(s.rivals.labels)?.get(labelId);
 }
 
+/** r1022：把厂牌的大类种子（pop/rock/rnb/hiphop/country 等）落到当年可选的子流派，避免对手艺人停在 parentOnly 大类 */
+function pickRivalGenre(rng: Rng, seeds: GenreId[], year: number): GenreId {
+  const pool: { value: GenreId; weight: number }[] = [];
+  const add = (g: GenreId) => {
+    if (pool.some((p) => p.value === g)) return;
+    pool.push({ value: g, weight: Math.max(0.25, genreFit(g, year)) });
+  };
+  for (const seed of seeds) {
+    const def = GENRE_MAP[seed];
+    if (!def) continue;
+    if (def.parentOnly) {
+      for (const c of selectableChildrenOf(seed, year)) add(c.id);
+    } else if (!genreAvailable(seed, year)) {
+      for (const c of selectableChildrenOf(genreFamilyOf(seed), year)) add(c.id);
+    } else {
+      add(seed);
+    }
+  }
+  if (!pool.length) {
+    for (const g of availableGenres(year)) add(g.id);
+  }
+  if (!pool.length) return defaultSelectableGenre(undefined, year);
+  return rng.weighted(pool);
+}
+
 function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGenres: GenreId[], year = s.date.year, forceTier?: 0 | 1 | 2 | 3, prodigy = false): RivalArtist {
   const used = new Set<string>([...s.rivals.artists.map((a) => a.name), ...s.artists.map((a) => a.name), ...s.alumni.map((a) => a.name)]);
   let name = '';
@@ -309,7 +334,7 @@ function makeRivalArtist(s: GameState, rng: Rng, label: RivalLabel, labelSeedGen
     if (!used.has(n)) { name = n; break; }
   }
   if (!name) name = `${genPersonName(rng, 'en')} ${rng.int(2, 99)}`;
-  const genre = rng.weighted(labelSeedGenres.map((g) => ({ value: g, weight: 1 })));
+  const genre = pickRivalGenre(rng, labelSeedGenres, year);
   const companyTier = rivalLabelTier(label);
   const w = ARTIST_TIER_WEIGHTS[companyTier];
   // 档位决定新签艺人的成色：巨无霸更容易签下巨星/一线，初创公司以新人为主（但保留 1% 天才黑马）
@@ -431,6 +456,21 @@ export function makeRivalRelease(
   else if (kind === 'single') title = genSongTitle(rng, { used, lang, genre: artist.genre });
   else title = genAlbumTitle(rng, { used, lang, artistName: artist.name });
 
+  // r1022-C：对手也会换子流派（同家族内转型）——约 55% 概率在新 era 换一个当年可选的同家族子流派；
+  // 否则会永远卡在同一细分曲风上，重复疲劳叠加老将衰减后把整个对手世界压哑。
+  if (opts.age == null && !opts.holiday && !opts.holidayClassic && !opts.counter) {
+    const fam = genreFamilyOf(artist.genre);
+    const alt = selectableChildrenOf(fam, s.date.year).filter((g) => g.id !== artist.genre);
+    if (alt.length && rivalHash01(`${artist.id}:${s.date.absWeek}:eraSwitch`) < 0.72) {
+      const ws = alt.map((g) => Math.max(0.25, genreFit(g.id, s.date.year)));
+      const total = ws.reduce((a, b) => a + b, 0);
+      let roll = rivalHash01(`${artist.id}:${s.date.absWeek}:eraPick`) * total;
+      let picked = alt[alt.length - 1];
+      for (let i = 0; i < alt.length; i++) { roll -= ws[i]; if (roll <= 0) { picked = alt[i]; break; } }
+      artist.genre = picked.id;
+    }
+  }
+
   // 流派趋势：对手也会踩中时代风口；公司档位 + 艺人档次 + 厂牌声望共同决定基本强度
   const gf = genreFit(artist.genre, s.date.year);
   const [lo, hi] = TIER_STRENGTH[artist.tier];
@@ -466,7 +506,10 @@ export function makeRivalRelease(
       artist.resurgenceUntilYear = s.date.year + RIVAL_RESURGENCE_YEARS;
     }
   }
-  strength = clamp(strength * veteranFactor, 0.24, 2.30);
+  const relAbsWeek = s.date.absWeek - (opts.age ?? 0);
+  // r1022-C：对手同样吃「同流派重复疲劳」——连着发同曲风新 era 强度递减，换曲风/跨家族则刷新
+  const eraFresh = genreRepetitionFatigue(artist.genreEraLog ?? [], artist.genre, relAbsWeek);
+  strength = clamp(strength * veteranFactor * (opts.holiday || opts.holidayClassic ? 1 : eraFresh.mult), 0.24, 2.30);
 
   const peakWeek = kind === 'album' ? rng.int(0, 3) : rng.int(1, 6);
   // r100.5：大热判定线随单曲校准同比例下调（否则校准后几乎无「大热」，衰减曲线会集体变短）
@@ -515,13 +558,19 @@ export function makeRivalRelease(
     releaseAbsWeek: s.date.absWeek - (opts.age ?? 0), releaseYear: year, age: opts.age ?? 0, peakWeek, decayTau, strength,
     noise: 1, skew: {
       sales: rng.range(0.65, 1.5), airplay: rng.range(0.7, 1.5), streams: rng.range(0.65, 1.7),
-      video: rng.range(0.55, 1.9) * (artist.genre === 'pop' || artist.genre === 'hiphop' || artist.genre === 'latin' ? 1.15 : 1), jukebox: rng.range(0.8, 1.3),
+      video: rng.range(0.55, 1.9) * (['pop', 'hiphop', 'latin'].includes(genreFamilyOf(artist.genre)) ? 1.15 : 1), jukebox: rng.range(0.8, 1.3),
     },
     stamina: rng.range(0.8, 1.2), lastPos: null, peak: null, weeksOnChart: 0, points: 0, totalPoints: 0, everNo1: false, ended: false,
     cover: randomCover(rng), acclaim: Math.round(accent), run: [], weeksAtNo1: 0,
     isHoliday: !!opts.holiday, phenom: phenom || undefined, counter: opts.counter || undefined,
     legs, legsTau, retention, momentumAdj: retention != null ? 1 : undefined,
+    genreFatigueMult: eraFresh.mult,
   };
+  // r1022-C：把本次 era 记入同流派历史（初始铺池/假日经典/旧作回填不计；单曲权重低于专辑，最多留 16 条）
+  // 注意：初始铺池会显式传 age（即使是 0），新作传 opts.age == null —— 不能拿 age 的数值真假判断，否则 age=0 的铺池也会污染历史
+  if (!opts.holiday && !opts.holidayClassic && opts.age == null) {
+    artist.genreEraLog = [...(artist.genreEraLog ?? []), { genre: artist.genre, absWeek: relAbsWeek, weight: kind === 'album' ? 1 : 0.45 }].slice(-16);
+  }
   // r1013 老来俏新闻：给老将回春一个可见节点（像 Tina 44 岁、Cher 52 岁）
   if (comeback) {
     const gname = GENRES.find((g) => g.id === artist.genre)?.name ?? artist.genre;
@@ -533,7 +582,7 @@ export function makeRivalRelease(
 
 function acclaimBase(genre: GenreId): number {
   const map: Partial<Record<GenreId, number>> = { jazz: 80, folk: 76, grunge: 75, rock: 73, punk: 73, soul: 73, synthpop: 72, rnb: 70, country: 68, reggae: 67, funk: 69, latin: 66, hiphop: 68, metal: 66, pop: 63, disco: 61, edm: 60 };
-  return map[genre] ?? 66;
+  return map[genre] ?? map[genreFamilyOf(genre)] ?? 66;
 }
 
 /** r100.6：单曲基础周留存（新单曲用创建时写入的 retention；旧存档无该字段时按旧 decayTau/legs 折算，保证读档一致） */
@@ -1297,8 +1346,8 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     if (!rng.chance(snipeChance)) return;
     const hotGenre = threat.genre;
     let pool = giants.length ? giants : larges;
-    const matchG = hotGenre ? giants.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
-    const matchL = hotGenre ? larges.filter((l) => (SEED_BY_ID[l.id]?.genres ?? []).includes(hotGenre)) : [];
+    const matchG = hotGenre ? giants.filter((l) => genreAffinity(SEED_BY_ID[l.id]?.genres ?? [], hotGenre) >= 0.5) : [];
+    const matchL = hotGenre ? larges.filter((l) => genreAffinity(SEED_BY_ID[l.id]?.genres ?? [], hotGenre) >= 0.5) : [];
     if (matchG.length) pool = matchG;
     else if (matchL.length) pool = matchL;
     if (!pool.length) return;

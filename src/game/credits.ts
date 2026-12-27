@@ -1,12 +1,13 @@
 /* 词曲与制作署名/分账（r29 重做：先词曲创作，再定制作人）：
- *   ① 词曲创作：歌手本人 / 公司其他艺人 / 外援词曲作者（名录 16 人，按曲风专长与水平选择）；合作方式 = 词曲池分成（10% 版权池的约定比例）或一次性买断
+ *   ① 词曲创作：歌手本人 / 公司其他艺人 / 外援词曲作者（名录 16 人，按曲风专长与水平选择）；合作方式 = 词曲池分成（唱片/流媒体收入 14% 版权池的约定比例）或一次性买断
  *   ② 制作人：外援制作人（企划选定的合作制作人） / 公司艺人操刀 / 歌手本人制作；制作人版税点数 0–8 点（占唱片收入 %）
  *   艺人可以亲自参与任一环节：可以只写歌、只制作、或自写自制；公司内其他艺人也能供稿或操刀制作。
  */
 import type { Artist, CreditDeal, GameState, Project, Songwriter } from './types';
 import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
-import { GENRE_MAP } from './genres';
+import { GENRE_MAP, genreAffinity } from './genres';
+import { PUB_RATE } from './economics';
 import { producerFee } from './projects';
 import { news } from './releases';
 
@@ -17,13 +18,13 @@ export const PRODUCER_SOURCES: { id: CreditDeal['producerSource']; name: string;
 ];
 
 export const WRITER_KINDS: { id: NonNullable<CreditDeal['writerKind']>; name: string; icon: string; desc: string }[] = [
-  { id: 'artist', name: '歌手本人创作', icon: '✍️', desc: '艺人亲自写词作曲（默认）：词曲池（唱片/流媒体收入的 10%）按约定比例归艺人；创作型歌手写歌还会提升成品质量/抓耳度。' },
+  { id: 'artist', name: '歌手本人创作', icon: '✍️', desc: `艺人亲自写词作曲（默认）：词曲池（唱片/流媒体收入的 ${Math.round(PUB_RATE * 100)}%）按约定比例归艺人；创作型歌手写歌还会提升成品质量/抓耳度。` },
   { id: 'internal_artist', name: '公司艺人供稿', icon: '🎤', desc: '请公司旗下其他艺人写歌：可选词曲池分成或一次性买断；供稿艺人会增加快乐/忠诚，写作能力高的艺人同样能提升成品。' },
   { id: 'external_writer', name: '外援词曲作者', icon: '✒️', desc: '从外援词曲作者名录挑选擅长该曲风的作者：一次性买断（版权归公司）或签词曲池分成；水平越高、曲风越对口，成品质量与抓耳度加成越大。' },
 ];
 
 export const WRITER_SOURCES: { id: CreditDeal['writerSource']; name: string; icon: string; desc: string }[] = [
-  { id: 'pool_share', name: '词曲池版权分成', icon: '📜', desc: '不付买断费：词曲作者持续从每笔唱片/流媒体收入中分走词曲版权池（PUB_RATE=14%）的约定份额；若词曲作者是公司内部艺人，钱留在公司体系内但归艺人。' },
+  { id: 'pool_share', name: '词曲池版权分成', icon: '📜', desc: `不付买断费：词曲作者持续从每笔唱片/流媒体收入中分走词曲版权池（${Math.round(PUB_RATE * 100)}%）的约定份额；若词曲作者是公司内部艺人，钱留在公司体系内但归艺人。` },
   { id: 'buyout', name: '词曲买断', icon: '💼', desc: '一次性买断词曲版权：当下付一笔买断费，此后全部词曲版权池归公司，长期更省。仅适用于公司艺人供稿与外援词曲作者。' },
 ];
 
@@ -149,13 +150,14 @@ export function defaultCreditDeal(s: GameState, project: Project): CreditDeal {
   const artist = s.artists.find((a) => a.id === project.artistId) ?? s.alumni.find((a) => a.id === project.artistId);
   if (project.ghostWriter) {
     const roster = ensureSongwriters(s);
-    const match = roster.filter((w) => w.genres.includes(project.genre));
+    const match = roster.filter((w) => genreAffinity(w.genres, project.genre) >= 0.5);
     const w = (match.length ? match : roster).slice().sort((a, b) => b.skill - a.skill)[0];
     if (w) {
+      const wMatch = genreAffinity(w.genres, project.genre) >= 0.5;
       return {
         producerId: project.producerId, producerName: producer?.name ?? '外援制作人', producerSource: 'external', producerPoints: 0,
-        writerKind: 'external_writer', writerId: w.id, writerName: w.name, writerSkill: w.skill, writerMatch: w.genres.includes(project.genre),
-        writerSource: 'buyout', writerShare: 0, buyoutFee: Math.round(writerBuyoutFee(s, project, 'external_writer', w.skill, w.genres.includes(project.genre), w.feeMult) * 0.6),
+        writerKind: 'external_writer', writerId: w.id, writerName: w.name, writerSkill: w.skill, writerMatch: wMatch,
+        writerSource: 'buyout', writerShare: 0, buyoutFee: Math.round(writerBuyoutFee(s, project, 'external_writer', w.skill, wMatch, w.feeMult) * 0.6),
       };
     }
   }
@@ -226,7 +228,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
   if (newKind === 'external_writer' && !newWriterId && kindChanged) {
     // 只在用户主动切换到外援词曲作者时默认挑一位；旧存档的「已买断」空署名不因打开面板而擅自换人/二次收费
     const roster = ensureSongwriters(d);
-    const cand = roster.find((w) => w.genres.includes(project.genre)) ?? roster[0];
+    const cand = roster.find((w) => genreAffinity(w.genres, project.genre) >= 0.5) ?? roster[0];
     newWriterId = cand?.id;
   }
   const writerIdChanged = newWriterId !== next.writerId;
@@ -244,7 +246,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
       if (!w) return { ok: false, error: '请选择一位公司旗下艺人供稿' };
       if (w.id === project.artistId) return { ok: false, error: '歌手本人写歌请选「歌手本人创作」' };
       next.writerKind = 'internal_artist'; next.writerId = w.id; next.writerName = w.name;
-      next.writerSkill = clamp(Math.round(w.stats.writing / 20), 1, 5); next.writerMatch = (w.affinity[project.genre] ?? 55) >= 62 || w.genre === project.genre;
+      next.writerSkill = clamp(Math.round(w.stats.writing / 20), 1, 5); next.writerMatch = (w.affinity[project.genre] ?? 55) >= 62 || genreAffinity([w.genre, ...(w.secondaryGenre ? [w.secondaryGenre] : [])], project.genre) >= 0.7;
       next.writerSource = 'buyout'; next.buyoutFee = 0; next.writerShare = 0;
       w.happiness = clamp(w.happiness + 2, 0, 100); w.loyalty = clamp(w.loyalty + 1, 0, 100);
       msg.push(`词曲改由公司艺人 ${w.name} 供稿。`);
@@ -252,7 +254,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
       const roster = ensureSongwriters(d);
       const w = roster.find((x) => x.id === newWriterId);
       if (!w) return { ok: false, error: '找不到该外援词曲作者（名录可能已刷新，请重新选择）' };
-      const match = w.genres.includes(project.genre);
+      const match = genreAffinity(w.genres, project.genre) >= 0.5;
       next.writerKind = 'external_writer'; next.writerId = w.id; next.writerName = w.name;
       next.writerSkill = w.skill; next.writerMatch = match;
       next.writerSource = 'buyout'; next.buyoutFee = 0; next.writerShare = 0;
@@ -276,7 +278,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
       // 同一位作者、原本就是买断合同：沿用已付买断费（旧存档没有署名 id / 水平字段时不重新报价、不二次收费）
       const newFee = alreadyBuyoutSame && (cur.buyoutFee ?? 0) > 0
         ? cur.buyoutFee
-        : writerBuyoutFee(d, project, wKind, next.writerSkill ?? ext?.skill ?? 2, next.writerMatch ?? ext?.genres.includes(project.genre) ?? false, ext?.feeMult ?? 1);
+        : writerBuyoutFee(d, project, wKind, next.writerSkill ?? ext?.skill ?? 2, next.writerMatch ?? (ext ? genreAffinity(ext.genres, project.genre) >= 0.5 : false), ext?.feeMult ?? 1);
       const pay = alreadyBuyoutSame ? Math.max(0, newFee - (cur.buyoutFee ?? 0)) : newFee;
       // 如果之前是同一作者的分成合同改买断，也要付全额买断费
       if (pay > 0) {
@@ -284,7 +286,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
         d.label.cash -= pay; d.label.totalCosts += pay; project.totalCost += pay;
       }
       next.writerSource = 'buyout'; next.buyoutFee = newFee; next.writerShare = 0;
-      if (kindOrIdChanged || !alreadyBuyoutSame) msg.push(`词曲一次性买断（$${newFee.toLocaleString()}）：此后 10% 词曲版权池全归公司，不再持续分成。`);
+      if (kindOrIdChanged || !alreadyBuyoutSame) msg.push(`词曲一次性买断（$${newFee.toLocaleString()}）：此后 ${Math.round(PUB_RATE * 100)}% 词曲版权池全归公司，不再持续分成。`);
     }
   } else {
     if (next.writerSource === 'buyout' && cur.writerSource !== 'buyout' && !kindOrIdChanged) {
@@ -294,7 +296,7 @@ export function setProjectCredit(d: GameState, projectId: string, patch: CreditP
     const share = clamp(patch.writerShare ?? (cur.writerSource === 'pool_share' && !kindOrIdChanged ? next.writerShare : 1), 0.1, 1);
     next.writerSource = 'pool_share'; next.writerShare = share; next.buyoutFee = 0;
     if (patch.writerShare != null || kindOrIdChanged || desiredSource !== cur.writerSource) {
-      msg.push(`词曲按版权池分成：每笔收入中词曲池（10%）的 ${Math.round(share * 100)}% 归 ${next.writerName}（持续支付）。`);
+      msg.push(`词曲按版权池分成：每笔收入中词曲池（${Math.round(PUB_RATE * 100)}%）的 ${Math.round(share * 100)}% 归 ${next.writerName}（持续支付）。`);
     }
   }
 

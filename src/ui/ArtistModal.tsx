@@ -22,6 +22,7 @@ import { statusOf } from '../game/status';
 import { forecastCareer } from '../game/forecast';
 import { BOSS_AGENT_CAP, officeDef } from '../game/staff';
 import { dollarScale } from '../game/eras';
+import { PUB_RATE } from '../game/economics';
 import { ensureVocalCondition, vocalStateInfo } from '../game/vocal';
 import { Avatar, AvatarEditor, Modal, Tabs, Seg, Bar, BarRow, StatusBadge, Stars, fmtMoney, fmtFans, fmtNum, CoverArt } from './components';
 import { CONTRACT_LABEL, CONTRACT_DESC, POLICY_LABEL, POLICY_DESC, ASSIGN_LABEL, DEFAULT_LOOK } from './labels';
@@ -327,7 +328,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
             {commit.hasCommitment && !commit.overdue && !commit.exhausted && (
               <div className="tiny muted" style={{ marginTop: 8 }}>合约期内还需交付 {commit.left} 张原创录音室专辑（≥8 首新歌的专辑 / 专辑合集计入；现场/混音专辑、精选集、再版/豪华/纪念版、巡演 DVD、单曲/EP 与以旧作新收旧单曲为主的拼盘不计入）。年限到了没交齐不能解约；交齐后剩余年限只能演出/商务，想继续发片需续签或谈判追加。</div>
             )}
-            <div className="small muted" style={{ marginTop: 8 }}>词曲版权池 = 唱片收入 × 10%；其中公司分成比例归公司，其余计入成本支付给创作方。唱片约/全约的预付金会先从艺人版税中抵扣直至回收完成（recouped）。</div>
+            <div className="small muted" style={{ marginTop: 8 }}>词曲版权池 = 唱片收入 × {Math.round(PUB_RATE * 100)}%；其中公司分成比例归公司，其余计入成本支付给创作方。唱片约/全约的预付金会先从艺人版税中抵扣直至回收完成（recouped）。</div>
             {(a.contract.type === 'distribution' || a.contract.type === 'management') && <div className="notice blue" style={{ marginTop: 8 }}>{a.contract.type === 'management' ? '经纪约：不能为 TA 开启音乐企划，只能接商务通告、巡演与周边（巡演按分成抽佣）。' : '发行授权约：艺人对唱片收入分成 55–72%，但巡演由艺人自理，公司无巡演经营权。'}</div>}
             {a.contract.type === 'indentured' && <div className="notice warn" style={{ marginTop: 8 }}>📜 <b>卖身契（苛刻长约）</b>：公司永久持有母带与录音版权，享有唱片 + 词曲（最高 85%）+ 商务/巡演/周边/粉丝/代言全部收入分成；艺人版税仅 3–8%。预付金从艺人全部收入（版税与词曲/经纪/巡演/周边/代言/粉丝等艺人份额）<b>交叉回收</b>，回收后才向艺人支付版税。合约期内艺人快乐 / 忠诚每周缓慢下滑；提前解约/离队需支付 <b>2.6× 惩罚性赎买金</b>（专辑豁免 2.0×），离队后 <b>7 年内不得重录旧作</b>。</div>}
           </div>

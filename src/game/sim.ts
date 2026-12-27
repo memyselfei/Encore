@@ -7,7 +7,7 @@ import { Rng, clamp, makeRng, round, stateRng } from './rng';
 import {
   availableFormats, dollarScale, eraForYear, nextEra, refsFor, specialAvailable, SPECIAL_MAP, ERAS, formulaFor, albumModeFor, allTimeCoefficient, singleEquivalentUnits, streamMixFor,
 } from './eras';
-import { GENRES, GENRE_MAP, genreFit } from './genres';
+import { GENRES, GENRE_MAP, genreAffinity, genreFamilyOf, genreFit, genreMatches } from './genres';
 import { APPROACH_MAP, DIFFICULTY_DEFS, OFFICES, ROLES, STUDIO_TIERS, THEMES, THEME_MAP } from './content';
 import {
   addFans, agingDecayWeekly, beginWeeklyFanAccum, bumpRadioRep, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, flushWeeklyFanAccum, generateScoutCandidate, queueFans, radioRepOf, recomputeBandStats, statAvg,
@@ -777,7 +777,9 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
     type PlanCand = { producer: typeof s.producers[number]; studioTier: number; weekly: number; upfront: number; total: number; score: number };
     const cands: PlanCand[] = [];
     for (const p of s.producers) {
-      const match = p.genres.includes(genre) ? 1.35 : (artist.secondaryGenre && p.genres.includes(artist.secondaryGenre)) ? 1.1 : 0.55;
+      const primaryAff = genreAffinity(p.genres, genre);
+      const secondAff = artist.secondaryGenre ? genreAffinity(p.genres, artist.secondaryGenre) * 0.85 : 0;
+      const match = 0.55 + Math.max(primaryAff, secondAff) * 0.8;
       for (const studioTier of [0, 1]) {
         if (studioTier === 1 && (skill < 3 || availCash() < 600000 * scale)) continue;
         const weekly = Math.round(8800 * STUDIO_TIERS[studioTier].costMult * (type === 'single' ? 0.32 : type === 'ep' ? 0.6 : 1) * (0.86 + p.skill * 0.055) * scale / 50) * 50;
@@ -810,7 +812,7 @@ function pickThemeForArtist(artist: Artist, genre: GenreId, rng: Rng, week: numb
   const weightOf = (t: typeof THEMES[number]) => {
     let w = 1;
     if (prefThemes.includes(t.name)) w *= 2.6;
-    if (t.synergy.includes(genre)) w *= 1.8;
+    if (genreMatches(t.synergy, genre)) w *= 1.8;
     if (t.holiday) w = week >= 28 && week <= 40 ? 3.2 : 0.02;
     return w;
   };
@@ -1025,7 +1027,7 @@ function evolveArtistIdeas(s: GameState, artist: Artist, rng: Rng, year: number)
     + clamp((artist.fame - 20) * 0.35, -10, 22)
     + (artist.age >= 20 && artist.age <= 34 ? 14 : artist.age < 20 ? -22 : artist.age <= 42 ? 0 : -10)
     + (persona === 'sexy' ? 28 : persona === 'luxury' ? 10 : persona === 'rebel' ? 8 : persona === 'clean' ? -16 : 0)
-    + (['pop', 'disco', 'funk', 'rnb', 'latin', 'hiphop', 'edm', 'synthpop'].includes(artist.genre) ? 12 : ['country', 'folk', 'jazz'].includes(artist.genre) ? -8 : 0)
+    + ((['pop', 'disco', 'funk', 'rnb', 'latin', 'hiphop', 'edm', 'synthpop'].includes(artist.genre) || ['pop', 'rnb', 'hiphop', 'latin', 'edm'].includes(genreFamilyOf(artist.genre))) ? 12 : ['country', 'folk', 'jazz'].includes(genreFamilyOf(artist.genre)) ? -8 : 0)
     + (artist.traits.includes('party') ? 14 : 0) + (artist.traits.includes('drama') ? 8 : 0)
     + (artist.traits.includes('glassheart') ? -10 : 0) + (artist.traits.includes('pride') ? -8 : 0)
     + (year >= 1995 ? 8 : 0) + clamp((artist.happiness - 55) * 0.15, -6, 8) + (artist.fans > 500000 ? 6 : 0)
@@ -1059,15 +1061,15 @@ function evolveArtistIdeas(s: GameState, artist: Artist, rng: Rng, year: number)
     const cur = prefs.themes.filter((t) => THEME_MAP[t]);
     if (cur.length >= 2) {
       const dropCand = cur.slice().sort((a, b) => {
-        const sa = (AGE_THEME_BONUS[ageGroup].includes(a) ? 2 : 0) + (THEME_MAP[a]?.synergy.includes(artist.genre) ? 1.5 : 0);
-        const sb = (AGE_THEME_BONUS[ageGroup].includes(b) ? 2 : 0) + (THEME_MAP[b]?.synergy.includes(artist.genre) ? 1.5 : 0);
+        const sa = (AGE_THEME_BONUS[ageGroup].includes(a) ? 2 : 0) + (genreMatches(THEME_MAP[a]?.synergy, artist.genre) ? 1.5 : 0);
+        const sb = (AGE_THEME_BONUS[ageGroup].includes(b) ? 2 : 0) + (genreMatches(THEME_MAP[b]?.synergy, artist.genre) ? 1.5 : 0);
         return sa - sb;
       })[0];
       const options = THEMES.filter((t) => !cur.includes(t.name) && !prefs.droppedThemes!.includes(t.name) && t.name !== '节日' && t.name !== '圣诞');
       if (dropCand && options.length > 0) {
         const target = rng.weighted(options.map((t) => {
           let w = 1;
-          if (t.synergy.includes(artist.genre)) w += 2.2;
+          if (genreMatches(t.synergy, artist.genre)) w += 2.2;
           if (bonus.includes(t.name)) w += 3;
           if (prefs.artistic > 65 && ['自我探索', '时代呼声', '梦境', '奇幻', '黑色幽默', '秘密', '自由', '彩虹'].includes(t.name)) w += 1.5;
           if (prefs.mediaShy < 40 && ['派对', '夜生活', '网络时代', '热血', '游戏'].includes(t.name)) w += 1;
