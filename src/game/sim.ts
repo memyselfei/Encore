@@ -74,6 +74,7 @@ import { randomCover, randomLook } from './avatar';
 import { processCatalogRevival } from './catalogrevival'; // r1018：ATRL 案例扩充——旧作翻红 / 老歌回潮
 import { applyStaffStarGrowth, staffFanEconomyPass } from './staffautopilot'; // r1020：员工自动公关/粉丝运营 + 司龄涨星
 import { buildFinanceMeeting } from './financemeeting'; // r1020：年度财务大会
+import { takeoverAllManualArtists } from './staffhandover'; // r1021：员工代管默认交接
 import { genAlbumTitle, genBandName, genCreatorName, genPersonName, genRadioStation, genSongTitle, genStaffName } from './names';
 
 /* ------------------------------- 财务报告工具 ------------------------------- */
@@ -137,7 +138,7 @@ export function newGame(opts: NewGameOptions): GameState {
     automation: {
       masterAutopilot: false, managerEnabled: true, bookingEnabled: true, liveEnabled: true, promoEnabled: true, productionEnabled: true, releaseEnabled: true, financeEnabled: true,
       weeklyPromoBudget: Math.round(40000 * scale0), autoProduceBudget: Math.round(150000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
-      bookingMinWeeklyFee: Math.round(15000 * scale0), autoTour: false, eraAutoMode: true,
+      bookingMinWeeklyFee: Math.round(15000 * scale0), autoTour: true, eraAutoMode: true, staffAutoV: 1,
     },
     charts: { lastSingles: [], lastAlbums: [], lastWeekAbs: -1, weeklyArchive: [], years: {}, decades: {}, yearEndSnapshots: {}, yearEndV2: true },
     accumulators: { year, decade: Math.floor(year / 10) * 10, singles: {}, albums: {}, decadeSingles: {}, decadeAlbums: {}, chartYearStartAbsWeek: 0, chartYearWeeks: 0 },
@@ -371,6 +372,13 @@ export function healStuckProjects(s: GameState): void {
   if (!Number.isFinite(s.label.totalUnits) || s.label.totalUnits < lifeUnits) s.label.totalUnits = lifeUnits;
   // 旧存档补齐「巡演与周边总监」权责开关（默认开启；空缺且未托管时仍需玩家手动操办）
   if (s.automation && s.automation.liveEnabled == null) s.automation.liveEnabled = true;
+  // r1021：旧存档迁移——「自动巡演」默认打开；公司已有在岗员工时，还由老板手动经营的艺人自动交给员工代管
+  // （每位艺人留一张交接单进总览待办，老板过目后才消掉；不喜欢可在艺人档案里单独改回手动经营）
+  if (s.automation && !s.automation.staffAutoV) {
+    s.automation.staffAutoV = 1;
+    s.automation.autoTour = true;
+    takeoverAllManualArtists(s, 'migrate');
+  }
   // 旧存档修复：榜单纪录按作品去重（此前 chartedSingles / chartedAlbums / top10 每周在榜都会重复累加，导致「在榜作品」远多于实际发行过的作品）
   {
     const rec = s.records;

@@ -22,6 +22,7 @@ import { applyStunt, type StuntResult } from './stunts';
 import { takeLoan, repayLoan } from './loans';
 export { antiBlackAction, fanPushAction, fanWarAction } from './community';
 import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_MODES, tourSponsorById, VOCAL_MODE_LIST } from './tours';
+import { applyStaffTakeover, assignNewArtistAgent, clearTakeover, markTakeoverSeen, takeoverAllManualArtists } from './staffhandover';
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { acceptBooking, declineBooking } from './sim';
 import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, restockMerch, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
@@ -97,7 +98,12 @@ export function setMasterAutopilot(d: GameState, on: boolean): void {
   if (on) {
     d.automation.managerEnabled = true; d.automation.bookingEnabled = true; d.automation.liveEnabled = true; d.automation.promoEnabled = true; d.automation.productionEnabled = true;
     d.automation.releaseEnabled = true; d.automation.financeEnabled = true; d.automation.autoFollowUps = true; d.automation.autoTour = true; d.automation.eraAutoMode = true;
-    for (const a of d.artists) { if (a.policy === 'manual') a.policy = 'balanced'; a.autoProduce = true; }
+    for (const a of d.artists) {
+      const wasManual = a.policy === 'manual' && !a.autoProduce;
+      if (a.policy === 'manual') a.policy = 'balanced'; a.autoProduce = true;
+      // r1021：一键托管接管时也留一张交接单，老板能在总览里过目
+      if (wasManual && !a.staffTakeover) applyStaffTakeover(d, a, 'autopilot', { force: true });
+    }
     for (const r of d.releases) if (r.launched && !r.soldCatalog) r.campaign.auto = true;
   }
 }
@@ -108,11 +114,20 @@ export function setArtistPolicy(d: GameState, artistId: string, policy: ArtistPo
   a.policy = policy;
   if (autoProduce != null) a.autoProduce = autoProduce;
   if (policy !== 'manual' && autoProduce == null) a.autoProduce = true;
+  // r1021：老板改回「手动经营」= 自己完全接手（顺手关掉自动企划），撤回代管交接单
+  if (policy === 'manual') {
+    if (autoProduce == null) a.autoProduce = false;
+    clearTakeover(d, artistId);
+  }
 }
 
 export function setArtistAutoProduce(d: GameState, artistId: string, on: boolean): void {
   const a = d.artists.find((x) => x.id === artistId);
-  if (a) a.autoProduce = on;
+  if (a) {
+    a.autoProduce = on;
+    // r1021：手动经营 + 关掉自动企划 = 老板完全自己接手，撤回交接单
+    if (!on && a.policy === 'manual') clearTakeover(d, artistId);
+  }
 }
 
 export function setArtistAssignment(d: GameState, artistId: string, assignment: Artist['assignment']): void {
@@ -247,10 +262,11 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
   artist.imprintId = d.imprints[0].id;
   artist.statusId = 'unknown';
   artist.peakTier = 0;
-  if (bossManaged < BOSS_AGENT_CAP) artist.agentId = null;
-  else if (freeAgent) { artist.agentId = freeAgent.id; freeAgent.assignedArtistIds = [...(freeAgent.assignedArtistIds ?? []), artist.id]; }
   d.artists.push(artist);
   d.scoutPool.splice(idx, 1);
+  // r1021：签约就优先派给空闲经纪人（没有空闲才轮到老板直管），有员工在岗就直接交给员工代管并留交接单给老板过目
+  assignNewArtistAgent(d, artist, BOSS_AGENT_CAP);
+  const handedOver = applyStaffTakeover(d, artist, 'sign');
   refreshArtistStatuses(d, { silent: true });
   const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约', indentured: '卖身契（苛刻长约）' }[offer.type];
   const albumNote = albumsRequired > 0
@@ -260,7 +276,10 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
     ? `；卖身契条款：公司永久持有母带与录音版权、词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%、商务/周边/粉丝分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%，预付金从艺人全部收入（版税 + 词曲 + 经纪/巡演/周边/代言/粉丝等）交叉回收，提前解约需支付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作`
     : '';
   news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, offer.type === 'indentured' ? 'drama' : 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}${albumNote}${slaveNote}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
-  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : offer.type === 'indentured' ? `这是卖身契：${offer.years} 年长约、艺人版税仅 ${(artist.contract.royalty * 100).toFixed(1)}%、公司抽走 ${(artist.contract.publishingShare * 100).toFixed(0)}% 词曲与 ${(artist.contract.bookingShare * 100).toFixed(0)}% 商务/周边/粉丝收入、永久持有母带并从全部收入交叉回收预付金；艺人快乐/忠诚会持续下滑，提前解约需付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作。合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。前往「制作」为 TA 开启第一个音乐企划吧。` : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。前往「制作」为 TA 开启第一个音乐企划吧。`}`);
+  const nextTip = handedOver
+    ? `已自动交给员工代管（均衡发展 + 自动企划，公关/粉丝经济/巡演周边/商务由在岗总监执行），员工安排已放进总览待你过目（可在艺人档案里改回手动经营）。`
+    : '前往「制作」为 TA 开启第一个音乐企划吧。';
+  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : offer.type === 'indentured' ? `这是卖身契：${offer.years} 年长约、艺人版税仅 ${(artist.contract.royalty * 100).toFixed(1)}%、公司抽走 ${(artist.contract.publishingShare * 100).toFixed(0)}% 词曲与 ${(artist.contract.bookingShare * 100).toFixed(0)}% 商务/周边/粉丝收入、永久持有母带并从全部收入交叉回收预付金；艺人快乐/忠诚会持续下滑，提前解约需付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作。合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。${nextTip}` : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。${nextTip}`}`);
 }
 
 export function computeBuyoutPrice(d: GameState, artist: Artist): number {
@@ -325,17 +344,16 @@ export function resignAlumniAction(d: GameState, artistId: string): ActionResult
   a.stress = clamp((a.stress ?? 30) - 8, 0, 100);
   a.buzz = clamp((a.buzz ?? 20) + 5, 0, 100);
   if (type === 'indentured') { a.happiness = clamp(a.happiness - 6, 0, 100); a.loyalty = clamp(a.loyalty - 4, 0, 100); }
-  const bossManaged = d.artists.filter((x) => !x.agentId).length;
-  const freeAgent = d.staff.find((st) => st.role === 'manager' && st.enabled && (st.assignedArtistIds?.length ?? 0) < (st.capacity ?? 3));
-  if (bossManaged < BOSS_AGENT_CAP) a.agentId = null;
-  else if (freeAgent) { a.agentId = freeAgent.id; freeAgent.assignedArtistIds = [...(freeAgent.assignedArtistIds ?? []), a.id]; }
+  // r1021：回签同样优先派给空闲经纪人；有员工在岗就自动交给员工代管并留交接单
   d.artists.push(a);
   d.alumni.splice(idx, 1);
+  assignNewArtistAgent(d, a, BOSS_AGENT_CAP);
+  const handedOver = applyStaffTakeover(d, a, 'sign');
   refreshArtistStatuses(d, { silent: true });
   const typeName = { full360: '全约（360）', recording: '唱片约', management: '经纪约', distribution: '发行授权约', indentured: '卖身契（苛刻长约）' }[type];
   const reqAlbums = a.contract.albumsRequired ?? 0;
   news(d, `🤝 ${a.name} 重返 ${d.label.name}`, 'good', `公司与前旗下艺人 ${a.name} 完成回签：${offer.years} 年${typeName}，预付金 $${pay.toLocaleString()}，艺人版税 ${(a.contract.royalty * 100).toFixed(1)}%${reqAlbums > 0 ? `，合约专辑承诺 ${reqAlbums} 张` : ''}。`, 'player', '🤝');
-  return ok(`${a.name} 已回签 ${offer.years} 年${typeName}（预付金 $${pay.toLocaleString()}${reqAlbums > 0 ? `，需交付 ${reqAlbums} 张原创录音室专辑` : ''}）！`);
+  return ok(`${a.name} 已回签 ${offer.years} 年${typeName}（预付金 $${pay.toLocaleString()}${reqAlbums > 0 ? `，需交付 ${reqAlbums} 张原创录音室专辑` : ''}）！${handedOver ? '已自动交给员工代管，员工安排已放进总览待你过目。' : ''}`);
 }
 
 /** 与 events.applyEffects 中的 artistLeave 相同的离队流程（避免循环依赖而内联） */
@@ -1040,7 +1058,9 @@ export function hireStaffAction(d: GameState, candidateId: string): ActionResult
   d.staff.push(member);
   d.staffCandidates.splice(idx, 1);
   news(d, `🧑‍💼 ${d.label.name} 迎来新同事：${member.name}`, 'staff', `${member.name} 以 ${'★'.repeat(member.skill)}${'☆'.repeat(5 - member.skill)} 的实力加入，出任${roleTitle(member.role)}。每周薪资 $${member.salary.toLocaleString()}。`, 'staff', '🧑‍💼');
-  return ok(`${member.name} 已入职！`);
+  // r1021：新同事入职后，还在老板手里「手动经营」的艺人自动交给员工代管（留交接单待老板过目）
+  const taken = takeoverAllManualArtists(d, 'hire');
+  return ok(`${member.name} 已入职！${taken > 0 ? `已顺手把 ${taken} 位手动经营的艺人交给团队代管，交接单放在总览待你过目。` : ''}`);
 }
 
 function roleTitle(role: RoleId): string {
@@ -1076,6 +1096,16 @@ export function fireStaffAction(d: GameState, staffId: string): ActionResult {
 export function toggleStaffEnabled(d: GameState, staffId: string, enabled: boolean): void {
   const st = d.staff.find((x) => x.id === staffId);
   if (st) st.enabled = enabled;
+  // r1021：员工复岗 = 团队重新有人干活，还在手动经营的艺人交给团队代管
+  if (st && enabled) takeoverAllManualArtists(d, 'enable');
+}
+
+/** r1021：老板在总览 / 艺人档案里点「已过目」，确认看过这份员工代管安排 */
+export function markTakeoverSeenAction(d: GameState, artistId: string): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a?.staffTakeover) return fail('这位艺人没有待过目的代管安排');
+  markTakeoverSeen(d, artistId, true);
+  return ok(`已过目：${a.name} 的员工安排已标记确认。`);
 }
 
 export function upgradeOfficeAction(d: GameState): ActionResult {

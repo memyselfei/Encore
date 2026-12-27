@@ -12,7 +12,9 @@ import {
   updateArtistLook, renameArtist, setArtistThemePref, setArtistPolicy, setArtistAutoProduce, setArtistAssignment,
   assignAgent, setArtistImprint, renewArtistAction, buyoutArtistAction, computeBuyoutPrice, startTreatmentAction,
   startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction, resignAlumniAction,
+  markTakeoverSeenAction,
 } from '../game/actions';
+import { TAKEOVER_SOURCE_LABEL } from '../game/staffhandover';
 import { alumniLifeView, alumniResignCheck } from '../game/alumni';
 import { albumCommitmentOf, contractRecordingBlocker, albumWaiverPrice, extraAlbumNegotiationCost } from '../game/contracts';
 import { computeRenewalTerms, evaluateOffer, demandForType, TRAIT_MAP, isTeenIdol } from '../game/artists';
@@ -177,6 +179,31 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
                 <input type="checkbox" checked={a.autoProduce} onChange={(e) => perform((d) => setArtistAutoProduce(d, a.id, e.target.checked))} /> 允许制作主管/托管为 TA 自动开启新企划
               </label>
             </div>
+            {a.staffTakeover && (() => {
+              const tk = a.staffTakeover;
+              return (
+                <div className="card flat" style={{ padding: 12, borderColor: tk.seen ? undefined : 'rgba(192,138,46,.65)' }}>
+                  <div className="card-title" style={{ fontSize: 14 }}>📋 员工代管安排 <span className={`chip ${tk.seen ? 'green' : 'gold'}`}>{tk.seen ? `已过目${tk.seenAbsWeek != null ? ` · 第 ${tk.seenAbsWeek} 周` : ''}` : '待老板过目'}</span></div>
+                  <div className="tiny muted" style={{ marginBottom: 4 }}>{TAKEOVER_SOURCE_LABEL[tk.source]} · {tk.year} 年第 {tk.week} 周交接——这类艺人交给团队后，员工的分工与默认打法如下：</div>
+                  {tk.assignments.length === 0 && <div className="tiny muted">交接时还没有把具体岗位写进单子，只记录了默认打法。</div>}
+                  {tk.assignments.map((x) => (
+                    <div key={`${x.role}_${x.staffName}`} className="tiny" style={{ marginBottom: 3, lineHeight: 1.55 }}>• <b>{x.roleLabel} {x.staffName}</b>：{x.duty}</div>
+                  ))}
+                  <div className="hr-dashed" />
+                  <div className="tiny" style={{ lineHeight: 1.6 }}>
+                    {tk.plan.map((p, i) => <div key={i}>· {p}</div>)}
+                  </div>
+                  {!tk.seen ? (
+                    <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+                      <button className="btn small primary" onClick={() => reportResult(perform((d) => markTakeoverSeenAction(d, a.id)))}>✅ 已过目</button>
+                      <span className="tiny muted">点过目后总览里的提醒消掉，这份安排可以随时回来这里看。</span>
+                    </div>
+                  ) : (
+                    <div className="tiny muted" style={{ marginTop: 6 }}>已确认过这份安排。想改回自己亲自管：把上面的经营方针点成「手动经营」即可（会撤回这份交接单）。</div>
+                  )}
+                </div>
+              );
+            })()}
             <div className="card flat" style={{ padding: 12 }}>
               <div className="card-title" style={{ fontSize: 14 }}>经纪人 / 厂牌</div>
               <div className="field">

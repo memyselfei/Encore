@@ -291,6 +291,23 @@ export interface FestivalGigRecord {
   fameGain: number;
 }
 
+/**
+ * r1021：艺人交给员工代管时留下的一份「员工安排」，供老板过目。
+ * 只记录交接那一刻的员工分工与默认打法，之后在艺人档案里随时能看到并由老板点「已过目」。
+ */
+export interface StaffTakeover {
+  absWeek: number;
+  year: number;
+  week: number;
+  source: 'sign' | 'hire' | 'enable' | 'autopilot' | 'migrate';
+  /** 交接时在岗的员工分工快照（如：经纪人 · 张三；制作主管 · 李四） */
+  assignments: { role: string; roleLabel: string; staffName: string; duty: string }[];
+  /** 交接时定下的默认打法 */
+  plan: string[];
+  seen: boolean;
+  seenAbsWeek?: number;
+}
+
 export interface Artist {
   id: string;
   name: string;
@@ -375,6 +392,7 @@ export interface Artist {
   assignment: ArtistAssignment;
   policy: ArtistPolicy;
   autoProduce: boolean; // 是否允许制作主管自动为TA开启新企划
+  staffTakeover?: StaffTakeover; // r1021：艺人交给员工代管时留下记录，老板要过目一遍（总览待办 + 艺人档案里可确认）
   status: 'active';
   joinedYear: number;
   bio: string;
@@ -1740,6 +1758,7 @@ export interface AutomationSettings {
   bookingMinWeeklyFee: number; // 自动接洽的最低周报酬门槛
   autoTour: boolean; // 巡演与周边总监自动安排巡演（需开启巡演与周边权责或托管）
   eraAutoMode: boolean; // 回归企划执行器：自动执行排期（打单/宣传节点/巡演）
+  staffAutoV?: number; // r1021：员工代管默认值迁移版本（1 = 已把「有员工在岗时把 manual 艺人交给员工代管」跑过一遍）
 }
 
 /* --------------------------------- 事件 --------------------------------- */

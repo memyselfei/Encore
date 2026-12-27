@@ -16,6 +16,7 @@ import { acquisitionTargets } from '../../game/acquisition';
 import { DiscountPanel } from '../DiscountPanel';
 import { ManufacturingPanel, IdolShowPanel, ChannelDealPanel } from '../CompanyPlusPanels';
 import { FinancePanel } from '../FinancePanel';
+import { ImprintFinancePanel } from '../ImprintFinancePanel';
 import { AiMusicPanel } from '../AiMusicPanel';
 import { FanEconomyPanel } from '../FanEconomyPanel';
 import { CatalogPanel } from '../CatalogPanel';
@@ -41,8 +42,9 @@ export function CompanyPage() {
   if (!state) return null;
   const s = state;
   const GROUPS: { id: string; label: string; icon: string; desc: string; tabs: { id: string; label: string }[] }[] = [
-    { id: 'hq', label: '总部与团队', icon: '🏢', desc: '办公室 / 详细财报 / 团队 / 子厂牌', tabs: [
+    { id: 'hq', label: '总部与团队', icon: '🏢', desc: '办公室 / 详细财报 / 团队 / 子厂牌 / 厂牌财报', tabs: [
       { id: 'office', label: '总部与财务' }, { id: 'finance', label: '详细财报' },
+      { id: 'imprintf', label: `厂牌财报 (${s.imprints.length})` },
       { id: 'staff', label: `团队 (${s.staff.length}/${officeDef(s.officeLevel).staffSlots})` }, { id: 'imprints', label: `子厂牌矩阵 (${s.imprints.length}/5)` },
     ] },
     { id: 'grow', label: '扩张与营销', icon: '🤝', desc: '并购部 / 选秀 / 全品类折扣', tabs: [
@@ -84,6 +86,7 @@ export function CompanyPage() {
       )}
       {tab === 'office' && <OfficeTab />}
       {tab === 'finance' && <FinancePanel />}
+      {tab === 'imprintf' && <ImprintFinancePanel />}
       {tab === 'staff' && <StaffTab />}
       {tab === 'imprints' && <ImprintTab />}
       {tab === 'ma' && <AcquisitionTab />}
@@ -454,6 +457,7 @@ function StaffTab() {
         </div>
         <div className="tiny muted" style={{ marginTop: 6 }}>每次刷新 4 位候选人：厂牌数未满 5 个时<b>保底至少 1 位「厂牌主理人」候选人</b>（也可在左侧选择「重点寻找：厂牌主理人」）；主理人可用于创立子厂牌，或替换现有子厂牌主理人。</div>
         <div className="tiny">每个岗位可雇佣多位员工：经纪人每人最多带 3 组艺人，厂牌主理人分别管理子厂牌；其余岗位由星级最高者主责，其他在岗同岗员工提供<b>团队协作加成</b>（每星 +0.16，合计最多 +2.5 星，等效星级决定该岗位加成强度）。娱乐帝国最多可容纳 80 名员工、48 组旗下艺人。</div>
+        <div className="tiny" style={{ marginTop: 4, lineHeight: 1.6 }}>🤖 <b>r1021 员工代管：</b>只要团队里有人在岗，还是「手动经营」的艺人会<b>自动交给员工代管</b>（均衡发展 + 自动企划，公关 / 粉丝经济 / 巡演周边 / 商务由在岗总监自动执行），新签艺人也会优先派给空闲经纪人。每次交接都会生成一张<b>「员工安排交接单」</b>放进总览页待办，你点「已过目」才消掉；想让某位艺人自己亲自管，去艺人档案 → 概述 → 经营方针改回「手动经营」即可。</div>
         <div className="grid g4" style={{ gap: 9, marginTop: 10 }}>
           {ROLES.map((r) => {
             const st = roleState(r.id);
@@ -558,7 +562,7 @@ function ImprintTab() {
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="row wrap between">
-        <div className="small muted">最多拥有 5 个厂牌（主厂牌 + 4 个子厂牌）。子厂牌可定位单一流派或混合流派（如 摇滚×民谣、流行×嘻哈）：把对应流派艺人划入即可获得<b>作品质量 +4、发行/宣传 +6%</b> 加成；厂牌主理人星级再叠加额外加成。创立子厂牌需要：办公室 ≥ 小型办公室、厂牌声望 ≥ 16、启动费 + 一位「厂牌主理人」候选人（并占用一个工位）。</div>
+        <div className="small muted">最多拥有 5 个厂牌（主厂牌 + 4 个子厂牌）。子厂牌可定位单一流派或混合流派（如 摇滚×民谣、流行×嘻哈）：把对应流派艺人划入即可获得<b>作品质量 +4、发行/宣传 +6%</b> 加成；厂牌主理人星级再叠加额外加成。创立子厂牌需要：办公室 ≥ 小型办公室、厂牌声望 ≥ 16、启动费 + 一位「厂牌主理人」候选人（并占用一个工位）。每个厂牌自己的收入 / 成本 / 利润 / 作品排行见上方<b>「厂牌财报」</b>子页签（r1021）。</div>
         <button className="btn primary" disabled={!canCreate} onClick={() => setShowCreate(true)}>{!canCreate ? '厂牌数量已满（5/5）' : '＋ 创立新子厂牌'}</button>
       </div>
       <div className="grid g2">
@@ -734,7 +738,7 @@ function AutoTab() {
               ['autoRenew', '合约到期自动续约（经纪/主管）', '开启后到期合约在条件允许时自动续约，避免艺人流失。'],
               ['autoFollowUps', '专辑后续单曲长线打单（发行主管）', '专辑发行后自动持续打后续单曲，一张专辑可打 1–2 年。'],
               ['eraAutoMode', '回归企划执行器', '开启后按艺人/企划的回归企划时间表到周自动执行专辑发行日、打单排期、宣传节点与巡演计划。'],
-              ['autoTour', '🎫 巡演与周边总监自动安排巡演', '艺人知名度、粉丝盘与状态合适时自动筹办巡演（需上方「巡演与周边」权责开启，空缺时可托管代管）；回归企划的巡演节点也依赖此开关与权责开关。'],
+              ['autoTour', '🎫 巡演与周边总监自动安排巡演（r1021 起默认开启）', '艺人知名度、粉丝盘与状态合适时自动筹办巡演（需上方「巡演与周边」权责开启，空缺时可托管代管）；回归企划的巡演节点也依赖此开关与权责开关。不想让总监自动排巡演，取消勾选即可。'],
             ].map(([k, title, desc]) => (
               <label key={k} className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'flex-start' }}>
                 <input type="checkbox" checked={!!(a as any)[k]} onChange={(e) => set({ [k]: e.target.checked } as any)} />
