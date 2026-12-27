@@ -58,7 +58,8 @@ export function compactStateWeekly(s: GameState): void {
     // 否则 isActiveRelease 会因 heat > 3 把老作品永久视为活跃，后期每周重复结算数百张。
     if (age > 132) {
       const manualPromo = rel.campaign && !rel.campaign.auto && Object.values(rel.campaign.levels ?? {}).some((v) => (v ?? 0) > 0);
-      if (!manualPromo && rel.heat > 3) rel.heat = 3;
+      const reviving = !!rel.viralBoost && rel.viralBoost.weeksLeft > 0 && rel.viralBoost.revival; // r1018：旧作翻红期不压休眠线
+      if (!manualPromo && !reviving && rel.heat > 3) rel.heat = 3;
     }
   }
 }

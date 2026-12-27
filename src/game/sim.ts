@@ -71,6 +71,7 @@ import { createTour, defaultTourParams, forecastTour, isArtistTouring, processTo
 import { processArtistTraining } from './training';
 import { applySyncOffer, autoMerchPass, catalogValue, createMerchLine, generateSyncOffers, MERCH_MAP, merchShareFor, processMerch, sellCatalog } from './extras';
 import { randomCover, randomLook } from './avatar';
+import { processCatalogRevival } from './catalogrevival'; // r1018：ATRL 案例扩充——旧作翻红 / 老歌回潮
 import { genAlbumTitle, genBandName, genCreatorName, genPersonName, genRadioStation, genSongTitle, genStaffName } from './names';
 
 /* ------------------------------- 财务报告工具 ------------------------------- */
@@ -1488,6 +1489,7 @@ export function advanceWeek(state: GameState): GameState {
   processCatalogWeek(s, rng, report); // r82：曲库投资组合周结算（收入 / 利息 / 终止权 / 强制处置 / 报价 / 市场刷新）
   updateCycles(s);
   postChartReinventionCheck(s);
+  processCatalogRevival(s); // r1018：每年年初结算一次「旧作翻红 / 老歌回潮」（玩家与对手同一把尺）
   refreshArtistStatuses(s);
   // r59：乐迷社区——首周预测开奖、榜单里程碑追踪贴、回旋镖结算、吧友称号刷新
   processCommunityWeek(s, rng);

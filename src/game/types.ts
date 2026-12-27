@@ -969,6 +969,7 @@ export interface ViralBoost {
   streamMult: number; // 流媒体倍率
   heatBoost: number;  // 每周额外热度
   label: string;
+  revival?: boolean;  // r1018：旧作翻红期——越过「老歌 heat 休眠线」与「在榜 52 周后的榜单年龄衰减」
 }
 
 export interface FormatWeek {

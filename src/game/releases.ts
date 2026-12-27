@@ -205,13 +205,14 @@ export function holidaySeason(week: number): number {
 
 /* ------------------------------- Boost 工具 ------------------------------- */
 
-export function applyStreamBoost(r: Release, boost: { weeks: number; mult: number; heatBoost?: number; label: string }): void {
+export function applyStreamBoost(r: Release, boost: { weeks: number; mult: number; heatBoost?: number; label: string; revival?: boolean }): void {
   if (!r.viralBoost || r.viralBoost.weeksLeft <= 0) {
-    r.viralBoost = { weeksLeft: boost.weeks, streamMult: boost.mult, heatBoost: boost.heatBoost ?? 0, label: boost.label };
+    r.viralBoost = { weeksLeft: boost.weeks, streamMult: boost.mult, heatBoost: boost.heatBoost ?? 0, label: boost.label, revival: boost.revival || undefined };
   } else if (boost.mult >= r.viralBoost.streamMult) {
-    r.viralBoost = { weeksLeft: Math.max(r.viralBoost.weeksLeft, boost.weeks), streamMult: boost.mult, heatBoost: Math.max(r.viralBoost.heatBoost, boost.heatBoost ?? 0), label: boost.label };
+    r.viralBoost = { weeksLeft: Math.max(r.viralBoost.weeksLeft, boost.weeks), streamMult: boost.mult, heatBoost: Math.max(r.viralBoost.heatBoost, boost.heatBoost ?? 0), label: boost.label, revival: boost.revival || r.viralBoost.revival || undefined };
   } else {
     r.viralBoost.weeksLeft = Math.max(r.viralBoost.weeksLeft, boost.weeks);
+    if (boost.revival) r.viralBoost.revival = true;
   }
 }
 
@@ -2545,7 +2546,9 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     const { points, breakdown } = buildPointsBreakdown(metrics, year);
     const eligible = singleChartEligible(release, year, week);
     // r64：1991 前没有 Recurrent 强制转出后，需要靠自然老化让超长老歌真正退出竞争（只衰减榜单点数，不影响流媒体/销量收入）
-    const chartAgeMult = wk > 52 ? Math.pow(0.94, Math.min(320, wk - 52)) : 1;
+    // r1018：旧作翻红期（viralBoost.revival）豁免年龄衰减——翻红老歌可以正经回榜
+    const revivingNow = !!release.viralBoost && release.viralBoost.weeksLeft > 0 && !!release.viralBoost.revival;
+    const chartAgeMult = wk > 52 && !revivingNow ? Math.pow(0.94, Math.min(320, wk - 52)) : 1;
     metrics.points = eligible ? points * chartAgeMult : 0;
     if (chartAgeMult < 1) for (const b of breakdown) { b.points *= chartAgeMult; }
     metrics.breakdown = breakdown;
