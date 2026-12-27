@@ -456,9 +456,13 @@ export function makeRivalRelease(
   else if (kind === 'single') title = genSongTitle(rng, { used, lang, genre: artist.genre });
   else title = genAlbumTitle(rng, { used, lang, artistName: artist.name });
 
-  // r1022-C：对手也会换子流派（同家族内转型）——约 55% 概率在新 era 换一个当年可选的同家族子流派；
+  // r1022-C：对手也会换子流派（同家族内转型）——约 72% 概率在新 era 换一个当年可选的同家族子流派；
+  // 若原曲风的年代窗口已经结束（如 1993 年还在 citypop / 2013 年还在 teenpop），新作必须先强制落到当年可选曲风。
   // 否则会永远卡在同一细分曲风上，重复疲劳叠加老将衰减后把整个对手世界压哑。
   if (opts.age == null && !opts.holiday && !opts.holidayClassic && !opts.counter) {
+    if (!genreAvailable(artist.genre, s.date.year)) {
+      artist.genre = defaultSelectableGenre(artist.genre, s.date.year);
+    }
     const fam = genreFamilyOf(artist.genre);
     const alt = selectableChildrenOf(fam, s.date.year).filter((g) => g.id !== artist.genre);
     if (alt.length && rivalHash01(`${artist.id}:${s.date.absWeek}:eraSwitch`) < 0.72) {
