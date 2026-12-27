@@ -40,7 +40,7 @@ function mkStaff(s: GameState, role: 'manager' | 'live' | 'promo' | 'production'
 {
   const s = newGame({ companyName: 'r1021-A', color: '#334455', logo: 0, startYear: 2006, difficulty: 'sandbox', seed: 1021 });
   check('A1 新档 autoTour 默认开启', s.automation.autoTour === true);
-  check('A2 新档 staffAutoV = 1', s.automation.staffAutoV === 1);
+  check('A2 新档 staffAutoV = 2（r1023 迁移版本）', s.automation.staffAutoV === 2);
 
   // 旧存档：没有 staffAutoV、autoTour 关闭，公司里已有一位手动艺人 + 在岗员工
   delete (s.automation as any).staffAutoV; s.automation.autoTour = false;
@@ -49,7 +49,7 @@ function mkStaff(s: GameState, role: 'manager' | 'live' | 'promo' | 'production'
   s.staff.push(mgr, live);
   healStuckProjects(s);
   const tk = a.staffTakeover;
-  check('A3 迁移后 autoTour=true / staffAutoV=1', s.automation.autoTour === true && s.automation.staffAutoV === 1);
+  check('A3 迁移后 autoTour=true / staffAutoV=2', s.automation.autoTour === true && s.automation.staffAutoV === 2);
   check('A4 旧存档里的手动艺人自动交给员工代管（balanced + autoProduce）', a.policy === 'balanced' && a.autoProduce === true && isStaffManaged(a));
   check('A5 交接单已生成（migrate 来源 / 未过目 / 包含在岗岗位与打法规）', !!tk && tk.source === 'migrate' && tk.seen === false && tk.assignments.length >= 2 && tk.assignments.some((x) => x.role === 'manager' && x.staffName === mgr.name) && tk.assignments.some((x) => x.role === 'live' && x.staffName === live.name) && tk.plan.length >= 4, tk ? { src: tk.source, n: tk.assignments.length, plan: tk.plan.length } : null);
   check('A6 自动派空闲经纪人', a.agentId === mgr.id && (mgr.assignedArtistIds ?? []).includes(a.id), { agentId: a.agentId, mgr: mgr.id });

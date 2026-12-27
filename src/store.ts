@@ -20,6 +20,7 @@ export type WindowEntry =
 
 export type ModalState =
   | { type: 'artist'; artistId: string; tab?: string }
+  | { type: 'imprintPlan'; imprintId: string; year?: number }
   | { type: 'newProject'; artistId?: string; variant?: 'live' | 'remix' }
   | { type: 'era'; projectId: string }
   | { type: 'releaseWizard'; projectId: string; kind: 'single' | 'album'; trackId?: string; lockTrack?: boolean }

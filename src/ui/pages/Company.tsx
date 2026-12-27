@@ -30,6 +30,7 @@ import { forecastCashFlow } from '../../game/forecast';
 import { RADIO_FORMATS } from '../../game/names';
 import { radioStationTaste, radioTasteFor, radioProfile, availableRadioProfiles } from '../../game/radioformats';
 import { GENRE_MAP } from '../../game/genres';
+import { currentImprintPlan, planProgress } from '../../game/labelplan';
 import { Avatar, Stars, Tabs, Modal, Bar, fmtMoney, fmtNum, fmtFans, StatusBadge } from '../components';
 
 const HEAD_ROLE_META = { icon: '🎨', title: '厂牌主理人', divisionName: '唱片事业部', desc: '子厂牌主理人：负责子厂牌经营，技能星级为旗下匹配定位艺人提供额外作品质量与发行加成。' };
@@ -562,7 +563,7 @@ function ImprintTab() {
   return (
     <div className="col" style={{ gap: 14 }}>
       <div className="row wrap between">
-        <div className="small muted">最多拥有 5 个厂牌（主厂牌 + 4 个子厂牌）。子厂牌可定位单一流派或混合流派（如 摇滚×民谣、流行×嘻哈）：把对应流派艺人划入即可获得<b>作品质量 +4、发行/宣传 +6%</b> 加成；厂牌主理人星级再叠加额外加成。创立子厂牌需要：办公室 ≥ 小型办公室、厂牌声望 ≥ 16、启动费 + 一位「厂牌主理人」候选人（并占用一个工位）。每个厂牌自己的收入 / 成本 / 利润 / 作品排行见上方<b>「厂牌财报」</b>子页签（r1021）。</div>
+        <div className="small muted">最多拥有 5 个厂牌（主厂牌 + 4 个子厂牌）。子厂牌可定位单一流派或混合流派（如 摇滚×民谣、流行×嘻哈）：把对应流派艺人划入即可获得<b>作品质量 +4、发行/宣传 +6%</b> 加成；厂牌主理人星级再叠加额外加成。创立子厂牌需要：办公室 ≥ 小型办公室、厂牌声望 ≥ 16、启动费 + 一位「厂牌主理人」候选人（并占用一个工位）。每个厂牌自己的收入 / 成本 / 利润 / 作品排行见上方<b>「厂牌财报」</b>子页签（r1021）。r1023 起：有主理人的子厂牌会<b>每年初排年度规划先给老板过目</b>，再按规划有序发片/巡演；主理人还会在预算与编制内<b>自主签新人</b>（无需老板逐人审批），签约记录和规划变动在下方厂牌卡片可查。</div>
         <button className="btn primary" disabled={!canCreate} onClick={() => setShowCreate(true)}>{!canCreate ? '厂牌数量已满（5/5）' : '＋ 创立新子厂牌'}</button>
       </div>
       <div className="grid g2">
@@ -570,6 +571,9 @@ function ImprintTab() {
           const head = imp.headStaffId ? s.staff.find((x) => x.id === imp.headStaffId) : null;
           const artists = s.artists.filter((a) => (a.imprintId ?? s.imprints[0].id) === imp.id);
           const heads = s.staff.filter((x) => x.role === 'head');
+          const plan = currentImprintPlan(s, imp);
+          const prog = plan ? planProgress(s, plan) : null;
+          const signings = imp.signings ?? [];
           return (
             <div key={imp.id} className="card" style={{ borderTop: `4px solid ${imp.color}` }}>
               <div className="row between">
@@ -580,6 +584,24 @@ function ImprintTab() {
                 {imp.specialties.map((g) => <span key={g} className="chip">{GENRE_MAP[g]?.name} 专属</span>)}
                 <span className="chip gold">匹配作品质量 +4 · 发行 +6%{head ? ` · 主理人加成 ★${head.skill}` : ''}</span>
               </div>
+              {!imp.isMain && (
+                <div className="notice small" style={{ padding: '7px 9px', marginTop: 8 }}>
+                  <div className="row wrap between" style={{ gap: 6 }}>
+                    <div className="small">
+                      {plan ? (
+                        <><b>{plan.seen ? '📋 年度规划已过目' : '📋 年度规划待老板过目'}</b> · {plan.year} 年 · 预算 {fmtMoney(plan.budget, false)} · 规划 {prog?.planned ?? 0} 个档期（已发行 {prog?.released ?? 0} / 制作中 {prog?.started ?? 0}）</>
+                      ) : <span className="muted">暂无年度规划（安排主理人后会自动生成）</span>}
+                    </div>
+                    {plan && <button className="btn tiny primary" onClick={() => openModal({ type: 'imprintPlan', imprintId: imp.id })}>查看年度规划</button>}
+                  </div>
+                  {signings.length > 0 && (
+                    <div className="tiny muted" style={{ marginTop: 4, lineHeight: 1.6 }}>
+                      🎤 主理人自主签约：{signings.slice(-3).map((x) => `${x.year} 年第 ${x.week} 周签下 ${x.artistName}（${GENRE_MAP[x.genre as keyof typeof GENRE_MAP]?.name ?? x.genre}，预付 ${fmtMoney(x.advance, false)}）`).join('；')}{signings.length > 3 ? ` 等共 ${signings.length} 位` : ''}
+                    </div>
+                  )}
+                  {!head && <div className="tiny muted" style={{ marginTop: 3 }}>老板兼管中：没有主理人时不会自动签人/自动跑规划；任命主理人后进入厂牌全权经营模式。</div>}
+                </div>
+              )}
               {!imp.isMain && (
                 <>
                 <div className="field" style={{ marginTop: 8 }}>

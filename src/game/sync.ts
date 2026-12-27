@@ -20,6 +20,7 @@ import { dollarScale } from './eras';
 import { applyStreamBoost, findArtistById, findReleaseById, news } from './releases';
 import { hasTrait } from './artists';
 import { roleEnabled, roleStaff } from './roles';
+import { isDelegated } from './delegation';
 
 export interface SyncMediaDef {
   key: SyncMediaKey;
@@ -427,6 +428,7 @@ export function autoAcceptSyncBriefs(s: GameState, report?: FinanceReport): void
     const rel = findReleaseById(s, brief.releaseId);
     const artist = findArtistById(s, brief.artistId);
     if (!rel || !artist || !syncEligibleRelease(s, rel)) continue;
+    if (!isDelegated(s, artist, 'booking')) continue; // r1023：音乐同步授权归商务板块
     if ((artist.prefs?.artistic ?? 50) > 72) continue;
     if (brief.fee < minFee) continue;
     if (syncConflict(s, brief.releaseId, brief.exclusive ?? 'none', brief.exclusiveCategory)) continue;

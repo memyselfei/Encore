@@ -5,6 +5,7 @@ import { eraForYear } from '../../game/eras';
 import { GENRE_MAP, trendingGenres } from '../../game/genres';
 import { dismissOnboarding } from '../../game/actions';
 import { pendingTakeovers, TAKEOVER_SOURCE_LABEL, takeoverHeadline } from '../../game/staffhandover';
+import { pendingImprintPlans } from '../../game/labelplan';
 import { CoverArt, StatusBadge, fmtMoney, fmtFans, fmtNum, fmtPoints, Sparkline, KPI, CoverArt as Cover } from '../components';
 import { statusOf } from '../../game/status';
 import { isTrackSingled } from '../../game/projects';
@@ -46,6 +47,12 @@ export function DashboardPage() {
     todos.push({ icon: '📋', text: `待你过目：${ha.name} 已交给员工代管 · ${takeoverHeadline(ht)}（${ht.year} 年第 ${ht.week} 周 · ${TAKEOVER_SOURCE_LABEL[ht.source]}）`, btn: '看安排', act: () => openModal({ type: 'artist', artistId: ha.id, tab: 'overview' }) });
   }
   if (handovers.length > 3) todos.push({ icon: '📋', text: `还有 ${handovers.length - 3} 份员工代管交接单待你过目（点开对应艺人档案 → 概述 → 员工代管安排）`, btn: '去团队', page: 'company' });
+  // r1023：子厂牌年度规划（年初 / 建厂 / 阵容变动后生成）先摆到总览让老板过目
+  const pendingPlans = pendingImprintPlans(s);
+  for (const { imprint: pi, plan: pp } of pendingPlans.slice(0, 3)) {
+    todos.push({ icon: '🗂️', text: `待你过目：${pi.name} ${pp.year} 年度规划 · ${pp.headline}（预算 ${fmtMoney(pp.budget, false)}，规划 ${pp.items.reduce((t, it) => t + it.slots.length, 0)} 个档期）`, btn: '看规划', act: () => openModal({ type: 'imprintPlan', imprintId: pi.id, year: pp.year }) });
+  }
+  if (pendingPlans.length > 3) todos.push({ icon: '🗂️', text: `还有 ${pendingPlans.length - 3} 个子厂牌年度规划待过目（公司与财务 → 厂牌矩阵）`, btn: '去厂牌', page: 'company' });
   for (const p of s.pendingEvents.slice(0, 3)) todos.push({ icon: '📨', text: `待决事件：${p.title}`, btn: '去拍板', page: 'inbox' });
   for (const p of s.projects.filter((x) => x.status === 'finished' && (x.type === 'single' ? !(x.tracks[0] && isTrackSingled(s, x, x.tracks[0])) : !x.releaseId)).slice(0, 3)) {
     const ar = s.artists.find((a) => a.id === p.artistId);

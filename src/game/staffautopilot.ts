@@ -14,6 +14,7 @@ import {
 } from './superfans';
 import { FAN_OPS_TACTICS, fanOpsQuote, launchFanOp } from './fanops';
 import { news } from './releases';
+import { isDelegated } from './delegation';
 
 const ROLE_CN: Record<string, string> = {
   manager: '经纪人', head: '厂牌主理人', booking: '商务经纪总监', live: '巡演与周边总监', promo: '宣传与电台总监',
@@ -61,6 +62,7 @@ export function staffFanEconomyPass(s: GameState): StaffFanReport | null {
 
   /* ① 公关维护（反黑 / 澄清）—— 有负面新闻或路人缘偏低时自动上线 */
   for (const a of s.artists) {
+    if (!isDelegated(s, a, 'pr')) continue; // r1023：老板亲自管公关的艺人，宣传部门不越权
     const status = antiBlackStatus(s, a.id);
     if (!status.ok) continue;
     const underFire = (a.publicRep ?? 55) < 48 || s.news.some((n) => n.absWeek >= abs - 3 && n.tone === 'bad'
@@ -74,7 +76,7 @@ export function staffFanEconomyPass(s: GameState): StaffFanReport | null {
 
   /* ② 粉丝经济：按「俱乐部 → 每周内容 → 掉落 → 应援冲榜 → 打投战役」的顺序给每个艺人规划 */
   const rng = stateRng(s);
-  const artists = s.artists.filter((a) => !a.rehab);
+  const artists = s.artists.filter((a) => !a.rehab && isDelegated(s, a, 'fan')); // r1023：逐艺人粉丝经济分工
   for (const a of artists) {
     const mem = a.superfan?.membership;
 

@@ -1,6 +1,6 @@
 /* 主循环：新游戏、每周推进（回归企划执行、自动化、艺人周、项目、发行、巡演、周边、商务、榜单、财务、事件、年终盛典） */
 import {
-  Artist, ArtistAssignment, BookingOffer, Difficulty, EraSinglePlan, FinanceReport, GameState, GenreId, PendingEvent, Project, RadioOffer,
+  Artist, ArtistAssignment, BookingOffer, Difficulty, EraSinglePlan, FinanceReport, GameState, GenreId, PendingEvent, Project, ProjectType, RadioOffer,
   Release, SalesPlan, StaffCandidate, Tour,
 } from './types';
 import { Rng, clamp, makeRng, round, stateRng } from './rng';
@@ -73,6 +73,9 @@ import { applySyncOffer, autoMerchPass, catalogValue, createMerchLine, generateS
 import { randomCover, randomLook } from './avatar';
 import { processCatalogRevival } from './catalogrevival'; // r1018：ATRL 案例扩充——旧作翻红 / 老歌回潮
 import { applyStaffStarGrowth, staffFanEconomyPass } from './staffautopilot'; // r1020：员工自动公关/粉丝运营 + 司龄涨星
+import { isDelegated, ensureArtistDelegation, labelHeadOfArtist, applyDelegationPreset } from './delegation';
+import { ensureImprintAnnualPlans, ensureImprintAnnualPlanFor, planContextForArtist, nextOpenPlanSlot, planSlotForProject, planWeekAbs, planSlotAbsWeek, planYearStartAbs } from './labelplan';
+import { labelSelfSigningPass } from './labelsigning';
 import { buildFinanceMeeting } from './financemeeting'; // r1020：年度财务大会
 import { takeoverAllManualArtists } from './staffhandover'; // r1021：员工代管默认交接
 import { genAlbumTitle, genBandName, genCreatorName, genPersonName, genRadioStation, genSongTitle, genStaffName } from './names';
@@ -138,7 +141,7 @@ export function newGame(opts: NewGameOptions): GameState {
     automation: {
       masterAutopilot: false, managerEnabled: true, bookingEnabled: true, liveEnabled: true, promoEnabled: true, productionEnabled: true, releaseEnabled: true, financeEnabled: true,
       weeklyPromoBudget: Math.round(40000 * scale0), autoProduceBudget: Math.round(150000 * scale0), autoRenew: false, autoFollowUps: true, defaultProducePlan: 'single',
-      bookingMinWeeklyFee: Math.round(15000 * scale0), autoTour: true, eraAutoMode: true, staffAutoV: 1,
+      bookingMinWeeklyFee: Math.round(15000 * scale0), autoTour: true, eraAutoMode: true, staffAutoV: 2,
     },
     charts: { lastSingles: [], lastAlbums: [], lastWeekAbs: -1, weeklyArchive: [], years: {}, decades: {}, yearEndSnapshots: {}, yearEndV2: true },
     accumulators: { year, decade: Math.floor(year / 10) * 10, singles: {}, albums: {}, decadeSingles: {}, decadeAlbums: {}, chartYearStartAbsWeek: 0, chartYearWeeks: 0 },
@@ -246,8 +249,18 @@ function autoTourPass(s: GameState, rng: Rng): void {
   const year = s.date.year;
   for (const artist of s.artists) {
     if (!canCompanyTour(artist) || artist.rehab) continue;
-    if (artist.policy === 'manual' || artist.policy === 'recover') continue;
+    if (!isDelegated(s, artist, 'tour') || artist.policy === 'recover') continue;
     if (artist.tourId || isTouringNow(s, artist)) continue;
+    // r1023：全权厂牌艺人按年度规划的巡演窗口执行——最后一张计划作品未到档 / 巡演窗口未到不抢跑，一年一巡
+    const planCtx = planContextForArtist(s, artist);
+    if (planCtx) {
+      if (!planCtx.item.tourPlan.enabled) continue;
+      const tw = planCtx.item.tourPlan.targetWeek;
+      if (tw != null && s.date.absWeek < planWeekAbs(s, planCtx.plan.year, tw)) continue;
+      if (planCtx.item.slots.some((sl) => planSlotAbsWeek(s, planCtx.plan, sl) > s.date.absWeek)) continue;
+      const yearStart = planYearStartAbs(s, planCtx.plan.year);
+      if (s.tours.some((t) => t.artistId === artist.id && t.createdAbsWeek >= yearStart)) continue;
+    }
     if (artist.energy < 42 || artist.stress > 78) continue;
     if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording' && !p.paused)) continue;
     if (s.projects.some((p) => p.artistId === artist.id && p.eraPlan?.tourPlan && !p.eraPlan.tourPlan.done)) continue;
@@ -379,6 +392,15 @@ export function healStuckProjects(s: GameState): void {
     s.automation.autoTour = true;
     takeoverAllManualArtists(s, 'migrate');
   }
+  // r1023：旧存档迁移到逐艺人分工（只补缺省，不覆盖已存在的自定义分工）：
+  //   - 有在岗主理人的子厂牌艺人 → 厂牌全权（imprint）
+  //   - 其他原本交给员工代管（非 manual 或开过自动企划）→ 团队代管（staff）
+  //   - 其他原本老板手动经营 → 老板全管（boss，明确锁定，不再被招人 / 复岗 / 一键托管卷走）
+  if (s.automation && (s.automation.staffAutoV ?? 0) < 2) {
+    s.automation.staffAutoV = 2;
+    for (const a of s.artists) ensureArtistDelegation(s, a);
+    ensureImprintAnnualPlans(s, s.date.year, 'migrate');
+  }
   // 旧存档修复：榜单纪录按作品去重（此前 chartedSingles / chartedAlbums / top10 每周在榜都会重复累加，导致「在榜作品」远多于实际发行过的作品）
   {
     const rec = s.records;
@@ -434,6 +456,8 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
     if (!plan) continue;
     const artist = findArtistById(s, project.artistId);
     const artistActive = artist && s.artists.includes(artist);
+    // r1023：老板亲自保留「发片与打单节奏」的艺人——回归企划执行器不越权代发（A 怎样 B 就怎样在这里断开）
+    if (!artist || !isDelegated(s, artist, 'release')) continue;
     // 1) 专辑发行日
     if (plan.albumTargetAbsWeek != null && !plan.albumDone && absWeek >= plan.albumTargetAbsWeek) {
       if (!project.releaseId) {
@@ -507,8 +531,10 @@ export function executeEraPlans(s: GameState, rng: Rng, report?: FinanceReport):
     }
     // 4) 巡演计划（到周自动筹办；需开启自动巡演 + 巡演与周边总监在岗或托管代管）
     if (plan.tourPlan && !plan.tourPlan.done && absWeek >= plan.tourPlan.targetAbsWeek) {
-      const liveOn = !!s.automation.autoTour && roleEnabled(s, 'live');
-      if (!liveOn) {
+      const liveOn = !!s.automation.autoTour && roleEnabled(s, 'live') && isDelegated(s, artist!, 'tour');
+      if (!isDelegated(s, artist!, 'tour')) {
+        plan.tourPlan.note = '巡演安排由老板亲自管：本企划不自动启动巡演';
+      } else if (!liveOn) {
         plan.tourPlan.note = !s.automation.autoTour
           ? '自动巡演已关闭：请手动筹办或开启「自动巡演」权责'
           : '无人负责巡演：需雇佣巡演与周边总监（或开启一键托管），或手动筹办本轮巡演';
@@ -645,7 +671,8 @@ function autoAcceptBookings(s: GameState): void {
   const offers = [...s.bookings.offers];
   for (const offer of offers) {
     const artist = s.artists.find((a) => a.id === offer.artistId);
-    if (!artist || artist.booking || artist.rehab || isTouringNow(s, artist) || artist.tourId) continue;
+    if (!artist || !isDelegated(s, artist, 'booking')) continue;
+    if (artist.booking || artist.rehab || isTouringNow(s, artist) || artist.tourId) continue;
     const share = artist.contract.bookingShare ?? 0;
     const minGross = s.automation.bookingMinWeeklyFee;
     // 技能越高，越会考虑艺人状态与偏好
@@ -700,6 +727,7 @@ function autoDropRadioFirst(s: GameState, rng: Rng): void {
     const project = findProjectById(s, rel.projectId);
     const artist = findArtistById(s, rel.artistId);
     if (!artist) continue;
+    if (!isDelegated(s, artist, 'release')) continue;
     // 若为专辑先行曲且旗下粉丝盘大、技能高：选择限量控货，把购买力赶去专辑（布兰妮式）
     let mode: 'full' | 'limited' = 'full';
     if (project && project.type !== 'single' && !project.releaseId && skill >= 4 && (artist.diehardFans ?? 0) > 260000 && rel.weeksSinceRelease <= 4) mode = 'limited';
@@ -728,6 +756,8 @@ function autoPromoPass(s: GameState, ctx: WeekCtx): void {
     // r100：发行超过 2 年或母带不再归公司 → 自动投放立即停止并清空渠道档位
     if (releasePromoBlocker(s, rel)) { rel.campaign.auto = false; rel.campaign.levels = {}; continue; }
     const artist = findArtistById(s, rel.artistId);
+    // r1023：老板亲自抓发片与打单节奏的艺人——不自动改投放档位（campaign 自动投放归发行/打单板块）
+    if (!artist || !isDelegated(s, artist, 'release')) continue;
     // 若处于严重状态或体力过低，建议方案里已考虑 tv 等；这里再保守缩减投放
     const planBudget = Math.min(budget, s.automation.weeklyPromoBudget);
     const plan = suggestCampaign(s, rel, planBudget);
@@ -746,30 +776,51 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
   // r47：本周已记入财报但尚未在周终结算的支出/收入也要计入可用现金，避免自动立项透支
   const availCash = () => s.label.cash + report.revenueTotal - report.costTotal;
   for (const artist of s.artists) {
-    if (!artist.autoProduce || artist.policy === 'manual' || artist.policy === 'recover') continue;
+    // r1023：逐艺人分工——只有「制作企划」交给团队的艺人才自动立项；老板保留发片不影响制作
+    if (!isDelegated(s, artist, 'produce') || artist.policy === 'recover') continue;
     if (artist.rehab || artist.tourId) continue;
     // r52：合约限制（经纪约 / 专辑承诺已交齐但年限未到）不自动开新录音企划
     if (contractRecordingBlocker(artist, s.date.absWeek)) continue;
     if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording')) continue;
     // 有已完成但未发行的作品：等待发行，不急着开新项目
     if (s.projects.some((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId))) continue;
-    // 发片节奏：同一艺人两次发行之间留出打单间隔（冲榜型 8 周，均衡型 12 周），避免机器刷歌般周周发片
-    const gapWeeks = artist.policy === 'hit' ? 8 : 12;
-    let lastLaunchAge = 9999;
-    for (const r of s.releases) {
-      if (r.artistId !== artist.id || !r.launched) continue;
-      lastLaunchAge = Math.min(lastLaunchAge, s.date.absWeek - r.releaseAbsWeek);
-    }
-    if (lastLaunchAge < gapWeeks) continue;
     // 有正在打单的作品且艺人状态一般时，优先休整而不是无缝进棚
     if (artist.energy < 42 || artist.stress > 70) continue;
     // 有已签的休养/治疗计划时不开新项目
     if (artist.conditions?.some((c) => ['burnout', 'depression', 'addiction', 'vocal_depression', 'vocal_damage'].includes(c.id))) continue;
-    const type = s.automation.defaultProducePlan;
+
+    // r1023：有主理人的子厂牌艺人按年度规划立项——类型/目标周/单档预算都由主理人的规划决定
+    const planCtx = planContextForArtist(s, artist);
+    let planSlot: ReturnType<typeof nextOpenPlanSlot> = null;
+    let type: ProjectType;
+    let managerBudget: number;
+    let slotId: string | undefined;
+    let targetAbs: number | undefined;
+    if (planCtx) {
+      planSlot = nextOpenPlanSlot(s, artist);
+      if (!planSlot) continue; // 规划档期已排完：厂牌不额外乱开企划
+      type = planSlot.slot.kind;
+      managerBudget = planSlot.slot.budget;
+      slotId = planSlot.slot.id;
+      targetAbs = planSlot.targetAbsWeek;
+      const weeksNeed = projectWeeks(type, 'standard', artist);
+      // 还没到该进棚的窗口：留出录音 + 制作余量，到点再立项，不提前占现金
+      if (s.date.absWeek + weeksNeed + 5 < targetAbs) continue;
+    } else {
+      // 非厂牌规划艺人：保留原来自动方针的发片间隔（避免机器刷歌般周周发片）
+      const gapWeeks = artist.policy === 'hit' ? 8 : 12;
+      let lastLaunchAge = 9999;
+      for (const r of s.releases) {
+        if (r.artistId !== artist.id || !r.launched) continue;
+        lastLaunchAge = Math.min(lastLaunchAge, s.date.absWeek - r.releaseAbsWeek);
+      }
+      if (lastLaunchAge < gapWeeks) continue;
+      type = s.automation.defaultProducePlan;
+      managerBudget = Math.max(0, s.automation.autoProduceBudget ?? 150000 * scale);
+    }
     const genre = artist.genre;
     const theme = pickThemeForArtist(artist, genre, rng, s.date.week);
-    // 规划经理人（制作主管/托管）必须按每张企划预算精打细算：游戏里所有支出都是公司的钱，没有个人预算这一说，但既然交给经理人规划，就只给这笔预算、在预算内挑性价比最高的制作人/录音棚组合；超预算就不开新企划。
-    const managerBudget = Math.max(0, s.automation.autoProduceBudget ?? 150000 * scale);
+    // 规划经理人（制作主管/托管）必须按每张企划预算精打细算：只给这笔预算、在预算内挑性价比最高的制作人/录音棚组合；超预算就不开新企划。
     const approach = 'standard';
     const weeks = projectWeeks(type, approach, artist);
     const salaries = s.staff.reduce((t, x) => t + x.salary, 0);
@@ -785,7 +836,7 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
         const weekly = Math.round(8800 * STUDIO_TIERS[studioTier].costMult * (type === 'single' ? 0.32 : type === 'ep' ? 0.6 : 1) * (0.86 + p.skill * 0.055) * scale / 50) * 50;
         const upfront = computeUpfrontCost(s, p, type, false);
         const total = upfront + weekly * weeks;
-        if (total > managerBudget) continue; // 超出经理人的企划预算：不选
+        if (total > managerBudget) continue; // 超出经理人 / 厂牌规划的企划预算：不选
         const runway = cashFloor + upfront + weekly * weeks * 2;
         if (availCash() < runway) continue;
         // 在预算内兼顾流派契合、制作人星级、录音棚加成与性价比（花掉预算比例越高略扣分，鼓励精打细算）
@@ -796,13 +847,19 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
     cands.sort((a, b) => b.score - a.score);
     const pick = cands[0];
     if (!pick) continue; // 预算内没有可行方案 / 现金安全垫不足：经理人选择按兵不动
+    // r1023：发片与打单节奏是否交给团队/厂牌；老板保留则不自动发（制作完成后停在待发行，等老板自己发）
+    const autoReleaseFlag = isDelegated(s, artist, 'release');
     const res = createProject(s, rng, {
       artistId: artist.id, type, genre, theme: theme.name, producerId: pick.producer.id, studioTier: pick.studioTier, ghostWriter: false, approach,
-      trackCount: type === 'single' ? 1 : defaultTrackCount(type, rng), autoRelease: true,
+      trackCount: type === 'single' ? 1 : defaultTrackCount(type, rng), autoRelease: autoReleaseFlag,
     }, report);
     if (res.ok && res.project) {
       const p = res.project;
-      news(s, `🎚️ ${prodStaff?.name ?? '规划经理人'} 为 ${artist.name} 启动新企划《${p.title}》`, 'info', `${prodStaff?.name ?? '制作主管'} 精打细算：在每张企划预算 $${managerBudget.toLocaleString()} 内，为 ${artist.name} 挑选了制作人 ${pick.producer.name}（${pick.producer.title}，${starsText(pick.producer.skill)}）、${STUDIO_TIERS[pick.studioTier].name}与「${theme.name}」主题，本张预计总成本约 $${pick.total.toLocaleString()}（占预算 ${Math.round((pick.total / Math.max(1, managerBudget)) * 100)}%），${p.weeksTotal} 周后完成并自动发行。`, 'staff', '🎚️');
+      if (slotId) p.planSlotId = slotId;
+      p.autoRelease = autoReleaseFlag;
+      const slotNote = planSlot ? `按厂牌年度规划第 ${planSlot.plan.year} 年第 ${planSlot.slot.targetWeek} 周「${type === 'single' ? '单曲' : type === 'ep' ? 'EP' : '专辑'}」档期立项，` : '';
+      const releaseNote = autoReleaseFlag ? `${p.weeksTotal} 周后完成并自动发行` : `${p.weeksTotal} 周后完成，随后由老板亲自安排发行与打单节奏`;
+      news(s, `🎚️ ${prodStaff?.name ?? '规划经理人'} 为 ${artist.name} 启动新企划《${p.title}》`, 'info', `${slotNote}${prodStaff?.name ?? '制作主管'} 精打细算：在本档预算 $${managerBudget.toLocaleString()} 内，为 ${artist.name} 挑选了制作人 ${pick.producer.name}（${pick.producer.title}，${starsText(pick.producer.skill)}）、${STUDIO_TIERS[pick.studioTier].name}与「${theme.name}」主题，本张预计总成本约 $${pick.total.toLocaleString()}（占预算 ${Math.round((pick.total / Math.max(1, managerBudget)) * 100)}%），${releaseNote}。`, 'staff', '🎚️');
     }
   }
 }
@@ -836,7 +893,13 @@ function autoReleasePass(s: GameState, rng: Rng): void {
     if (project.status !== 'finished' || !project.autoRelease) continue;
     const artist = s.artists.find((a) => a.id === project.artistId);
     if (!artist || artist.rehab || artist.contract.type === 'management') continue;
+    // r1023：老板亲自保留发片与打单节奏的艺人——即使项目带 autoRelease 也不代发（只保留已经由老板手动发起的）
+    if (!isDelegated(s, artist, 'release')) continue;
+    // r1023：厂牌年度规划项目按目标周发片（提前完成就蓄水等待；超期则完成即发），不再乱抢档
+    const planSlot = planSlotForProject(s, project);
+    const targetAbs = planSlot?.targetAbsWeek;
     if (project.type === 'single') {
+      if (targetAbs != null && absWeek < targetAbs) continue;
       const track = project.tracks[0];
       if (!track || isTrackSingled(s, project, track)) continue;
       const plan = autoPickSinglePlan(s, artist, track.hook);
@@ -851,6 +914,8 @@ function autoReleasePass(s: GameState, rng: Rng): void {
     if (project.autoStage === 'done') continue;
     // 第一阶段：先打先行曲
     if (!project.releaseId && project.preSinglesReleased < desiredPre) {
+      // 先行曲最多比规划目标周早 6 周开打；太早先等着，保证专辑发行时热度还在
+      if (targetAbs != null && absWeek < targetAbs - 6) continue;
       const lastAge = project.autoMarkerAbsWeek != null ? absWeek - project.autoMarkerAbsWeek : 99;
       const cycleBusy = artist.promoCycle && artist.promoCycle.kind === 'single' && artist.promoCycle.projectId !== project.id && artist.promoCycle.weeksIn < 4;
       if (lastAge < 3 || cycleBusy) continue;
@@ -868,8 +933,9 @@ function autoReleasePass(s: GameState, rng: Rng): void {
       }
       continue;
     }
-    // 第二阶段：择机发专辑
+    // 第二阶段：择机发专辑（规划项目必须等到目标周）
     if (!project.releaseId) {
+      if (targetAbs != null && absWeek < targetAbs) continue;
       const lastAge = project.autoMarkerAbsWeek != null ? absWeek - project.autoMarkerAbsWeek : 99;
       if (project.autoStage !== 'waiting_album' && project.preSinglesReleased >= desiredPre) { project.autoStage = 'waiting_album'; project.autoMarkerAbsWeek = absWeek; continue; }
       if (lastAge < waitWeeks) continue;
@@ -974,7 +1040,7 @@ function autoRenewOrPrompt(s: GameState, rng: Rng, report: FinanceReport): void 
     const agent = agentOf(s, artist);
     const staff = agent ?? roleStaff(s, 'manager') ?? roleStaff(s, 'head');
     // 自动续约：经纪 enabled + autoRenew + 艺人愿意留 + 现金充足
-    if (s.automation.autoRenew && managerOn && artist.happiness >= 34 && artist.loyalty >= 32 && availCash() > terms.advance * 1.6 + 6 * scale * Math.max(1, s.staff.reduce((t, x) => t + x.salary, 0))) {
+    if (s.automation.autoRenew && managerOn && isDelegated(s, artist, 'renew') && artist.happiness >= 34 && artist.loyalty >= 32 && availCash() > terms.advance * 1.6 + 6 * scale * Math.max(1, s.staff.reduce((t, x) => t + x.salary, 0))) {
       if (terms.advance > 0) { report.royalties += terms.advance; report.costTotal += terms.advance; report.divisions.label.costs += terms.advance; }
       artist.contract.advance += terms.advance; artist.contract.royalty = terms.royalty; artist.contract.publishingShare = terms.publishingShare; artist.contract.bookingShare = terms.bookingShare;
       artist.contract.endAbsWeek = absWeek + terms.years * 52; artist.contract.recouped = 0; artist.contract.startYear = s.date.year; artist.contract.type = terms.type;
@@ -1170,7 +1236,7 @@ export function advanceWeek(state: GameState): GameState {
     for (const o of offers) {
       const artist = s.artists.find((a) => a.id === o.artistId);
       const minFee = Math.round(24000 * dollarScale(year) / 12);
-      if (o.fee >= minFee && (!artist || !(artist.prefs?.artistic && artist.prefs.artistic > 72))) applySyncOffer(s, o.id, true, report);
+      if (o.fee >= minFee && artist && isDelegated(s, artist, 'booking') && !(artist.prefs?.artistic && artist.prefs.artistic > 72)) applySyncOffer(s, o.id, true, report);
     }
   }
   generateSyncOffers(s, rng);
@@ -1183,6 +1249,8 @@ export function advanceWeek(state: GameState): GameState {
   generateSyncBriefs(s);
   autoAcceptSyncBriefs(s, report);
   autoRenewOrPrompt(s, rng, report);
+  // r1023：有主理人的子厂牌在预算与编制内自主签人（年初规划随阵容自动重排）
+  labelSelfSigningPass(s);
   autoReleasePass(s, rng);
   autoProducePass(s, rng, report);
   autoTourPass(s, rng);
@@ -1199,7 +1267,7 @@ export function advanceWeek(state: GameState): GameState {
   for (const artist of [...s.artists]) {
     if (!s.artists.includes(artist)) continue;
     // 状态与治疗倒计时
-    const condRes = weeklyConditions(s, artist, rng, artist.policy !== 'manual' && roleEnabled(s, 'manager'));
+    const condRes = weeklyConditions(s, artist, rng, isDelegated(s, artist, 'schedule') && roleEnabled(s, 'manager'));
     for (const nt of condRes.news) {
       const bad = /成瘾|抑郁|精疲力竭|声带|封杀|瓶颈|失眠|焦虑|酗酒|退队|不满|紧张/.test(nt);
       const good = /康复|好转|恢复|完成|灵感|热恋|传奇|归来|获释/.test(nt);
@@ -1238,7 +1306,7 @@ export function advanceWeek(state: GameState): GameState {
     const touring = isTouringNow(s, artist);
     const hasRecording = s.projects.some((p) => p.artistId === artist.id && p.status === 'recording');
     if (!touring && !hasRecording) {
-      const auto = artist.policy !== 'manual' && roleEnabled(s, 'manager');
+      const auto = isDelegated(s, artist, 'schedule') && roleEnabled(s, 'manager');
       let assignment: ArtistAssignment = artist.assignment;
       if (auto) {
         assignment = chooseAutoAssignment(s, artist, rng);
@@ -1252,7 +1320,7 @@ export function advanceWeek(state: GameState): GameState {
         if (artist.happiness < 45) artist.happiness = clamp(artist.happiness + 0.3 * agent.skill * 0.5, 0, 100);
         if (agent.specialtyGenre === artist.genre) queueFans(artist, 1.0008, 0, 0);
       }
-      if (s.automation.managerEnabled && artist.policy !== 'manual') {
+      if (s.automation.managerEnabled && isDelegated(s, artist, 'schedule')) {
         // 自动方针下的微调
       }
     }
@@ -1372,7 +1440,7 @@ export function advanceWeek(state: GameState): GameState {
     if (project.openEnded) {
       // 开放式录制：不预设曲目数，每周录出一首新歌；基础周期（进度 100%）后仍可继续录，录到满意由玩家点「完成录制」
       rollOpenEndedTrack(s, rng, project, artist);
-      if (project.progress >= 100 && project.autoRelease && roleEnabled(s, 'release')) {
+      if (project.progress >= 100 && project.autoRelease && roleEnabled(s, 'release') && isDelegated(s, artist, 'release')) {
         const fres = finishOpenProject(s, rng, project, artist);
         if (fres.ok) {
           const q = project.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, project.tracks.length);
@@ -1389,7 +1457,7 @@ export function advanceWeek(state: GameState): GameState {
         const q = project.tracks.reduce((t, x) => t + x.quality, 0) / Math.max(1, project.tracks.length);
         const h = project.tracks.reduce((t, x) => t + x.hook, 0) / Math.max(1, project.tracks.length);
         const typeName = project.type === 'single' ? '单曲' : project.type === 'ep' ? 'EP' : '专辑';
-        news(s, `🎉 ${artist.name} 的${typeName}《${project.title}》录制完成！`, 'good', `共 ${project.tracks.length} 首曲目，平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，企划整体性 ${project.cohesion}。${project.autoRelease && roleEnabled(s, 'release') ? '发行主管将按计划安排发行。' : '前往「制作」页面筹备发行，或为其制定回归企划。'}`, 'player', '🎧');
+        news(s, `🎉 ${artist.name} 的${typeName}《${project.title}》录制完成！`, 'good', `共 ${project.tracks.length} 首曲目，平均质量 ${Math.round(q)} / 抓耳度 ${Math.round(h)}，企划整体性 ${project.cohesion}。${project.autoRelease && roleEnabled(s, 'release') && isDelegated(s, artist, 'release') ? '发行主管将按计划安排发行。' : '发片节奏由老板亲自拍板：前往「制作」页面筹备发行，或为其制定回归企划。'}`, 'player', '🎧');
         project.autoStage = undefined; project.autoMarkerAbsWeek = undefined;
       }
     }
@@ -2071,6 +2139,11 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
   for (const st of [...s.staff]) { st.salary = Math.round(st.salary * 1.015 / 10) * 10; }
   // r1020：员工星级随司龄增长（年末结算：入职满 1 年起、技能越低越容易升、一年最多升一星）
   applyStaffStarGrowth(s, finishedYear);
+  // r1023：新年度子厂牌规划——主理人在年初排好全年规划（艺人档期 / 预算 / 巡演 / 宣传重点），提前给老板过目
+  const newPlans = ensureImprintAnnualPlans(s, newYear, 'start_of_year');
+  if (newPlans > 0) {
+    news(s, `📋 ${newPlans} 个子厂牌已提交 ${newYear} 年度规划`, 'info', `各子厂牌主理人已把 ${newYear} 年的艺人发片档期、制作预算、巡演窗口与宣传重点排好，并提前呈报老板过目。规划明细在「总览 → 待过目」和「公司 → 子厂牌矩阵」查看；老板过目不等于逐项审批，执行由厂牌全权负责。`, 'staff', '📋');
+  }
   // 预算按通胀同步上调
   const ratio = dollarScale(newYear) / dollarScale(finishedYear);
   s.automation.weeklyPromoBudget = Math.round((s.automation.weeklyPromoBudget * ratio) / 500) * 500;

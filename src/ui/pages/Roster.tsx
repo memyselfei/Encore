@@ -12,9 +12,17 @@ import { resignAlumniAction } from '../../game/actions';
 export function RosterPage() {
   const { state, openModal, openArtistEra, perform, toast } = useStore();
   const [showAlumni, setShowAlumni] = useState(false);
+  const [originFilter, setOriginFilter] = useState<'all' | 'acquired' | 'imprint'>('all');
   if (!state) return null;
   const s = state;
-  const list = showAlumni ? s.alumni : s.artists;
+  const acquiredCount = s.artists.filter((a) => a.acquiredFrom).length;
+  const list = showAlumni
+    ? s.alumni
+    : originFilter === 'acquired'
+      ? s.artists.filter((a) => a.acquiredFrom)
+      : originFilter === 'imprint'
+        ? s.artists.filter((a) => !a.acquiredFrom)
+        : s.artists;
   const resignable = s.alumni.filter((a) => alumniLifeView(s, a).activity !== 'retired' && alumniResignCheck(s, a).careerOk).length;
   return (
     <div>
@@ -29,7 +37,15 @@ export function RosterPage() {
           <button className={showAlumni ? 'on' : ''} onClick={() => setShowAlumni(true)}>离开艺人（{s.alumni.length}{s.alumni.length > 0 ? ` · ${resignable} 可回签` : ''}）</button>
         </div>
       </div>
-      {list.length === 0 && <div className="empty">{showAlumni ? '还没有离开的艺人。' : '还没有签约艺人。去「星探与签约」签下第一位歌手吧！'}</div>}
+      {!showAlumni && acquiredCount > 0 && (
+        <div className="row wrap" style={{ gap: 6, marginBottom: 10 }}>
+          <span className="tiny muted">名册筛选：</span>
+          <button className={`btn tiny ${originFilter === 'all' ? 'primary' : ''}`} onClick={() => setOriginFilter('all')}>全部（{s.artists.length}）</button>
+          <button className={`btn tiny ${originFilter === 'acquired' ? 'primary' : ''}`} onClick={() => setOriginFilter('acquired')}>🤝 收购继承（{acquiredCount}）</button>
+          <button className={`btn tiny ${originFilter === 'imprint' ? 'primary' : ''}`} onClick={() => setOriginFilter('imprint')}>自有 / 签约（{s.artists.length - acquiredCount}）</button>
+        </div>
+      )}
+      {list.length === 0 && <div className="empty">{showAlumni ? '还没有离开的艺人。' : originFilter === 'acquired' ? '没有收购继承的艺人。' : '还没有签约艺人。去「星探与签约」签下第一位歌手吧！'}</div>}
       <div className="grid g3">
         {list.map((a) => {
           if (showAlumni) {
@@ -107,6 +123,7 @@ export function RosterPage() {
                       return <span className="chip" title={`合约期内需交付 ${c.required} 张原创录音室专辑，已交付 ${c.delivered} 张，还欠 ${c.left} 张`}>💿 合约专辑 {c.delivered}/{c.required}</span>;
                     })()}
                     {imp && <span className="tag" style={{ background: imp.color + '22', color: imp.color }}>{imp.isMain ? '主厂牌' : imp.name}</span>}
+                    {a.acquiredFrom && <span className="chip gold" title={`${a.acquiredYear ?? ''} 年随「${a.acquiredFrom}」并购转入旗下，继承原合约（预付已含在收购对价内）`}>🤝 收购自 {a.acquiredFrom}</span>}
                     {a.radioBanWeeks ? <span className="chip red">📵 封杀 {a.radioBanWeeks} 周</span> : null}
                     {a.reinvention && <span className="chip purple">🔄 转型中</span>}
                   </div>

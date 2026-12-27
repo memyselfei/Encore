@@ -12,8 +12,9 @@ import {
   updateArtistLook, renameArtist, setArtistThemePref, setArtistPolicy, setArtistAutoProduce, setArtistAssignment,
   assignAgent, setArtistImprint, renewArtistAction, buyoutArtistAction, computeBuyoutPrice, startTreatmentAction,
   startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction, resignAlumniAction,
-  markTakeoverSeenAction,
+  markTakeoverSeenAction, setArtistDelegationPresetAction, setArtistKeepReleaseOnlyAction, toggleArtistDelegationAction,
 } from '../game/actions';
+import { DELEGATE_DOMAINS, DELEGATION_META, delegationOf, delegationSummary, isDelegated, labelHeadOfArtist, syncDelegationFlags } from '../game/delegation';
 import { TAKEOVER_SOURCE_LABEL } from '../game/staffhandover';
 import { alumniLifeView, alumniResignCheck } from '../game/alumni';
 import { albumCommitmentOf, contractRecordingBlocker, albumWaiverPrice, extraAlbumNegotiationCost } from '../game/contracts';
@@ -167,17 +168,58 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
 
           <div className="col">
             <div className="card flat" style={{ padding: 12 }}>
-              <div className="card-title" style={{ fontSize: 14 }}>经营方针与排期</div>
-              <div className="row wrap" style={{ gap: 6 }}>
-                {(['manual', 'balanced', 'hit', 'recover'] as const).map((p) => <button key={p} className={`opt-btn ${a.policy === p ? 'sel' : ''}`} title={POLICY_DESC[p]} onClick={() => perform((d) => setArtistPolicy(d, a.id, p))}>{POLICY_LABEL[p]}</button>)}
-              </div>
-              <div className="tiny muted" style={{ marginTop: 4 }}>{POLICY_DESC[a.policy]} 托管/主管启用时会按方针自动安排。</div>
-              <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
-                {(['rest', 'write', 'rehearse', 'promo', 'vacation'] as const).map((p) => <button key={p} className={`opt-btn ${a.policy === 'manual' && a.assignment === p ? 'sel' : ''}`} disabled={a.policy !== 'manual'} onClick={() => perform((d) => setArtistAssignment(d, a.id, p))}>{ASSIGN_LABEL[p]}</button>)}
-              </div>
-              <div className="tiny muted">手动经营时可指定本周安排（休整恢复体力 / 创作攒灵感 / 排练提升现场 / 宣传涨粉 / 度假减压）。</div>
+              <div className="card-title" style={{ fontSize: 14 }}>🧩 管理分工 <span className="tiny muted" style={{ fontWeight: 400 }}>· 只影响这一位艺人</span></div>
+              <div className="tiny" style={{ marginBottom: 6, lineHeight: 1.5 }}><b>{delegationSummary(s, a)}</b></div>
+              {(() => {
+                const lh = labelHeadOfArtist(s, a);
+                const keepReleaseOnly = a.delegationPreset === 'custom' && !isDelegated(s, a, 'release') && DELEGATE_DOMAINS.filter((k) => k !== 'release').every((k) => isDelegated(s, a, k));
+                return (
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    <button className={`opt-btn ${a.delegationPreset === 'boss' ? 'sel' : ''}`} title="所有板块由老板亲自安排" onClick={() => reportResult(perform((d) => setArtistDelegationPresetAction(d, a.id, 'boss')))}>老板全管</button>
+                    <button className={`opt-btn ${a.delegationPreset === 'staff' ? 'sel' : ''}`} title="9 个板块全部交给公司员工，按经营风格执行" onClick={() => reportResult(perform((d) => setArtistDelegationPresetAction(d, a.id, 'staff')))}>团队代管</button>
+                    <button className={`opt-btn ${keepReleaseOnly ? 'sel' : ''}`} title="发片时间、先行曲 / 后续单曲、电台派台与打单投放由老板拍板；日常排期、制作、公关、粉丝经济、巡演、周边、商务、续约交给团队 / 厂牌" onClick={() => reportResult(perform((d) => setArtistKeepReleaseOnlyAction(d, a.id)))}>只保留发片与打单</button>
+                    {lh && <button className={`opt-btn ${a.delegationPreset === 'imprint' ? 'sel' : ''}`} title={`把这位艺人全权交给「${lh.imprint.name}」主理人 ${lh.head.name}，按厂牌年度规划经营`} onClick={() => reportResult(perform((d) => setArtistDelegationPresetAction(d, a.id, 'imprint')))}>厂牌全权 · {lh.head.name}</button>}
+                  </div>
+                );
+              })()}
+              <div className="hr-dashed" />
+              {DELEGATE_DOMAINS.map((dom) => {
+                const meta = DELEGATION_META[dom];
+                const on = delegationOf(s, a)[dom];
+                return (
+                  <label key={dom} className="row small" style={{ gap: 6, alignItems: 'flex-start', marginTop: 4, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={on} style={{ marginTop: 2 }} onChange={(e) => reportResult(perform((d) => toggleArtistDelegationAction(d, a.id, dom, e.target.checked)))} />
+                    <span style={{ lineHeight: 1.45 }}>
+                      <b>{meta.icon} {meta.label}</b> <span className={`chip ${on ? 'green' : 'gold'}`} style={{ fontSize: 10.5, padding: '1px 5px' }}>{on ? '员工 / 厂牌负责' : '老板亲自'}</span>
+                      <span className="tiny muted"> {meta.desc}</span>
+                    </span>
+                  </label>
+                );
+              })}
+              <div className="tiny muted" style={{ marginTop: 6, lineHeight: 1.55 }}>每一项都只对当前艺人生效：把 A 全权交给厂牌、B 只保留「发片与打单节奏」——A 不会跟着 B 变，B 的其他事也照常有人管。B 的发片与打单由老板亲自操作，制作完成的项目会停在「待发行」等你来发。老板保留项会自动写进厂牌年度规划。</div>
+            </div>
+            <div className="card flat" style={{ padding: 12 }}>
+              <div className="card-title" style={{ fontSize: 14 }}>经营风格与排期</div>
+              {(() => {
+                const autoSchedule = isDelegated(s, a, 'schedule');
+                return autoSchedule ? (
+                  <>
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      {(['balanced', 'hit', 'recover'] as const).map((p) => <button key={p} className={`opt-btn ${a.policy === p ? 'sel' : ''}`} title={POLICY_DESC[p]} onClick={() => perform((d) => setArtistPolicy(d, a.id, p))}>{POLICY_LABEL[p]}</button>)}
+                    </div>
+                    <div className="tiny muted" style={{ marginTop: 4 }}>{POLICY_DESC[a.policy === 'manual' ? 'balanced' : a.policy]} 由团队 / 厂牌按此风格自动安排每周休整 / 创作 / 排练 / 宣传；想自己排就收回上方「日常排期与照料」。</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      {(['rest', 'write', 'rehearse', 'promo', 'vacation'] as const).map((p) => <button key={p} className={`opt-btn ${a.assignment === p ? 'sel' : ''}`} onClick={() => perform((d) => setArtistAssignment(d, a.id, p))}>{ASSIGN_LABEL[p]}</button>)}
+                    </div>
+                    <div className="tiny muted" style={{ marginTop: 4 }}>日常排期由老板亲自安排：指定本周休整恢复体力 / 创作攒灵感 / 排练提升现场 / 宣传涨粉 / 度假减压。把上方「日常排期与照料」交给团队即可启用自动方针。</div>
+                  </>
+                );
+              })()}
               <label className="row small" style={{ gap: 6, marginTop: 8, cursor: 'pointer' }}>
-                <input type="checkbox" checked={a.autoProduce} onChange={(e) => perform((d) => setArtistAutoProduce(d, a.id, e.target.checked))} /> 允许制作主管/托管为 TA 自动开启新企划
+                <input type="checkbox" checked={a.autoProduce} onChange={(e) => perform((d) => setArtistAutoProduce(d, a.id, e.target.checked))} /> 制作企划交给团队（与上方「🎚️ 制作企划」同步）
               </label>
             </div>
             {a.staffTakeover && (() => {
@@ -200,7 +242,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
                       <span className="tiny muted">点过目后总览里的提醒消掉，这份安排可以随时回来这里看。</span>
                     </div>
                   ) : (
-                    <div className="tiny muted" style={{ marginTop: 6 }}>已确认过这份安排。想改回自己亲自管：把上面的经营方针点成「手动经营」即可（会撤回这份交接单）。</div>
+                    <div className="tiny muted" style={{ marginTop: 6 }}>已确认过这份安排。想改回自己亲自管：点上方「老板全管」或逐项收回负责板块即可（会撤回这份交接单）。</div>
                   )}
                 </div>
               );

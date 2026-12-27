@@ -11,6 +11,7 @@
  * 同时负责：新签 / 回签 / 新招人 / 员工复岗时，优先把艺人派给空闲经纪人（不再优先让老板直管）。
  */
 import type { Artist, GameState, RoleId, StaffMember, StaffTakeover } from './types';
+import { applyDelegationPreset, fullDelegation, isNoneDelegated, labelHeadOfArtist } from './delegation';
 
 export const TAKEOVER_SOURCE_LABEL: Record<StaffTakeover['source'], string> = {
   sign: '新签 / 回签时自动交接',
@@ -43,14 +44,17 @@ export function onDutyTakeoverStaff(s: GameState): StaffMember[] {
   return s.staff.filter((x) => x.enabled && TAKEOVER_ROLE_ORDER.includes(x.role));
 }
 
-/** 该艺人是否已交给员工代管（方针不是「手动经营」就算交给员工；手动经营 = 老板亲管） */
+/** 该艺人是否已交给员工 / 厂牌代管（r1023：按分工判断；有任意领域交给团队就算代管。旧存档按旧方针兜底） */
 export function isStaffManaged(a: Artist): boolean {
+  if (a.delegation) return !isNoneDelegated(a.delegation);
   return a.policy !== 'manual';
 }
 
-/** 还在老板手里（手动经营）且公司里有在岗员工能接 —— 就该自动交接 */
+/** 还在老板手里（手动经营）且公司里有在岗员工能接 —— 就该自动交接。
+ *  r1023：已经有明确分工（哪怕是老板全管 / 自定义）的艺人不自动卷走，避免 A 怎样 B 就怎样。 */
 export function needsStaffTakeover(s: GameState, a: Artist): boolean {
-  return a.status === 'active' && a.policy === 'manual' && onDutyTakeoverStaff(s).length > 0;
+  if (a.status !== 'active' || a.delegation || a.policy !== 'manual') return false;
+  return onDutyTakeoverStaff(s).length > 0;
 }
 
 /** 找一位空闲且启用的经纪人（每人最多带 capacity=3 组） */
@@ -128,11 +132,21 @@ function buildTakeover(s: GameState, a: Artist, source: StaffTakeover['source'])
  * 返回是否真的发生了交接（已经在员工手里且不强制时返回 false）。
  */
 export function applyStaffTakeover(s: GameState, a: Artist, source: StaffTakeover['source'], opts?: { force?: boolean }): boolean {
+  // r1023：已经有明确分工的艺人，任何自动流程都不覆盖（老板要改分工只能自己在艺人档案里改）
+  if (a.delegation && !opts?.force) return false;
   const wasManaged = isStaffManaged(a);
   if (wasManaged && !opts?.force) return false;
   if (!opts?.force && onDutyTakeoverStaff(s).length === 0) return false;
+  // 有主理人的子厂牌：直接归厂牌全权（由主理人按年度规划执行，不再塞员工交接单）
+  const label = labelHeadOfArtist(s, a);
+  if (label) {
+    applyDelegationPreset(s, a, 'imprint');
+    return true;
+  }
   if (a.policy === 'manual') a.policy = 'balanced';
   a.autoProduce = true;
+  a.delegation = fullDelegation();
+  a.delegationPreset = 'staff';
   // 找一个经纪人（没有就保持老板直管）
   if (!a.agentId || !s.staff.some((x) => x.id === a.agentId && x.enabled)) {
     const free = findFreeAgent(s, a.id);
@@ -151,6 +165,8 @@ export function takeoverAllManualArtists(s: GameState, source: StaffTakeover['so
   if (onDutyTakeoverStaff(s).length === 0) return 0;
   let n = 0;
   for (const a of [...s.artists]) {
+    // r1023：只交接还没配置分工的旧式「手动艺人」；有自定义分工 / 已归厂牌的艺人不碰
+    if (a.delegation) continue;
     if (applyStaffTakeover(s, a, source)) n += 1;
   }
   return n;

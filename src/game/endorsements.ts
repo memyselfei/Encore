@@ -18,6 +18,7 @@ import { clamp, makeRng, type Rng } from './rng';
 import { dollarScale } from './eras';
 import { queueFans } from './artists';
 import { roleEnabled, roleStaff } from './roles';
+import { isDelegated } from './delegation';
 import { news } from './releases';
 import { recoupAdvanceFromAncillary } from './contracts';
 import { genreAffinity } from './genres';
@@ -422,7 +423,7 @@ export function autoAcceptEndorsements(s: GameState, report?: FinanceReport): vo
   const skill = bookingStaff?.skill ?? 1;
   for (const offer of [...st.offers]) {
     const artist = s.artists.find((a) => a.id === offer.artistId);
-    if (!artist) continue;
+    if (!artist || !isDelegated(s, artist, 'booking')) continue; // r1023：商务通告 / 代言分工
     if (!brandEligibility(s, artist, brandById(offer.brandId) as BrandDef, offer.dealType).ok) continue;
     if (endorsementConflict(s, artist.id, offer.category, offer.exclusivityCategory != null)) continue;
     const expectedRoyalty = offer.dealType === 'collab' ? collabWeeklyRoyalty(s, artist, { brandId: offer.brandId, fitScore: offer.fitScore, royaltyRate: offer.royaltyRate }) : 0;

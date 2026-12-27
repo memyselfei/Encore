@@ -8,6 +8,7 @@ import { effectiveStats } from './conditions';
 import { findArtistById, news, applyStreamBoost, findReleaseById } from './releases';
 import { isArtistTouring } from './tours';
 import { roleEnabled, roleStaff } from './roles';
+import { isDelegated } from './delegation';
 import { recoupAdvanceFromAncillary } from './contracts';
 
 /* ------------------------------- 周边 Merch ------------------------------- */
@@ -146,7 +147,7 @@ export function autoMerchPass(s: GameState, rng: Rng, report?: FinanceReport): v
   for (const artist of s.artists) {
     if (artist.contract.type !== 'full360' && artist.contract.type !== 'management' && artist.contract.type !== 'indentured') continue;
     if (artist.rehab || artist.fame < 8) continue;
-    if (artist.policy === 'manual' || artist.policy === 'recover') continue;
+    if (!isDelegated(s, artist, 'merch') || artist.policy === 'recover') continue; // r1023：周边运营分工
     const last = artist.cooldowns?.['autoMerchAbs'];
     if (last != null && s.date.absWeek - last < 8) continue;
     // 该艺人已有健康在售产品线（剩 >2 周且未接近售罄）时不重复上新

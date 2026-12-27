@@ -6,6 +6,8 @@ import {
 import { Rng, clamp, round, stateRng } from './rng';
 import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, rollTrackDuration } from './eras';
 import { GENRES, GENRE_MAP, genreMatches } from './genres';
+import { applyDelegationPreset, ensureArtistDelegation, syncDelegationFlags, labelHeadOfArtist, DELEGATION_META, type DelegateDomain } from './delegation';
+import { currentImprintPlan, ensureImprintAnnualPlanFor, refreshImprintPlanRoster } from './labelplan';
 import { APPROACHES, IMPRINT_ARCHETYPES, OFFICES, REINVENTION_ARCHETYPES, STUDIO_TIERS, THEMES } from './content';
 import {
   addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
@@ -22,7 +24,7 @@ import { applyStunt, type StuntResult } from './stunts';
 import { takeLoan, repayLoan } from './loans';
 export { antiBlackAction, fanPushAction, fanWarAction } from './community';
 import { createTour, TOUR_TIERS, tourTierAvailable, suggestedTicketPrice, VOCAL_MODES, tourSponsorById, VOCAL_MODE_LIST } from './tours';
-import { applyStaffTakeover, assignNewArtistAgent, clearTakeover, markTakeoverSeen, takeoverAllManualArtists } from './staffhandover';
+import { applyStaffTakeover, assignNewArtistAgent, clearTakeover, markTakeoverSeen, onDutyTakeoverStaff, takeoverAllManualArtists } from './staffhandover';
 import { createUnit, disbandUnit, recordUnitSingle } from './units';
 import { acceptBooking, declineBooking } from './sim';
 import { applySyncOffer as applySyncOfferFn, declineSyncOffer, createMerchLine, restockMerch, sellCatalog, canSellCatalog, canRunMerch, MERCH_MAP } from './extras';
@@ -99,12 +101,20 @@ export function setMasterAutopilot(d: GameState, on: boolean): void {
     d.automation.managerEnabled = true; d.automation.bookingEnabled = true; d.automation.liveEnabled = true; d.automation.promoEnabled = true; d.automation.productionEnabled = true;
     d.automation.releaseEnabled = true; d.automation.financeEnabled = true; d.automation.autoFollowUps = true; d.automation.autoTour = true; d.automation.eraAutoMode = true;
     for (const a of d.artists) {
+      // r1023：一键托管不再把「自定义分工 / 厂牌全权」的艺人卷走——A 怎样 B 就怎样的连体问题从这里断开
+      if (a.delegationPreset === 'custom' || a.delegationPreset === 'imprint') continue;
       const wasManual = a.policy === 'manual' && !a.autoProduce;
-      if (a.policy === 'manual') a.policy = 'balanced'; a.autoProduce = true;
+      applyDelegationPreset(d, a, labelHeadOfArtist(d, a) ? 'imprint' : 'staff');
       // r1021：一键托管接管时也留一张交接单，老板能在总览里过目
-      if (wasManual && !a.staffTakeover) applyStaffTakeover(d, a, 'autopilot', { force: true });
+      if (wasManual && !a.staffTakeover && !labelHeadOfArtist(d, a)) applyStaffTakeover(d, a, 'autopilot', { force: true });
     }
-    for (const r of d.releases) if (r.launched && !r.soldCatalog) r.campaign.auto = true;
+    for (const r of d.releases) {
+      if (!r.launched || r.soldCatalog) continue;
+      // 老板亲自保留发片与打单节奏的艺人：不顺手把他的自动宣传投放打开
+      const ar = d.artists.find((x) => x.id === r.artistId);
+      if (ar && ar.delegation && !ar.delegation.release) continue;
+      r.campaign.auto = true;
+    }
   }
 }
 
@@ -112,12 +122,19 @@ export function setArtistPolicy(d: GameState, artistId: string, policy: ArtistPo
   const a = d.artists.find((x) => x.id === artistId);
   if (!a) return;
   a.policy = policy;
-  if (autoProduce != null) a.autoProduce = autoProduce;
-  if (policy !== 'manual' && autoProduce == null) a.autoProduce = true;
-  // r1021：老板改回「手动经营」= 自己完全接手（顺手关掉自动企划），撤回代管交接单
+  if (autoProduce != null) {
+    a.autoProduce = autoProduce;
+    if (a.delegation) a.delegation = { ...a.delegation, produce: autoProduce };
+  }
+  if (policy !== 'manual' && autoProduce == null && !a.delegation) a.autoProduce = true;
+  // r1023：旧接口「手动经营」= 回到旧的老板全管（清掉明确分工，保留 r1021 交接行为）；
+  // 新的逐板块分工走 setArtistDelegationPresetAction / toggleArtistDelegationAction，不会被自动流程覆盖。
   if (policy === 'manual') {
     if (autoProduce == null) a.autoProduce = false;
+    delete a.delegation; delete a.delegationPreset;
     clearTakeover(d, artistId);
+  } else if (!a.delegation) {
+    applyDelegationPreset(d, a, labelHeadOfArtist(d, a) ? 'imprint' : 'staff');
   }
 }
 
@@ -125,14 +142,97 @@ export function setArtistAutoProduce(d: GameState, artistId: string, on: boolean
   const a = d.artists.find((x) => x.id === artistId);
   if (a) {
     a.autoProduce = on;
+    if (a.delegation) {
+      a.delegation = { ...a.delegation, produce: on };
+      syncDelegationFlags(d, a);
+    }
     // r1021：手动经营 + 关掉自动企划 = 老板完全自己接手，撤回交接单
     if (!on && a.policy === 'manual') clearTakeover(d, artistId);
   }
 }
 
+/** r1023：切换单个艺人的分工预设（老板全管 / 公司团队代管 / 厂牌全权）——只动这一位艺人 */
+export function setArtistDelegationPresetAction(d: GameState, artistId: string, preset: 'boss' | 'staff' | 'imprint'): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a) return fail('找不到艺人');
+  if (preset === 'imprint') {
+    const lh = labelHeadOfArtist(d, a);
+    if (!lh) return fail('厂牌全权需要先把艺人划入一个有在岗主理人的子厂牌');
+    applyDelegationPreset(d, a, 'imprint');
+    refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
+    ensureAgentForStaffManaged(d, a);
+    return ok(`${a.name} 已改为厂牌全权：由「${lh.imprint.name}」主理人 ${lh.head.name} 按年度规划负责全部经营，老板只看规划与财报。`);
+  }
+  applyDelegationPreset(d, a, preset);
+  // 仍留在子厂牌名册但把部分 / 全部板块收回老板：刷新厂牌规划，让老板保留项和待过目提示同步更新
+  const lhAfter = labelHeadOfArtist(d, a);
+  if (lhAfter) refreshImprintPlanRoster(d, lhAfter.imprint, d.date.year, 'roster_change');
+  if (preset === 'staff' && onDutyTakeoverStaff(d).length === 0) return ok(`${a.name} 已设为公司团队代管，但当前没有在岗员工可执行——招人后自动生效。`);
+  if (preset === 'staff') ensureAgentForStaffManaged(d, a);
+  return ok(`${a.name} 已改为${preset === 'boss' ? '老板全管（所有板块由你亲自安排）' : '公司团队代管（所有板块交给员工，按当前方针执行）'}。`);
+}
+
+/** r1023：「只保留发片与打单节奏，其余交给团队 / 厂牌」——专治 B 类艺人（老板只抓发片和打单，其他有人管） */
+export function setArtistKeepReleaseOnlyAction(d: GameState, artistId: string): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a) return fail('找不到艺人');
+  applyDelegationPreset(d, a, 'custom', { release: false });
+  a.policy = a.policy === 'recover' ? 'recover' : 'balanced';
+  a.autoProduce = true;
+  // 已发行的作品：关闭自动投放，打单节奏由老板自己掌控
+  for (const r of d.releases) if (r.artistId === a.id) r.campaign.auto = false;
+  const lh = labelHeadOfArtist(d, a);
+  if (lh) refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
+  ensureAgentForStaffManaged(d, a);
+  return ok(`${a.name} 已设为「只保留发片与打单节奏」：发片、先行曲 / 后续单曲、电台派台与自动投放由老板亲自抓；日常排期、制作企划、公关、粉丝经济、巡演、周边、商务与续约交给${lh ? `厂牌「${lh.imprint.name}」主理人 ${lh.head.name}` : '公司团队'}。只影响这一位艺人。`);
+}
+
+/** r1023：逐板块切换某位艺人的分工（只改这一个板块 + 这一位艺人） */
+export function toggleArtistDelegationAction(d: GameState, artistId: string, domain: DelegateDomain, on: boolean): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a) return fail('找不到艺人');
+  ensureArtistDelegation(d, a);
+  if (a.delegationPreset === 'imprint' && labelHeadOfArtist(d, a)) {
+    // 从厂牌全权改成自定义：保留其余板块，老板收回这一块
+  }
+  const next = { ...a.delegation!, [domain]: on };
+  a.delegation = next;
+  syncDelegationFlags(d, a);
+  // 若收回 / 下放的是发片节奏，确保旧 release 自动投放不会越权
+  if (domain === 'release' && !on) {
+    for (const r of d.releases) if (r.artistId === a.id) r.campaign.auto = false;
+  }
+  // 厂牌规划重排（老板保留项会写进规划，提醒过目）
+  const lh = labelHeadOfArtist(d, a);
+  if (lh) refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
+  if (on) ensureAgentForStaffManaged(d, a);
+  return ok(`已更新 ${a.name} 的分工：「${DELEGATION_META[domain].label}」${on ? '交给团队 / 厂牌' : '由老板亲自管'}。其他艺人的安排不受影响。`);
+}
+
+/** 给刚交给员工 / 厂牌的艺人补一个经纪人（若还没有） */
+function ensureAgentForStaffManaged(d: GameState, a: Artist): void {
+  if (a.agentId && d.staff.some((x) => x.id === a.agentId && x.enabled)) return;
+  const free = d.staff.find((st) => st.role === 'manager' && st.enabled && (st.assignedArtistIds?.length ?? 0) < (st.capacity ?? 3));
+  if (!free) return;
+  for (const st of d.staff) if (st.assignedArtistIds?.length) st.assignedArtistIds = st.assignedArtistIds.filter((id) => id !== a.id);
+  free.assignedArtistIds = [...(free.assignedArtistIds ?? []), a.id];
+  a.agentId = free.id;
+}
+
+/** r1023：老板在总览 / 厂牌页点「已过目」年度厂牌规划 */
+export function markImprintPlanSeenAction(d: GameState, imprintId: string): ActionResult {
+  const imp = d.imprints.find((i) => i.id === imprintId);
+  if (!imp) return fail('找不到厂牌');
+  const plan = currentImprintPlan(d, imp, d.date.year);
+  if (!plan) return fail('该厂牌今年没有年度规划');
+  plan.seen = true;
+  plan.seenAbsWeek = d.date.absWeek;
+  return ok(`已过目：${imp.name} ${plan.year} 年度规划。执行仍由厂牌主理人全权负责。`);
+}
+
 export function setArtistAssignment(d: GameState, artistId: string, assignment: Artist['assignment']): void {
   const a = d.artists.find((x) => x.id === artistId);
-  if (a) { a.assignment = assignment; if (a.policy !== 'manual' && a.policy !== 'recover') a.policy = 'manual'; }
+  if (a) { a.assignment = assignment; if (!(a.delegation && a.delegation.schedule) && a.policy !== 'manual' && a.policy !== 'recover') a.policy = 'manual'; }
 }
 
 export function assignAgent(d: GameState, artistId: string, staffId: string | null): ActionResult {
@@ -195,8 +295,27 @@ export function setArtistImprint(d: GameState, artistId: string, imprintId: stri
   const a = d.artists.find((x) => x.id === artistId);
   const imp = d.imprints.find((i) => i.id === imprintId);
   if (!a || !imp) return fail('找不到艺人或厂牌');
+  const main = d.imprints.find((i) => i.isMain) ?? d.imprints[0];
+  const oldImp = d.imprints.find((i) => i.id === (a.imprintId ?? main?.id));
+  const wasImprintPreset = a.delegationPreset === 'imprint';
   a.imprintId = imp.id;
-  return ok(`${a.name} 已划归「${imp.name}」${!imp.isMain && genreMatches(imp.specialties, a.genre) ? '（流派契合，作品质量 +4、发行 +6%）' : ''}。`);
+  let handoff = '';
+  const lh = labelHeadOfArtist(d, a);
+  if (lh) {
+    // r1023：划入有主理人的子厂牌 = 默认厂牌全权；主理人按年度规划接手全部经营（不再要求老板逐项过目）
+    applyDelegationPreset(d, a, 'imprint');
+    ensureArtistDelegation(d, a);
+    ensureAgentForStaffManaged(d, a);
+    const plan = refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
+    handoff = ` 由主理人 ${lh.head.name} 全权负责，${plan?.year ?? d.date.year} 年度规划已更新并呈报过目。`;
+  } else if (imp.isMain && wasImprintPreset) {
+    // 从子厂牌转回主厂牌：默认回到老板直管，老板可按需再交给公司团队或自定义
+    applyDelegationPreset(d, a, 'boss');
+    handoff = ' 已转回主厂牌，默认由老板直管全部板块（可在艺人档案里再分配）。';
+  }
+  if (oldImp && !oldImp.isMain && oldImp.id !== imp.id) refreshImprintPlanRoster(d, oldImp, d.date.year, 'roster_change');
+  if (!imp.isMain && oldImp && oldImp.id !== imp.id) refreshImprintPlanRoster(d, imp, d.date.year, 'roster_change');
+  return ok(`${a.name} 已划归「${imp.name}」${!imp.isMain && genreMatches(imp.specialties, a.genre) ? '（流派契合，作品质量 +4、发行 +6%）' : ''}。${handoff}`);
 }
 
 /* ------------------------------- 星探 / 签约 ------------------------------- */
@@ -1146,6 +1265,7 @@ export function createImprintAction(d: GameState, params: { name: string; color:
     isMain: false, createdYear: d.date.year, headStaffId: head.id, focus: params.focus ?? 'balanced',
   };
   d.imprints.push(imprint);
+  ensureImprintAnnualPlanFor(d, imprint, d.date.year, 'label_created');
   news(d, `🎨 ${d.label.name} 创立全新子厂牌「${imprint.name}」`, 'good', `新厂牌定位为「${arch.name}」（${arch.specialties.map((g) => GENRE_MAP[g].name).join(' × ')}），由 ${'★'.repeat(head.skill)}${'☆'.repeat(5 - head.skill)} 的 ${head.name} 担任主理人。${arch.desc} 把主攻对应流派的艺人分配到该厂牌即可获得作品质量与发行加成。`, 'player', '🎨');
   return ok(`子厂牌「${imprint.name}」正式成立！主理人：${head.name}。`);
 }
@@ -1157,7 +1277,12 @@ export function cancelImprintAction(d: GameState, imprintId: string): ActionResu
   if (imp.isMain || d.imprints.length <= 1) return fail('主厂牌不能取消');
   const main = d.imprints.find((i) => i.isMain) ?? d.imprints[0];
   let moved = 0;
-  for (const a of d.artists) if ((a.imprintId ?? main.id) === imp.id) { a.imprintId = main.id; moved += 1; }
+  for (const a of d.artists) {
+    if ((a.imprintId ?? main.id) !== imp.id) continue;
+    a.imprintId = main.id; moved += 1;
+    // r1023：厂牌取消 → 艺人回到主厂牌，默认老板直管；老板可在艺人档案里再交给公司团队
+    if (a.delegationPreset === 'imprint') applyDelegationPreset(d, a, 'boss');
+  }
   for (const a of d.alumni) if (a.imprintId === imp.id) a.imprintId = main.id;
   for (const st of d.staff) if (st.imprintId === imp.id) st.imprintId = main.id;
   d.imprints = d.imprints.filter((i) => i.id !== imp.id);
@@ -1174,10 +1299,23 @@ export function assignHeadToImprintAction(d: GameState, imprintId: string, staff
     for (const other of d.imprints) if (other.headStaffId === staffId) other.headStaffId = null;
     for (const s2 of d.staff) if (s2.role === 'head' && s2.imprintId) s2.imprintId = undefined;
     imp.headStaffId = staffId; st.imprintId = imprintId;
-    return ok(`${st.name} 现在负责「${imp.name}」。`);
+    // r1023：把厂牌交给主理人 = 旗下艺人默认转为厂牌全权（老板自定义保留的除外），并生成/刷新年度规划
+    const main = d.imprints.find((i) => i.isMain) ?? d.imprints[0];
+    for (const a of d.artists) {
+      if (a.status !== 'active' || (a.imprintId ?? main?.id) !== imp.id) continue;
+      if (a.delegationPreset === 'custom') { refreshImprintPlanRoster(d, imp, d.date.year, 'roster_change'); continue; }
+      if (a.delegationPreset === 'boss' || !a.delegation) applyDelegationPreset(d, a, 'imprint');
+    }
+    const plan = refreshImprintPlanRoster(d, imp, d.date.year, 'roster_change') ?? ensureImprintAnnualPlanFor(d, imp, d.date.year, 'label_created');
+    return ok(`${st.name} 现在负责「${imp.name}」；旗下艺人默认厂牌全权，${plan?.year ?? d.date.year} 年度规划已呈报过目。`);
   }
   imp.headStaffId = null;
-  return ok(`「${imp.name}」暂由老板兼管（无主理人加成）。`);
+  // 没有主理人：原本由厂牌全权的艺人回到老板直管
+  const main2 = d.imprints.find((i) => i.isMain) ?? d.imprints[0];
+  for (const a of d.artists) {
+    if ((a.imprintId ?? main2?.id) === imp.id && a.delegationPreset === 'imprint') applyDelegationPreset(d, a, 'boss');
+  }
+  return ok(`「${imp.name}」暂由老板兼管（无主理人加成），原厂牌全权艺人已回到老板直管。`);
 }
 
 /* ------------------------------- 治疗与转型 ------------------------------- */

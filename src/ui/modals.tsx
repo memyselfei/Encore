@@ -23,6 +23,7 @@ import { exportSaveFile, importSaveFile, isElectron, SLOT_LABELS } from '../save
 import { BODY_TYPES, HEIGHTS, MAKEUPS, AGE_FEELS, ETHNICITIES } from '../game/artistplus';
 import { CheatModal } from './CheatModal';
 import { MusicModal } from './MusicModal';
+import { ImprintPlanModal } from './ImprintPlanModal';
 
 export function GameModals() {
   const { modal, closeModal, openModal } = useStore();
@@ -44,6 +45,7 @@ export function GameModals() {
     case 'saves': return <SavesModal onClose={closeModal} />;
     case 'cheats': return <CheatModal onClose={closeModal} />;
     case 'music': return <MusicModal initialTab={modal.tab} onClose={closeModal} />;
+    case 'imprintPlan': return <ImprintPlanModal imprintId={modal.imprintId} initialYear={modal.year} onClose={closeModal} />;
     default: return null;
   }
 }

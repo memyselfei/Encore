@@ -250,6 +250,10 @@ export interface PromoCycle {
 export type ArtistAssignment = 'rest' | 'write' | 'rehearse' | 'promo' | 'vacation';
 export type ArtistPolicy = 'manual' | 'balanced' | 'hit' | 'recover';
 
+/** r1023：逐艺人分工领域（true = 交给员工 / 子厂牌；false = 老板亲自管） */
+export type DelegateDomain = 'schedule' | 'produce' | 'release' | 'pr' | 'fan' | 'tour' | 'merch' | 'booking' | 'renew';
+export type ArtistDelegation = Record<DelegateDomain, boolean>;
+
 /** 合约类型：full360 全约(360) / recording 唱片约 / management 经纪约 / distribution 发行授权约 / indentured 卖身契（r94 苛刻长约：全部收入分成 + 永久母带 + 交叉回收） */
 export type ContractType = 'full360' | 'recording' | 'management' | 'distribution' | 'indentured';
 
@@ -355,6 +359,8 @@ export interface Artist {
   radioBanWeeks?: number; // 绯闻/丑闻导致电台封杀的剩余周数
   radioBanReason?: string;
   imprintId?: string; // 所属厂牌（imprint）
+  acquiredFrom?: string; // r1023：通过并购继承的艺人——原厂牌 / 公司名（名册可筛选、档案可追溯）
+  acquiredYear?: number; // r1023：并购转入年份
   careerTitle?: string; // 职业定位（如“摇滚乐队 · 现场王牌”）
   chemistry?: number; // 团队默契 0-100（组合）
   agentId?: string | null; // 负责的经纪人（null = 老板亲自带；老板最多直管 3 组）
@@ -398,8 +404,10 @@ export interface Artist {
   contract: ArtistContract;
   assignment: ArtistAssignment;
   policy: ArtistPolicy;
-  autoProduce: boolean; // 是否允许制作主管自动为TA开启新企划
+  autoProduce: boolean; // 是否允许制作主管自动为TA开启新企划（与 delegation.produce 同步，兼容旧存档）
   staffTakeover?: StaffTakeover; // r1021：艺人交给员工代管时留下记录，老板要过目一遍（总览待办 + 艺人档案里可确认）
+  delegation?: ArtistDelegation; // r1023：逐艺人分工——哪些事交给员工/厂牌，哪些事老板亲自管；每个艺人独立
+  delegationPreset?: 'boss' | 'staff' | 'imprint' | 'custom'; // r1023：分工预设（老板全管 / 团队代管 / 厂牌全权 / 自定义）
   status: 'active';
   joinedYear: number;
   bio: string;
@@ -915,6 +923,7 @@ export interface Project {
   releaseId?: string; // 专辑发行 id
   preHype: number;    // 先行单曲累积的预热
   autoRelease: boolean; // 是否允许发行主管自动发行
+  planSlotId?: string; // r1023：由厂牌年度规划中的哪个发片档期驱动创建（空 = 非规划项目）
   autoStage?: 'presingle' | 'waiting_album' | 'album_out' | 'followup1' | 'followup2' | 'done';
   autoMarkerAbsWeek?: number; // 自动化阶段计时用
   preSinglesReleased: number;
@@ -1748,6 +1757,52 @@ export interface Imprint {
   createdYear: number;
   headStaffId?: string | null; // 厂牌主理人（null = 老板兼任）
   focus?: 'balanced' | 'hits' | 'artistic' | 'scouting'; // 主理人经营风格
+  annualPlans?: ImprintAnnualPlan[]; // r1023：厂牌年度规划（每年初生成、提前给老板过目、主理人按此执行）
+  signings?: ImprintSigning[]; // r1023：子厂牌主理人自主签下的新人记录（老板事后可查）
+}
+
+/* r1023：子厂牌自主签约记录（有在岗主理人的子厂牌按预算与定位自己签人，无需老板逐人审批） */
+export interface ImprintSigning {
+  year: number;
+  week: number;
+  artistId: string;
+  artistName: string;
+  advance: number;
+  genre: string;
+  note: string;
+}
+
+/* r1023：厂牌年度规划（主理人在年初排好，老板提前过目；全权厂牌由主理人按规划执行） */
+export interface ImprintPlanSlot {
+  id: string;
+  kind: 'single' | 'ep' | 'album';
+  targetWeek: number; // 计划年内的周次 1–52
+  budget: number; // 该档期制作预算上限
+  note: string;
+}
+export interface ImprintPlanArtist {
+  artistId: string;
+  artistName: string;
+  role: 'core' | 'rising' | 'developing';
+  angle: string; // 年度定位与打法
+  slots: ImprintPlanSlot[];
+  tourPlan: { enabled: boolean; targetWeek?: number; note: string };
+  promoPlan: string;
+  managerNote: string;
+  bossReserved: string[]; // 老板亲自管的领域（中文标签）
+}
+export interface ImprintAnnualPlan {
+  year: number;
+  createdAtAbsWeek: number;
+  createdWeek: number;
+  source: 'start_of_year' | 'label_created' | 'roster_change' | 'migrate';
+  seen: boolean;
+  seenAbsWeek?: number;
+  headline: string;
+  focus: NonNullable<Imprint['focus']>;
+  budget: number;
+  items: ImprintPlanArtist[];
+  notes: string[];
 }
 
 export interface AutomationSettings {

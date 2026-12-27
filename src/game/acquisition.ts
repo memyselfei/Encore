@@ -1,9 +1,11 @@
 /* 并购部：收购对手厂牌 / 独立厂牌 / 曲库版权公司 / 电台公司；整包继承曲库版权收入、自有电台、友好电台、艺人合约并移除对手 */
-import type { GameState, OwnedRadioGroup } from './types';
-import { clamp, type Rng } from './rng';
+import type { Artist, GameState, GenreId, OwnedRadioGroup, RivalArtist } from './types';
+import { clamp, makeRng, type Rng } from './rng';
 import { dollarScale } from './eras';
 import { news } from './releases';
 import { generateStaffCandidates, staffToMember } from './staff';
+import { generateScoutCandidate } from './artists';
+import { emptyDelegation } from './delegation';
 import { stateRng } from './rng';
 import { rivalLabelTier, RIVAL_COMPANY_TIER_ICON, RIVAL_COMPANY_TIER_LABEL } from './rivals';
 
@@ -90,8 +92,103 @@ export function divestAcquisition(d: GameState, acqId: string): { ok: boolean; e
     if (idx >= 0) d.radioMarket.owned.splice(idx, 1);
   }
   d.acquisitions = list.filter((x) => x.id !== acqId);
-  news(d, `💰 资产处置：出售「${a.name}」`, 'money', `以 65% 折价回笼现金 $${price.toLocaleString()}，移除其每周曲库净收入 $${a.catalogIncome.toLocaleString()}${a.friendlyStations ? ` 与友好电台 ${a.friendlyStations} 家` : ''}${a.radioName ? `，自有电台「${a.radioName}」一并剥离` : ''}。`, 'player', '💰');
+  news(d, `💰 资产处置：出售「${a.name}」`, 'money', `以 65% 折价回笼现金 $${price.toLocaleString()}，移除其每周曲库净收入 $${a.catalogIncome.toLocaleString()}${a.friendlyStations ? ` 与友好电台 ${a.friendlyStations} 家` : ''}${a.radioName ? `，自有电台「${a.radioName}」一并剥离` : ''}；已转入名下的原公司艺人合约继续留在旗下（${d.artists.filter((x) => x.acquiredFrom === a.name).length} 组）。`, 'player', '💰');
   return { ok: true, message: `已出售「${a.name}」，回笼 $${price.toLocaleString()}。` };
+}
+
+/** r1023：把被收购公司的艺人真正转成旗下艺人（能在「旗下艺人」名册看到、管理、发片），
+ *  而不是只把名字写进收购记录 / 星探池——修复「收购了别的公司却看不到他们的艺人」。 */
+function hashStr(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+function materializeAcquiredArtist(
+  s: GameState,
+  seedName: string,
+  origin: string,
+  opts: { genre?: GenreId; tier?: 0 | 1 | 2 | 3; look?: RivalArtist['look']; age?: number; fame?: number; vocal?: number; writing?: number; debutYear?: number },
+): Artist {
+  const h = acqHash01(`${origin}|${seedName}|${s.seed}|${s.date.year}`);
+  const rng = makeRng((hashStr(`${origin}|${seedName}|${s.seed}`) ^ (s.date.year * 2654435761)) >>> 0);
+  const cand = generateScoutCandidate(s, rng, { labelFame: s.label.fame });
+  const a = cand.artist;
+  const tier = opts.tier ?? 1;
+  const tierFame = [24, 40, 60, 78][tier] ?? 40;
+  const fame = clamp(opts.fame ?? (tierFame + Math.round((h - 0.5) * 10)), 8, 94);
+  const baseFans = [28000, 120000, 420000, 1300000][tier] ?? 120000;
+  const fans = Math.max(8000, Math.round(baseFans * (0.7 + h * 0.7)));
+  const genre = opts.genre ?? a.genre;
+  const age = clamp(opts.age ?? (opts.debutYear != null ? s.date.year - opts.debutYear + 20 : a.age), 18, 46);
+  a.id = `acqart${s.seq++}`;
+  a.name = seedName;
+  a.genre = genre;
+  a.secondaryGenre = undefined;
+  a.affinity = { [genre]: 100 };
+  if (opts.look) {
+    a.look = opts.look;
+    if (a.members?.length) a.members[0] = { ...a.members[0], look: opts.look };
+  }
+  a.age = age;
+  a.fame = fame;
+  a.fans = fans;
+  a.diehardFans = Math.round(fans * (0.24 + h * 0.12));
+  a.stats = {
+    ...a.stats,
+    vocal: clamp(opts.vocal ?? Math.max(a.stats.vocal, 42 + tier * 9 + Math.round((h - 0.5) * 8)), 15, 96),
+    writing: clamp(opts.writing ?? Math.max(a.stats.writing, 38 + tier * 8 + Math.round((h - 0.5) * 10)), 15, 94),
+    stage: clamp(Math.max(a.stats.stage, 44 + tier * 10), 15, 96),
+    charm: clamp(Math.max(a.stats.charm, 46 + tier * 9), 15, 96),
+  };
+  a.growth = clamp(a.growth, 22, 86);
+  // 继承原公司的唱片 / 全约：无预付（收购对价已含），剩余 3–5 年；艺术家型 / 唱片约，其余全约 360
+  const years = 3 + Math.round(h * 2);
+  const type = ('full360' as const);
+  a.contract = {
+    type, signedAbsWeek: s.date.absWeek, startYear: s.date.year, endAbsWeek: s.date.absWeek + years * 52,
+    advance: 0, royalty: 0.21, publishingShare: 0.25, bookingShare: 0.2,
+    recouped: 0, totalPaid: 0, totalEarned: 0, albumsRequired: 0, albumsDelivered: 0, overdueNotified: false,
+  };
+  const main = s.imprints.find((i) => i.isMain) ?? s.imprints[0];
+  a.imprintId = main?.id;
+  a.joinedYear = s.date.year;
+  a.acquiredFrom = origin;
+  a.acquiredYear = s.date.year;
+  a.statusId = 'unknown';
+  a.peakTier = 0;
+  a.agentId = null;
+  a.delegation = emptyDelegation();
+  a.delegationPreset = 'boss';
+  a.policy = 'manual';
+  a.autoProduce = false;
+  delete a.staffTakeover;
+  return a;
+}
+
+/** 收购时把原公司艺人实际并入旗下名册，返回转成的艺人列表 */
+function inheritCompanyArtists(s: GameState, origin: string, rivalArts: RivalArtist[], fallbackNames: string[], kind: AcquisitionTarget['kind']): Artist[] {
+  const out: Artist[] = [];
+  const existing = new Set(s.artists.map((a) => a.name));
+  if (rivalArts.length > 0) {
+    for (const ra of rivalArts) {
+      if (existing.has(ra.name)) continue;
+      const a = materializeAcquiredArtist(s, ra.name, origin, {
+        genre: ra.genre, tier: ra.tier, look: ra.look, vocal: ra.vocal, writing: ra.writing, debutYear: ra.debutYear,
+      });
+      s.artists.push(a); out.push(a); existing.add(a.name);
+    }
+    return out;
+  }
+  // 独立厂牌等没有对手世界数据的目标：按收购列表里的艺人名字生成真实艺人
+  const pool: GenreId[] = kind === 'indie' ? ['indie', 'rock', 'pop', 'folk'] : ['pop', 'rnb', 'rock'];
+  fallbackNames.forEach((name, i) => {
+    if (existing.has(name)) return;
+    const tier: 0 | 1 | 2 = i === 0 ? 1 : i === 1 ? 1 : 0;
+    const a = materializeAcquiredArtist(s, name, origin, { genre: pool[i % pool.length], tier, debutYear: s.date.year - 4 - i });
+    s.artists.push(a); out.push(a); existing.add(a.name);
+  });
+  return out;
 }
 
 export function acquisitionTargets(s: GameState): AcquisitionTarget[] {
@@ -182,30 +279,25 @@ export function acquireTarget(d: GameState, targetId: string): { ok: boolean; er
     cost: total, catalogIncome: catalogAdded, friendlyStations: t.friendlyStations, artists: t.artists, staff: t.staff, radioName: t.radio?.name,
     integrateUntilAbsWeek: d.date.absWeek + 12, hiddenDebt,
   }];
+  let inheritedArtists: Artist[] = [];
   if (t.rivalLabelId) {
     const lid = t.rivalLabelId;
-    // 先记下待继承的艺人，再从对手阵营移除（否则过滤后就取不到了）
-    const rArts = d.rivals.artists.filter((a) => a.labelId === lid).slice(0, 3);
+    // r1023：先把原厂牌全部艺人转成真正的旗下艺人（并入名册），再从对手阵营移除
+    const rArts = d.rivals.artists.filter((a) => a.labelId === lid);
+    inheritedArtists = inheritCompanyArtists(d, t.name, rArts, t.artists, t.kind);
     d.rivals.labels = d.rivals.labels.filter((x) => x.id !== lid);
     d.rivals.artists = d.rivals.artists.filter((a) => a.labelId !== lid);
     d.rivals.activeSingles = d.rivals.activeSingles.filter((r) => r.labelId !== lid);
     d.rivals.activeAlbums = d.rivals.activeAlbums.filter((r) => r.labelId !== lid);
-    // 继承艺人合约：对手厂牌旗下核心艺人以「并购继承」身份进入星探池（预付金 -40%）
-    const tpl = d.scoutPool[0];
-    if (tpl) {
-      for (const ra of rArts) {
-        const clone = JSON.parse(JSON.stringify(tpl));
-        clone.id = `acqinherit${d.seq++}`;
-        clone.tier = '并购继承';
-        clone.tierDesc = `原「${t.name}」旗下艺人，随并购转入合约`;
-        clone.scoutNote = `整包收购继承的艺人合约：${ra.name}（${ra.genre}）。预付金按原合约折算 -40%，可立即谈签约。`;
-        clone.addedAbsWeek = d.date.absWeek; clone.expiresAbsWeek = d.date.absWeek + 20;
-        clone.artist = { ...clone.artist, id: `inheritart${d.seq++}`, name: ra.name, genre: ra.genre, fame: 42, fans: Math.max(clone.artist.fans, 40000) };
-        clone.demands = { advance: Math.round(clone.demands.advance * 0.6), royalty: clone.demands.royalty, years: clone.demands.years };
-        d.scoutPool.push(clone);
-      }
-      if (d.scoutPool.length > 9) d.scoutPool = d.scoutPool.slice(-9);
-    }
+  } else if (t.artists.length > 0) {
+    // 独立厂牌整包收购：同样把其艺人并入名册（此前只写了名字，玩家根本看不到人）
+    inheritedArtists = inheritCompanyArtists(d, t.name, [], t.artists, t.kind);
+  }
+  const inheritedNames = inheritedArtists.map((a) => a.name);
+  if (inheritedArtists.length > 0) {
+    // 把并购转入的艺人写入收购记录（完整名单，不再只截前 5 个）
+    const rec = d.acquisitions?.[d.acquisitions.length - 1];
+    if (rec) rec.artists = inheritedNames;
   }
   // 继承员工入岗：从目标团队中接收 1–2 名员工（按资产类型匹配岗位），真实加入公司团队
   let inheritedStaffNames: string[] = [];
@@ -226,7 +318,10 @@ export function acquireTarget(d: GameState, targetId: string): { ok: boolean; er
     const rec = d.acquisitions?.[d.acquisitions.length - 1];
     if (rec) rec.staff = [...rec.staff, ...inheritedStaffNames.map((n) => `${n}（已入职）`)];
   }
+  const artistsNote = inheritedNames.length
+    ? `继承 ${inheritedNames.length} 组艺人合约：${inheritedNames.join('、')}（已全部并入旗下艺人名册，可在「旗下艺人」查看与管理）`
+    : (t.artists.length ? `艺人合约 ${t.artists.join('、')}（已并入名册）` : '该资产不包含艺人合约');
   news(d, `🤝 ${d.label.name} 完成对「${t.name}」的收购`, 'money',
-    `交易总额 $${total.toLocaleString()}（含承接债务 $${t.debt.toLocaleString()}）：继承 ${t.artists.length ? `艺人合约 ${t.artists.join('、')}、` : ''}曲库母带权与词曲版权（每周新增净收入约 $${catalogAdded.toLocaleString()}）、友好电台 +${t.friendlyStations}${t.staff.length ? `、团队（${t.staff.join('、')}）` : ''}。${radioNote}`, 'player', '🤝');
-  return { ok: true, message: `已收购「${t.name}」！每周新增收入约 $${catalogAdded.toLocaleString()}${t.friendlyStations ? `，友好电台 +${t.friendlyStations}` : ''}${t.radio ? '，电台资产并入' : ''}。` };
+    `交易总额 $${total.toLocaleString()}（含承接债务 $${t.debt.toLocaleString()}）：${artistsNote}；曲库母带权与词曲版权（每周新增净收入约 $${catalogAdded.toLocaleString()}）、友好电台 +${t.friendlyStations}${t.staff.length ? `、团队（${t.staff.join('、')}）` : ''}。${radioNote}`, 'player', '🤝');
+  return { ok: true, message: `已收购「${t.name}」！${inheritedNames.length ? `继承 ${inheritedNames.length} 组旗下艺人（可在「旗下艺人」查看），` : ''}每周新增收入约 $${catalogAdded.toLocaleString()}${t.friendlyStations ? `，友好电台 +${t.friendlyStations}` : ''}${t.radio ? '，电台资产并入' : ''}。` };
 }
