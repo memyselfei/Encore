@@ -1022,7 +1022,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   // 此前用「专辑参考量 / 单曲综合参考点数」换算 albumFactor，r100.1 把 Hot 100 点数校准为真实量级后该比值失真，改为直接用年度专辑参考量。
   const albumRef = refsFor(year).album;
   const albumScaleAi = albumRef * aiBoost * rivalDiffMult;
-  const albumFactor = 0.95; // 对手专辑基准系数（对应单曲的 0.92）
+  // r1019：对手发片改为每周稳定上新后，在池专辑常年在 208–220 张（旧脉冲补货时期均值更低），
+  // 头名竞争更充分——实测 Billboard 200 #1 中位 ≈ 1.15×REF_ALBUM，把系数 0.95 → 0.83 拉回 1.0×。
+  const albumFactor = 0.83; // 对手专辑基准系数（对应单曲的 0.92）
   const labelPrestige = (labelId: string) => rivalLabelOf(s, labelId)?.prestige ?? 55;
   const singleUsed = new Set<string>(s.rivals.activeSingles.map((r) => r.title));
   const albumUsed = new Set<string>(s.rivals.activeAlbums.map((r) => r.title));
@@ -1083,14 +1085,25 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   pruneList(s.rivals.activeAlbums, 48, 'album');
 
   // 3) 生成新作（按公司档位份额；使用 aiBoost 后的 refScale 计算发行周点数）
+  // r1019：改为「每周稳定上新」——旧逻辑是池子见底才一次性补 20–60 首（脉冲式补货），
+  // 导致 Hot 100 #1 点数/单周销量一年里锯齿式大起大落（年初 0.9× → 春季掉到 0.3× → 夏季冲到 1.4×）。
+  // 现实唱片工业每周都有新单/新专上架：按「目标池 ÷ 平均在池周数」定周上新配额（单曲约 5 首/周、专辑约 3.5 张/周），
+  // 只有池子真正跌破警戒线（88% / 72%）时才额外补货，保证榜单纵深不塌。
   const activeSingles = () => s.rivals.activeSingles.filter((r) => !r.ended).length;
   const activeAlbums = () => s.rivals.activeAlbums.filter((r) => !r.ended).length;
   const targetSingles = 140;
   const targetAlbums = 208;
+  const curS = activeSingles();
+  const curA = activeAlbums();
+  let quotaSingles = 3 + (rng.chance(0.3) ? 1 : 0);
+  if (curS < targetSingles * 0.88) quotaSingles += 3;
+  if (curS < targetSingles * 0.72) quotaSingles += 6;
+  let quotaAlbums = 2 + (rng.chance(0.5) ? 1 : 0);
+  if (curA < targetAlbums * 0.9) quotaAlbums += 2;
+  if (curA < targetAlbums * 0.78) quotaAlbums += 4;
 
   let newSingles: RivalRelease[] = [];
-  let guard = 0;
-  while (activeSingles() < targetSingles && guard++ < 44) {
+  for (let i = 0; i < quotaSingles; i++) {
     const rel = makeRivalRelease(s, rng, 'single');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.05);
@@ -1099,8 +1112,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     newSingles.push(rel);
   }
   let newAlbums: RivalRelease[] = [];
-  guard = 0;
-  while (activeAlbums() < targetAlbums && guard++ < 16) {
+  for (let i = 0; i < quotaAlbums; i++) {
     const rel = makeRivalRelease(s, rng, 'album');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.055);
@@ -1109,6 +1121,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     s.rivals.activeAlbums.push(rel);
     newAlbums.push(rel);
   }
+  void singleUsed; void albumUsed;
 
   // 3.5) r53 对手 AI 争冠体系：当玩家作品逼近/占据榜首时，巨无霸（或大型）公司按玩家本周最高榜分定标派出「王牌狙击作」，
   //      对手头牌分数会紧贴甚至压过玩家当前最高分——No.1 必须靠真正的大热作品去争，也无法靠一首歌长期霸榜。

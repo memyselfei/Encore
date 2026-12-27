@@ -155,6 +155,56 @@ function makeLocalArtist(rng: Rng, market: SceneMarketId, year: number, used: Se
 
 const ARTISTS_PER_MARKET = 22;
 
+/** r1019：有独立周榜的海外市场（英 / 欧洲大陆 / 日本）艺人池扩大，保证 Top 20 周榜有真实纵深：
+ * 旧版 22 人池每周只出 ~0.9 首单曲、0.34 张专辑，周榜常年只有 4–13 条在榜、专辑榜 #5 就是 0。
+ * 36 人池 + 开局铺货后，单曲榜/专辑榜 Top 20 能稳定排满，纵深接近真实 Official Charts / Oricon。 */
+export function localArtistCap(market: SceneMarketId): number {
+  return market === 'uk' || market === 'europe' || market === 'japan' ? 36 : ARTISTS_PER_MARKET;
+}
+
+/** r1019：抽一条本地单曲（发行周强度/质量/抓耳度按艺人档位与当下热度） */
+function rollLocalSingle(rng: Rng, a: LocalArtist, market: SceneMarketId, year: number, absWeek: number, week: number, wind: number): LocalRelease {
+  const g = rng.chance(0.62) ? a.genre : pickGenre(rng, market, year);
+  const quality = clamp(rng.gauss() * 12 + 52 + a.tier * 4 + (wind - 50) * 0.06, 20, 94);
+  const hook = clamp(rng.gauss() * 13 + 50 + a.tier * 3 + a.heat * 0.1, 18, 96);
+  return {
+    id: `lr_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'single', genre: g,
+    absWeek, year, week, power: (0.6 + a.tier * 0.22) * (0.72 + a.heat / 160) * rng.range(0.85, 1.18), quality, hook,
+  };
+}
+
+/** r1019：抽一张本地专辑 */
+function rollLocalAlbum(rng: Rng, a: LocalArtist, market: SceneMarketId, year: number, absWeek: number, week: number, wind: number): LocalRelease {
+  const g = rng.chance(0.7) ? a.genre : pickGenre(rng, market, year);
+  const quality = clamp(rng.gauss() * 11 + 54 + a.tier * 4 + (wind - 50) * 0.06, 22, 95);
+  return {
+    id: `la_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'album', genre: g,
+    absWeek, year, week, power: (0.62 + a.tier * 0.22) * (0.72 + a.heat / 170) * rng.range(0.85, 1.16), quality, hook: clamp(quality + rng.range(-8, 8), 15, 97),
+  };
+}
+
+/** r1019：开局铺货——给本地艺人补一段「过去一年」的发行履历（最近 26 周的单曲、最近 72 周的专辑），
+ * 让各市场周榜从第一周起就是 20 条满榜 + 真实纵深，而不是空榜慢慢攒 30–40 周（旧版 2008 年英国专辑榜开局只有 2–5 条）。 */
+function seedLocalCatalog(rng: Rng, a: LocalArtist, year: number, absWeek: number): void {
+  const wind = marketWindScore(a.market, a.genre, year);
+  const nS = a.tier === 3 ? 4 : a.tier === 2 ? 3 : a.tier === 1 ? 2 : 1;
+  for (let i = 0; i < nS; i++) {
+    const age = Math.floor(((i + rng.next() * 0.85) / nS) * 25);
+    const aw = absWeek - age;
+    const wk = (((aw % 52) + 52) % 52) + 1;
+    a.releases.push(rollLocalSingle(rng, a, a.market, year, aw, wk, wind));
+  }
+  const nA = a.tier === 3 ? 2 : a.tier >= 1 ? 2 : 1;
+  for (let i = 0; i < nA; i++) {
+    const age = Math.floor(((i + rng.next() * 0.85) / nA) * 70);
+    const aw = absWeek - age;
+    const wk = (((aw % 52) + 52) % 52) + 1;
+    a.releases.push(rollLocalAlbum(rng, a, a.market, year, aw, wk, wind));
+  }
+  a.releases.sort((x, y) => x.absWeek - y.absWeek);
+  if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
+}
+
 /** 确保本地乐坛存在（旧存档/新游戏首次调用时初始化 7 个市场本地艺人与厂牌） */
 export function ensureLocalScene(s: GameState, rng: Rng): LocalSceneState {
   if (s.localScene && s.localScene.artists.length > 0) return s.localScene;
@@ -162,7 +212,12 @@ export function ensureLocalScene(s: GameState, rng: Rng): LocalSceneState {
   const artists: LocalArtist[] = [];
   for (const market of SCENE_MARKETS) {
     const used = new Set<string>();
-    for (let i = 0; i < ARTISTS_PER_MARKET; i++) artists.push(makeLocalArtist(rng, market, year, used));
+    const cap = localArtistCap(market);
+    for (let i = 0; i < cap; i++) {
+      const a = makeLocalArtist(rng, market, year, used);
+      seedLocalCatalog(rng, a, year, s.date.absWeek);
+      artists.push(a);
+    }
   }
   const st: LocalSceneState = { artists, lastAbsWeek: s.date.absWeek, launches: 0, retirements: 0 };
   s.localScene = st;
@@ -213,6 +268,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
     const allOfMarket = grouped.get(market) ?? [];
     const list = allOfMarket.filter((a) => a.active);
     const usedNames = new Set(allOfMarket.map((a) => a.name));
+    const marketCap = localArtistCap(market);
 
     // 1) 热度演化 + 发片
     for (const a of list) {
@@ -232,19 +288,15 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
       if (a.tier > 0 && a.heat < (a.tier === 3 ? 42 : a.tier === 2 ? 30 : 18) && rng.chance(0.06)) a.tier = (a.tier - 1) as 0 | 1 | 2 | 3;
 
       // 发片概率：tier 越高越活跃；刚发过片冷却一段时间
-      const gapSingle = a.tier === 3 ? 7 : a.tier === 2 ? 9 : 14;
+      // r1019：本地单曲上新提速——现实英国/欧洲/日本每周都有多首新单进榜（Top 20 中 #5≈0.4×#1、#10≈0.28×#1、#20≈0.15×#1）；
+      // 旧版 36 人池每周只出 ~1.4 首新单，榜上第 5 名之后断崖（#5 只有 #1 的 12%）
+      const gapSingle = a.tier === 3 ? 4 : a.tier === 2 ? 5 : a.tier === 1 ? 8 : 10;
       const gapAlbum = a.tier === 3 ? 26 : 38;
       const lastSingleAge = last && last.kind === 'single' ? age : 999;
       const lastAlbumAge = (() => { for (let i = a.releases.length - 1; i >= 0; i--) if (a.releases[i].kind === 'album') return absWeek - a.releases[i].absWeek; return 999; })();
-      const pS = (a.tier === 3 ? 0.085 : a.tier === 2 ? 0.06 : a.tier === 1 ? 0.038 : 0.022) * (0.7 + a.heat / 140);
+      const pS = (a.tier === 3 ? 0.16 : a.tier === 2 ? 0.115 : a.tier === 1 ? 0.075 : 0.045) * (0.7 + a.heat / 140);
       if (lastSingleAge >= gapSingle && rng.chance(pS)) {
-        const g = rng.chance(0.62) ? a.genre : pickGenre(rng, market, year);
-        const quality = clamp(rng.gauss() * 12 + 52 + a.tier * 4 + (wind - 50) * 0.06, 20, 94);
-        const hook = clamp(rng.gauss() * 13 + 50 + a.tier * 3 + a.heat * 0.1, 18, 96);
-        const lr: LocalRelease = {
-          id: `lr_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'single', genre: g,
-          absWeek, year, week: s.date.week, power: (0.6 + a.tier * 0.22) * (0.72 + a.heat / 160) * rng.range(0.85, 1.18), quality, hook,
-        };
+        const lr = rollLocalSingle(rng, a, market, year, absWeek, s.date.week, wind);
         a.releases.push(lr); scene.launches += 1;
         if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
         if (a.tier >= 2 && rng.chance(0.22)) {
@@ -253,12 +305,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
       }
       const pA = (a.tier === 3 ? 0.035 : a.tier === 2 ? 0.024 : a.tier === 1 ? 0.014 : 0.008) * (0.7 + a.heat / 150);
       if (lastAlbumAge >= gapAlbum && rng.chance(pA)) {
-        const g = rng.chance(0.7) ? a.genre : pickGenre(rng, market, year);
-        const quality = clamp(rng.gauss() * 11 + 54 + a.tier * 4 + (wind - 50) * 0.06, 22, 95);
-        const lr: LocalRelease = {
-          id: `la_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: rng.pick(SCENE_TITLE_POOLS[market]), kind: 'album', genre: g,
-          absWeek, year, week: s.date.week, power: (0.62 + a.tier * 0.22) * (0.72 + a.heat / 170) * rng.range(0.85, 1.16), quality, hook: clamp(quality + rng.range(-8, 8), 15, 97),
-        };
+        const lr = rollLocalAlbum(rng, a, market, year, absWeek, s.date.week, wind);
         a.releases.push(lr); scene.launches += 1;
         if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
         if (rng.chance(a.tier >= 2 ? 0.5 : 0.25)) {
@@ -267,7 +314,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
         // 热门专辑带动影像 DVD 发行
         if (year >= 1985 && a.tier >= 1 && rng.chance(0.3)) {
           const dvd: LocalRelease = {
-            id: `ld_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: `${rng.pick(SCENE_TITLE_POOLS[market])} LIVE`, kind: 'dvd', genre: g,
+            id: `ld_${absWeek}_${Math.floor(rng.next() * 1e9).toString(36)}`, title: `${rng.pick(SCENE_TITLE_POOLS[market])} LIVE`, kind: 'dvd', genre: lr.genre,
             absWeek, year, week: s.date.week, power: lr.power * rng.range(0.42, 0.72), quality: clamp(lr.quality + rng.range(-6, 6), 20, 95), hook: lr.hook,
           };
           a.releases.push(dvd);
@@ -286,7 +333,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
     }
     let activeCount = 0;
     for (const a of list) if (a.active) activeCount++;
-    if (activeCount < ARTISTS_PER_MARKET) {
+    if (activeCount < marketCap) {
       const newcomer = makeLocalArtist(rng, market, year, usedNames, 0, year);
       newcomer.heat = rng.range(10, 24);
       scene.artists.push(newcomer);
@@ -295,9 +342,9 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
     }
     // 控制艺人池上限
     const all = allOfMarket;
-    if (all.length > ARTISTS_PER_MARKET * 2) {
+    if (all.length > marketCap * 2) {
       const drop = all.filter((a) => !a.active).sort((x, y) => x.heat - y.heat);
-      const dropSet = new Set(drop.slice(0, all.length - ARTISTS_PER_MARKET * 2).map((a) => a.id));
+      const dropSet = new Set(drop.slice(0, all.length - marketCap * 2).map((a) => a.id));
       scene.artists = scene.artists.filter((a) => !dropSet.has(a.id));
     }
   }
@@ -329,29 +376,39 @@ function localLabel(market: SceneMarketId, kind: 'newSingle' | 'newAlbum' | 'deb
 
 /* ------------------------------- 本地榜单计分（供地区榜单调用） ------------------------------- */
 
-/* 各市场「当地榜首周销量」参考曲线（张/周）：
- * 本地乐坛的头部艺人产出与玩家作品在同一现实量级上竞争——1975 年英国/欧洲/日本的冠军专辑不是几千张，
- * 90 年代日本 Oricon 冠军专辑是几十万张，2020 年代 K-pop 专辑首周可以上百万张，流媒体时代英美冠军则是几万到十几万。 */
+/* r1019：英 / 欧洲大陆 / 日本 的「当地榜首周销量」参考曲线按真实榜单重写（ATRL / Official Charts / Oricon 史料口径：全年中位冠军周）——
+ *  - 英国单曲：1950s 2–6 万 → Beatlemania（1965）30 万 → 70–90 年代 13–18 万 → 下载时代 9–12 万 → 流媒体时代 5.5–9 万
+ *  - 英国专辑：50 年代 1 万 → 90 年代末–00 年代 11–13 万巅峰 → 2012 6 万 → 2016 5 万 → 2024 2.2 万
+ *  - 欧洲大陆（不含英国合并市场）单曲：90 年代 35 万 → 2000s 中 23–26 万 → 流媒体时代 13–19 万；专辑 90 年代 26 万 → 2024 6.5 万
+ *  - 日本（纯实体）：单曲 90 年代 32 万 → 偶像团时代 30–35 万；专辑 1998 50 万峰值 → 2015+ 8–9 万 */
 const TOP_ALBUM_CURVES: Record<SceneMarketId, [number, number][]> = {
   us: [[1950, 60000], [1960, 150000], [1975, 240000], [1985, 220000], [1995, 280000], [2005, 200000], [2015, 140000], [2026, 105000], [2050, 95000]],
-  uk: [[1950, 8000], [1960, 25000], [1975, 65000], [1985, 70000], [1995, 95000], [2005, 110000], [2015, 45000], [2024, 22000], [2050, 20000]],
-  europe: [[1950, 15000], [1960, 45000], [1975, 110000], [1985, 140000], [1995, 200000], [2005, 190000], [2015, 85000], [2024, 42000], [2050, 38000]],
-  japan: [[1950, 5000], [1960, 15000], [1975, 35000], [1985, 70000], [1995, 450000], [2005, 180000], [2015, 75000], [2024, 55000], [2050, 52000]],
+  uk: [[1950, 8000], [1955, 18000], [1960, 25000], [1965, 55000], [1970, 70000], [1975, 85000], [1980, 95000], [1985, 95000], [1990, 100000], [1995, 115000], [2000, 130000], [2003, 125000], [2005, 120000], [2008, 95000], [2010, 90000], [2012, 62000], [2015, 48000], [2020, 30000], [2024, 22000], [2050, 20000]],
+  europe: [[1950, 20000], [1955, 35000], [1960, 55000], [1965, 80000], [1970, 110000], [1975, 135000], [1980, 150000], [1985, 155000], [1990, 180000], [1995, 260000], [2000, 290000], [2003, 280000], [2005, 260000], [2008, 220000], [2010, 200000], [2012, 175000], [2015, 120000], [2020, 85000], [2024, 65000], [2050, 60000]],
+  japan: [[1950, 4000], [1955, 6000], [1960, 12000], [1965, 20000], [1970, 30000], [1975, 40000], [1980, 50000], [1985, 70000], [1990, 120000], [1995, 400000], [1998, 500000], [2000, 380000], [2003, 280000], [2005, 260000], [2008, 220000], [2010, 180000], [2012, 150000], [2015, 90000], [2020, 95000], [2024, 80000], [2050, 78000]],
   korea: [[1950, 800], [1975, 2000], [1985, 10000], [1995, 60000], [2005, 80000], [2015, 150000], [2024, 650000], [2050, 700000]],
   latam: [[1950, 3000], [1970, 15000], [1990, 22000], [2005, 20000], [2015, 14000], [2024, 9000], [2050, 8500]],
   anz: [[1950, 2500], [1970, 12000], [1990, 18000], [2005, 18000], [2015, 11000], [2024, 5000], [2050, 4800]],
 };
 const TOP_SINGLE_CURVES: Record<SceneMarketId, [number, number][]> = {
   us: [[1950, 200000], [1960, 260000], [1975, 300000], [1995, 240000], [2005, 150000], [2015, 130000], [2024, 30000], [2050, 28000]],
-  uk: [[1950, 15000], [1960, 90000], [1965, 160000], [1975, 140000], [1985, 110000], [1995, 120000], [2005, 65000], [2015, 48000], [2024, 24000], [2050, 22000]],
-  europe: [[1950, 30000], [1960, 120000], [1975, 180000], [1985, 170000], [1995, 190000], [2005, 125000], [2015, 85000], [2024, 42000], [2050, 38000]],
-  japan: [[1950, 8000], [1960, 20000], [1968, 50000], [1975, 80000], [1985, 80000], [1995, 220000], [2005, 110000], [2015, 180000], [2024, 190000], [2050, 185000]],
+  uk: [[1950, 30000], [1955, 60000], [1960, 95000], [1965, 300000], [1970, 220000], [1975, 180000], [1980, 150000], [1985, 130000], [1990, 130000], [1995, 150000], [2000, 130000], [2003, 120000], [2006, 100000], [2008, 90000], [2010, 105000], [2012, 110000], [2015, 90000], [2020, 65000], [2024, 55000], [2050, 50000]],
+  europe: [[1950, 45000], [1955, 85000], [1960, 140000], [1965, 250000], [1970, 280000], [1975, 270000], [1980, 280000], [1985, 260000], [1990, 280000], [1995, 350000], [2000, 320000], [2003, 260000], [2006, 230000], [2008, 240000], [2010, 240000], [2012, 220000], [2015, 190000], [2020, 150000], [2024, 130000], [2050, 125000]],
+  japan: [[1950, 15000], [1955, 22000], [1960, 35000], [1965, 55000], [1968, 70000], [1975, 100000], [1980, 95000], [1985, 110000], [1990, 150000], [1995, 320000], [2000, 230000], [2003, 180000], [2005, 200000], [2008, 190000], [2010, 250000], [2012, 280000], [2015, 300000], [2020, 350000], [2024, 330000], [2050, 320000]],
   korea: [[1950, 1500], [1975, 4000], [1985, 12000], [1995, 50000], [2005, 70000], [2015, 110000], [2024, 340000], [2050, 350000]],
   latam: [[1950, 5000], [1970, 20000], [1990, 30000], [2005, 24000], [2015, 17000], [2024, 6500], [2050, 6000]],
   anz: [[1950, 5000], [1970, 18000], [1990, 22000], [2005, 18000], [2015, 9000], [2024, 3800], [2050, 3600]],
 };
 /** 影像制品相对专辑量级（VHS/DVD 黄金期最高，流媒体后萎缩） */
 const TOP_DVD_FACTOR: [number, number][] = [[1950, 0.01], [1984, 0.02], [1986, 0.07], [1998, 0.12], [2008, 0.14], [2012, 0.06], [2020, 0.025], [2050, 0.02]];
+
+/* r1019：头部强度系数（参考曲线 → 本地作品基数）。
+ * 旧值 0.58（单）/ 0.42（专）是「每周只上 1 首新单、池子 22 人」时代回推的；
+ * 改成每周多首新单（真实上新节奏）后，榜首是更多样本里的最大值，实测 3 seed × 11 年代：
+ * 观测 #1 ÷ TOP：英单 2.45 / 欧单 2.51 / 日单 2.71；英专 1.23 / 欧专 1.33 / 日专 1.43（残差 ±20%）。
+ * 把系数按市场折算进基数，就能让「游戏里榜首单周销量」落在真实榜单量级上。 */
+const SINGLE_TOP_NORM: Partial<Record<SceneMarketId, number>> = { uk: 0.58 * 2.45, europe: 0.58 * 2.51, japan: 0.58 * 2.71 };
+const ALBUM_TOP_NORM: Partial<Record<SceneMarketId, number>> = { uk: 0.42 * 1.23, europe: 0.42 * 1.33, japan: 0.42 * 1.43 };
 
 // r55：年代/市场/品类基数表（21 项/年），避免每次调用 2–3 次 evalCurve
 const LOCAL_BASE_TABLES = new Map<number, Float64Array>();
@@ -366,8 +423,8 @@ function localBaseTable(year: number): Float64Array {
     const albumTop = evalCurve(TOP_ALBUM_CURVES[market], year);
     const singleTop = evalCurve(TOP_SINGLE_CURVES[market], year);
     const o = m * 3;
-    t[o] = Math.max(40, singleTop / 0.58);
-    t[o + 1] = Math.max(40, albumTop / 0.42);
+    t[o] = Math.max(40, singleTop / (SINGLE_TOP_NORM[market] ?? 0.58));
+    t[o + 1] = Math.max(40, albumTop / (ALBUM_TOP_NORM[market] ?? 0.42));
     t[o + 2] = Math.max(30, (albumTop * dvdFactor) / 0.45);
   }
   LOCAL_BASE_TABLES.set(year, t);
@@ -378,6 +435,10 @@ export function localUnitsBase(market: SceneMarketId, kind: LocalReleaseKind, ye
   const mIdx = LOCAL_MARKET_INDEX[market] ?? 0;
   const kIdx = kind === 'single' ? 0 : kind === 'album' ? 1 : 2;
   return localBaseTable(year)[mIdx * 3 + kIdx];
+}
+/** r1019：某市场某年「当地榜首周销量」参考值（探针/校准用） */
+export function localTopTarget(market: SceneMarketId, kind: 'single' | 'album', year: number): number {
+  return kind === 'single' ? evalCurve(TOP_SINGLE_CURVES[market], year) : evalCurve(TOP_ALBUM_CURVES[market], year);
 }
 
 void refsFor; void regionScale;
@@ -391,7 +452,7 @@ export function localReleaseUnits(market: SceneMarketId, lr: LocalRelease, absWe
   const maxAge = lr.kind === 'single' ? 26 : lr.kind === 'dvd' ? 16 : 72;
   if (age < 0 || age > maxAge) return 0;
   let decay: number;
-  if (lr.kind === 'single') decay = age === 0 ? 1 : age === 1 ? 0.58 : age === 2 ? 0.4 : Math.pow(0.81, age - 2) * 0.4;
+  if (lr.kind === 'single') decay = age === 0 ? 1 : age === 1 ? 0.62 : age === 2 ? 0.46 : Math.pow(0.85, age - 2) * 0.46;
   else if (lr.kind === 'dvd') decay = age === 0 ? 1 : age === 1 ? 0.46 : Math.pow(0.74, age - 1) * 0.46;
   else decay = age === 0 ? 1 : age === 1 ? 0.52 : age === 2 ? 0.36 : age <= 8 ? 0.36 * Math.pow(0.93, age - 2) : 0.36 * Math.pow(0.93, 6) * Math.pow(0.975, age - 8);
   let c = localUnitsCache.get(lr);
