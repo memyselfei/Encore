@@ -30,7 +30,7 @@ import { mfgSetupFee, mfgUnitCostMult } from './companyplus';
 import { allocateStreams, computeRetailMix, RETAIL_CHANNELS, suggestRetailChannels, type PlatformLine } from './channels';
 import { imprintHeadBonus } from './staff';
 import { roleStaff } from './roles';
-import { computeOverseas, growRegionPopFromSales, REGIONS, regionSalesCap, regionWeeklyCap, regionCapSaturation, regionPurchasingPower, clampRegionCumUnits, usAlbumPureEraMult } from './global';
+import { computeOverseas, growRegionPopFromSales, REGIONS, regionSalesCap, regionWeeklyCap, regionCapSaturation, regionPurchasingPower, clampRegionCumUnits, usAlbumPureEraMult, usPhysicalSingleEraMult } from './global';
 import { albumLongevityParams, albumLongevityShapeAt, lateCareerIconFactor, type AlbumLegsOptions, type AlbumLegsRegion, type AlbumLongevityCtx } from './albumlegs';
 import { recordAlbumDelivery, recoupAdvanceFromAncillary } from './contracts';
 import { releaseTrackGenres } from './trackmeta';
@@ -2305,6 +2305,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
 
     const fmts = release.formats.filter((f) => formatAvailable(f, year));
     const useFmts = fmts.length ? fmts : (onSale ? suggestFormats('single', year) : []);
+    const physEraMult = isAlbum ? 1 : usPhysicalSingleEraMult(year);
     let totalW = 0;
     const weights = useFmts.map((f) => {
       const edges = formatDemand(f, year);
@@ -2329,7 +2330,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
         const mixCh = phys ? physMix : digMix;
         // 渠道覆盖 × 渠道需求修正（脏标/节日/巡演/流派/死忠） + 世界实体/数字修正（如盗版冲击）
         let u = commercialUnits * (weights[i] / totalW) * Math.max(0.15, mixCh.coverage * mixCh.demandMult);
-        u *= phys ? clamp(world.physicalMult, 0.25, 1.6) * chM.physicalDemand : clamp(world.digitalMult, 0.25, 1.6);
+        u *= phys ? clamp(world.physicalMult, 0.25, 1.6) * chM.physicalDemand * physEraMult : clamp(world.digitalMult, 0.25, 1.6);
         const price = formatUnitPrice(s, release, f, year) * (phys ? physMix.priceMult : digMix.priceMult) * (1 - rd) * (release.signedEdition ? 1.08 : 1) * (release.limitedEdition ? 1.12 : 1) * (release.webStore ? 1.04 : 1);
         let unitCost = unitCostFor(f, year, 1) * (1 - ctx.financeDisc) * world.tariffMult * mfgCostMult;
         unitCost += phys ? (release.signedEdition ? 0.45 * scale : 0) + (release.limitedEdition ? 0.5 * scale : 0) : (release.signedEdition ? 0.12 * scale : 0) + (release.limitedEdition ? 0.15 * scale : 0);

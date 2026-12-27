@@ -27,8 +27,8 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
     && regionSalesCap('uk', 'album', 2025) === 8_200_000 && regionSalesCap('korea', 'album', 2023) === 7_000_000 && regionSalesCap('korea', 'album', 2012) === 550_000
     && regionSalesCap('europe', 'album', 2000) === 12_000_000 && regionSalesCap('europe', 'album', 2025) === 6_500_000,
     { us76: regionSalesCap('us', 'album', 1976), us00: regionSalesCap('us', 'album', 2000), us25: regionSalesCap('us', 'album', 2025), k12: regionSalesCap('korea', 'album', 2012), k23: regionSalesCap('korea', 'album', 2023), eu00: regionSalesCap('europe', 'album', 2000), eu25: regionSalesCap('europe', 'album', 2025) });
-  check('电台时代物理单曲上限低（绝不千万）：美国 1999 150 万 → 2003 30 万（2004 为数字下载过渡口径 65 万，实体格式需求仍仅 0.062）；英国 1999 200 万 → 2004 130 万；欧洲 1999 320 万 → 2004 110 万；全球任何市场 1999–2004 单曲上限均 < 4M',
-    regionSalesCap('us', 'single', 1999) === 1_500_000 && regionSalesCap('us', 'single', 2003) === 300_000 && regionSalesCap('us', 'single', 2004) === 650_000
+  check('电台时代物理单曲上限低（绝不千万）：美国 1999 80 万 → 2003 8 万（2004 为数字下载过渡口径 65 万，实体格式需求仍接近地板）；英国 1999 200 万 → 2004 130 万；欧洲 1999 320 万 → 2004 110 万；全球任何市场 1999–2004 单曲上限均 < 4M',
+    regionSalesCap('us', 'single', 1999) === 800_000 && regionSalesCap('us', 'single', 2003) === 80_000 && regionSalesCap('us', 'single', 2004) === 650_000
     && regionSalesCap('uk', 'single', 1999) === 2_000_000 && regionSalesCap('uk', 'single', 2004) === 1_300_000
     && regionSalesCap('europe', 'single', 1999) === 3_200_000 && regionSalesCap('europe', 'single', 2004) === 1_100_000
     && markets.every((m) => [1999, 2000, 2001, 2002, 2003, 2004].every((y) => regionSalesCap(m, 'single', y) < 4_000_000)),
