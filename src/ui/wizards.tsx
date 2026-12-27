@@ -12,6 +12,7 @@ import { DJ_COLLABS, djFee } from '../game/djs';
 import { dollarScale, availableSpecials, specialCost, specialAvailable, availableChannels, channelName, availableFormats } from '../game/eras';
 import { randomCover, randomLook } from '../game/avatar';
 import { marketWindScore, marketWindTrend, marketWindTop } from '../game/marketwind';
+import { explicitAllowedLevels, normalizeExplicitLevel } from '../game/mediaera';
 import { stateRng } from '../game/rng';
 import { CoverArt, CoverDesigner, Modal, Seg, Stars, Tabs, fmtMoney, fmtNum, Avatar } from './components';
 import { artistGenreFreshness, createSingleRelease, createAlbumRelease, defaultSingleSalesPlan } from '../game/releases';
@@ -50,6 +51,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
   const [studioTier, setStudioTier] = useState(1);
   const [approach, setApproach] = useState<ProjectApproach>('standard');
   const [ghost, setGhost] = useState(false);
+  const explicitOptions = explicitAllowedLevels(s.date.year);
   const [explicitPlan, setExplicitPlan] = useState<'clean' | 'explicit' | 'both'>('clean');
   const [cover, setCover] = useState(() => randomCover(makeRng((Date.now() % 99991) + 17)));
   const [pickArtistMode, setPickArtistMode] = useState(!initialArtistId);
@@ -126,7 +128,7 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
       remixSourceKeys: type === 'remix' ? remixKeys : undefined,
       bundledRemix: type === 'single' ? bundledRemix : undefined,
       openEnded: type !== 'single',
-      studioTier, ghostWriter: effectiveGhost, approach, trackCount: type === 'single' ? 1 : undefined, explicitPlan: type === 'remix' ? 'clean' : explicitPlan, autoRelease: false, credit,
+      studioTier, ghostWriter: effectiveGhost, approach, trackCount: type === 'single' ? 1 : undefined, explicitPlan: type === 'remix' ? 'clean' : normalizeExplicitLevel(explicitPlan, s.date.year), autoRelease: false, credit,
     }));
     if (reportResult(res)) onClose();
   };
@@ -369,9 +371,9 @@ export function ProjectWizardModal({ initialArtistId, initialVariant, onClose }:
               {type !== 'remix' && (
                 <>
                   <div className="section-label">歌词尺度 / 脏标</div>
-                  <Seg options={[{ value: 'clean', label: '洁净版 Clean' }, { value: 'explicit', label: '脏标版 Explicit' }, { value: 'both', label: '双版本 Both（成本+12%）' }]} value={explicitPlan} onChange={(v) => setExplicitPlan(v as any)} />
+                  <Seg options={([['clean', '洁净版 Clean'], ['explicit', '脏标版 Explicit'], ['both', '双版本 Both（成本+12%）']] as const).filter(([v]) => explicitOptions.includes(v)).map(([v, label]) => ({ value: v, label }))} value={explicitPlan} onChange={(v) => setExplicitPlan(v as any)} />
                   <div className="tiny muted" style={{ marginTop: 4 }}>
-                    脏标版：电台需求 -22%、YouTube/视频受限，但硬核流派（摇滚/嘻哈/金属/朋克/R&B/垃圾摇滚）销量与口碑加成；洁净版电台友好但硬核流派略掉口碑；双版本成本 +12%、销量 +4%、流媒体 +3%。{artist.prefs && !artist.prefs.explicitOK ? ' ⚠️ 该艺人对脏标较抗拒。' : artist.prefs?.explicitOK ? ' ✅ 该艺人接受脏标。' : ''}
+                    脏标版：电台需求 -22%、YouTube/视频受限，但硬核流派（摇滚/嘻哈/金属/朋克/R&B/垃圾摇滚）销量与口碑加成；洁净版电台友好但硬核流派略掉口碑；双版本成本 +12%、销量 +4%、流媒体 +3%。{s.date.year < 1985 ? ' ⚠️ 1985 年前没有脏标商业概念，只能按洁净版录制。' : s.date.year < 1990 ? ' ⚠️ 脏标雏形期，只有洁净/脏标单版本，无双版本。' : ''}{artist.prefs && !artist.prefs.explicitOK ? ' ⚠️ 该艺人对脏标较抗拒。' : artist.prefs?.explicitOK ? ' ✅ 该艺人接受脏标。' : ''}
                   </div>
                 </>
               )}

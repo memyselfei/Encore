@@ -5,6 +5,7 @@ import { useStore, reportResult } from '../store';
 import type { CollectorEditionKind, Release, Tour } from '../game/types';
 import { DVD_TIERS, DVD_EXTRAS, mvTierDef, officialMvBlockerForTrack } from '../game/releaseextras';
 import { MV_TIERS, MV_STYLES } from '../game/mvdata';
+import { mvAvailableTiers, mvBlocker } from '../game/mediaera';
 import {
   releaseLyricVideoAction, releaseOfficialMvAction, remasterReleaseAction, tourRecordShowAction, buySoftArticleAction, brushScoreAction, useChartToolAction, pressingOrderAction, clearanceStockAction, reworkSingleAction, shootTrackMvAction, setPressingPlanAction, dropCollectorEditionAction,
 } from '../game/actions';
@@ -33,6 +34,9 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
   const artist = s.artists.find((a) => a.id === rel.artistId);
   const scale = dollarScale(s.date.year);
   const now = s.date.absWeek;
+  const mvTiers = mvAvailableTiers(s.date.year);
+  const mvEraBlock = mvBlocker(s.date.year, 'official');
+  const lyricBlock = mvBlocker(s.date.year, 'lyric');
   const act = (fn: (d: any) => any) => { reportResult(perform((d) => fn(d) as any)); };
   const plan = rel.mvPlan;
   const isSingle = rel.kind === 'single';
@@ -113,17 +117,19 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                 <>
                   <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
                     <span className="small b">歌词版先导</span>
-                    {[1, 2, 3].map((t) => <button key={t} className={`opt-btn ${lyricTier === t ? 'sel' : ''}`} onClick={() => setLyricTier(t)}>{t === 1 ? '简笔歌词卡' : t === 2 ? '静态氛围歌词版' : '精修视觉歌词版'} · {fmtMoney(Math.round((600 + t * 900) * scale))}</button>)}
-                    <button className="btn tiny primary" disabled={!!plan?.lyricReleased} onClick={() => act((d) => releaseLyricVideoAction(d, rel.id, lyricTier))}>{plan?.lyricReleased ? '已发行' : '🪩 发歌词版先导'}</button>
+                    {[1, 2, 3].map((t) => <button key={t} className={`opt-btn ${lyricTier === t ? 'sel' : ''}`} disabled={!!lyricBlock} onClick={() => setLyricTier(t)}>{t === 1 ? '简笔歌词卡' : t === 2 ? '静态氛围歌词版' : '精修视觉歌词版'} · {fmtMoney(Math.round((600 + t * 900) * scale))}</button>)}
+                    <button className="btn tiny primary" disabled={!!plan?.lyricReleased || !!lyricBlock} title={lyricBlock ?? ''} onClick={() => act((d) => releaseLyricVideoAction(d, rel.id, lyricTier))}>{plan?.lyricReleased ? '已发行' : '🪩 发歌词版先导'}</button>
                   </div>
+                  {lyricBlock && <div className="tiny muted" style={{ marginTop: 4 }}>⚠️ {lyricBlock}</div>}
                   <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
                     <span className="small b">正式 MV</span>
-                    {MV_TIERS.filter((t) => t.tier > 0).map((t) => <button key={t.tier} className={`opt-btn ${mvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
+                    {MV_TIERS.filter((t) => mvTiers.includes(t.tier)).map((t) => <button key={t.tier} className={`opt-btn ${mvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
                     <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={mvStyle} onChange={(e) => setMvStyle(e.target.value)}>
                       {MV_STYLES.map((st) => <option key={st} value={st}>{st}</option>)}
                     </select>
-                    <button className="btn tiny primary" onClick={() => act((d) => releaseOfficialMvAction(d, rel.id, mvTier, mvStyle))}>🎬 发正式 MV</button>
+                    <button className="btn tiny primary" disabled={!!mvEraBlock} title={mvEraBlock ?? ''} onClick={() => act((d) => releaseOfficialMvAction(d, rel.id, mvTier, mvStyle))}>🎬 发正式 MV</button>
                   </div>
+                  {mvEraBlock && <div className="tiny muted" style={{ marginTop: 4 }}>⚠️ {mvEraBlock}</div>}
                   <div className="tiny muted" style={{ marginTop: 5 }}>建议节奏：先发歌词版吊胃口 → 至少隔 2 周让期待值发酵 → 压上正式 MV 集中兑现（点击/热度/流媒体倍率按期待值放大）。若艺人唱功差、体力低迷或巡演正假唱/划水，期待越高反噬越狠。</div>
                 </>
               )}
@@ -185,16 +191,17 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
                       </div>
                       <div className="row wrap" style={{ gap: 6, alignItems: 'center', marginTop: 6 }}>
                         <span className="small">预算档位</span>
-                        {MV_TIERS.filter((t) => t.tier > 0).map((t) => <button key={t.tier} className={`opt-btn ${albumMvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setAlbumMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
+                        {MV_TIERS.filter((t) => mvTiers.includes(t.tier)).map((t) => <button key={t.tier} className={`opt-btn ${albumMvTier === t.tier ? 'sel' : ''}`} title={t.desc} onClick={() => setAlbumMvTier(t.tier)}>{t.tier} 档 · {t.name} · {fmtMoney(Math.round(t.costBase * scale))}</button>)}
                       </div>
+                      {mvEraBlock && <div className="tiny muted" style={{ marginTop: 4 }}>⚠️ {mvEraBlock}</div>}
                       {(() => {
                         const tk = albumTracks.find((t) => t.id === trackPick);
                         const cost = Math.round(mvTierDef(albumMvTier).costBase * scale);
                         const alreadyShot = !!tk && trackHasOfficialMv(tk);
-                        const disabled = !tk || s.label.cash < cost || alreadyShot;
+                        const disabled = !tk || s.label.cash < cost || alreadyShot || !!mvEraBlock;
                         return (
                           <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginTop: 7 }}>
-                            <button className="btn small primary" disabled={disabled} title={!tk ? '先选择要拍 MV 的曲目' : alreadyShot ? '这首歌已经有官方 MV（含先行单曲 / 已定档单曲的预拍），无需重复拍摄' : s.label.cash < cost ? '现金不足' : ''} onClick={() => { if (tk && !alreadyShot && confirm(`为《${tk.title}》拍摄「${albumMvStyle}」MV（${mvTierDef(albumMvTier).name}，${fmtMoney(cost)}）？`)) act((d) => shootTrackMvAction(d, rel.id, tk.id, albumMvTier, albumMvStyle)); }}>🎬 {tk ? `为《${tk.title}》拍摄 ${mvTierDef(albumMvTier).name}（${fmtMoney(cost)}）` : `拍摄 MV（${fmtMoney(cost)}）`}</button>
+                            <button className="btn small primary" disabled={disabled} title={mvEraBlock ?? (!tk ? '先选择要拍 MV 的曲目' : alreadyShot ? '这首歌已经有官方 MV（含先行单曲 / 已定档单曲的预拍），无需重复拍摄' : s.label.cash < cost ? '现金不足' : '')} onClick={() => { if (tk && !alreadyShot && !mvEraBlock && confirm(`为《${tk.title}》拍摄「${albumMvStyle}」MV（${mvTierDef(albumMvTier).name}，${fmtMoney(cost)}）？`)) act((d) => shootTrackMvAction(d, rel.id, tk.id, albumMvTier, albumMvStyle)); }}>🎬 {tk ? `为《${tk.title}》拍摄 ${mvTierDef(albumMvTier).name}（${fmtMoney(cost)}）` : `拍摄 MV（${fmtMoney(cost)}）`}</button>
                             <span className="tiny muted">MV 上线当周即拉动热度与点击，并在随后数周带动流媒体与销量；每首歌一支官方 MV（先行单曲 / 已定档单曲已经拍过或预拍过的曲目不会重复收费）。{mvTierDef(albumMvTier).desc}</span>
                           </div>
                         );

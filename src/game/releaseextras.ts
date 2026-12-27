@@ -7,6 +7,7 @@
  */
 import type { BonusTrack, CoverArt, GameState, MvPlan, Release, Track, TrackMv } from './types';
 import { MV_TIERS, MV_STYLES, mvTierDef } from './mvdata';
+import { mvBlocker, clampMvTier, streamingAvailable, normalizeExplicitLevel } from './mediaera';
 export { MV_TIERS, MV_STYLES, mvTierDef };
 import { clamp, type Rng } from './rng';
 import { dollarScale, formatPrice, refsFor } from './eras';
@@ -31,12 +32,18 @@ function randCover(rng: Rng): CoverArt {
   return { palette: rng.int(0, 15), pattern: rng.int(0, 11), font: rng.int(0, 3), shape: rng.int(0, 3) };
 }
 
-/** 某档位 MV 的基础点击量（首周估算） */
+/** 某档位 MV 的基础点击量（首周估算）。r1026：2013 前没有视频流媒体，点击只按电视/影院放映曝光给小量级代理值。 */
 function mvBaseViews(year: number, fame: number, hook: number, tier: number): number {
   const refs = refsFor(year);
-  const eraBase = Math.max(250000, refs.streamsRaw * 1e6 * 0.26);
   const tierMult = tier <= 0 ? 0 : tier === 1 ? 0.35 : tier === 2 ? 1.0 : tier === 3 ? 2.6 : 6.2;
-  return Math.round(eraBase * Math.pow(clamp(fame, 3, 100) / 55, 1.15) * (0.5 + clamp(hook, 0, 100) / 150) * tierMult);
+  const fameF = Math.pow(clamp(fame, 3, 100) / 55, 1.15);
+  const hookF = 0.5 + clamp(hook, 0, 100) / 150;
+  if (year < 2013) {
+    const tvBase = Math.max(4000, 12000 * fameF);
+    return Math.round(tvBase * hookF * tierMult);
+  }
+  const eraBase = Math.max(250000, refs.streamsRaw * 1e6 * 0.26);
+  return Math.round(eraBase * fameF * hookF * tierMult);
 }
 
 /* ------------------------------- 歌词版先导 ------------------------------- */
@@ -45,6 +52,8 @@ export function releaseLyricVideo(d: GameState, rng: Rng, releaseId: string, lyr
   const rel = d.releases.find((r) => r.id === releaseId);
   if (!rel || rel.kind !== 'single') return { ok: false, error: '只有单曲可以发行歌词版先导 MV' };
   if (!rel.launched) return { ok: false, error: '作品尚未正式发行' };
+  const lyricBlock = mvBlocker(d.date.year, 'lyric');
+  if (lyricBlock) return { ok: false, error: lyricBlock };
   const plan: MvPlan = rel.mvPlan ?? (rel.mvPlan = {});
   if (plan.lyricReleased) return { ok: false, error: '这首单曲已经发过歌词版先导' };
   if (plan.officialReleased) return { ok: false, error: '正式 MV 已经上线，不能再发歌词版先导' };
@@ -52,7 +61,7 @@ export function releaseLyricVideo(d: GameState, rng: Rng, releaseId: string, lyr
   if (age > 10) return { ok: false, error: '发行超过 10 周，歌词版先导已经错过时机' };
   const artist = findArtistById(d, rel.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
-  const tier = clamp(Math.round(lyricTier) || 2, 1, 3);
+  const tier = clampMvTier(d.date.year, lyricTier) ?? clampMvTier(d.date.year, 1) ?? 1;
   const scale = dollarScale(d.date.year);
   const cost = Math.round((2000 + tier * 2000) * scale);
   if (d.label.cash < cost) return { ok: false, error: `现金不足：歌词版先导需要 $${cost.toLocaleString()}` };
@@ -70,7 +79,7 @@ export function releaseLyricVideo(d: GameState, rng: Rng, releaseId: string, lyr
     note: `歌词版先导（${tier} 档）· 期待值 ${plan.hype}/100`,
   });
   plan.budgetSpent = (plan.budgetSpent ?? 0) + cost;
-  rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + plan.lyricViews;
+  if (streamingAvailable(d.date.year)) rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + plan.lyricViews;
   rel.heat = clamp(rel.heat + 2.5 + tier, 0, 100);
   rel.salesBoost = { weeksLeft: 2, mult: 1 + (plan.hype ?? 0) / 260, label: '歌词版先导：吊胃口' };
   rel.viralBoost = { weeksLeft: 2, streamMult: 1.05 + tier * 0.025, heatBoost: 0.9, label: '歌词版先导热播' };
@@ -84,9 +93,11 @@ export function releaseOfficialMv(d: GameState, rng: Rng, releaseId: string, mvT
   const rel = d.releases.find((r) => r.id === releaseId);
   if (!rel || rel.kind !== 'single') return { ok: false, error: '只有单曲可以发行正式 MV' };
   if (!rel.launched) return { ok: false, error: '作品尚未正式发行' };
+  const officialBlock = mvBlocker(d.date.year, 'official');
+  if (officialBlock) return { ok: false, error: officialBlock };
   const plan: MvPlan = rel.mvPlan ?? (rel.mvPlan = {});
   if (plan.officialReleased || (rel.mvList ?? []).some((m) => !m.isLyric)) return { ok: false, error: '正式 MV 已经上线过（重拍 MV 请用「Maxi Remix / 返工」）' };
-  const tier = clamp(Math.round(mvTier), 1, 4) as 1 | 2 | 3 | 4;
+  const tier = (clampMvTier(d.date.year, mvTier) ?? 1) as 1 | 2 | 3 | 4;
   const td = mvTierDef(tier);
   const artist = findArtistById(d, rel.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
@@ -144,7 +155,7 @@ export function releaseOfficialMv(d: GameState, rng: Rng, releaseId: string, mvT
     cost, views, absWeek: d.date.absWeek, year: d.date.year, week: d.date.week, lead: true,
     note: hypeResult === 'paid' ? '先导歌词版期待值兑现，MV 引爆全网' : hypeResult === 'backlash' ? '期待值反噬：口碑受挫' : '正式 MV 上线',
   });
-  rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + views;
+  if (streamingAvailable(d.date.year)) rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + views;
   rel.heat = clamp(rel.heat + (hypeResult === 'backlash' ? 0 : 1.5 + tier * 1.4 * paidMult), 0, 100);
   if (hypeResult !== 'backlash') {
     const wk = 3 + Math.min(3, tier);
@@ -177,7 +188,7 @@ function addTrackMv(d: GameState, rng: Rng, rel: Release, artist: ReturnType<typ
     note: `${label}：${td.name} · ${styleName}`,
   };
   (rel.mvList ??= []).push(entry);
-  rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + views;
+  if (streamingAvailable(d.date.year)) rel.totalVideoStreams = (rel.totalVideoStreams ?? 0) + views;
   rel.heat = clamp((rel.heat ?? 20) + 1.5 + tier * 1.3, 0, 100);
   const wk = 3 + Math.min(3, tier);
   rel.viralBoost = { weeksLeft: wk, streamMult: 1.03 + tier * 0.06, heatBoost: tier * 0.75, label: `${label}：${styleName}` };
@@ -245,6 +256,8 @@ export function shootTrackMv(d: GameState, rng: Rng, releaseId: string, trackId:
   if (!rel.launched) return { ok: false, error: '作品尚未正式发行（发行前预拍请在发行向导里勾选）' };
   if (rel.category === 'dvd') return { ok: false, error: '影像作品没有 MV' };
   if (rel.kind === 'single') return { ok: false, error: '单曲请到「MV 路线」发布歌词版先导与正式 MV' };
+  const trackBlock = mvBlocker(d.date.year, 'track');
+  if (trackBlock) return { ok: false, error: trackBlock };
   const proj = findProjectById(d, rel.projectId);
   const track = proj?.tracks.find((t) => t.id === trackId);
   if (!proj || !track) return { ok: false, error: '找不到要拍 MV 的曲目（精选集/合集没有单曲 MV）' };
@@ -253,7 +266,7 @@ export function shootTrackMv(d: GameState, rng: Rng, releaseId: string, trackId:
   if (blocker) return { ok: false, error: `《${track.title}》已经在《${blocker.releaseTitle}》${blocker.planned ? '预拍' : '拍过'} MV 了——同一首歌只需一支官方 MV，换别的曲目补拍吧` };
   const artist = findArtistById(d, rel.artistId);
   if (!artist) return { ok: false, error: '找不到艺人' };
-  const tier = clamp(Math.round(mvTier), 1, 4) as 1 | 2 | 3 | 4;
+  const tier = (clampMvTier(d.date.year, mvTier) ?? 1) as 1 | 2 | 3 | 4;
   const td = mvTierDef(tier);
   const cost = Math.round(td.costBase * dollarScale(d.date.year));
   if (d.label.cash < cost) return { ok: false, error: `现金不足：${td.name} 需要 $${cost.toLocaleString()}` };
@@ -360,9 +373,9 @@ export function releaseRemixAlbum(d: GameState, rng: Rng, originalId: string, ti
   const year = d.date.year;
   const rel = baseRelease(d, 'album', {
     artistId: artist.id, projectId: orig.projectId, trackIds: orig.trackIds.slice(), title: t, genre: orig.genre,
-    formats: ['cdAlbum', 'digitalAlbum'], prices: { cdAlbum: formatPrice('cdAlbum', d.date.year), digitalAlbum: formatPrice('digitalAlbum', d.date.year) }, streaming: true,
+    formats: ['cdAlbum', 'digitalAlbum'], prices: { cdAlbum: formatPrice('cdAlbum', d.date.year), digitalAlbum: formatPrice('digitalAlbum', d.date.year) }, streaming: streamingAvailable(year),
     onSale: true, salesPlan: 'wide', cover: randCover(rng), heat: clamp(orig.heat * 0.45 + 14, 10, 80), launched: false, category: 'remix',
-    certMult: 1, explicitLevel: orig.explicitLevel ?? 'clean', campaign: { auto: true, levels: { social: 1, playlist: 1 } },
+    certMult: 1, explicitLevel: normalizeExplicitLevel(orig.explicitLevel, year), campaign: { auto: true, levels: { social: 1, playlist: 1 } },
     bonusTracks: [{ title: `${orig.title} (Extended Club Mix)`, durationSec: 330, note: '混音专辑曲目' }, { title: `${orig.title} (DJ Edit)`, durationSec: 210, note: '混音专辑曲目' }],
     totalCost: cost,
   });

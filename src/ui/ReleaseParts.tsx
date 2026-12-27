@@ -28,6 +28,7 @@ import { REGIONS, REGION_MARKETING_LEVELS, regionMarketingCost, regionCollabCost
 import { projectGenreForMarket, projectGenres, recommendAlbumSingleByMarket, releaseGenreForMarket, sparkIcon, trackGenreOf } from '../game/trackmeta';
 import { regionTasteInfo } from '../game/regionspalate';
 import { MV_TIERS, MV_STYLES, mvTierDef } from '../game/mvdata';
+import { streamingAvailable, explicitAllowedLevels, normalizeExplicitLevel, mvAvailableTiers, mvBlocker } from '../game/mediaera';
 import { officialMvBlockerForTrack } from '../game/releaseextras';
 import { mfgDef, mfgWeeklyCapacity, mfgMonthlyCapacity, mfgRegionCapacity } from '../game/companyplus';
 import { roleStaff } from '../game/roles';
@@ -81,12 +82,13 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
   // r100.1：1999–2004 电台统治时代实体单曲崩塌 → 默认 airplay-only（withheld）；其余年代默认全面首发
   const [salesPlan, setSalesPlan] = useState<SalesPlan>(() => (kind === 'single' ? defaultSingleSalesPlan(year) : 'wide'));
   const [limited, setLimited] = useState(false);
-  const [streaming, setStreaming] = useState(year >= 2013);
+  const [streaming, setStreaming] = useState(streamingAvailable(year));
+  const explicitOptions = explicitAllowedLevels(year);
   const [distChannels, setDistChannels] = useState<string[]>(() => suggestRetailChannels(year));
   const [webStore, setWebStore] = useState(false);
   const [signedEdition, setSignedEdition] = useState(false);
   const [limitedEdition, setLimitedEdition] = useState(false);
-  const [explicitLevel, setExplicitLevel] = useState<'clean' | 'explicit' | 'both'>(project?.explicitPlan ?? 'clean');
+  const [explicitLevel, setExplicitLevel] = useState<'clean' | 'explicit' | 'both'>(normalizeExplicitLevel(project?.explicitPlan, year));
   const [campaignAuto, setCampaignAuto] = useState(true);
   const [cover, setCover] = useState(() => project?.cover ?? { palette: 0, pattern: 0, font: 0, shape: 0 });
   const [showCover, setShowCover] = useState(false);
@@ -236,9 +238,9 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
     const presetPlan: SalesPlan = mode === 'single' && planPreset.salesPlan !== 'withheld' && !singleSellable ? defaultSingleSalesPlan(year) : planPreset.salesPlan;
     const presetFmts = mode === 'single' && presetPlan === 'withheld' ? [] : (planPreset.formats.length ? planPreset.formats : (mode === 'single' && radioEraNiche.length ? radioEraNiche : planPreset.formats));
     setFormats(presetFmts); setPrices(mode === 'single' && presetPlan === 'withheld' ? {} : { ...planPreset.prices, ...(planPreset.formats.length ? {} : defaultPricesForFormats(presetFmts, year, 1)) }); setDistChannels(planPreset.distChannels);
-    setSalesPlan(presetPlan); setLimited(planPreset.limited); setStreaming(planPreset.streaming);
+    setSalesPlan(presetPlan); setLimited(planPreset.limited); setStreaming(streamingAvailable(year) && planPreset.streaming);
     setWebStore(planPreset.webStore); setSignedEdition(planPreset.signedEdition); setLimitedEdition(planPreset.limitedEdition);
-    setExplicitLevel(planPreset.explicitLevel); setCampaignAuto(planPreset.campaignAuto);
+    setExplicitLevel(normalizeExplicitLevel(planPreset.explicitLevel, year)); setCampaignAuto(planPreset.campaignAuto);
     setRegionsTouched(true); setOverseasRegions(planPreset.overseasRegions);
     setReorderMult(planPreset.reorderMult && planPreset.reorderMult > 0 ? String(planPreset.reorderMult) : '');
     setPreMvs({});
@@ -456,14 +458,16 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
               ))}
             </div>
             <div className="row wrap" style={{ gap: 12, marginTop: 10 }}>
-              <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={streaming} onChange={(e) => setStreaming(e.target.checked)} /> 上架流媒体（2013 年起计入单曲榜与专辑 SEA）</label>
+              <label className="row small" style={{ gap: 5, cursor: streamingAvailable(year) ? 'pointer' : 'not-allowed', opacity: streamingAvailable(year) ? 1 : 0.55 }}><input type="checkbox" checked={streamingAvailable(year) && streaming} disabled={!streamingAvailable(year)} onChange={(e) => setStreaming(e.target.checked)} /> 上架流媒体（2013 年起计入单曲榜与专辑 SEA）</label>
               {year >= 1995 && <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={webStore} onChange={(e) => setWebStore(e.target.checked)} /> 官网 D2C 直营</label>}
               <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={signedEdition} onChange={(e) => setSignedEdition(e.target.checked)} /> 签名版（溢价 + 粉圈口碑）</label>
               <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={limitedEdition} onChange={(e) => setLimitedEdition(e.target.checked)} /> 限量编号版（稀缺溢价）</label>
             </div>
             <div className="row wrap" style={{ gap: 10, marginTop: 8 }}>
               <span className="small">歌词尺度：</span>
-              <Seg options={[{ value: 'clean', label: '洁净' }, { value: 'explicit', label: '脏标' }, { value: 'both', label: '双版本' }]} value={explicitLevel} onChange={(v) => setExplicitLevel(v as any)} />
+              <Seg options={([['clean', '洁净'], ['explicit', '脏标'], ['both', '双版本']] as const).filter(([v]) => explicitOptions.includes(v)).map(([v, label]) => ({ value: v, label }))} value={explicitLevel} onChange={(v) => setExplicitLevel(v as any)} />
+              {year < 1985 && <span className="tiny muted">（1985 年前没有脏标商业概念，一律按洁净版发行）</span>}
+              {year >= 1985 && year < 1990 && <span className="tiny muted">（脏标雏形期，只有洁净/脏标单版本，无双版本）</span>}
               <label className="row small" style={{ gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={campaignAuto} onChange={(e) => setCampaignAuto(e.target.checked)} /> 发行后由宣传主管/托管自动投放（取消则手动控渠道）</label>
               <button className="btn tiny ghost" onClick={() => setShowCover((v) => !v)}>🎨 {showCover ? '收起' : '修改'}封面</button>
             </div>
@@ -537,6 +541,8 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
 
           {/* 单曲 / 专辑：MV 预拍（MV 也是发行前企划的一部分：统一在发行方案里定档官方 MV） */}
           {project.tracks.length > 0 && (() => {
+            const mvTiers = mvAvailableTiers(year);
+            const mvEraBlock = mvBlocker(year, 'official');
             const modeEntries = mode === 'album' ? Object.entries(preMvs) : Object.entries(preMvs).filter(([tid]) => tid === activeTrackId);
             const baseRows = mode === 'album' ? project.tracks : project.tracks.filter((t) => t.id === activeTrackId);
             // r57：已经拍过 / 预拍过官方 MV 的曲目（同一企划的先行单曲、已定档单曲或旧作新收原单曲）不再重复收费预拍
@@ -544,6 +550,9 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
             const mvRows = baseRows.filter((t) => !officialMvBlockerForTrack(s, project.id, t));
             const selected = modeEntries.filter(([tid, v]) => v && v.tier >= 1 && mvRows.some((t) => t.id === tid));
             const mvCost = selected.reduce((t, [, v]) => t + Math.round(mvTierDef(v.tier).costBase * scale), 0);
+            if (!mvTiers.length) {
+              return <div className="card flat" style={{ padding: 12 }}><div className="tiny muted">🎬 MV 预拍企划：{mvEraBlock ?? '当前年代尚不可拍 MV'}</div></div>;
+            }
             return (
               <div className="card flat" style={{ padding: 12 }}>
                 <div className="card-title" style={{ fontSize: 15 }}>🎬 MV 预拍企划（可选） <span className="tiny muted" style={{ fontWeight: 400 }}>· 在发行方案里先把官方 MV 定下来：选曲目、拍什么风格、用哪档预算；费用随发行方案一起结算，发行当周同步上线并在作品页展示——MV 也是发行前企划的一部分</span></div>
@@ -558,7 +567,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
                     return (
                       <div key={t.id} className="row wrap" style={{ gap: 6, alignItems: 'center', background: on ? 'var(--card-2)' : 'transparent', borderRadius: 8, padding: '3px 6px' }}>
                         <label className="row small" style={{ gap: 5, cursor: 'pointer', minWidth: 180, flex: '1 1 180px' }}>
-                          <input type="checkbox" checked={on} onChange={(e) => setPreMvs((p) => { const nx = { ...p }; if (e.target.checked) nx[t.id] = p[t.id] ?? { style: MV_STYLES[0], tier: 2 }; else delete nx[t.id]; return nx; })} />
+                          <input type="checkbox" checked={on} onChange={(e) => setPreMvs((p) => { const nx = { ...p }; const maxTier = mvTiers[mvTiers.length - 1] ?? 1; if (e.target.checked) nx[t.id] = p[t.id] ?? { style: MV_STYLES[0], tier: maxTier }; else delete nx[t.id]; return nx; })} />
                           <span>{t.trackNo}. <b>{t.title}</b></span>
                           <span className="tiny muted">{GENRE_MAP[trackGenreOf(project, t)]?.name} · 质 {t.quality} / 钩 {t.hook}</span>
                         </label>
@@ -568,7 +577,7 @@ export function ReleaseWizardModal({ projectId, kind, trackId, lockTrack, onClos
                               {MV_STYLES.map((st) => <option key={st} value={st}>{st}</option>)}
                             </select>
                             <select className="input small" style={{ padding: '3px 6px', width: 'auto' }} value={cur.tier} onChange={(e) => setPreMvs((p) => ({ ...p, [t.id]: { ...p[t.id], tier: Number(e.target.value) } }))}>
-                              {MV_TIERS.filter((x) => x.tier > 0).map((x) => <option key={x.tier} value={x.tier}>{x.tier} 档 · {x.name}（{fmtMoney(Math.round(x.costBase * scale))}）</option>)}
+                              {MV_TIERS.filter((x) => mvTiers.includes(x.tier)).map((x) => <option key={x.tier} value={x.tier}>{x.tier} 档 · {x.name}（{fmtMoney(Math.round(x.costBase * scale))}）</option>)}
                             </select>
                           </>
                         )}

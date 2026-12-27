@@ -22,6 +22,7 @@ import { isHolidayProject } from './songmix';
 import { ensureProjectCredit, artistWroteLyrics, splitPublishingPool } from './credits';
 import { applyPlannedMvsOnLaunch, officialMvBlockerForTrack } from './releaseextras';
 import { MV_STYLES, mvTierDef } from './mvdata';
+import { streamingAvailable, normalizeExplicitLevel, clampMvTier } from './mediaera';
 import { genLocalReviews } from './revieweco';
 import { DJ_COLLABS, djFee } from './djs';
 import { channelMults } from './channeldeals';
@@ -557,14 +558,17 @@ export interface ReleaseConfig {
 
 function normalizePlannedMvs(s: GameState, project: Project, cfg: ReleaseConfig): PlannedMv[] {
   const out = new Map<string, PlannedMv>();
+  const allowed = clampMvTier(s.date.year, 1) !== null;
   for (const pm of cfg.plannedMvs ?? []) {
     if (!pm || !(pm.tier >= 1 && pm.tier <= 4)) continue;
+    if (!allowed) continue; // r1026：年代尚不可拍 MV，预拍计划整体不生效
     const track = project.tracks.find((t) => t.id === pm.trackId);
     if (!track) continue;
     if (out.has(pm.trackId)) continue;
     // r57：同一首歌只需一支官方 MV——已有官方 MV（同一企划的先行单曲 / 专辑 / 已定档预拍 / 旧作新收原单曲）时不再重复预拍与收费
     if (officialMvBlockerForTrack(s, project.id, track)) continue;
-    out.set(pm.trackId, { trackId: pm.trackId, tier: Math.max(1, Math.min(4, Math.round(pm.tier))), style: MV_STYLES.includes(pm.style) ? pm.style : MV_STYLES[0] });
+    const tier = clampMvTier(s.date.year, pm.tier) ?? 1;
+    out.set(pm.trackId, { trackId: pm.trackId, tier, style: MV_STYLES.includes(pm.style) ? pm.style : MV_STYLES[0] });
   }
   return [...out.values()].slice(0, 8);
 }
@@ -723,7 +727,7 @@ export function baseRelease(s: GameState, kind: 'single' | 'album', patch: Parti
     releaseYear: s.date.year,
     status: 'active',
     formats: [],
-    streaming: kind === 'album' || s.date.year >= 2013,
+    streaming: streamingAvailable(s.date.year),
     priceTier: 'standard',
     campaign: { auto: true, levels: {} },
     heat: 0,
@@ -802,7 +806,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
   const salesPlan: SalesPlan = cfg.salesPlan ?? defaultSingleSalesPlan(year);
   if (promotional && salesPlan === 'radio_first') return { ok: false, error: '宣传单不派台/不走电台预热（radio_first）；请选全面首发或仅流媒体' };
   const onSale = salesPlan === 'wide';
-  const streaming = cfg.streaming ?? year >= 2013;
+  const streaming = streamingAvailable(year) && (cfg.streaming ?? streamingAvailable(year));
   // r100.1：不发售商业单曲（withheld）不再只限 2013+ 流媒体——1998 年第 49 周起 Hot 100 允许无商业单曲靠电台进榜（airplay-only），
   // 1999–2004 电台统治时代实体单曲崩塌时默认就是这种发行方式。
   if (salesPlan === 'withheld' && !streaming && !withheldSingleAirplayAllowed(year, s.date.week)) {
@@ -833,7 +837,7 @@ export function createSingleRelease(s: GameState, rng: Rng, projectId: string, t
     artistId: artist.id, projectId: project.id, trackIds: [track.id], title: relTitle, genre: track.genre ?? project.genre,
     formats, prices, streaming, salesPlan, onSale, limited: salesPlan === 'wide' ? !!cfg.limited : false,
     suspended: false, cover, isHoliday, singleRole, certMult, promotional: promotional || undefined,
-    explicitLevel: cfg.explicitLevel ?? project.explicitPlan ?? 'clean',
+    explicitLevel: normalizeExplicitLevel(cfg.explicitLevel ?? project.explicitPlan, year),
     distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
     webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: promotional ? false : (cfg.campaignAuto ?? true), levels: promotional ? {} : (cfg.campaignLevels ?? {}) },
@@ -883,7 +887,7 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
   const certMult = discTierForDuration(project.tracks.reduce((t, x) => t + x.durationSec, 0));
   const formats = cfg.formats ?? defaultFormats(s, 'album', year);
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
-  const streaming = cfg.streaming ?? true;
+  const streaming = streamingAvailable(year) && (cfg.streaming ?? true);
   const plannedMvs = normalizePlannedMvs(s, project, cfg);
   const mvCost = plannedMvsCost(s, plannedMvs);
   if (mvCost > 0 && s.label.cash < mvCost) return { ok: false, error: `现金不足：预拍 ${plannedMvs.length} 支 MV 需要 $${mvCost.toLocaleString()}` };
@@ -892,7 +896,7 @@ export function createAlbumRelease(s: GameState, rng: Rng, projectId: string, cf
     formats, prices, streaming, onSale: true, salesPlan: 'wide', cover: cfg.cover ?? project.cover,
     isHoliday: project.variant ? false : isHolidayProject(project), certMult,
     category: project.variant === 'remix' ? 'remix' : project.variant === 'live' ? 'live' : undefined,
-    explicitLevel: cfg.explicitLevel ?? project.explicitPlan ?? 'clean',
+    explicitLevel: normalizeExplicitLevel(cfg.explicitLevel ?? project.explicitPlan, year),
     distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
     webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     totalDurationSec: project.tracks.reduce((t, x) => t + x.durationSec, 0),
@@ -1059,10 +1063,10 @@ export function createEditionRelease(s: GameState, rng: Rng, originalId: string,
   const title = editionTitle(original.title, type, milestone);
   const rel = baseRelease(s, 'album', {
     artistId: artist.id, projectId: project.id, trackIds: project.tracks.map((t) => t.id), title, genre: original.genre,
-    formats, prices, streaming: cfg.streaming ?? true, onSale: true, salesPlan: 'wide', cover, certMult,
+    formats, prices, streaming: streamingAvailable(year) && (cfg.streaming ?? true), onSale: true, salesPlan: 'wide', cover, certMult,
     totalDurationSec: totalDur, bonusTracks: bonus, isHoliday: original.isHoliday,
     editionType: type, editionLabel: label, originalReleaseId: original.id, editionMilestone: milestone,
-    explicitLevel: cfg.explicitLevel ?? original.explicitLevel ?? 'clean',
+    explicitLevel: normalizeExplicitLevel(cfg.explicitLevel ?? original.explicitLevel, year),
     distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions ?? original.overseasRegions,
     webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
@@ -1133,10 +1137,10 @@ export function createDeluxeRemixSingle(s: GameState, rng: Rng, deluxeReleaseId:
   const formats = cfg.formats ?? defaultFormats(s, 'single', year);
   const rel = baseRelease(s, 'single', {
     artistId: artist.id, projectId: newProj.id, trackIds: [track.id], title, genre: deluxe.genre,
-    formats, prices: cfg.prices ?? defaultPricesForFormats(formats, year, 1), streaming: cfg.streaming ?? year >= 2013, salesPlan, onSale,
+    formats, prices: cfg.prices ?? defaultPricesForFormats(formats, year, 1), streaming: streamingAvailable(year) && (cfg.streaming ?? streamingAvailable(year)), salesPlan, onSale,
     limited: salesPlan === 'wide' ? !!cfg.limited : false,
     cover: cfg.cover ?? newProj.cover, isHoliday: false, singleRole: 'standalone', certMult: 1,
-    explicitLevel: cfg.explicitLevel ?? deluxe.explicitLevel ?? 'clean', overseasRegions: cfg.overseasRegions ?? deluxe.overseasRegions,
+    explicitLevel: normalizeExplicitLevel(cfg.explicitLevel ?? deluxe.explicitLevel, year), overseasRegions: cfg.overseasRegions ?? deluxe.overseasRegions,
     distChannels: cfg.distChannels, webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
   });
@@ -1288,9 +1292,9 @@ export function createCompilationRelease(
     const formats = cfg.formats ?? defaultFormats(s, 'album', year);
     const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
     const rel = baseRelease(s, 'album', {
-      artistId, projectId: '', trackIds: [], title, genre, formats, prices, streaming: cfg.streaming ?? true, onSale: true, salesPlan: 'wide',
+      artistId, projectId: '', trackIds: [], title, genre, formats, prices, streaming: streamingAvailable(year) && (cfg.streaming ?? true), onSale: true, salesPlan: 'wide',
       cover: params.cover ?? randomCover(rng), compilation: info, certMult, totalDurationSec: dur, isHoliday: false,
-      explicitLevel: cfg.explicitLevel ?? 'clean', distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
+      explicitLevel: normalizeExplicitLevel(cfg.explicitLevel, year), distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
       webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
       campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
       releaseAbsWeek: s.date.absWeek, releaseYear: year,
@@ -1328,9 +1332,9 @@ export function createCompilationRelease(
   const formats = cfg.formats ?? defaultFormats(s, 'album', year);
   const prices = cfg.prices ?? defaultPricesForFormats(formats, year, certMult);
   const rel = baseRelease(s, 'album', {
-    artistId: artistIds[0], projectId: '', trackIds: [], title, genre, formats, prices, streaming: cfg.streaming ?? true, onSale: true, salesPlan: 'wide',
+    artistId: artistIds[0], projectId: '', trackIds: [], title, genre, formats, prices, streaming: streamingAvailable(year) && (cfg.streaming ?? true), onSale: true, salesPlan: 'wide',
     cover: params.cover ?? randomCover(rng), compilation: info, certMult, totalDurationSec: dur, isHoliday: false,
-    explicitLevel: cfg.explicitLevel ?? 'clean', distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
+    explicitLevel: normalizeExplicitLevel(cfg.explicitLevel, year), distChannels: cfg.distChannels, overseasRegions: cfg.overseasRegions,
     webStore: cfg.webStore, signedEdition: cfg.signedEdition, limitedEdition: cfg.limitedEdition,
     campaign: { auto: cfg.campaignAuto ?? true, levels: cfg.campaignLevels ?? {} },
   });
@@ -1937,7 +1941,7 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
   const genreSeason = isHoliday ? (1 + 4.0 * Math.pow(season, 1.15)) : (week >= 46 ? 1 + (week - 45) * 0.018 : week <= 2 ? 0.95 : 1);
 
   // ---------- 脏标 / 销售渠道 / 公众疲劳 / 口碑 / 巡演 参数 ----------
-  const explicitLv = release.explicitLevel ?? project?.explicitPlan ?? 'clean';
+  const explicitLv = normalizeExplicitLevel(release.explicitLevel ?? project?.explicitPlan, year);
   const isHardcoreGenre = genreAffinity(['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'], release.genre) >= 0.7;
   const explicitRadioMult = explicitLv === 'explicit' ? 0.78 : explicitLv === 'clean' ? 1.03 : 1.02;
   const explicitStreamMult = explicitLv === 'explicit' ? 0.94 : explicitLv === 'clean' ? 0.97 : 1.03;
@@ -2988,7 +2992,7 @@ export function launchRelease(s: GameState, release: Release, ctx: WeekCtx): voi
     }
   }
   if (release.review) {
-    const exLvL = release.explicitLevel ?? project?.explicitPlan ?? 'clean';
+    const exLvL = normalizeExplicitLevel(release.explicitLevel ?? project?.explicitPlan, release.releaseYear ?? s.date.year);
     const hardG = ['hiphop', 'punk', 'metal', 'rock', 'rnb', 'grunge'].includes(release.genre);
     if (exLvL === 'explicit' && hardG) release.review.userScore = clamp(Math.round((release.review.userScore + 0.2) * 10) / 10, 1, 9.9);
     if (exLvL === 'clean' && hardG) release.review.userScore = clamp(Math.round((release.review.userScore - 0.15) * 10) / 10, 1, 9.9);
