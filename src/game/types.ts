@@ -1607,6 +1607,37 @@ export interface RivalArtist {
   vocal?: number; // r1015 唱功 0–100（与玩家艺人同一把尺：老将衰减时唱功差掉得更多）
   writing?: number; // r1015 创作 0–100（没有创作能力、纯靠公司喂的老将掉得最狠）
   resurgenceUntilYear?: number; // r1013 老来俏：回春期截止年份（期间老将折扣保底 0.70）
+  careerPoints?: number; // r1020：生涯累计单曲榜分（每周结算累加，供歌手榜销量分）
+  careerAlbumPoints?: number; // r1020：生涯累计专辑榜分（BB200 点数即消费量）
+  careerNo1Weeks?: number; // r1020：生涯冠军周数
+  works?: RivalWorkLog[]; // r1020：历代作品档案（作品结束退池时归档；最多 40 张/首）
+}
+
+/** r1020：对手艺人历代作品档案条目（歌手榜详情用） */
+export interface RivalWorkLog {
+  id: string;
+  title: string;
+  kind: 'single' | 'album';
+  year: number; // 发行年
+  peak: number | null; // 最高名次
+  weeks: number; // 在榜周数
+  no1Weeks: number; // 冠军周数
+  points: number; // 累计榜分
+  acclaim?: number; // 口碑
+}
+
+/** r1020：大牌发片预警排期（提前 3–10 周公布，到期落地为正式作品） */
+export interface RivalUpcoming {
+  id: string;
+  kind: 'single' | 'album';
+  artistId: string;
+  labelId: string;
+  title: string;
+  targetAbsWeek: number;
+  targetYear: number;
+  announcedAbsWeek: number;
+  hype: number; // 期待度 0–100
+  starTier: 0 | 1 | 2 | 3; // 该预告的「大牌等级」
 }
 
 export interface RivalRelease {
@@ -1671,6 +1702,7 @@ export interface StaffMember {
   assignedArtistIds?: string[]; // 经纪人名下艺人
   imprintId?: string; // 主理人负责的厂牌
   specialtyGenre?: GenreId; // 擅长的流派（经纪人/主理人）
+  lastStarUpYear?: number; // r1020：上一次星级随司龄提升的年份
 }
 
 export interface StaffCandidate extends Omit<StaffMember, 'hiredAbsWeek' | 'enabled'> {
@@ -1932,6 +1964,36 @@ export interface YearSummary {
   playerNominations?: string[]; // r64：旗下提名（按颁奖礼 · 类别）
   newEraName?: string;
   headline: string;
+}
+
+/** r1020：年度财务大会 —— 员工部门给「旗下每位歌手的每个作品」出年度分析，老板最后拍版（含已离队歌手的作品） */
+export interface FinanceMeetingItem {
+  releaseId: string;
+  title: string;
+  kind: 'single' | 'album';
+  artistId: string;
+  artistName: string;
+  artistActive: boolean; // false = 已离队歌手（alumni）作品
+  yearUnits: number;
+  yearRevenue: number;
+  yearProfit: number;
+  lifeUnits: number;
+  lifeRevenue: number;
+  lifeProfit: number;
+  peak: number | null;
+  staffNote: string; // 部门点评（财务/宣发口吻）
+  suggestion: 'boost' | 'hold' | 'cut';
+  verdict?: 'boost' | 'hold' | 'cut'; // 老板拍版（缺省 = 未拍版）
+}
+
+export interface FinanceMeeting {
+  year: number;
+  headline: string;
+  items: FinanceMeetingItem[];
+  yearRevenue: number;
+  yearProfit: number;
+  signedOff?: boolean;
+  signedAbsWeek?: number;
 }
 
 export interface PlayerRecords {
@@ -2682,6 +2744,7 @@ export interface GameState {
     lastTacticNewsAbs?: number; // 上次对手手段新闻周（冷却，避免刷屏）
     lastDirtyTrickAbs?: number; // 上次针对玩家的盘外招周（冷却）
     lastDirtyTrickInfo?: { absWeek: number; year: number; week: number; labelId: string; labelName: string; kind: string; label: string; targetTitle: string; targetReleaseId?: string; summary: string };
+    upcoming?: RivalUpcoming[]; // r1020：大牌发片预警排期（3–10 周后落地）
   };
   reviews: ReviewRecord[];
   news: NewsItem[];
@@ -2721,6 +2784,7 @@ export interface GameState {
     ledger?: { cash: number; costs: number; revenue: number }; // r64：上周收盘时的现金/累计收支基线，用于把玩家在周推进前的一次性支出（签约/制作/营销等）计入下周财报
   };
   summaries: YearSummary[];
+  financeMeetings?: FinanceMeeting[]; // r1020：年度财务大会记录（每年一份，老板可拍版/修改）
   regionOps?: Record<string, RegionOp>; // 各地区当地合作 / 分公司
   regionCharts?: RegionChartSnapshot[]; // 日本 Oricon 与韩国销量榜的周榜历史（保留最近约 3 年）
   regionChartsMeta?: Record<string, { lastPos: number; lastAbs: number; peak: number; weeks: number; units?: number; ukDecline?: number; ukAcr?: boolean; ukFirstAbs?: number }>; // 地区榜在榜追踪（r68：units 存上周原始榜分、uk* 为 UK ACR 状态）

@@ -2,7 +2,7 @@
  * 每局从 76 家种子库随机抽取梯队化竞争公司；AI 按档位决定阵容、发片频率与打榜强度；玩家统治力越高，对手越会进入军备竞赛并由巨无霸发动王牌狙击；
  * r62：对手作品可成为「常卖盘」（legs 长尾 + 长尾衰减），并会使用打折 / 豪华再版 / 混音联动 / 短视频挑战 / 电台公关 / 捆绑等手段续命，
  * 还会对玩家使盘外招（黑通稿抹黑、电台抢档、捆绑 / 流媒狙击）；初创/中等地区公司低概率触发「天降紫微星」；玩家把对手全部并购后不再生成新作。 */
-import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, SalesPlan, WeekArchive } from './types';
+import { CoverArt, GameState, GenreId, Release, RivalArtist, RivalLabel, RivalRelease, RivalUpcoming, SalesPlan, WeekArchive } from './types';
 import { getUSArchivedYear } from './chartarchive';
 import { encodeUSArchive } from './archivecodec';
 import { DIFFICULTY_DEFS } from './content';
@@ -13,7 +13,7 @@ import { refPointScale, refsFor, genreFitLabel } from './eras';
 import { holidaySeasonStrengthFor } from './season';
 import { randomCover, randomLook } from './avatar';
 import { genAlbumTitle, genArtistName, genPersonName, genSongTitle } from './names';
-import { news } from './releases';
+import { news, releaseDateInfo } from './releases';
 import { singleCurveAt, nextMomentumAdj } from './singlecurve';
 
 export type RivalCompanyTier = 0 | 1 | 2 | 3; // 0 初创公司 / 1 中等地区公司 / 2 大型公司 / 3 巨无霸公司
@@ -350,6 +350,8 @@ export interface RivalReleaseOpts {
   age?: number;
   tier?: RivalCompanyTier; // 指定公司档位（初始榜单填充用；正常发片按 36/28/24/12 的档位份额随机）
   counter?: boolean; // 巨无霸王牌反击新作：优先顶流艺人、更高基础强度
+  artistId?: string; // r1020：大牌发片预警到期落地——指定预告里的艺人
+  title?: string; // r1020：预告已公布的标题
 }
 
 function labelsOfTier(labels: RivalLabel[], tier: RivalCompanyTier): RivalLabel[] {
@@ -392,8 +394,11 @@ export function makeRivalRelease(
   const phenom = opts.age == null && !opts.holiday && !opts.counter && phenomChance > 0 && rng.chance(phenomChance);
   // 用现有同厂牌艺人；r46 起大厂阵容深厚，新面孔比例约 9%，让各家都有自己的台柱与新人梯队
   const fitArtists = s.rivals.artists.filter((a) => a.labelId === label.id);
+  const forced = opts.artistId ? (s.rivals.artists.find((a) => a.id === opts.artistId && a.labelId === label.id) ?? null) : null;
   let artist: RivalArtist;
-  if (phenom) {
+  if (forced && !phenom) {
+    artist = forced;
+  } else if (phenom) {
     // 紫微星：小厂挖到的素人天才，直接以顶流档次出道
     artist = makeRivalArtist(s, rng, label, labelGenres, s.date.year, 3, true);
   } else if (opts.counter) {
@@ -407,7 +412,11 @@ export function makeRivalRelease(
     }
   } else if (fitArtists.length && rng.chance(0.68)) {
     // 旗下有紫微星的公司更常让紫微星继续发片
-    artist = rng.weighted(fitArtists.map((a) => ({ value: a, weight: 1 + (a.prodigy ? 2 : 0) + a.tier * 0.25 })));
+    // r1020：过气老将拿到新作的机会下降（权重 × 当前号召力 vitality）——厂牌更愿意把资源给正当红的艺人
+    artist = rng.weighted(fitArtists.map((a) => {
+      const vit = clamp(rivalArtistVeteranFactor(a, s.date.year), 0.12, 1);
+      return { value: a, weight: (1 + (a.prodigy ? 2 : 0) + a.tier * 0.25) * (0.22 + 0.78 * vit) };
+    }));
   } else if (!opts.holiday && (s.rivals.artists.length < 45 || rng.chance(0.28))) {
     artist = makeRivalArtist(s, rng, label, labelGenres, s.date.year);
   } else {
@@ -417,7 +426,8 @@ export function makeRivalRelease(
   const used = new Set<string>([...s.rivals.activeSingles.map((r) => r.title), ...s.rivals.activeAlbums.map((r) => r.title), ...s.releases.map((r) => r.title)]);
   const lang = 'en';
   let title = '';
-  if (opts.holiday) title = genHolidayTitle(rng, used);
+  if (opts.title) title = opts.title;
+  else if (opts.holiday) title = genHolidayTitle(rng, used);
   else if (kind === 'single') title = genSongTitle(rng, { used, lang, genre: artist.genre });
   else title = genAlbumTitle(rng, { used, lang, artistName: artist.name });
 
@@ -1000,6 +1010,62 @@ function tryRivalDirtyTrick(s: GameState, rng: Rng, dominance: number, absWeek: 
 }
 
 /** 每周刷新对手世界：计算分数、淘汰过气作品、生成新作与新面孔；玩家统治力过高时触发军备竞赛与巨无霸王牌反击 */
+/* ------------------------- r1020：历代作品档案 & 大牌发片预警 ------------------------- */
+
+/** r1020：作品结束退池时把生涯条目归档进艺人 works（供歌手榜详情「历代作品」展示） */
+function archiveRivalWork(s: GameState, r: RivalRelease): void {
+  if (r.isHoliday) return;
+  const artist = rivalArtistIndex(s.rivals.artists)?.get(r.artistId);
+  if (!artist) return;
+  const works = (artist.works ??= []);
+  if (works.some((w) => w.id === r.id)) return;
+  works.push({
+    id: r.id, title: r.title, kind: r.kind, year: r.releaseYear,
+    peak: r.peak ?? null, weeks: r.weeksOnChart, no1Weeks: r.weeksAtNo1,
+    points: Math.round(r.totalPoints), acclaim: r.acclaim,
+  });
+  if (works.length > 40) works.splice(0, works.length - 40);
+}
+
+export const RIVAL_UPCOMING_LEAD_MIN = 3;
+export const RIVAL_UPCOMING_LEAD_MAX = 10;
+export const RIVAL_UPCOMING_SINGLE_CAP = 8;
+export const RIVAL_UPCOMING_ALBUM_CAP = 4;
+
+/** r1020：规划一条「大牌发片预警」——巨无霸/大型厂牌 + 一线/巨星艺人（号召力还没过气），提前 3–10 周公布 */
+function planRivalUpcoming(s: GameState, rng: Rng, kind: 'single' | 'album', existing: RivalUpcoming[]): RivalUpcoming | null {
+  const year = s.date.year;
+  const bigLabels = s.rivals.labels.filter((l) => rivalLabelTier(l) >= 2);
+  if (!bigLabels.length) return null;
+  const bigIds = new Set(bigLabels.map((l) => l.id));
+  const busy = new Set(existing.filter((u) => u.kind === kind).map((u) => u.artistId));
+  const labelById = new Map(bigLabels.map((l) => [l.id, l]));
+  const cands: { a: RivalArtist; l: RivalLabel; w: number }[] = [];
+  for (const a of s.rivals.artists) {
+    if (!bigIds.has(a.labelId) || a.tier < 2 || busy.has(a.id)) continue;
+    const vit = clamp(rivalArtistVeteranFactor(a, year), 0.12, 1);
+    if (vit < 0.35) continue; // 已经过气的老将不配大牌预警（除非回春期）
+    const l = labelById.get(a.labelId)!;
+    cands.push({ a, l, w: (a.tier === 3 ? 3 : 1.4) * (0.35 + 0.65 * vit) * (0.7 + clamp(l.prestige, 10, 100) / 100) });
+  }
+  if (!cands.length) return null;
+  const pick = rng.weighted(cands.map((c) => ({ value: c, weight: c.w })));
+  const lead = rng.int(RIVAL_UPCOMING_LEAD_MIN, RIVAL_UPCOMING_LEAD_MAX);
+  const used = new Set<string>([
+    ...s.rivals.activeSingles.map((r) => r.title), ...s.rivals.activeAlbums.map((r) => r.title),
+    ...existing.map((u) => u.title), ...s.releases.map((r) => r.title),
+  ]);
+  const title = kind === 'single'
+    ? genSongTitle(rng, { used, lang: 'en', genre: pick.a.genre })
+    : genAlbumTitle(rng, { used, lang: 'en', artistName: pick.a.name });
+  const hype = clamp(Math.round(32 + pick.a.tier * 13 + (pick.l.prestige - 50) * 0.35 + (pick.a.prodigy ? 8 : 0)), 30, 98);
+  return {
+    id: `ru${s.seq++}`, kind, artistId: pick.a.id, labelId: pick.l.id, title,
+    targetAbsWeek: s.date.absWeek + lead, targetYear: s.date.year, announcedAbsWeek: s.date.absWeek,
+    hype, starTier: pick.a.tier,
+  };
+}
+
 export function refreshRivals(s: GameState, rng: Rng): void {
   ensureRivalsUpgraded(s);
   const year = s.date.year;
@@ -1070,7 +1136,7 @@ export function refreshRivals(s: GameState, rng: Rng): void {
       const retLife = r.kind === 'single' && r.retention != null
         ? Math.min(110, Math.ceil(Math.log(0.01) / Math.log(clamp(r.retention, 0.55, 0.96))))
         : 0;
-      if (r.age >= r.peakWeek + Math.max(r.decayTau * 3.8, tailLife, retLife) + 2) { r.ended = true; r.points = 0; }
+      if (r.age >= r.peakWeek + Math.max(r.decayTau * 3.8, tailLife, retLife) + 2) { r.ended = true; r.points = 0; archiveRivalWork(s, r); }
     }
     // 清理太多已结束作品（保留最近有 run 的）
     const ended = arr.filter((r) => r.ended && !r.isHoliday);
@@ -1102,9 +1168,17 @@ export function refreshRivals(s: GameState, rng: Rng): void {
   if (curA < targetAlbums * 0.9) quotaAlbums += 2;
   if (curA < targetAlbums * 0.78) quotaAlbums += 4;
 
+  // r1020：大牌发片预警到期落地——先吃掉当周到期的预告（固定艺人/标题），剩余配额才走随机发片，每周总上新量不变
+  const upAll = (s.rivals.upcoming ??= []);
+  const validUpcoming = upAll.filter((u) => s.rivals.labels.some((l) => l.id === u.labelId) && s.rivals.artists.some((a) => a.id === u.artistId && a.labelId === u.labelId));
+  const dueUpcoming = validUpcoming.filter((u) => u.targetAbsWeek <= absWeek).sort((a, b) => a.targetAbsWeek - b.targetAbsWeek);
+  s.rivals.upcoming = validUpcoming.filter((u) => u.targetAbsWeek > absWeek);
+  const dueSingles = dueUpcoming.filter((u) => u.kind === 'single');
+  const dueAlbums = dueUpcoming.filter((u) => u.kind === 'album');
+
   let newSingles: RivalRelease[] = [];
-  for (let i = 0; i < quotaSingles; i++) {
-    const rel = makeRivalRelease(s, rng, 'single');
+  for (const u of dueSingles) {
+    const rel = makeRivalRelease(s, rng, 'single', { labelId: u.labelId, artistId: u.artistId, title: u.title });
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.05);
     rel.points = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * 0.92);
@@ -1112,7 +1186,26 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     newSingles.push(rel);
   }
   let newAlbums: RivalRelease[] = [];
-  for (let i = 0; i < quotaAlbums; i++) {
+  for (const u of dueAlbums) {
+    const rel = makeRivalRelease(s, rng, 'album', { labelId: u.labelId, artistId: u.artistId, title: u.title });
+    rel.age = 0;
+    rel.noise = rng.range(0.95, 1.055);
+    rel.points = computeRivalPoints(rel, year, week, albumScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * albumFactor);
+    if (year >= 2013) rel.points = Math.max(rel.points, refsFor(year).album * 0.15);
+    s.rivals.activeAlbums.push(rel);
+    newAlbums.push(rel);
+  }
+  const quotaSinglesLeft = Math.max(0, quotaSingles - dueSingles.length);
+  for (let i = 0; i < quotaSinglesLeft; i++) {
+    const rel = makeRivalRelease(s, rng, 'single');
+    rel.age = 0;
+    rel.noise = rng.range(0.95, 1.05);
+    rel.points = computeRivalPoints(rel, year, week, refScaleAi * (0.94 + labelPrestige(rel.labelId) / 600) * 0.92);
+    s.rivals.activeSingles.push(rel);
+    newSingles.push(rel);
+  }
+  const quotaAlbumsLeft = Math.max(0, quotaAlbums - dueAlbums.length);
+  for (let i = 0; i < quotaAlbumsLeft; i++) {
     const rel = makeRivalRelease(s, rng, 'album');
     rel.age = 0;
     rel.noise = rng.range(0.95, 1.055);
@@ -1122,6 +1215,32 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     newAlbums.push(rel);
   }
   void singleUsed; void albumUsed;
+
+  // 3.4) r1020：继续排下一批「大牌发片预警」（提前 3–10 周公布；到期在 3) 里落地）
+  {
+    const upNow = s.rivals.upcoming;
+    const upS = upNow.filter((u) => u.kind === 'single').length;
+    const upA = upNow.filter((u) => u.kind === 'album').length;
+    const announce = (u: RivalUpcoming) => {
+      upNow.push(u);
+      const artist = s.rivals.artists.find((a) => a.id === u.artistId);
+      const label = s.rivals.labels.find((l) => l.id === u.labelId);
+      const d = releaseDateInfo(s, u.targetAbsWeek);
+      const kcn = u.kind === 'single' ? '单曲' : '专辑';
+      news(s, `📅 发片预警：${label?.short ?? '大厂'} ${artist?.name ?? '顶流'} 新${kcn}《${u.title}》定档 ${d.iso}`, 'info',
+        `${label?.name ?? ''} 官宣 ${artist?.name ?? ''} 的${kcn}《${u.title}》将于 ${d.iso} 发行（还有 ${Math.max(1, u.targetAbsWeek - absWeek)} 周），业内期待度 ${u.hype}%${u.starTier >= 3 ? '——顶流大牌发片，档期撞车要小心' : ''}。`, 'rival', '📅');
+    };
+    // r1020：预告排期用独立随机流（由周数 + seq 派生），不打乱原有对手生成的主随机流
+    const upRng = makeRng((Math.imul(absWeek + 1, 2654435761) ^ Math.imul(s.seq + 1, 40503)) >>> 0);
+    if (upS < RIVAL_UPCOMING_SINGLE_CAP && upRng.chance(0.45)) {
+      const u = planRivalUpcoming(s, upRng, 'single', upNow);
+      if (u) announce(u);
+    }
+    if (upA < RIVAL_UPCOMING_ALBUM_CAP && upRng.chance(0.32)) {
+      const u = planRivalUpcoming(s, upRng, 'album', upNow);
+      if (u) announce(u);
+    }
+  }
 
   // 3.5) r53 对手 AI 争冠体系：当玩家作品逼近/占据榜首时，巨无霸（或大型）公司按玩家本周最高榜分定标派出「王牌狙击作」，
   //      对手头牌分数会紧贴甚至压过玩家当前最高分——No.1 必须靠真正的大热作品去争，也无法靠一首歌长期霸榜。

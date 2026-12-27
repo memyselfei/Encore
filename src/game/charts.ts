@@ -699,8 +699,10 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
       const label = rivalLabelOf(s, r.labelId);
       if (label) label.prestige = clamp(label.prestige + 0.12, 20, 100);
       const artist = findRivalArtist(s, r.artistId);
-      if (artist) artist.hits += 1;
+      if (artist) { artist.hits += 1; artist.careerNo1Weeks = (artist.careerNo1Weeks ?? 0) + 1; }
     }
+    // r1020：生涯累计榜分（歌手榜销量分口径；每周在榜都累加）
+    { const ar = findRivalArtist(s, r.artistId); if (ar) ar.careerPoints = (ar.careerPoints ?? 0) + row.points; }
   }
   for (const row of albums) {
     if (row.isPlayer || !row.rivalId) continue;
@@ -717,7 +719,11 @@ export function computeWeeklyCharts(s: GameState, rng: Rng): { singles: ChartRow
     if (row.pos === 1) {
       const label = rivalLabelOf(s, r.labelId);
       if (label) label.prestige = clamp(label.prestige + 0.08, 20, 100);
+      const a2 = findRivalArtist(s, r.artistId);
+      if (a2) a2.careerNo1Weeks = (a2.careerNo1Weeks ?? 0) + 1;
     }
+    // r1020：专辑榜分即消费量（BB200 点数 = units），单列累计
+    { const ar = findRivalArtist(s, r.artistId); if (ar) ar.careerAlbumPoints = (ar.careerAlbumPoints ?? 0) + row.points; }
   }
   // r89：未进榜的对手作品清除上周名次（与玩家 lastSinglePos/lastAlbumPos 口径一致）；否则跌出前 100 后再回榜会被误判为连续在榜
   {

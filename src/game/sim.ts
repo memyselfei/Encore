@@ -72,6 +72,8 @@ import { processArtistTraining } from './training';
 import { applySyncOffer, autoMerchPass, catalogValue, createMerchLine, generateSyncOffers, MERCH_MAP, merchShareFor, processMerch, sellCatalog } from './extras';
 import { randomCover, randomLook } from './avatar';
 import { processCatalogRevival } from './catalogrevival'; // r1018：ATRL 案例扩充——旧作翻红 / 老歌回潮
+import { applyStaffStarGrowth, staffFanEconomyPass } from './staffautopilot'; // r1020：员工自动公关/粉丝运营 + 司龄涨星
+import { buildFinanceMeeting } from './financemeeting'; // r1020：年度财务大会
 import { genAlbumTitle, genBandName, genCreatorName, genPersonName, genRadioStation, genSongTitle, genStaffName } from './names';
 
 /* ------------------------------- 财务报告工具 ------------------------------- */
@@ -1493,6 +1495,8 @@ export function advanceWeek(state: GameState): GameState {
   refreshArtistStatuses(s);
   // r59：乐迷社区——首周预测开奖、榜单里程碑追踪贴、回旋镖结算、吧友称号刷新
   processCommunityWeek(s, rng);
+  // r1020：宣传部门（公关部）在岗时，员工自动规划并执行公关维护 + 粉丝经济（会员俱乐部 / 内容 / 掉落 / 应援 / 合规打投）
+  staffFanEconomyPass(s);
   // 记录对手厂牌发行总量等平衡（略）
 
   profMark('4_chartsAndSystems', __t); __t = profStart();
@@ -2021,6 +2025,13 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
   s.awardsSeason = undefined; // 颁奖季提名结束，下一年重新开启长名单与提名季
   s.summaries.push(summary);
   if (s.summaries.length > 80) s.summaries.shift();
+  // r1020：年度财务大会 —— 员工部门给旗下每位歌手的每个作品（含已离队歌手）出年度复盘与建议，老板随后在年终总结里拍板
+  if (!s.financeMeetings) s.financeMeetings = [];
+  if (!s.financeMeetings.some((m) => m.year === finishedYear)) {
+    s.financeMeetings.push(buildFinanceMeeting(s, finishedYear));
+    s.financeMeetings.sort((a, b) => a.year - b.year);
+    if (s.financeMeetings.length > 60) s.financeMeetings.shift();
+  }
   // 十年榜
   if (finishedYear % 10 === 9) {
     const start = finishedYear - 9;
@@ -2048,6 +2059,8 @@ export function processYearEnd(s: GameState, finishedYear: number, rng: Rng): vo
   const ageAll = [...s.artists, ...s.alumni];
   for (const a of ageAll) { a.age += 1; }
   for (const st of [...s.staff]) { st.salary = Math.round(st.salary * 1.015 / 10) * 10; }
+  // r1020：员工星级随司龄增长（年末结算：入职满 1 年起、技能越低越容易升、一年最多升一星）
+  applyStaffStarGrowth(s, finishedYear);
   // 预算按通胀同步上调
   const ratio = dollarScale(newYear) / dollarScale(finishedYear);
   s.automation.weeklyPromoBudget = Math.round((s.automation.weeklyPromoBudget * ratio) / 500) * 500;

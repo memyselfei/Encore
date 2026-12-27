@@ -8,7 +8,7 @@ import { ensureEndorsementState } from './game/endorsements';
 import { ensureSyncBusiness } from './game/sync';
 import { ensureFanOpsState } from './game/fanops';
 
-export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'community' | 'artistEra' | 'work';
+export type PageId = 'dashboard' | 'charts' | 'roster' | 'scout' | 'studio' | 'releases' | 'global' | 'tours' | 'inbox' | 'company' | 'rivals' | 'community' | 'singers' | 'artistEra' | 'work';
 export type PrimaryPageId = Exclude<PageId, 'work' | 'artistEra'>;
 
 /** 独立页面窗口栈（r34）：主菜单的各功能页、作品档案与艺人 Era 都作为「桌面窗口」浮在工作台之上，

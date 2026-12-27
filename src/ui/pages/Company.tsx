@@ -468,7 +468,7 @@ function StaffTab() {
       </div>
 
       <div className="card">
-        <div className="card-title">💼 在岗员工（{s.staff.length} 人）</div>
+        <div className="card-title">💼 在岗员工（{s.staff.length} 人）<span className="more">⭐ 星级随司龄增长：入职满 1 年起，每年年末按司龄与当前星级判定升 1 星（技能越低越容易升，5★ 封顶）</span></div>
         {s.staff.length === 0 && <div className="empty">还没有雇佣任何员工。没有主管时，可以开启「一键托管」由老板亲自按基础流程自动运转；或从下方人才市场雇佣 1–5 星的专业人才。</div>}
         {s.staff.map((m) => {
           const rd = roleMeta(m.role);
@@ -476,7 +476,7 @@ function StaffTab() {
             <div key={m.id} className="list-row" style={{ alignItems: 'flex-start' }}>
               <Avatar look={m.look} size={40} />
               <div className="grow">
-                <div className="row wrap" style={{ gap: 6 }}><b>{m.name}</b><span className="chip">{rd.icon} {rd.title}</span><Stars n={m.skill} size={11} /><span className="chip gold">{fmtMoney(m.salary, false)} / 周</span>{m.trait && <span className="chip purple">{m.trait}</span>}{m.specialtyGenre && <span className="chip">擅长 {GENRE_MAP[m.specialtyGenre]?.name}</span>}{m.style && <span className="chip">{m.style}</span>}</div>
+                <div className="row wrap" style={{ gap: 6 }}><b>{m.name}</b><span className="chip">{rd.icon} {rd.title}</span><Stars n={m.skill} size={11} /><span className="chip" title="司龄满 1 年起，年末有概率涨 1 星（技能越低越容易升，5★ 封顶）">{Math.floor(Math.max(0, s.date.absWeek - (m.hiredAbsWeek ?? s.date.absWeek)) / 52) > 0 ? `司龄 ${Math.floor(Math.max(0, s.date.absWeek - (m.hiredAbsWeek ?? s.date.absWeek)) / 52)} 年` : '入职未满 1 年'}</span><span className="chip gold">{fmtMoney(m.salary, false)} / 周</span>{m.trait && <span className="chip purple">{m.trait}</span>}{m.specialtyGenre && <span className="chip">擅长 {GENRE_MAP[m.specialtyGenre]?.name}</span>}{m.style && <span className="chip">{m.style}</span>}</div>
                 <div className="tiny muted">{m.bio}</div>
                 {m.role === 'manager' && (() => {
                   const assigned = (m.assignedArtistIds ?? []).map((id) => s.artists.find((a) => a.id === id)).filter(Boolean) as typeof s.artists;

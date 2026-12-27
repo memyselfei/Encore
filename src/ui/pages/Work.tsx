@@ -818,7 +818,8 @@ export function WorkPage() {
           {isSingle && (
             <>
               <div className="section-label">历史总榜（1958 年起 · 跨年代加权累计）</div>
-              {honors.allTime ? <span className="chip gold">🏛️ 历史总榜 第 {honors.allTime.rank} 名 / 共 {honors.allTime.total} 首（{fmtPoints(honors.allTime.entry.totalPoints)} 分 · 1958 前单曲不计入）</span> : <span className="tiny muted">尚未进入历史总榜（1958 年前单曲不计入历史总榜）。</span>}
+              {/* r1020：荣誉只显示进入历史总榜前 100 的作品，100 名开外不再展示 */}
+              {honors.allTime && honors.allTime.rank <= 100 ? <span className="chip gold">🏛️ 历史总榜 第 {honors.allTime.rank} 名 / 共 {honors.allTime.total} 首（{fmtPoints(honors.allTime.entry.totalPoints)} 分 · 1958 前单曲不计入）</span> : <span className="tiny muted">仅进入历史总榜前 100 才显示（1958 年前单曲不计入历史总榜）。</span>}
             </>
           )}
           {!isSingle && <div className="tiny muted" style={{ marginTop: 8 }}>专辑页展示：销量与榜单、乐评与荣誉、曲目列表、MV、成本收入盈利与认证；奖项/收听/电台明细不在此页单列。</div>}

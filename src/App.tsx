@@ -11,12 +11,14 @@ import { GameModals } from './ui/modals';
 import { useAudio, TRACK_BY_ID, eraBgmGenre, primeAudioUnlock, playSfx } from './audio';
 import { awardsEditionLabel } from './game/awards';
 import type { AwardResult, YearAwards } from './game/types';
+import { ensureFinanceMeeting, setFinanceVerdict, signFinanceMeeting } from './game/financemeeting';
 
 const NAV: { id: PageId; label: string; icon: string; sepBefore?: string }[] = [
   { id: 'dashboard', label: '总览工作台', icon: '🏠' },
   { id: 'studio', label: '制作企划', icon: '🎛️', sepBefore: '音乐制作' },
   { id: 'releases', label: '发行与打单', icon: '💿' },
   { id: 'charts', label: '榜单中心', icon: '🏆' },
+  { id: 'singers', label: '歌手榜', icon: '🎙️' },
   { id: 'community', label: '乐迷论坛', icon: '📣' },
   { id: 'roster', label: '旗下艺人', icon: '🎤' },
   { id: 'scout', label: '星探与签约', icon: '🔍' },
@@ -305,10 +307,106 @@ function AwardsCeremony({ awards, year }: { awards: YearAwards; year: number }) 
   );
 }
 
+/** r1020：年度财务大会 —— 员工部门逐作品出分析与建议（含离队歌手作品），老板最后拍板（可逐项修改） */
+function FinanceMeetingTab({ year }: { year: number }) {
+  const state = useStore((s) => s.state)!;
+  const perform = useStore((s) => s.perform);
+  const toast = useStore((s) => s.toast);
+  const [filter, setFilter] = useState<'all' | 'active' | 'former' | 'boost' | 'cut'>('all');
+  const meeting = state.financeMeetings?.find((m) => m.year === year);
+  if (!meeting) {
+    return (
+      <div className="col">
+        <div className="notice small">今年还没有财务大会记录（旧存档或本局刚开局）。可让财务部按今年已有的作品台账补做一份。</div>
+        <div>
+          <button className="btn primary" onClick={() => perform((d) => { ensureFinanceMeeting(d, year); toast('财务部已补做本年度财务大会报告', 'good'); })}>让财务部补做 {year} 年度财务大会</button>
+        </div>
+      </div>
+    );
+  }
+  const signed = !!meeting.signedOff;
+  const items = meeting.items.filter((it) => {
+    if (filter === 'active') return it.artistActive;
+    if (filter === 'former') return !it.artistActive;
+    if (filter === 'boost') return it.verdict === 'boost';
+    if (filter === 'cut') return it.verdict === 'cut';
+    return true;
+  });
+  const formerCount = meeting.items.filter((x) => !x.artistActive).length;
+  const V_LABEL: Record<string, string> = { boost: '⬆️ 加码', hold: '➖ 维持', cut: '⬇️ 收缩' };
+  const setV = (rid: string, v: 'boost' | 'hold' | 'cut') => perform((d) => setFinanceVerdict(d, year, rid, v));
+  const sign = () => {
+    const r = perform((d) => signFinanceMeeting(d, year));
+    toast(r.message ?? (r.ok ? '已拍板' : '拍板失败'), r.ok ? 'good' : 'info');
+  };
+  const doneCount = meeting.items.filter((x) => x.verdict).length;
+  return (
+    <div className="col">
+      <div className="kpi-row">
+        <div className="kpi"><div className="k">复盘作品</div><div className="v">{meeting.items.length} 部</div><div className="s">在役歌手 {meeting.items.length - formerCount} 部 · 离队歌手 {formerCount} 部</div></div>
+        <div className="kpi"><div className="k">本年作品总营收</div><div className="v">{fmtMoney(meeting.yearRevenue)}</div><div className="s">按 52 周逐周台账汇总</div></div>
+        <div className="kpi"><div className="k">本年作品总利润</div><div className="v">{fmtMoney(meeting.yearProfit)}</div><div className="s">收入 − 成本（含宣发 / 制作 / 实体）</div></div>
+        <div className="kpi"><div className="k">老板拍板进度</div><div className="v">{signed ? '已拍板' : `${doneCount} / ${meeting.items.length}`}</div><div className="s">{signed ? '下方结果已生效，不可再改' : '未逐项拍板的项目，一键拍板时按部门建议执行'}</div></div>
+      </div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {([['all', '全部作品'], ['active', '在役歌手'], ['former', '已离队歌手'], ['boost', '已定加码'], ['cut', '已定收缩']] as [typeof filter, string][]).map(([v, l]) => (
+          <button key={v} className={`btn tiny ${filter === v ? '' : 'ghost'}`} onClick={() => setFilter(v)}>{l}</button>
+        ))}
+        <span className="tiny muted grow">部门建议：⬆️ 加码 = 明年继续倾斜宣传预算（拍板后热度 +6）· ➖ 维持 = 常规渠道长尾 · ⬇️ 收缩 = 停止追加投入（拍板后热度 -6）</span>
+        {!signed && <button className="btn primary tiny" onClick={sign}>✅ 一键拍板（按当前选择 / 部门建议）</button>}
+      </div>
+      {signed && <div className="notice good small">🧾 老板已拍板：{meeting.items.filter((x) => x.verdict === 'boost').length} 部加码 · {meeting.items.filter((x) => x.verdict === 'hold').length} 部维持 · {meeting.items.filter((x) => x.verdict === 'cut').length} 部收缩。效果已计入对应作品热度。</div>}
+      <div style={{ overflowX: 'auto' }}>
+        <table className="plain">
+          <thead>
+            <tr><th>歌手 / 作品</th><th className="right">本年销量</th><th className="right">本年营收</th><th className="right">本年利润</th><th className="right">生涯累计</th><th>部门分析</th><th>老板拍板</th></tr>
+          </thead>
+          <tbody>
+            {items.map((it) => {
+              const chosen = it.verdict ?? null;
+              const isOld = !it.artistActive;
+              return (
+                <tr key={it.releaseId} style={{ background: isOld ? 'rgba(120,120,120,.06)' : undefined }}>
+                  <td className="small" style={{ minWidth: 150 }}>
+                    <b>{it.artistName}</b> {isOld && <span className="chip" style={{ fontSize: 10, padding: '0 4px' }}>🚪 已离队</span>}
+                    <div className="tiny muted">{it.kind === 'album' ? '💿 专辑' : '🎵 单曲'}《{it.title}》{it.peak != null ? ` · 最高 #${it.peak}` : ''}</div>
+                  </td>
+                  <td className="right mono small">{it.yearUnits > 0 ? it.yearUnits.toLocaleString() : '—'}</td>
+                  <td className="right mono small">{it.yearRevenue !== 0 ? fmtMoney(it.yearRevenue) : '—'}</td>
+                  <td className="right mono small" style={{ color: it.yearProfit < 0 ? 'var(--bad-text, #c2412d)' : undefined }}>{it.yearProfit !== 0 ? fmtMoney(it.yearProfit) : '—'}</td>
+                  <td className="right mono small" title={`生涯销量 ${it.lifeUnits.toLocaleString()} · 营收 ${fmtMoney(it.lifeRevenue)} · 利润 ${fmtMoney(it.lifeProfit)}`}>{it.lifeUnits.toLocaleString()}<div className="tiny muted">{fmtMoney(it.lifeProfit)}</div></td>
+                  <td className="tiny" style={{ minWidth: 260, maxWidth: 420 }}>
+                    <div><span className="chip" style={{ fontSize: 10, padding: '0 5px' }}>部门建议：{V_LABEL[it.suggestion]}</span></div>
+                    <div className="muted" style={{ marginTop: 2 }}>{it.staffNote}</div>
+                  </td>
+                  <td style={{ minWidth: 150 }}>
+                    <div className="row" style={{ gap: 3 }}>
+                      {(['boost', 'hold', 'cut'] as const).map((v) => (
+                        <button key={v} className={`btn tiny ${chosen === v || (!chosen && it.suggestion === v) ? '' : 'ghost'}`} disabled={signed}
+                          onClick={() => setV(it.releaseId, v)} style={signed && chosen === v ? { fontWeight: 700 } : undefined}>
+                          {V_LABEL[v]}
+                        </button>
+                      ))}
+                    </div>
+                    {chosen == null && <div className="tiny muted" style={{ marginTop: 2 }}>未拍板 → 默认按部门建议</div>}
+                    {chosen && chosen !== it.suggestion && <div className="tiny" style={{ marginTop: 2, color: 'var(--warn-text)' }}>已改：部门建议 {V_LABEL[it.suggestion]}</div>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {items.length === 0 && <div className="empty">没有符合筛选条件的作品。</div>}
+      <div className="tiny muted">说明：本年销量 / 营收 / 利润来自每部作品 52 周的逐周台账（含已离队歌手仍归公司所有的作品）；老板拍板结果会在拍板瞬间作用于对应作品的当前热度（加码 +6 / 收缩 -6），并永久存档。</div>
+    </div>
+  );
+}
+
 function YearEndModal({ year, onClose }: { year: number; onClose: () => void }) {
   const state = useStore((s) => s.state)!;
   const sum = state.summaries.find((x) => x.year === year);
-  const [tab, setTab] = useState<'year' | 'awards' | 'news'>(() => (sum && ((sum.playerAwardsWon?.length ?? 0) > 0 || (sum.playerNominations?.length ?? 0) > 0 || (sum.awards?.shows?.length ?? 0) > 0) ? 'awards' : 'year'));
+  const [tab, setTab] = useState<'year' | 'awards' | 'news' | 'finance'>(() => (sum && ((sum.playerAwardsWon?.length ?? 0) > 0 || (sum.playerNominations?.length ?? 0) > 0 || (sum.awards?.shows?.length ?? 0) > 0) ? 'awards' : 'year'));
   if (!sum) return null;
   const awards = sum.awards;
   return (
@@ -318,6 +416,7 @@ function YearEndModal({ year, onClose }: { year: number; onClose: () => void }) 
         <button className={`tab ${tab === 'year' ? 'active' : ''}`} onClick={() => setTab('year')}>年度榜单</button>
         <button className={`tab ${tab === 'awards' ? 'active' : ''}`} onClick={() => setTab('awards')}>年度大奖</button>
         <button className={`tab ${tab === 'news' ? 'active' : ''}`} onClick={() => setTab('news')}>年度大事记</button>
+        <button className={`tab ${tab === 'finance' ? 'active' : ''}`} onClick={() => setTab('finance')}>🧾 财务大会{state.financeMeetings?.find((m) => m.year === year)?.signedOff ? '' : '（待拍板）'}</button>
       </div>
       {tab === 'year' && (
         <div className="col">
@@ -367,6 +466,7 @@ function YearEndModal({ year, onClose }: { year: number; onClose: () => void }) 
           <NewsList items={state.news.filter((n) => n.year === year).slice(0, 60)} limit={60} />
         </div>
       )}
+      {tab === 'finance' && <FinanceMeetingTab year={year} />}
     </Modal>
   );
 }

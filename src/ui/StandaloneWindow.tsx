@@ -22,6 +22,7 @@ import { ArtistEraPage } from './pages/ArtistEra';
 import { WorkPage } from './pages/Work';
 import { RivalsPage } from './pages/Rivals';
 import { CommunityPage } from './pages/Community';
+import { SingerRankPage } from './pages/SingerRank';
 
 interface PageMeta { en: string; zh: string; icon: string; art: string; }
 
@@ -31,6 +32,7 @@ const PAGE_META: Record<PrimaryPageId, PageMeta> = {
   releases: { en: 'RELEASES', zh: '发行与打单', icon: '💿', art: 'charts' },
   charts: { en: 'CHARTS', zh: '榜单中心', icon: '🏆', art: 'charts' },
   community: { en: 'ATRL FORUM', zh: '乐迷论坛', icon: '📣', art: 'charts' },
+  singers: { en: 'ARTIST POWER RANKING', zh: '歌手榜', icon: '🎙️', art: 'stage' },
   roster: { en: 'ARTISTS', zh: '旗下艺人', icon: '🎤', art: 'stage' },
   scout: { en: 'SCOUTING', zh: '星探与签约', icon: '🔍', art: 'radio' },
   global: { en: 'GLOBAL MARKETS', zh: '全球市场', icon: '🌍', art: 'global' },
@@ -72,6 +74,7 @@ function EntryPage({ entry }: { entry: WindowEntry }) {
     case 'releases': return <ReleasesPage />;
     case 'charts': return <ChartsPage />;
     case 'community': return <CommunityPage />;
+    case 'singers': return <SingerRankPage />;
     case 'roster': return <RosterPage />;
     case 'scout': return <ScoutPage />;
     case 'global': return <GlobalPage />;

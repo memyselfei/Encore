@@ -9,6 +9,7 @@ import { refsFor } from './eras';
 import { regionScale } from './global';
 import { marketWindScore } from './marketwind';
 import { news } from './releases';
+import { artistAgingAnnualRate } from './artists';
 
 export type SceneMarketId = 'us' | 'uk' | 'europe' | 'japan' | 'korea' | 'latam' | 'anz';
 
@@ -81,6 +82,20 @@ export interface LocalArtist {
   peakHeat: number;
   active: boolean;
   releases: LocalRelease[];
+  vocal?: number; // r1020：唱功 0–100（确定哈希取值；与旗下/对手艺人同一把衰老尺）
+  writing?: number; // r1020：创作 0–100
+  careerUnits?: number; // r1020：生涯累计销量（每周累加，歌手榜销量分用）
+}
+
+/** r1020：本地艺人唱功（确定性哈希，缺省按 id 现算并写入） */
+export function localArtistVocal(a: LocalArtist): number {
+  if (a.vocal == null) a.vocal = Math.round(34 + hash01(`${a.id}:vocal`) * 58);
+  return a.vocal;
+}
+/** r1020：本地艺人创作能力 */
+export function localArtistWriting(a: LocalArtist): number {
+  if (a.writing == null) a.writing = Math.round(28 + hash01(`${a.id}:writing`) * 56);
+  return a.writing;
 }
 
 export interface LocalSceneState {
@@ -146,10 +161,14 @@ function makeLocalArtist(rng: Rng, market: SceneMarketId, year: number, used: Se
   const t: 0 | 1 | 2 | 3 = tier ?? rng.weighted([{ value: 0 as const, weight: 42 }, { value: 1 as const, weight: 30 }, { value: 2 as const, weight: 20 }, { value: 3 as const, weight: 8 }]);
   const heatBase = t === 3 ? 72 : t === 2 ? 52 : t === 1 ? 32 : 14;
   const heat = clamp(heatBase + rng.range(-8, 12), 5, 96);
+  const id = `loc_${market}_${year}_${Math.floor(rng.next() * 1e9).toString(36)}${Math.floor(rng.next() * 1e9).toString(36)}`;
+  const genre = pickGenre(rng, market, year);
+  const label = rng.pick(SCENE_LABEL_POOLS[market]);
+  const debut = debutYear ?? year - rng.int(0, t === 3 ? 18 : t === 2 ? 9 : 4);
   return {
-    id: `loc_${market}_${year}_${Math.floor(rng.next() * 1e9).toString(36)}${Math.floor(rng.next() * 1e9).toString(36)}`,
-    market, name, genre: pickGenre(rng, market, year), label: rng.pick(SCENE_LABEL_POOLS[market]),
-    tier: t, debutYear: debutYear ?? year - rng.int(0, t === 3 ? 18 : t === 2 ? 9 : 4), heat, peakHeat: heat, active: true, releases: [],
+    id, market, name, genre, label,
+    tier: t, debutYear: debut, heat, peakHeat: heat, active: true, releases: [],
+    vocal: Math.round(34 + hash01(`${id}:vocal`) * 58), writing: Math.round(28 + hash01(`${id}:writing`) * 56),
   };
 }
 
@@ -202,7 +221,7 @@ function seedLocalCatalog(rng: Rng, a: LocalArtist, year: number, absWeek: numbe
     a.releases.push(rollLocalAlbum(rng, a, a.market, year, aw, wk, wind));
   }
   a.releases.sort((x, y) => x.absWeek - y.absWeek);
-  if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
+  if (a.releases.length > 18) a.releases.splice(0, a.releases.length - 18);
 }
 
 /** 确保本地乐坛存在（旧存档/新游戏首次调用时初始化 7 个市场本地艺人与厂牌） */
@@ -281,10 +300,25 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
       else if (age <= 20) dh -= 0.12;
       else dh -= 0.32;
       dh += (wind - 55) / 180; // 风向当红流派艺人涨热更快
+      // r1020：其他歌手也会过气——按艺龄 + 唱功/创作接入与旗下艺人同一把尺的年度衰老曲线（没才艺 / 曲风过时掉得更快）
+      const careerYrs = Math.max(0, year - a.debutYear);
+      if (careerYrs >= 4) {
+        // r1020：有过爆红基本盘（历史最高热度 ≥ 75，相当于出道即爆红的 Britney 型艺人）衰减明显更慢
+        const hasBase = a.peakHeat >= 75;
+        const annual = artistAgingAnnualRate(21 + careerYrs, localArtistVocal(a), localArtistWriting(a), hasBase, a.genre, year);
+        // annual = 年衰减率（0.03 = 每年 −3%）；折算成每周从 0–100 热度里扣 annual × 78 / 52 点
+        dh -= (annual * 78) / 52;
+      }
       a.heat = clamp(a.heat + dh + rng.range(-0.4, 0.4), 3, 99);
       a.peakHeat = Math.max(a.peakHeat, a.heat);
-      // 升档/降档（tier 会缓慢变化）
-      if (a.tier < 3 && a.heat > (a.tier === 2 ? 78 : a.tier === 1 ? 58 : 38) && rng.chance(0.07)) a.tier = (a.tier + 1) as 0 | 1 | 2 | 3;
+      // r1020：累计生涯销量（歌手榜销量分口径）
+      {
+        let cu = 0;
+        for (const lr of a.releases) cu += localReleaseUnits(market, lr, absWeek, year);
+        a.careerUnits = (a.careerUnits ?? 0) + cu;
+      }
+      // 升档/降档（tier 会缓慢变化）；r1020：上了年纪的艺人不再被当新人捧（超过 24 年艺龄不再升档）
+      if (a.tier < 3 && careerYrs < 24 && a.heat > (a.tier === 2 ? 78 : a.tier === 1 ? 58 : 38) && rng.chance(0.07)) a.tier = (a.tier + 1) as 0 | 1 | 2 | 3;
       if (a.tier > 0 && a.heat < (a.tier === 3 ? 42 : a.tier === 2 ? 30 : 18) && rng.chance(0.06)) a.tier = (a.tier - 1) as 0 | 1 | 2 | 3;
 
       // 发片概率：tier 越高越活跃；刚发过片冷却一段时间
@@ -298,7 +332,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
       if (lastSingleAge >= gapSingle && rng.chance(pS)) {
         const lr = rollLocalSingle(rng, a, market, year, absWeek, s.date.week, wind);
         a.releases.push(lr); scene.launches += 1;
-        if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
+        if (a.releases.length > 18) a.releases.splice(0, a.releases.length - 18);
         if (a.tier >= 2 && rng.chance(0.22)) {
           news(s, `🌐 ${localLabel(market, 'newSingle', a.name, lr.title)}`, 'chart', `${a.label} 旗下 ${a.name} 推出新单曲《${lr.title}》，当地热度上升。`, 'world', marketFlag(market));
         }
@@ -307,7 +341,7 @@ export function simulateLocalScene(s: GameState, rng: Rng): void {
       if (lastAlbumAge >= gapAlbum && rng.chance(pA)) {
         const lr = rollLocalAlbum(rng, a, market, year, absWeek, s.date.week, wind);
         a.releases.push(lr); scene.launches += 1;
-        if (a.releases.length > 12) a.releases.splice(0, a.releases.length - 12);
+        if (a.releases.length > 18) a.releases.splice(0, a.releases.length - 18);
         if (rng.chance(a.tier >= 2 ? 0.5 : 0.25)) {
           news(s, `💿 ${localLabel(market, 'newAlbum', a.name, lr.title)}`, 'chart', `${a.label} 发行 ${a.name} 的专辑《${lr.title}》。`, 'world', marketFlag(market));
         }
