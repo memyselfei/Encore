@@ -5,7 +5,7 @@ import { OFFICES, ROLES, ROLE_MAP, IMPRINT_ARCHETYPES } from '../../game/content
 import type { RoleId } from '../../game/types';
 import { officeDef, rentFor, upgradeCostFor, staffSlotsUsed, feeFor, BOSS_AGENT_CAP } from '../../game/staff';
 import { dollarScale } from '../../game/eras';
-import { roleTeamInfo } from '../../game/roles';
+import { roleEnabled, roleTeamInfo } from '../../game/roles';
 import {
   upgradeOfficeAction, refreshStaffCandidatesAction, hireStaffAction, fireStaffAction, toggleStaffEnabled, setAutomation,
   setMasterAutopilot, setPromoBudget, setAutoProduceBudget, createImprintAction, cancelImprintAction, assignHeadToImprintAction, setArtistImprint, setArtistPolicy, assignAgent,
@@ -430,7 +430,11 @@ function StaffTab() {
   const enabledByRole = (role: RoleId) => s.staff.some((x) => x.role === role && x.enabled);
   const roleState = (role: RoleId): { label: string; cls: string } => {
     const active = staffByRole(role).filter((x) => x.enabled).length;
-    if (active > 0) return { label: active > 1 ? `在岗 ${active} 人` : '在岗运转中', cls: 'green' };
+    if (active > 0) {
+      // r1020：在岗 + 权责开关开着 = 员工自动规划执行，老板只拍板；开关被关掉才需要老板亲自安排
+      if (roleEnabled(s, role)) return { label: active > 1 ? `在岗 ${active} 人 · 自动执行中` : '在岗 · 自动执行中', cls: 'green' };
+      return { label: '在岗 · 权责已关（待老板安排）', cls: 'red' };
+    }
     if (staffByRole(role).length > 0) return { label: '已雇佣·未启用', cls: '' };
     if (s.automation.masterAutopilot) return { label: '空缺 · 老板托管代管基础流程', cls: 'gold' };
     return { label: '空缺 · 未托管（需老板亲自操作）', cls: 'red' };
@@ -707,10 +711,10 @@ function AutoTab() {
             ['managerEnabled', '🧑‍💼 经纪人：艺人日常排期与身心照料', '按艺人方针自动安排休整 / 创作 / 排练 / 宣传，化解情绪与健康类事件，降低压力累积。'],
             ['bookingEnabled', '🤵 商务经纪：自动接洽商务通告', '按最低周报酬门槛自动筛选并接下报酬达标的商务通告（仅全合约/经纪约艺人）。'],
             ['liveEnabled', '🎫 巡演与周边总监：自动巡演与周边运营', '巡演：配合下方「自动巡演」开关，按艺人知名度、粉丝盘与状态挑合适规格场馆筹办巡演；周边：按艺人人气与合约自动上新 / 补货畅销品类。在岗主管每星提升巡演上座约 +2%、周边销量约 +4%。'],
-            ['promoEnabled', '📣 宣传主管：自动维护渠道投放', '在每周宣传预算上限内自动维护各渠道投放强度，按年代与打单阶段切换主攻阵地，收尾停投避免无效烧钱。'],
+            ['promoEnabled', '📣 宣传主管（兼公关部 + 粉丝经济）：自动投放 / 公关 / 会员运营', '在每周宣传预算上限内自动维护各渠道投放强度，按年代与打单阶段切换主攻阵地，收尾停投避免无效烧钱。r1020 起，在岗宣传总监每周还会自动规划并执行：负面新闻或路人缘偏低 → 自动反黑澄清；没开会员俱乐部 → 自动挑净收入最高的方案开通；每周会员内容（互动度 ≥92 自动停手不烧钱）；D2C 限定掉落（只做正期望利润）；新作 8 周内在榜 → 粉丝应援冲榜一次；合规档粉圈打投（疲劳度过高自动收手）。全部动作受「周预算上限」约束，并在周报里发一条 🗂️ 员工执行汇总——老板不需要逐项点击。'],
             ['productionEnabled', '🎚️ 规划经理人（制作主管）：为艺人自动立项', '为开启「自动企划」的艺人自动启动新企划：所有支出都是公司的钱，但经理人只拿到每张企划的一笔预算，必须在预算内精打细算挑制作人/录音棚组合——超预算就不开新企划。'],
             ['releaseEnabled', '📅 发行主管：自动排期与长线打单', '为完成的项目自动筹备发行；专辑先打先行曲、择机发专辑、持续打后续单曲；1999–2012 自动采用电台预热择机上架。'],
-            ['financeEnabled', '🧮 财务总监：成本优化 + 税务合规 + 现金流预警', 'CFO 在岗且启用后：制作/制造成本按技能每星 -2%（上限 -10%）；税务稽查概率大降、罚款预估每星 -6%（上限 -30%），并自动申诉处理（需现金安全垫）；现金为负时透支利息每星 -8%（上限 -40%）。没有 CFO 时此项仅作提示。'],
+            ['financeEnabled', '🧮 财务总监：成本优化 + 税务合规 + 现金流预警 + 年度财务大会', 'CFO 在岗且启用后：制作/制造成本按技能每星 -2%（上限 -10%）；税务稽查概率大降、罚款预估每星 -6%（上限 -30%），并自动申诉处理（需现金安全垫）；现金为负时透支利息每星 -8%（上限 -40%）。没有 CFO 时此项仅作提示。r1020 起每年年末自动生成「🧾 年度财务大会」：给旗下每位歌手的每个作品（含已离队歌手）逐项复盘本年销量 / 营收 / 利润 + 生涯累计，并给出加码 / 维持 / 收缩建议——老板只负责最后拍板（可逐行改判，拍板后加码作品热度 +6、收缩 −6）。'],
           ].map(([k, title, desc]) => {
             const key = k as keyof typeof a;
             const hasStaff = s.staff.some((x) => x.enabled && ({ managerEnabled: 'manager', bookingEnabled: 'booking', liveEnabled: 'live', promoEnabled: 'promo', productionEnabled: 'production', releaseEnabled: 'release', financeEnabled: 'finance' } as any)[k as string] === x.role);
