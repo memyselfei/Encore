@@ -22,7 +22,8 @@ import {
 import { createSingleRelease } from '../src/game/releases';
 import { projectGenres, releaseTrackGenres, releaseGenreForMarket } from '../src/game/trackmeta';
 import { albumScorecard } from '../src/game/workscore';
-import type { Artist, GameState, Project, Release, Track } from '../src/game/types';
+import { GENRE_MAP } from '../src/game/genres';
+import type { Artist, GameState, Project, Release, Track, GenreId } from '../src/game/types';
 
 let fails = 0; let oks = 0;
 const check = (name: string, cond: boolean, extra?: unknown) => {
@@ -300,11 +301,15 @@ function fakeRelease(d: GameState, artistId: string, over: Partial<Release> = {}
   if (found) {
     const gem = found.added.find((t) => t.fillerGem)!;
     const maxQ = Math.max(...found.added.filter((t) => t.fillerGem).map((t) => t.quality));
-    check('批量 filler 可捡到宝（gem）：标记 fillerGem，继承多主题/流派混搭，gem 备注“意外捡到宝”，品质可超过旧 72/68 上限',
-      gem.filler === true && gem.fillerGem === true && gem.themes?.join('|') === '派对|爱情' && gem.genreMix?.join('|') === 'pop|hiphop'
-      && gem.note.includes('意外捡到宝') && gem.spark == null && gem.quality <= FILLER_QUALITY_CAP && gem.hook <= FILLER_HOOK_CAP && maxQ > 72
-      && found.added.every((t) => t.filler === true && t.themes?.join('|') === '派对|爱情' && t.genreMix?.join('|') === 'pop|hiphop'),
-      { gem: { q: gem.quality, h: gem.hook, note: gem.note.slice(0, 60) }, maxGemQ: maxQ, addedQ: found.added.map((t) => t.quality) });
+    const validGenre = (g: string) => !!GENRE_MAP[g as GenreId];
+    // r1027：filler 流派在主流派或亲缘池内，混搭与主题合法（不再强制全部沿用专辑主流派/双主题）
+    const themeValid = (t: Track) => Array.isArray(t.themes) && t.themes.length === 1 && typeof t.themes[0] === 'string' && t.themes[0].length > 0;
+    const allOk = found.added.every((t) => t.filler === true && validGenre(t.genre)
+      && t.genreMix.length >= 1 && t.genreMix.every(validGenre) && themeValid(t));
+    check('r1027 批量 filler 流派/主题多样化：流派在主流派或亲缘池内、混搭与主题合法；gem 标记、备注、品质上限合规，gem 可超旧 72',
+      gem.filler === true && gem.fillerGem === true && gem.note.includes('意外捡到宝') && gem.spark == null && gem.quality <= FILLER_QUALITY_CAP && gem.hook <= FILLER_HOOK_CAP && maxQ > 72
+      && allOk,
+      { gem: { q: gem.quality, h: gem.hook, note: gem.note.slice(0, 60) }, maxGemQ: maxQ, added: found.added.map((t) => ({ g: t.genre, m: t.genreMix, th: t.themes })) });
   } else {
     check('批量 filler 可捡到宝（gem）', false, '30 个种子 × 8 首未出现 gem');
   }

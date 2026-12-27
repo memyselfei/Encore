@@ -47,7 +47,7 @@ export function FillerBatchModal({ projectId, onClose }: { projectId: string; on
       <div className="col" style={{ gap: 12 }}>
         <div className="notice small">
           🎼 <b>量产 filler 是什么：</b>把非主打曲目外包给写歌营按模板批量补录——<b>立刻完成、不占录制队列、不需要艺人进棚</b>，单价远低于正式录一首歌（约 1/4–1/3）。普通产出仍偏低（中心约团队正常水准的 85% / 82%，拉低均质、深曲均分与整体性，并按 filler 占比扣乐评），但 <b>r69 起不再把上限焊死在 72/68</b>：每首有 <b>{preview.gemChance}% 概率出彩（gem）</b>，质量 / 抓耳大幅拔高（最高 {FILLER_QUALITY_CAP} / {FILLER_HOOK_CAP}，常见 80+）——<b>意外成好歌的 filler 不计入 fillerRatio 凑数曲，也更容易被粉丝翻红</b>。
-          未扶正前仍<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>；批量补录每首让艺人觉得在凑数（快乐 -0.25）。<b>主打与冲榜曲请留给正式录制的歌曲，但低成本加厚专辑时也可能捡到宝。</b>
+          未扶正前仍<b>不能作为单曲（先行曲 / 后续打单曲）发行</b>；批量补录每首让艺人觉得在凑数（快乐 -0.25）。<b>主打与冲榜曲请留给正式录制的歌曲，但低成本加厚专辑时也可能捡到宝。</b>r1027 起 filler 不再全部套用专辑主流派与同一主题：多数贴近专辑主流派，少量落到亲缘子流派，主题按流派契合度轮换，避免一张专辑后半张风格同质化。
         </div>
 
         <div className="card flat" style={{ padding: 12 }}>

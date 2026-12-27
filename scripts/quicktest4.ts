@@ -33,9 +33,9 @@ log('tools chstuff', useChartToolAction(d, rel.id, 'channel_stuffing').message);
 log('tools fan', useChartToolAction(d, rel.id, 'fan_bulk').message);
 log('tools yt', useChartToolAction(d, rel.id, 'yt_views').message);
 log('tools stream', useChartToolAction(d, rel.id, 'stream_farm').message);
-log('tools jp', useChartToolAction(d, rel.id, 'jp_tokuten').message, JSON.stringify(rel.regionToolBoost));
-log('tools kr', useChartToolAction(d, rel.id, 'kr_sajaegi').message, JSON.stringify(rel.regionToolBoost));
-log('tools cd', useChartToolAction(d, rel.id, 'jp_tokuten').error);
+// r1027：日本特典商法 / 韩国 사재기 已按美国口径移除，调用应被拒绝
+log('tools removed jp', useChartToolAction(d, rel.id, 'jp_tokuten').error);
+log('tools removed kr', useChartToolAction(d, rel.id, 'kr_sajaegi').error);
 const u0 = Math.round(rel.metrics.units);
 advanceWeek(d);
 log('next week units', u0, '->', Math.round(rel.metrics.units), 'boost', rel.salesBoost?.label ?? '—', 'viral', rel.viralBoost?.label ?? '—');

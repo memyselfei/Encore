@@ -1,5 +1,5 @@
 /* r86：流媒体时代粉圈打投作战室（Streaming-Era Fan Ops War Room）
- * 从 ATRL / Reddit r/popheads / r/kpopthoughts / Stan Twitter 等论坛长期讨论总结出的流媒体时代粉圈玩法与平台反制：
+ * 从 ATRL / Reddit r/popheads / Stan Twitter 等论坛长期讨论总结出的流媒体时代粉圈玩法与平台反制：
  *  - Stationhead 式集体听歌派对 / streaming party（2018 年后普及：粉丝绑定付费账号同步听歌，几千听众 = 几千次播放）；
  *  - 粉丝自制「刷流指南」：多设备、多账号、交替播放、避免同一首循环（平台将其判定为 artificial streaming 并清洗）；
  *  - 短视频加速版（sped-up）与 UGC 二创挑战（2019+）：TikTok 舞蹈 / 剪辑挑战让老歌或新歌翻红，但刷虚假 UGC 与播放会被清理；
@@ -56,7 +56,7 @@ export const FAN_OPS_TACTICS: FanOpsTacticDef[] = [
   {
     id: 'stream_party', name: '集体听歌派对', icon: '🎧', fromYear: 2013, needsRelease: true,
     desc: '粉丝站组织同步听歌派对（Stationhead / 语音房式）：绑定付费账号一起播放，目标曲与间歇曲交替；2018 年后 Stationhead 普及让组织效率 ×1.25。提升流媒体与首周成绩，但多设备 / 循环刷流会被平台审计清洗。',
-    forumNote: 'r/kpopthoughts 讨论：Stationhead 成为粉圈集体刷播主力——「4000 听众 = 4000 次播放」；ATRL 与 popheads 常讽刺多设备挂机与 24 小时循环歌单是「stans 的 chart 魔法」。',
+    forumNote: 'r/popheads 讨论：Stationhead 成为粉圈集体刷播主力——「4000 听众 = 4000 次播放」；ATRL 与 popheads 常讽刺多设备挂机与 24 小时循环歌单是「stans 的 chart 魔法」。',
     intensities: {
       safe: { id: 'safe', label: '合规派对', short: '官方应援', desc: '官方账号号召定时听歌派对，遵守平台规则、不鼓励多设备刷流；效果温和但几乎无风险。', costBase2020: 1200, weeks: 2, stream: [1.05, 1.09], sales: [1, 1], heat: 0.5, buzz: 0.7, fame: 0.02, fandomRep: 0.15, publicRep: 0.05, fansPct: 0.0012, orgGain: 1.2, fatigue: 2, watch: 0, riskBase: 0.015, orgReq: 5, platformRisk: true,
         caught: { publicRep: 0.8, fandomRep: 0.5, heat: 2, buzz: 1, fatigue: 4, watch: 15 }, caughtLabel: '平台抽查派对歌单异常循环' },

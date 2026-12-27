@@ -2,7 +2,7 @@
 import { Artist, FinanceReport, GameState, GenreId, Producer, Project, ProjectApproach, ProjectType, Release, Track, VaultTrack } from './types';
 import { Rng, clamp, round } from './rng';
 import { dollarScale, rollTrackDuration } from './eras';
-import { availableGenres, GENRE_MAP, genreAffinity, genreAvailable, genreFit, genreMatches } from './genres';
+import { availableGenres, GENRE_MAP, genreAffinity, genreAvailable, genreFamilyOf, genreFit, genreKinOf, genreMatches, normalizeGenreForYear, selectableChildrenOf } from './genres';
 import { APPROACH_MAP, APPROACHES, STUDIO_TIERS, THEME_MAP, THEMES } from './content';
 import { hasTrait } from './artists';
 import { genAlbumTitle, genSongTitle, NameLang } from './names';
@@ -1111,9 +1111,33 @@ export function fillerUnitCost(s: GameState, project: Project, index = 0): numbe
   return Math.round(2400 * studio.costMult * grow * dollarScale(s.date.year) / 50) * 50;
 }
 
-/** filler 质量 / 抓耳中心值（预览与生成共用；普通 filler 约团队正常水准 85%/82% + 6/4；r69：gem 出彩时另加 4–12） */
-function fillerBase(s: GameState, project: Project, artist: Artist, producer: Producer): { q: number; h: number } {
-  const base = trackBase(s, project, artist, producer, project.genre);
+/** r1027：filler 可选用的邻近流派池（主流派 + 家族兄弟 + 亲缘；按当年可用年代过滤，旧年代归一到可用流派） */
+function fillerGenrePool(primary: GenreId, year: number): GenreId[] {
+  const pool: GenreId[] = [];
+  const push = (g: GenreId | undefined) => {
+    if (!g) return;
+    const n = normalizeGenreForYear(g, year);
+    if (GENRE_MAP[n] && genreAvailable(n, year) && !pool.includes(n)) pool.push(n);
+  };
+  push(primary);
+  for (const k of genreKinOf(primary)) push(k);
+  for (const d of selectableChildrenOf(genreFamilyOf(primary), year)) push(d.id);
+  return pool;
+}
+
+/** r1027：为该曲挑一个与流派契合的主题；优先专辑主题，其次流派 synergy 主题，回退流派 mood */
+function fillerThemeForGenre(rng: Rng, genre: GenreId, albumThemes: string[]): string {
+  const albumOk = albumThemes.filter((t) => genreMatches(THEME_MAP[t]?.synergy ?? [], genre));
+  if (albumOk.length) return rng.pick(albumOk);
+  const syn = THEMES.filter((t) => genreMatches(t.synergy, genre)).map((t) => t.name);
+  if (syn.length) return rng.pick(syn);
+  const mood = GENRE_MAP[genre]?.moods?.[0];
+  return albumThemes[0] ?? mood ?? '爱情';
+}
+
+/** filler 质量 / 抓耳中心值（预览与生成共用；普通 filler 约团队正常水准 85%/82% + 6/4；r69：gem 出彩时另加 4–12；r1027：按该曲实际流派/混搭计基值） */
+function fillerBase(s: GameState, project: Project, artist: Artist, producer: Producer, genre: GenreId, mix: GenreId[]): { q: number; h: number } {
+  const base = trackBase(s, project, artist, producer, genre, mix);
   // 量产 filler 的普通中心：仍是团队正常水准的 ~85% / ~82%，只是不再把上限焊死在 72/68；gem 出彩可突破
   return {
     q: clamp(Math.round(base.q * 0.85 + 6), 26, FILLER_QUALITY_CAP),
@@ -1190,7 +1214,7 @@ export function fillerBatchPreview(s: GameState, project: Project | undefined | 
   const producer = p ? (s.producers.find((x) => x.id === p.producerId) ?? s.producers[0] ?? fallbackProducer(p)) : undefined;
   let estQ = 52, estH = 50, gemChance = 0.1;
   if (p && artist && producer) {
-    const b = fillerBase(s, p, artist, producer); estQ = b.q; estH = b.h;
+    const b = fillerBase(s, p, artist, producer, p.genre, projectGenreMixOf(p)); estQ = b.q; estH = b.h;
     gemChance = fillerGemChance(p, artist, producer);
   }
   let totalCost = 0;
@@ -1295,30 +1319,36 @@ export function batchProduceFiller(s: GameState, rng: Rng, projectId: string, co
   let totalCost = 0;
   for (let i = 0; i < count; i++) totalCost += fillerUnitCost(s, p, i);
   if (s.label.cash < totalCost) return { ok: false, error: `现金不足：量产 ${count} 首 filler 需要 $${totalCost.toLocaleString()}` };
-  const base = fillerBase(s, p, artist, producer);
   const gemChance = fillerGemChance(p, artist, producer);
   const used = new Set<string>([...s.releases.map((r) => r.title), ...s.projects.map((x) => x.title), ...s.projects.flatMap((x) => x.tracks.map((t) => t.title))]);
   const lang: NameLang = /[\u4e00-\u9fff]/.test(p.title) || /[\u4e00-\u9fff]/.test(artist.name) ? 'zh' : 'en';
-  const flavors = ['写歌营按模板快速产出的填充曲，顺耳但缺少记忆点', '为撑满专辑时长补录的深曲，编曲完整但火花欠奉', '外包创作营批量供应的非主打，结构工整、听过即忘', '典型的专辑凑数曲：旋律平顺，副歌没有钩子', '流水线式的补曲，放在后半张刚好能听下去'];
+  const flavors = ['写歌营按模板快速产出的填充曲，顺耳但缺少记忆点', '为撑满专辑时长补录的深曲，编曲完整但火花欠奉', '外包创作营批量供应的非主打，结构工整、听过即忘', '典型的专辑凑数曲：旋律平顺，副歌没有钩子', '流水线式的补曲，放在后半张刚好能听下去', '换了个相近曲风的轻量尝试，气质和主打略有不同', '一段偏氛围 / 器乐感的过场，歌词着墨不多', '偏慢板的情绪曲，用来调剂专辑前后节奏', '偏律动的短曲，适合放在中段过渡'];
   const oldCount = p.tracks.length;
   const oldCoh = p.cohesion ?? 80;
   s.label.cash -= totalCost; s.label.totalCosts += totalCost; p.totalCost += totalCost;
   const added: Track[] = [];
   const pThemes = projectThemesOf(p);
   const pGenreMix = projectGenreMixOf(p);
+  // r1027：filler 不再全部沿用主流派与单一主题——多数贴近专辑主流派，少量落到家族兄弟 / 亲缘子流派，主题按流派契合度轮换
+  const pool = fillerGenrePool(p.genre, s.date.year);
+  const nonPrimary = pool.filter((g) => g !== p.genre);
   let qSum = 0, hSum = 0, gemCount = 0;
   for (let i = 0; i < count; i++) {
+    const genre = nonPrimary.length && !rng.chance(0.62) ? rng.pick(nonPrimary) : p.genre;
+    const mix = genre === p.genre ? pGenreMix : [genre];
+    const theme = fillerThemeForGenre(rng, genre, pThemes);
+    const base = fillerBase(s, p, artist, producer, genre, mix);
     const rolled = rollFillerStats(base, gemChance, rng);
     const q = rolled.q, h = rolled.h;
     if (rolled.gem) gemCount += 1;
-    const title = genSongTitle(rng, { used, lang, genre: p.genre });
+    const title = genSongTitle(rng, { used, lang, genre });
     used.add(title);
     const t: Track = {
-      id: `tk${s.seq++}`, title, trackNo: p.tracks.length + 1, quality: q, hook: h, durationSec: rollTrackDuration(rng, s.date.year, p.genre, { filler: true }),
+      id: `tk${s.seq++}`, title, trackNo: p.tracks.length + 1, quality: q, hook: h, durationSec: rollTrackDuration(rng, s.date.year, genre, { filler: true }),
       note: rolled.gem
         ? `🎼 量产 filler · 意外捡到宝：写歌营按模板交出的非主打意外有记忆点（${rng.pick(['副歌钩子比预期抓人', '词曲咬合意外顺滑', '编曲有灵气，不像流水线', '旋律落点很舒服'])}）；仍标为 filler，但乐评不再把它当凑数曲。`
-        : `🎼 量产 filler：${rng.pick(flavors)}。`,
-      genre: p.genre, genreMix: pGenreMix, theme: pThemes[0] ?? p.theme, themes: pThemes, producerName: '外包写歌营（批量）',
+        : `🎼 量产 filler：围绕「${theme}」的${rng.pick(flavors)}。`,
+      genre, genreMix: mix, theme, themes: [theme], producerName: '外包写歌营（批量）',
       addedAbsWeek: s.date.absWeek, filler: true, ...(rolled.gem ? { fillerGem: true } : {}),
     };
     p.tracks.push(t); added.push(t); qSum += q; hSum += h;

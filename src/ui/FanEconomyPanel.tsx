@@ -121,7 +121,7 @@ export function FanEconomyPanel() {
       <div className="card">
         <div className="card-title">💎 超级粉丝经济与直营（r80 写实：会员订阅 / 专属内容 / D2C 掉落 / VIP 体验 / 粉丝众筹） <span className="more">仅全约(360) / 经纪约可经营 · 粉丝收入计入周报「超级粉丝 / 粉丝众筹分成」</span></div>
         <div className="notice small" style={{ marginBottom: 10, lineHeight: 1.65 }}>
-          🌍 <b>现实规则：</b>全球音乐产业进入“<b>超级粉丝</b>”时代——头部少数死忠贡献远超普通听众的消费；Patreon / YouTube 会员 / Discord / Weverse / Bubble / 官方 FC 把粉丝关系变成<b>订阅 + 专属内容 + 体验 + 预购众筹</b>。但平台 / 支付 / 权益 / 履约成本很高，价格过高或更新不足会迅速流失；D2C 掉落过密会被批“割韭菜”；众筹是<b>全有或全无</b>，失败还伤粉圈信心。本页让公司用会员订阅、专属内容、限定掉落、VIP 体验与粉丝众筹经营超级粉丝，而不是把粉丝当一次性提款机。
+          🌍 <b>现实规则：</b>全球音乐产业进入“<b>超级粉丝</b>”时代——头部少数死忠贡献远超普通听众的消费；Patreon / YouTube 会员 / Discord / 官方 FC 把粉丝关系变成<b>订阅 + 专属内容 + 体验 + 预购众筹</b>。但平台 / 支付 / 权益 / 履约成本很高，价格过高或更新不足会迅速流失；D2C 掉落过密会被批“割韭菜”；众筹是<b>全有或全无</b>，失败还伤粉圈信心。本页让公司用会员订阅、专属内容、限定掉落、VIP 体验与粉丝众筹经营超级粉丝，而不是把粉丝当一次性提款机。
         </div>
         <div className="row wrap" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
           <span className="small muted">经营艺人：</span>
@@ -301,7 +301,7 @@ export function FanEconomyPanel() {
 
       {/* VIP 粉丝体验 */}
       <div className="card">
-        <div className="card-title">🎟️ VIP 粉丝体验（线上 1v1 / 群聊 / Soundcheck / Meet &amp; Greet / 签售握手会） <span className="more">同类型 8 周冷却 · 消耗体力 / 压力 · 空场掉口碑 · Soundcheck 需巡演中</span></div>
+        <div className="card-title">🎟️ VIP 粉丝体验（线上 1v1 / 群聊 / Soundcheck / Meet &amp; Greet） <span className="more">同类型 8 周冷却 · 消耗体力 / 压力 · 空场掉口碑 · Soundcheck 需巡演中</span></div>
         <div className="row wrap" style={{ gap: 5, marginBottom: 8 }}>
           {FAN_EXPERIENCE_DEFS.map((e) => {
             const avail = year >= e.fromYear;

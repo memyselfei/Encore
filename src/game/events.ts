@@ -13,6 +13,7 @@ import { scandalHitRegions } from './global';
 import { albumCommitmentOf, albumWaiverPrice, alumniRerecordBlocked, contractBuyoutMult, INDENTURED_RERECORD_BAN_WEEKS } from './contracts';
 import { isAntiBlackActive } from './community';
 import { clearAlumniLife } from './alumni';
+import { isDelegated } from './delegation';
 
 /* ------------------------------- 效果执行 ------------------------------- */
 
@@ -251,7 +252,7 @@ function buildBandFight(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   ], { artistId: artist.id, autoRole: 'manager', autoChoiceId: 'a' });
 }
 
-function buildTabloidScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+export function buildTabloidScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   const scale = dollarScale(s.date.year);
   const headlines = [`${artist.name} 深夜派对失态被拍`, `${artist.name} 被曝与神秘人酒店过夜`, `${artist.name} 在采访中口无遮拦惹怒粉丝`, `${artist.name} 被前工作人员爆料耍大牌`];
   const hp = rng.pick(headlines);
@@ -263,7 +264,7 @@ function buildTabloidScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent
       { id: 'c', label: '借势炒作：把黑红也算流量', hint: '电台封杀 8 周、公众口碑 -8，但话题度 +18、死忠话题度拉满', outcomeText: '这波“黑红”确实带来了铺天盖地的讨论，但主流电台选择与你保持距离。', effects: [{ kind: 'radioBan' as const, artistId: artist.id, weeks: 8, reason: '负面缠身' }, { kind: 'reputation' as const, artistId: artist.id, publicRep: -8, fandomRep: 1, buzz: 18 }] as EventEffect[] },
       { id: 'd', label: '发声明怼回去，硬刚媒体', hint: '话题度 +12、粉圈口碑 +2，但公众口碑 -4、可能被电台抵制', outcomeText: '粉丝为你的硬气叫好，但路人缘和电台关系都受了点伤。', effects: [{ kind: 'reputation' as const, artistId: artist.id, publicRep: -4, fandomRep: 2, buzz: 12 }, { kind: 'radioBan' as const, artistId: artist.id, weeks: 3, reason: '与媒体公开冲突' }] as EventEffect[] },
     ] : []),
-  ], { artistId: artist.id });
+  ], { artistId: artist.id, autoRole: 'promo', autoChoiceId: 'a' });
 }
 
 function buildDui(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
@@ -338,13 +339,13 @@ function buildRerecord(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   ], { artistId: artist.id });
 }
 
-function buildExpose(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+export function buildExpose(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   const scale = dollarScale(s.date.year);
   return mk(s, 'manufactured_expose', 'label', `📰 人设崩塌？${artist.name} 被爆“全靠枪手团队”`, `一家媒体刊发长文，直指 ${artist.name} 的高口碑作品其实由枪手与制作团队代笔，艺人本人的创作/演唱能力根本撑不起“才子/才女”人设。文中列出了录音棚内部人员的爆料与 demo 对比，话题瞬间引爆。`, [
     { id: 'a', label: '承认不足，感谢幕后团队并道歉', hint: '包装依赖度 -30 · 媒体冷遇 16 周、电台封杀 3 周、公众口碑 -4、粉圈口碑 -2', outcomeText: '坦诚的态度让风波没有继续扩大，但“才子/才女”滤镜碎了一地，乐评人短期内不会嘴下留情。', effects: [{ kind: 'manufactured', artistId: artist.id, delta: -30 }, { kind: 'mediaPenalty', artistId: artist.id, weeks: 16 }, { kind: 'radioBan', artistId: artist.id, weeks: 3, reason: '人设造假争议' }, { kind: 'reputation', artistId: artist.id, publicRep: -4, fandomRep: -2, buzz: 8 }] },
     { id: 'b', label: '坚决否认，发律师函反击媒体', hint: `${cashLabel(-40000 * scale)} · 包装依赖度 -10，话题度 +14、粉圈口碑 +3，但风险仍在`, outcomeText: '死忠粉选择相信你，话题度拉满——可如果之后再有实锤，后果会更严重。', effects: [{ kind: 'cash', amount: -Math.round(40000 * scale) }, { kind: 'manufactured', artistId: artist.id, delta: -10 }, { kind: 'reputation', artistId: artist.id, fandomRep: 3, publicRep: -3, buzz: 14 }] },
     { id: 'c', label: '甩锅前制作人，切割止损', hint: '包装依赖度 -20 · 媒体冷遇 12 周、公众口碑 -6、粉圈口碑 -4、电台封杀 2 周', outcomeText: '制作人背了锅，但圈内人都看在眼里，艺人的路人缘与粉丝信任都受了伤。', effects: [{ kind: 'manufactured', artistId: artist.id, delta: -20 }, { kind: 'mediaPenalty', artistId: artist.id, weeks: 12 }, { kind: 'radioBan', artistId: artist.id, weeks: 2, reason: '人设造假争议' }, { kind: 'reputation', artistId: artist.id, publicRep: -6, fandomRep: -4, buzz: 10 }] },
-  ], { artistId: artist.id });
+  ], { artistId: artist.id, autoRole: 'promo', autoChoiceId: 'a' });
 }
 
 function buildAddiction(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
@@ -440,7 +441,7 @@ function buildHolidayShow(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
 }
 
 
-function buildSocialScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
+export function buildSocialScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent {
   const scale = dollarScale(s.date.year);
   const prCost = Math.round((7000 + artist.fame * 320) * scale);
   const posts = ['深夜连发数条火药味十足的动态又秒删，被网友截图疯传', '在评论区与黑粉对线飙脏话，随后注销账号', '转发了一条未经核实的争议谣言，一小时后才删除', '发了条阴阳怪气内涵同行的动态，被解读为公开撕破脸'];
@@ -450,7 +451,7 @@ function buildSocialScandal(s: GameState, rng: Rng, artist: Artist): BuiltEvent 
     { id: 'b', label: '硬刚网友：“真实的我就是这样”', hint: '公众口碑 -4、粉圈口碑 +3（死忠叫好）、话题度 +14', outcomeText: '死忠粉为你的真性情欢呼，路人却觉得“耍大牌、没素质”，双方在评论区杀成一片。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -4, fandomRep: 3, buzz: 14 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 4 }] },
     { id: 'c', label: '装死冷处理，等下一个热搜', hint: '公众口碑 -3、粉圈口碑 -1、话题度 +10、压力 +3', outcomeText: '沉默被当成默认，截图在各路营销号手里传了好几天。', effects: [{ kind: 'reputation', artistId: artist.id, publicRep: -3, fandomRep: -1, buzz: 10 }, { kind: 'artistStat', artistId: artist.id, stat: 'stress', delta: 3 }] },
     { id: 'd', label: '甩锅“账号被盗”，让团队背锅', hint: `${cashLabel(-prCost)} · 公众口碑 -2、粉圈口碑 -2、话题度 +9`, outcomeText: '没人相信账号被盗，粉丝失望的是你把大家当傻子。', effects: [{ kind: 'cash', amount: -prCost }, { kind: 'reputation', artistId: artist.id, publicRep: -2, fandomRep: -2, buzz: 9 }] },
-  ], { artistId: artist.id });
+  ], { artistId: artist.id, autoRole: 'promo', autoChoiceId: 'a' });
 }
 
 /** r64：当前真正在岗且已启用权责的财务总监（团队等效星级）；主理人 / 托管不会凭空获得 CFO 能力 */
@@ -789,6 +790,18 @@ export function autoResolveEvents(s: GameState, report?: FinanceReport): void {
           if (pick && (pickCost <= 0 || availCash > pickCost * 3 + 15000 * scale)) {
             resolveEventChoice(s, ev.id, pick.id, true, st.name, report);
             continue;
+          }
+        } else if (ev.autoRole === 'promo' && s.automation.promoEnabled) {
+          // r1027：宣传 / 公关部自动回应丑闻与人设危机；老板保留公关权责（未下放 pr）的艺人不越权，留给老板拍板
+          const art = ev.artistId ? s.artists.find((a) => a.id === ev.artistId) : undefined;
+          const delegated = !!art && isDelegated(s, art, 'pr');
+          if (delegated) {
+            const pick = choice;
+            const pickCost = pick ? pick.effects.reduce((t, e) => t + (e.kind === 'cash' && e.amount < 0 ? -e.amount : 0), 0) : 0;
+            if (pick && (pickCost <= 0 || availCash > pickCost * 3 + 15000 * scale)) {
+              resolveEventChoice(s, ev.id, pick.id, true, st.name, report);
+              continue;
+            }
           }
         }
       }

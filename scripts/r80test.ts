@@ -51,11 +51,11 @@ function addActiveTour(d: GameState, artist: Artist, id = 'tr80') {
 
 /* 1) 定义 / 年代 / 定价 / 分成 / 规则摘要 */
 {
-  check('定义：3 档会员（支持者 $4.99 / 超级粉丝 $9.99 / VIP $19.99 基准）、3 渠道（官方年费 FC 1995 / 自建 D2C 2010 / 第三方平台 2013）、5 种专属内容、5 种掉落、5 种体验、4 种众筹模板',
+  check('定义：3 档会员（支持者 $4.99 / 超级粉丝 $9.99 / VIP $19.99 基准）、3 渠道（官方年费 FC 1995 / 自建 D2C 2010 / 第三方平台 2013）、5 种专属内容、5 种掉落、4 种体验、4 种众筹模板',
     FAN_TIERS.length === 3 && FAN_TIERS[0].priceBase2020 === 4.99 && FAN_TIERS[1].priceBase2020 === 9.99 && FAN_TIERS[2].priceBase2020 === 19.99
     && FAN_CHANNELS.length === 3 && fanChannelById('official')?.fromYear === 1995 && fanChannelById('d2c')?.fromYear === 2010 && fanChannelById('platform')?.fromYear === 2013
     && fanChannelById('official')?.cycle === 'annual' && fanChannelById('d2c')?.platformFee === 0 && FAN_CONTENT_DEFS.length === 5 && FAN_DROP_DEFS.length === 5
-    && FAN_EXPERIENCE_DEFS.length === 5 && FAN_CAMPAIGN_TEMPLATES.length === 4 && FAN_MIN_DIEHARD === 1000 && FAN_DROP_COOLDOWN_WEEKS === 4 && FAN_CAMPAIGN_COOLDOWN_WEEKS === 26,
+    && FAN_EXPERIENCE_DEFS.length === 4 && FAN_CAMPAIGN_TEMPLATES.length === 4 && FAN_MIN_DIEHARD === 1000 && FAN_DROP_COOLDOWN_WEEKS === 4 && FAN_CAMPAIGN_COOLDOWN_WEEKS === 26,
     { tiers: FAN_TIERS.map((t) => t.id), channels: FAN_CHANNELS.map((c) => `${c.id}:${c.fromYear}`) });
   const p2020 = fanTierPrice('superfan', 2020);
   const p2026 = fanTierPrice('superfan', 2026);
@@ -87,13 +87,13 @@ function addActiveTour(d: GameState, artist: Artist, id = 'tr80') {
     && platform.targetMembers > vip.targetMembers && supporter.targetMembers > platform.targetMembers && vip.price > platform.price && platform.price > supporter.price
     && close(platform.weeklyGross, platform.targetMembers * platform.price * 12 / 52) && close(platform.weeklyNet, platform.weeklyGross * (1 - 0.10 - 0.03 - 0.08) * 0.35),
     { pool, expPool, platform: [platform.targetMembers, platform.price, platform.weeklyGross, platform.weeklyNet, platform.setupFee], d2c: [d2c.targetMembers, d2c.weeklyNet, d2c.setupFee], official: [official.targetMembers, official.weeklyGross, official.weeklyNet, official.cycleMult], supporter: supporter.targetMembers, vip: vip.targetMembers });
-  // 日韩欢迎度影响官方 FC
+  // r1027：官方 FC 触达不再吃日韩欢迎度加成（美国口径）；churn 系数官方最低、D2C 次之、第三方最高
   const jp = setup({ artist: { regionPop: { us: 20, uk: 20, europe: 20, japan: 90, korea: 85, latam: 20, anz: 20 } } });
   const jpOfficial = fanClubPreview(jp.d, jp.a, 'superfan', 'official');
   const jpPlatform = fanClubPreview(jp.d, jp.a, 'superfan', 'platform');
   const basePlatform = fanClubPreview(s.d, s.a, 'superfan', 'platform');
-  check('渠道差异：官方年费 FC 受日韩欢迎度加成（jp/korea 高 → 目标会员明显更高，而第三方平台不变）；官方 FC churn 系数最低、D2C 次之、第三方最高',
-    fanChannelReach(jp.a, fanChannelById('official')!) > fanChannelReach(s.a, fanChannelById('official')!) && jpOfficial.targetMembers > official.targetMembers
+  check('渠道差异：官方年费 FC 触达为基础系数（不吃日韩欢迎度加成）；官方 FC churn 系数最低、D2C 次之、第三方最高',
+    fanChannelReach(jp.a, fanChannelById('official')!) === fanChannelReach(s.a, fanChannelById('official')!)
     && jpPlatform.targetMembers === basePlatform.targetMembers && fanChannelById('official')!.churnMult < fanChannelById('d2c')!.churnMult && fanChannelById('d2c')!.churnMult < fanChannelById('platform')!.churnMult,
     { jpOfficial: jpOfficial.targetMembers, baseOfficial: official.targetMembers, jpPlatform: jpPlatform.targetMembers });
   // 资格拦截
@@ -288,20 +288,17 @@ function addActiveTour(d: GameState, artist: Artist, id = 'tr80') {
   check('Soundcheck 彩排观摩：未巡演时拦截；巡演进行中可办且需求 ×1.12、执行成功（50 人小场）',
     !scNo.ok && (scNo.reason ?? '').includes('巡演') && scYes.ok && scYes.touring === true && scRes.ok && sc.a.superfan?.experiences?.length === 1,
     { no: scNo.reason, yes: scYes.expectedDemand, scRes });
-  // 年代 / 体力 / 状况 / 区域加成
+  // 年代 / 体力 / 状况（r1027：韩日偶像向签售 / 握手会已按美国口径下线）
   const y19 = setup({ year: 2019 });
   const y20 = setup({ year: 2020 });
   const tired = setup({ artist: { energy: 12 } });
   const ill = setup({ artist: { conditions: [{ id: 'burnout', icon: '😵', name: '倦怠', tone: 'bad' }] as never } });
-  const jp = setup({ artist: { regionPop: { us: 20, uk: 20, europe: 20, japan: 95, korea: 90, latam: 20, anz: 20 } } });
-  const fanSignBase = fanExperienceQuote(s.d, s.a, 'fan_sign', 'medium');
-  const fanSignJp = fanExperienceQuote(jp.d, jp.a, 'fan_sign', 'medium');
+  const fanSign = fanExperienceQuote(s.d, s.a, 'fan_sign', 'medium');
   const videoBase = fanExperienceQuote(s.d, s.a, 'video_call', 'small');
-  check('体验门槛：线上 1v1 2020 起（2019 拒绝）；体力不足 / 严重状况拒绝；日韩欢迎度高使签售会需求显著更高（×1+0.9×max(jp,kr)/100），其他体验不受区域加成',
+  check('体验门槛：线上 1v1 2020 起（2019 拒绝）；体力不足 / 严重状况拒绝；韩日偶像向签售会（fan_sign）已下线，报价不可用',
     !fanExperienceQuote(y19.d, y19.a, 'video_call', 'small').ok && fanExperienceQuote(y20.d, y20.a, 'video_call', 'small').ok && !fanExperienceQuote(tired.d, tired.a, 'meet_greet', 'small').ok
-    && !fanExperienceQuote(ill.d, ill.a, 'meet_greet', 'small').ok && fanSignJp.expectedDemand > fanSignBase.expectedDemand * 1.4
-    && fanSignJp.expectedDemand < fanSignBase.expectedDemand * 1.8 && videoBase.expectedDemand > 0,
-    { video19: fanExperienceQuote(y19.d, y19.a, 'video_call', 'small').reason, tired: fanExperienceQuote(tired.d, tired.a, 'meet_greet', 'small').reason, baseSign: fanSignBase.expectedDemand, jpSign: fanSignJp.expectedDemand });
+    && !fanExperienceQuote(ill.d, ill.a, 'meet_greet', 'small').ok && !fanSign.ok && videoBase.expectedDemand > 0,
+    { video19: fanExperienceQuote(y19.d, y19.a, 'video_call', 'small').reason, tired: fanExperienceQuote(tired.d, tired.a, 'meet_greet', 'small').reason, fanSign: fanSign.reason, video: videoBase.expectedDemand });
   // 空场反噬：小艺人办大场 Meet & Greet
   const tiny = setup({ cash: 500_000, artist: { diehardFans: 1200, fans: 30_000, fandomRep: 40, energy: 90 } });
   const tq = fanExperienceQuote(tiny.d, tiny.a, 'meet_greet', 'large');

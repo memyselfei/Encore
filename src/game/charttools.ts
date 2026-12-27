@@ -1,15 +1,15 @@
-/* 冲榜工具箱（年代化手段）：数字多版本 / YouTube 买播放 / 流媒体套利 / 垃圾时段 spin / 渠道压货回购 / 粉丝团购 / 日本特典商法复数购入（无握手券）/ 韩国 사재기
+/* 冲榜工具箱（年代化手段，美国 / 通用口径）：数字多版本 / YouTube 买播放 / 流媒体套利 / 垃圾时段 spin / 渠道压货回购 / 粉丝团购
+ * r1027：移除日本特典商法、韩国 사재기 等非美市场专属冲榜手段。
  * 共同规则：花现金换短期销量或流媒体/榜单加成；有被曝光/清算的概率（随使用次数与包装依赖度上升），被抓则加成失效并掉口碑。
  */
 import type { GameState } from './types';
 import { clamp, type Rng } from './rng';
 import { dollarScale } from './eras';
 import { news, findArtistById, applySalesBoost, applyStreamBoost } from './releases';
-import { japanBaiqiOf } from './regioncharts';
 import { bumpRadioRep } from './artists';
 import { fraudPolicyFor } from './streaming';
 
-export type ChartToolId = 'late_night_spin' | 'channel_stuffing' | 'fan_bulk' | 'digital_bundle' | 'yt_views' | 'stream_farm' | 'jp_tokuten' | 'kr_sajaegi';
+export type ChartToolId = 'late_night_spin' | 'channel_stuffing' | 'fan_bulk' | 'digital_bundle' | 'yt_views' | 'stream_farm';
 
 export interface ChartToolDef {
   id: ChartToolId; name: string; icon: string; fromYear: number; toYear?: number; costBase: number; cooldown: number; risk: number; desc: string;
@@ -22,8 +22,6 @@ export const CHART_TOOLS: ChartToolDef[] = [
   { id: 'digital_bundle', name: '数字多版本', icon: '💽', fromYear: 2005, costBase: 4000, cooldown: 2, risk: 0.05, desc: '同一首歌上线多个数字版本/混音 EP 捆绑：销量 ×1.15~1.22（1 周）。2005+ 有效；2018 年后平台限流，加成减半且风险上升。' },
   { id: 'yt_views', name: 'YouTube 买播放', icon: '▶️', fromYear: 2012, costBase: 12000, cooldown: 3, risk: 0.2, desc: '给 MV 买量：视频播放与流媒体权重短期 ×1.08~1.14（1–2 周），累计 MV 点击大涨。被 YouTube 清理虚假播放则播放清零、不痛不痒掉点口碑。' },
   { id: 'stream_farm', name: '流媒体套利', icon: '🤖', fromYear: 2013, costBase: 15000, cooldown: 4, risk: 0.3, desc: '用机器人农场/歌单农场刷播放：流媒体 ×1.16~1.24（2 周）。平台审计一旦识别，当周流媒体清空、公众口碑 -2.5、粉圈口碑 -1.5；r70：2024-04 起再罚 €10/首/月（约 $10）、编辑歌单封禁 26 周，2025+ AI 清库时代检测再 +10pp。' },
-  { id: 'jp_tokuten', name: '日本特典商法·复数购入', icon: '🎌', fromYear: 1985, costBase: 6000, cooldown: 2, risk: 0.08, desc: '初回特典/店头限定/抽选券（无握手券）：日本实销 ×1.35（2 周）、卖气 +2.5。被批“商法过度”时掉点口碑，但日本市场照买不误。' },
-  { id: 'kr_sajaegi', name: '韩国 사재기（囤货刷榜）', icon: '🇰🇷', fromYear: 2000, costBase: 20000, cooldown: 5, risk: 0.32, desc: '通过渠道大量囤货制造 Circle 榜高位假象：韩国实销 ×1.65（2 周）。一旦被韩国媒体/歌迷会扒出 사재기，公众口碑 -4、粉圈口碑 -3，加成立即失效并上新闻。' },
 ];
 
 export function chartToolDef(id: string): ChartToolDef | undefined {
@@ -51,7 +49,7 @@ export function useChartTool(d: GameState, rng: Rng, releaseId: string, toolId: 
   const av = chartToolAvailable(def, year);
   if (!av.ok) return { ok: false, error: av.reason };
   if (toolId === 'digital_bundle' && rel.kind !== 'single') return { ok: false, error: '数字多版本只适用于单曲' };
-  if ((toolId === 'yt_views' || toolId === 'stream_farm' || toolId === 'jp_tokuten' || toolId === 'kr_sajaegi') && rel.kind !== 'single' && rel.kind !== 'album') return { ok: false, error: '不适用于该作品类型' };
+  if ((toolId === 'yt_views' || toolId === 'stream_farm') && rel.kind !== 'single' && rel.kind !== 'album') return { ok: false, error: '不适用于该作品类型' };
   const age = d.date.absWeek - rel.releaseAbsWeek;
   if (age > 24) return { ok: false, error: '作品发行超过 24 周，冲榜手段已过窗口期' };
   const last = rel.stuntsUsed?.[`ct:${toolId}`];
@@ -147,23 +145,6 @@ export function useChartTool(d: GameState, rng: Rng, releaseId: string, toolId: 
       applyStreamBoost(rel, { weeks: 2, mult: 1.16 + r01 * 0.08, heatBoost: 1.0, label: '流媒体套利' });
       news(d, `🤖 ${artist.name}《${rel.title}》播放列表“莫名”多了一堆听众`, 'info', `流媒体农场悄悄开工（$${cost.toLocaleString()}）：流媒体 2 周 ×1.16~1.24、热度 +1。希望平台没发现。`, 'player', '🤖');
       msg = `流媒体套利生效：2 周流媒体 ×1.16~1.24。`; break;
-    }
-    case 'jp_tokuten': {
-      if (caught) { artist.japanBaiqi = clamp(japanBaiqiOf(artist) - 1.5, 0, 100); fail('日本媒体批评“商法过度、特典诱导复数购入”，公司被点名', 0.9, 0.6); break; }
-      const tb = rel.regionToolBoost ?? { weeksLeft: 0 };
-      rel.regionToolBoost = { ...tb, jp: Math.max(tb.weeksLeft > 0 ? tb.jp ?? 1 : 1, 1.35), weeksLeft: Math.max(tb.weeksLeft ?? 0, 2) };
-      artist.japanBaiqi = clamp(japanBaiqiOf(artist) + 2.5, 0, 100);
-      rel.heat = clamp(rel.heat + 2, 0, 100);
-      news(d, `🎌 ${artist.name}《${rel.title}》日本特典商法开动：初回限定 + 店头特典`, 'info', `初回限定盘、店头特典与抽选券（无握手券）陆续放出（$${cost.toLocaleString()}）：日本实销 2 周 ×1.35、卖气 +2.5。日本歌迷为了特典复数购入，Oricon 榜位看涨。`, 'player', '🎌');
-      msg = `日本特典商法生效：日本实销 2 周 ×1.35、卖气 +2.5。`; break;
-    }
-    case 'kr_sajaegi': {
-      if (caught) { artist.publicRep = clamp((artist.publicRep ?? 55) - 4, 0, 100); artist.fandomRep = clamp((artist.fandomRep ?? 55) - 3, 0, 100); rel.heat = clamp(rel.heat - 6, 0, 100); rel.regionToolBoost = undefined; news(d, `🇰🇷 韩媒曝光 ${artist.name}《${rel.title}》사재기（囤货刷榜）`, 'bad', `韩国歌迷会与媒体扒出大量未拆封专辑集中流向同一渠道， Circle 榜方介入调查（$${cost.toLocaleString()} 打水漂）：公众口碑 -4、粉圈口碑 -3、热度 -6，韩国榜位将受重创。`, 'player', '🇰🇷'); msg = '사재기 被韩媒扒出：公众口碑 -4、粉圈口碑 -3，加成失效。'; break; }
-      const tb = rel.regionToolBoost ?? { weeksLeft: 0 };
-      rel.regionToolBoost = { ...tb, kr: Math.max(tb.weeksLeft > 0 ? tb.kr ?? 1 : 1, 1.65), weeksLeft: Math.max(tb.weeksLeft ?? 0, 2) };
-      rel.heat = clamp(rel.heat + 3, 0, 100);
-      news(d, `🇰🇷 ${artist.name}《${rel.title}》韩国首周订单“爆仓”`, 'info', `渠道端大量备货（$${cost.toLocaleString()}）让 Circle 综合销量榜首周数字非常好看：韩国实销 2 周 ×1.65。不过韩国歌迷的眼睛是雪亮的，사재기 一旦坐实后果严重。`, 'player', '🇰🇷');
-      msg = `사재기 生效：韩国实销 2 周 ×1.65（风险 32%+，慎用）。`; break;
     }
     default: return { ok: false, error: '未知的冲榜手段' };
   }

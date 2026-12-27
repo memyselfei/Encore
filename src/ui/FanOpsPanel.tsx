@@ -64,7 +64,7 @@ export function FanOpsPanel() {
       </div>
 
       <div className="notice small" style={{ lineHeight: 1.65 }}>
-        📣 <b>流媒体时代粉圈打投作战室（r86 · 从论坛深度学习）</b>：把 ATRL / Reddit r/popheads / r/kpopthoughts / Stan Twitter 常年讨论的流媒体玩法做成真实机制——
+        📣 <b>流媒体时代粉圈打投作战室（r86 · 从论坛深度学习）</b>：把 ATRL / Reddit r/popheads / Stan Twitter 常年讨论的流媒体玩法做成真实机制——
         <b>🎧 集体听歌派对</b>（Stationhead 式同步播放；2018 年后效率 ×1.25）、<b>📱 短视频加速版二创挑战</b>（2019+，TikTok / Reels / Shorts UGC）、
         <b>💽 多版本矩阵</b>（加速版 / 伴奏 / 混音 / D2C 限定数字版；2025-02-28 起 Billboard 要求 D2C 数字专辑兑换 + Captcha、同一专辑 D2C 独占数字版本最多 4 个且最低 $7.99）、
         <b>🛡️ 论坛控评与反黑</b>（数据组整理实绩 / 举报黑帖 / 控评安利）。每项战术分 <b>合规 / 激进 / 机器</b> 三档：越激进越贵、加成越高，被抓概率也越高。
@@ -259,7 +259,7 @@ export function FanOpsPanel() {
           <div className="card">
             <div className="card-title">📜 平台 / 榜单反制时间线（论坛学习摘要）</div>
             <ul className="small" style={{ lineHeight: 1.7, paddingLeft: 18, margin: 0 }}>
-              <li><b>2013+ 集体听歌派对</b>：粉丝站组织同步播放与刷流指南——ATRL / r/kpopthoughts 长期讨论的「多设备 / 多账号 / 间歇曲歌单」玩法。</li>
+              <li><b>2013+ 集体听歌派对</b>：粉丝站组织同步播放与刷流指南——ATRL / r/popheads 长期讨论的「多设备 / 多账号 / 间歇曲歌单」玩法。</li>
               <li><b>2018+ Stationhead 普及</b>：绑定付费账号的集体听歌房成为粉圈集体刷播主力（数千听众 = 数千次播放）；本作集体听歌派对效率 ×1.25。</li>
               <li><b>2019+ 短视频加速版</b>：sped-up / 舞蹈 / 剪辑挑战成为流媒体时代最大变量；虚假 UGC 与机器人播放会被清理。</li>
               <li><b>2024-04 Spotify 人工刷流新规</b>：人工刷流不计版税、不计榜单、不影响推荐；屡犯每首每月 €10 罚金并移出编辑歌单 26 周；同年 IFPI / 三大唱片在加拿大成功封禁 9 个刷流操纵网站。</li>

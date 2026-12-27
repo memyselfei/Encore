@@ -58,7 +58,7 @@ export interface FanClubChannelDef {
   paymentFee: number;     // 支付处理
   perkCost: number;       // 权益 / 履约 / 会员礼包 / 客服
   setupBase2020: number;  // 一次性开通 / 迁移成本（2020 美元×CPI）
-  reachMult: number;      // 基础触达 / 转化系数（年费官方俱乐部另按日韩欢迎度加成）
+  reachMult: number;      // 基础触达 / 转化系数
   churnMult: number;      // 流失系数（年费锁客更低）
   desc: string;
 }
@@ -67,7 +67,7 @@ export const FAN_CHANNELS: FanClubChannelDef[] = [
   {
     id: 'official', name: '官方粉丝俱乐部（年费制）', short: '官方年费 FC', icon: '🏯', fromYear: 1995, cycle: 'annual',
     platformFee: 0.08, paymentFee: 0.03, perkCost: 0.14, setupBase2020: 800, reachMult: 0.98, churnMult: 0.62,
-    desc: '年费制官方 FC（日本 / 韩国应援会、Weverse 式会员）：年费约等于 3 个月月费（约 9 个月免费；2026 三档约 $18 / $36 / $72/年），周结按年费/52；平台+支付+会员礼包成本约 25%，但年费锁客使周流失 ×0.62；日本 / 韩国欢迎度越高触达越高。',
+    desc: '年费制官方付费歌迷俱乐部（新闻通讯 / 预售优先 / 会员专属周边，美国唱片业通行模式）：年费约等于 3 个月月费（约 9 个月免费；2026 三档约 $18 / $36 / $72/年），周结按年费/52；平台+支付+会员礼包成本约 25%，年费锁客使周流失 ×0.62。',
   },
   {
     id: 'platform', name: '第三方订阅平台（Patreon / YouTube 会员式）', short: '第三方平台', icon: '🌐', fromYear: 2013, cycle: 'monthly',
@@ -97,7 +97,7 @@ export function fanTierPrice(tierId: FanClubTierId | string, year: number): numb
 }
 
 export const FAN_MIN_DIEHARD = 1000;
-export const FAN_ANNUAL_PAID_MONTHS = 3; // 官方年费 FC：年费约等于 3 个月月费（约 9 个月免费；现实 STARTO 约 $34/年、Weverse $22/年）
+export const FAN_ANNUAL_PAID_MONTHS = 3; // 官方年费 FC：年费约等于 3 个月月费（约 9 个月免费）
 
 /** 只有全约(360) / 经纪约 / 卖身契由公司经营粉丝直营；唱片约 / 发行授权约由艺人团队自理 */
 export function fanOperationBlocker(artist: Artist | undefined | null): string | null {
@@ -175,13 +175,6 @@ function hasSevereCondition(artist: Artist): boolean {
   return (artist.conditions ?? []).some((c) => ['burnout', 'depression', 'addiction', 'vocal_damage', 'anxiety'].includes(c.id));
 }
 
-function jpKrMax(artist: Artist): number {
-  return Math.max(
-    clamp(Number.isFinite(artist.regionPop?.japan) ? (artist.regionPop?.japan as number) : 20, 0, 100),
-    clamp(Number.isFinite(artist.regionPop?.korea) ? (artist.regionPop?.korea as number) : 20, 0, 100),
-  );
-}
-
 /* ---------------------------------- 会员订阅 ---------------------------------- */
 
 export interface FanClubPreview {
@@ -210,9 +203,8 @@ export interface FanClubPreview {
   desc: string;
 }
 
-/** 渠道有效触达：官方年费 FC 受日韩欢迎度加成 */
-export function fanChannelReach(artist: Artist, channel: FanClubChannelDef): number {
-  if (channel.id === 'official') return channel.reachMult + (jpKrMax(artist) / 100) * 0.22;
+/** 渠道有效触达：按渠道基础触达系数 */
+export function fanChannelReach(_artist: Artist, channel: FanClubChannelDef): number {
   return channel.reachMult;
 }
 
@@ -465,7 +457,7 @@ export interface FanDropDef {
 
 export const FAN_DROP_DEFS: FanDropDef[] = [
   { id: 'polaroid', name: '签名拍立得套装', icon: '📸', fromYear: 2005, minFame: 10, unitCost2020: 4.5, price2020: 22, setup2020: 500, penetration: 0.028, fanPen: 0.00002, qtyOptions: [150, 300, 600, 1200], selloutRep: 0.35, desc: '亲签拍立得 / 签名照 + 保护套：中低客单、高粉丝情感价值；需预估数量，未售出库存成本沉没。' },
-  { id: 'photocard', name: '会员限定随机小卡', icon: '🃏', fromYear: 2012, minFame: 15, unitCost2020: 3.2, price2020: 18, setup2020: 600, penetration: 0.045, fanPen: 0.00003, qtyOptions: [200, 500, 1000, 2500], selloutRep: 0.45, desc: '随机小卡 + 隐藏签名卡（K-pop / 偶像商法）：需求高、复购强，但频繁掉落会被批“割韭菜”。' },
+  { id: 'photocard', name: '会员限定随机收藏卡', icon: '🃏', fromYear: 2012, minFame: 15, unitCost2020: 3.2, price2020: 18, setup2020: 600, penetration: 0.045, fanPen: 0.00003, qtyOptions: [200, 500, 1000, 2500], selloutRep: 0.45, desc: '随机收藏卡 + 隐藏签名卡（周边收藏商法）：需求高、复购强，但频繁掉落会被批“割韭菜”。' },
   { id: 'boxset', name: 'D2C 签名典藏礼盒', icon: '🎁', fromYear: 2010, minFame: 30, unitCost2020: 24, price2020: 89, setup2020: 900, penetration: 0.011, fanPen: 0.000008, qtyOptions: [100, 250, 500, 1000], selloutRep: 0.6, desc: '编号礼盒 + 签名周边 + 独家写真：高客单、低需求，限量售罄能显著提升粉圈口碑与二级溢价。' },
   { id: 'digital', name: '数字典藏包（幕后 + 语音 + 高清现场）', icon: '📱', fromYear: 2008, minFame: 5, unitCost2020: 0, price2020: 9.99, setup2020: 200, penetration: 0.16, fanPen: 0.00012, qtyOptions: [500, 1500, 5000, 20000], selloutRep: 0.15, desc: '零边际成本数字包：需求最广、毛利高，但制作敷衍或定价过高会被批“数字空气”；无库存成本，仅一次性上架费。' },
   { id: 'zine', name: '限定摄影集 / Zine', icon: '📖', fromYear: 2000, minFame: 12, unitCost2020: 8.5, price2020: 32, setup2020: 700, penetration: 0.016, fanPen: 0.000012, qtyOptions: [150, 400, 800, 1600], selloutRep: 0.4, desc: '独立编辑摄影集 / 歌词手稿 Zine：制作成本中等，库存风险可控，适合建立“作者型”粉丝认同。' },
@@ -673,12 +665,6 @@ export const FAN_EXPERIENCE_DEFS: FanExperienceDef[] = [
     packages: [{ id: 'small', label: '80 人', slots: 80 }, { id: 'medium', label: '250 人', slots: 250 }, { id: 'large', label: '600 人', slots: 600 }],
     desc: '线下签名会 / Meet & Greet：面对面互动最强，但场地、安保、排队与艺人疲劳成本高；场次过大易出现体验缩水与黄牛。',
   },
-  {
-    id: 'fan_sign', name: '签售会 / 握手会（日韩式）', icon: '🤝', fromYear: 1998, price2020: 45,
-    opsBase2020: 900, perSlotCost2020: 2.2, baseEnergy: 4, energyPerSlot: 0.016, penetration: 0.16, repGain: 0.35, happinessGain: 1.2, buzzGain: 2,
-    packages: [{ id: 'small', label: '200 人', slots: 200 }, { id: 'medium', label: '500 人', slots: 500 }, { id: 'large', label: '1200 人', slots: 1200 }],
-    desc: '日本 / 韩国偶像产业标准的签售会 / 握手会（特典会）：低客单、高参与、提升死忠黏性；在日本 / 韩国市场欢迎度越高需求越强。',
-  },
 ];
 
 export function fanExperienceById(id: string | undefined | null): FanExperienceDef | undefined {
@@ -725,8 +711,7 @@ export function fanExperienceQuote(s: GameState, artist: Artist | undefined | nu
   const fandomFactor = 0.8 + clamp(Number.isFinite(artist.fandomRep) ? artist.fandomRep : 55, 0, 100) / 250;
   const memBoost = artist.superfan?.membership?.active ? 1.10 : 1;
   const tourBoost = touring ? 1.12 : 1;
-  const regionFit = def.id === 'fan_sign' ? 1 + (jpKrMax(artist) / 100) * 0.9 : 1;
-  const expectedDemand = Math.max(0, pool * def.penetration * fandomFactor * memBoost * tourBoost * regionFit);
+  const expectedDemand = Math.max(0, pool * def.penetration * fandomFactor * memBoost * tourBoost);
   const expectedSold = Math.min(pkg.slots, Math.round(expectedDemand));
   const expectedFill = pkg.slots > 0 ? expectedSold / pkg.slots : 0;
   const expectedGross = expectedSold * price;
