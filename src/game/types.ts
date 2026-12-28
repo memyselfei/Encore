@@ -1290,7 +1290,7 @@ export interface Release {
   review?: ReviewInfo;
   localReviews?: LocalBlurb[]; // 7 大市场本地媒体多语言短评（乐评本地化）
   reviewOps?: { softUsed: number; brushUsed: number; exposed: boolean }; // 买软文/刷分使用记录
-  regionToolBoost?: { jp?: number; kr?: number; weeksLeft: number }; // 冲榜工具箱：日/韩地区实销加成（特典商法 / 사재기）
+  regionToolBoost?: { jp?: number; kr?: number; weeksLeft: number }; // 旧存档遗留：已下线的日/韩地区工具加成（仅做读兼容与倒计时清理）
   pressing?: PressingState; // 实体制造与库存台账（首批量/追单/交期/积压/清仓）
   cycleWeeks?: number;
   salesPlan?: SalesPlan;       // 仅单曲

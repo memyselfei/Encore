@@ -13,7 +13,6 @@ import { scandalHitRegions } from './global';
 import { albumCommitmentOf, albumWaiverPrice, alumniRerecordBlocked, contractBuyoutMult, INDENTURED_RERECORD_BAN_WEEKS } from './contracts';
 import { isAntiBlackActive } from './community';
 import { clearAlumniLife } from './alumni';
-import { isDelegated } from './delegation';
 
 /* ------------------------------- 效果执行 ------------------------------- */
 
@@ -792,16 +791,13 @@ export function autoResolveEvents(s: GameState, report?: FinanceReport): void {
             continue;
           }
         } else if (ev.autoRole === 'promo' && s.automation.promoEnabled) {
-          // r1027：宣传 / 公关部自动回应丑闻与人设危机；老板保留公关权责（未下放 pr）的艺人不越权，留给老板拍板
-          const art = ev.artistId ? s.artists.find((a) => a.id === ev.artistId) : undefined;
-          const delegated = !!art && isDelegated(s, art, 'pr');
-          if (delegated) {
-            const pick = choice;
-            const pickCost = pick ? pick.effects.reduce((t, e) => t + (e.kind === 'cash' && e.amount < 0 ? -e.amount : 0), 0) : 0;
-            if (pick && (pickCost <= 0 || availCash > pickCost * 3 + 15000 * scale)) {
-              resolveEventChoice(s, ev.id, pick.id, true, st.name, report);
-              continue;
-            }
+          // r1028：宣传 / 公关部自动应急处置丑闻与人设危机；事件应急对齐 manager / booking / finance 的角色开关，不额外卡 pr 分工
+          // （日常公关投放 / 反黑澄清仍按 pr 分工走 staffautopilot，老板保留 pr 的艺人不会被越权投放）。现金安全垫不足时留给老板拍板。
+          const pick = choice;
+          const pickCost = pick ? pick.effects.reduce((t, e) => t + (e.kind === 'cash' && e.amount < 0 ? -e.amount : 0), 0) : 0;
+          if (pick && (pickCost <= 0 || availCash > pickCost * 3 + 15000 * scale)) {
+            resolveEventChoice(s, ev.id, pick.id, true, st.name, report);
+            continue;
           }
         }
       }

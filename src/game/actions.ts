@@ -2179,7 +2179,7 @@ export function runFanDropAction(d: GameState, artistId: string, dropId: string,
   return res.ok ? { ok: true, message: res.message, sold: res.sold, companyRevenue: res.companyRevenue, profit: res.profit } : fail(res.error ?? '执行粉丝掉落失败');
 }
 
-/** r80：举办 VIP 粉丝体验（线上视频 / 群聊 / Soundcheck / Meet & Greet / 签售握手会） */
+/** r80：举办 VIP 粉丝体验（线上视频 / 群聊 / Soundcheck / Meet & Greet） */
 export function offerFanExperienceAction(d: GameState, artistId: string, expId: string, packageId: string): ActionResult {
   const res = offerFanExperience(d, artistId, expId, packageId, stateRng(d));
   return res.ok ? { ok: true, message: res.message } : fail(res.error ?? '举办粉丝体验失败');

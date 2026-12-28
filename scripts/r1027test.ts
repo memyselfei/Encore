@@ -1,6 +1,6 @@
 /* r1027 回归：
  * 1) 专辑/EP 量产 filler：流派与主题多样化（不再全部沿用专辑主流派与单一主题），异流派曲目走单流派混搭。
- * 2) 危机公关自动化：绯闻 / 社媒翻车 / 人设崩塌由宣传（PR）岗自动回应；老板保留 pr 权责、关闭开关、无在岗公关、现金安全垫不足时留给老板拍板。
+ * 2) 危机公关自动化：绯闻 / 社媒翻车 / 人设崩塌由宣传（PR）岗应急处置；日常公关投放仍按 pr 分工，事件应急对齐 manager/booking/finance 角色开关、不额外卡 pr 下放；关闭开关、无在岗公关、现金安全垫不足时留给老板拍板。
  * 3) 美国口径校准：移除日本特典商法、韩国 사재기 两条非美专属冲榜工具；韩日粉丝向体验（签售/握手会）下线，官方 FC 触达不再吃日韩欢迎度加成。
  */
 import { newGame, emptyFinanceReport } from '../src/game/sim';
@@ -145,12 +145,15 @@ function synthScandal(d: GameState, artistId: string, cost = 1000): PendingEvent
   autoResolveEvents(none, emptyFinanceReport(none.date.year, none.date.week, none.date.absWeek, none.label.cash));
   check('无公关岗：丑闻不会被凭空自动处理', none.pendingEvents.length === 1 && none.resolvedEvents.length === 0, { pending: none.pendingEvents.length });
 
-  // 老板保留 pr 权责 → 不越权，留给老板
+  // 老板保留 pr 权责：日常公关投放不越权；但丑闻应急仍由在岗公关部标准处置（应急对齐 manager/booking/finance，不额外卡 pr 下放）
   const kept = mkPrWorld(102706, { prDelegated: false });
   kept.pendingEvents = [synthScandal(kept, kept.artists[0].id)];
   check('委派读路径：pr 保留给老板时 isDelegated(s, artist, "pr") = false', !isDelegated(kept, kept.artists[0], 'pr'));
   autoResolveEvents(kept, emptyFinanceReport(kept.date.year, kept.date.week, kept.date.absWeek, kept.label.cash));
-  check('老板保留 pr 权责：公关不越权回应，丑闻留给老板拍板', kept.pendingEvents.length === 1 && kept.resolvedEvents.length === 0, { pending: kept.pendingEvents.length });
+  const keptResolved = kept.resolvedEvents[kept.resolvedEvents.length - 1];
+  check('老板保留 pr 权责：日常投放不越权；丑闻应急仍由在岗公关自动处置',
+    kept.pendingEvents.length === 0 && !!keptResolved && keptResolved.auto === true && keptResolved.autoBy === '测试promo2',
+    { pending: kept.pendingEvents.length, auto: keptResolved && keptResolved.auto, autoBy: keptResolved && keptResolved.autoBy });
 
   // 现金安全垫不足 → 留给老板
   const poor = mkPrWorld(102707, { cash: 1000 });

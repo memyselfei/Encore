@@ -344,7 +344,7 @@ export function WorkExtrasPanel({ rel, onEditCover }: { rel: Release; onEditCove
               );
             })}
           </div>
-          <div className="tiny muted" style={{ marginTop: 4 }}>当前年份 {s.date.year}：可用手段随年代出现/淘汰（深夜电台 spin 1965–2004、渠道压货 1955–2008、数字多版本 2005+、YouTube 买播放 2012+、流媒体套利 2013+、日本特典商法 1985+（无握手券）、韩国 사재기 2000+、粉丝团购 1960+）。</div>
+          <div className="tiny muted" style={{ marginTop: 4 }}>当前年份 {s.date.year}：可用手段随年代出现/淘汰（深夜电台 spin 1965–2004、渠道压货 1955–2008、粉丝团购 1960+、数字多版本 2005+、YouTube 买播放 2012+、流媒体套利 2013+）。</div>
         </div>
       )}
 
