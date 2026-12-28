@@ -199,8 +199,10 @@ export const RIVAL_SINGLE_PYRAMID_FLOOR_POW = 1.6;
 /* r1013 榜尾“存在感”地板（单位=TOP 的倍数）：现实 2024-09-14 期 Hot 100 第 76–100 名单曲点数 49→35 分几乎是一条平线
  * （#76=49、#90≈39、#100=35，约顶点的 0.10–0.14），说明“能进前 100 的歌”本身就有最低限度的体量；
  * 而 r100.7 的幂律曲线到 x≈0.1 只剩 0.02 倍顶点（实测周榜 #100 仅 3–17 分、#76/#100 达 6 倍），严重不符。
- * 这里给常规对手单曲加一条“榜尾地板”：曲线低于 0.10×TOP（≈#1 的 10%，约 35 分）时按地板计。 */
-export const RIVAL_SINGLE_PYRAMID_SHELF = 0.12;
+ * 这里给常规对手单曲加一条“榜尾地板”。
+ * r1029：地板从 0.12 降到 0.09——旧值把约四成弱歌整体压在同一档 effStr 上，#50–#76 挤成一片平线；
+ * 降低后弱歌沿幂律曲线继续分层，后 50 名（#51→#100）点数逐级拉开，#100 仍守在 ≈0.03–0.05×#1 的写实区间。 */
+export const RIVAL_SINGLE_PYRAMID_SHELF = 0.09;
 export function rivalSinglePyramid(raw: number): number {
   const x = clamp(raw / RIVAL_SINGLE_STRENGTH_MAX, 0, 1);
   const curve = RIVAL_SINGLE_PYRAMID_TOP * ((1 - RIVAL_SINGLE_PYRAMID_FLOOR) * Math.pow(x, RIVAL_SINGLE_PYRAMID_GAMMA) + RIVAL_SINGLE_PYRAMID_FLOOR * Math.pow(x, RIVAL_SINGLE_PYRAMID_FLOOR_POW));
@@ -1168,8 +1170,9 @@ export function refreshRivals(s: GameState, rng: Rng): void {
     r.noise = clamp(r.noise * 0.72 + rng.range(0.9, 1.1) * 0.28, 0.82, 1.18);
     if (!r.isHoliday) {
       r.points = computeRivalPoints(r, year, week, albumScaleAi * (0.94 + labelPrestige(r.labelId) / 600) * albumFactor);
-      // 流媒体时代专辑长尾极厚：老专辑靠流媒体仍能排在榜尾（第 200 名也是上万消费量），给尾部一个平台期地板
-      if (year >= 2013) r.points = Math.max(r.points, refsFor(year).album * 0.15);
+      // 流媒体时代专辑长尾较厚：老专辑靠流媒体仍能留在榜尾；r1029：地板系数 0.15→0.06——旧值把 #100–200
+      // 整体压在同一档（实测 #100/#150/#200 同为 0.15–0.17 平线），后 50 名点数拉不开；降到 0.06 后与 2013 年前自然尾部斜率一致。
+      if (year >= 2013) r.points = Math.max(r.points, refsFor(year).album * 0.06);
     } else {
       r.points = albumScaleAi * 0.42 * r.strength * holidayShapeOf(week) * (0.9 + 0.1 * r.noise) * (0.86 + 0.14 * genreFit(r.genre, year));
     }
