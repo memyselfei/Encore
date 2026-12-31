@@ -1,6 +1,6 @@
 /* 周榜结算、走势与累计、年榜/十年榜/历史总榜、年度盛典（格莱美 / VMA / AMA） */
 import {
-  AccumEntry, AllTimeEntry, AwardResult, ChartRow, DecadeArchive, GameState, GenreId, Release, RivalRelease, YearArchive,
+  AccumEntry, AllTimeEntry, AwardResult, ChartRow, DecadeArchive, GameState, GenreId, Release, RivalRelease, WeekMetrics, YearArchive,
   YearAwards, YearSummary,
 } from './types';
 import { Rng, clamp, round } from './rng';
@@ -68,6 +68,27 @@ function metricsForRivalAlbum(r: RivalRelease, year: number) {
   const d = deriveMetricsFromPoints(refs.album * Math.min(1.05, r.strength * 0.6), year, { ...r.skew, sales: 0.05, airplay: 0.5, streams: 1.0, video: 0.8 });
   m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
   m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted; m.airplay = Math.min(refs.airplay * 1.1, d.airplay);
+  return m;
+}
+
+/** r1029-B：归档周解码后行内 metrics 已被精简（只保留名次/点数/标题等），渲染时按当周同一套年代折算口径
+ *  反推纯销量 / 等效销量 / SEA / TEA / 流媒体 / 电台，避免历史周榜单销量列整列显示横线。
+ *  口径与 metricsForRivalSingle / metricsForRivalAlbum 一致；缺对手对象时用中性默认强度。 */
+export function metricsForArchivedRow(r: ChartRow, year: number, kind: 'single' | 'album'): WeekMetrics {
+  const m = emptyMetrics();
+  m.points = r.points;
+  if (kind === 'album') {
+    // 专辑点数本身就是消费量（专辑单位）量级，直接按年代口径拆纯销 / TEA / SEA
+    const split = albumUnitsSplit(year, r.points);
+    m.units = split.units; m.tea = split.tea; m.sea = split.sea;
+    m.chartUnits = r.points; m.equivalentUnits = split.units + split.tea + split.sea;
+    return m;
+  }
+  const d = deriveMetricsFromPoints(r.points, year, { sales: 0.55, airplay: 1.05, streams: 1.15, video: 1.2, jukebox: 1 });
+  m.units = d.units; m.airplay = d.airplay; m.jukebox = d.jukebox;
+  m.streamsPaid = d.streamsPaid; m.streamsAd = d.streamsAd; m.streamsProgrammed = d.streamsProgrammed; m.streamsVideo = d.streamsVideo;
+  m.streamsTotal = d.streamsTotal; m.streamsWeighted = d.streamsWeighted;
+  m.equivalentUnits = singleEquivalentUnits(year, d.units, d.streamsPaid + d.streamsAd);
   return m;
 }
 

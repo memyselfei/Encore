@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { useStore } from '../../store';
 import type { AccumEntry, AllTimeEntry, ChartRow, GameState, RegionChartKind, Release, WeekMetrics } from '../../game/types';
 import { ERAS, eraForYear, formulaFor, formulaSummaryText, albumRuleNoteFor, allTimeCoeffLabel, allTimeCoefficient } from '../../game/eras';
-import { recurrentRuleFor, metricsForRivalSingle } from '../../game/charts';
+import { recurrentRuleFor, metricsForRivalSingle, metricsForArchivedRow } from '../../game/charts';
 import { absWeekToYearWeek, getUSArchivedYear } from '../../game/chartarchive';
 import { ukChartRulesNote } from '../../game/ukcharts';
 import { GENRE_MAP } from '../../game/genres';
@@ -91,6 +91,25 @@ export function ChartsPage() {
     return fmtCompactNum(v, digits);
   };
   const rivalOfRow = (r: ChartRow) => s.rivals.activeSingles.concat(s.rivals.activeAlbums).find((x) => x.id === r.id || x.id === r.rivalId);
+  // r1029-B：归档周解码行不带 metrics，按当周同一口径反推销量/流媒体/电台；玩家作品优先从历史记录取当周真实值
+  const metricsOfRow = (r: ChartRow): WeekMetrics | undefined => {
+    if (r.metrics) return r.metrics;
+    const yw = absWeekToYearWeek(s, selAbsWeek);
+    const kind: 'single' | 'album' = tab === 'album' ? 'album' : 'single';
+    if (r.releaseId) {
+      const rel = s.releases.find((x) => x.id === r.releaseId);
+      const h = rel?.history?.find((x) => x.absWeek === selAbsWeek);
+      if (h) {
+        const hm = metricsForArchivedRow(r, yw.year, kind);
+        hm.units = h.units;
+        hm.equivalentUnits = h.equivalentUnits ?? h.units;
+        hm.streamsTotal = h.streamsTotal; hm.streamsWeighted = h.streamsTotal; hm.airplay = h.airplay;
+        hm.chartUnits = h.equivalentUnits ?? h.units;
+        return hm;
+      }
+    }
+    return metricsForArchivedRow(r, yw.year, kind);
+  };
   const prevOfRow = (r: ChartRow): { points?: number; units?: number; streams?: number; airplay?: number } | null => {
     const rel = r.releaseId ? s.releases.find((x) => x.id === r.releaseId) : undefined;
     if (rel?.history?.length) {
@@ -171,7 +190,7 @@ export function ChartsPage() {
           {top3.length > 0 && (
             <div className="chart-hero">
               {top3.map((r, i) => {
-                const meta = r.metrics;
+                const meta = metricsOfRow(r);
                 const sub = tab === 'single'
                   ? (meta ? `纯销量 ${fmtNum(meta.units)} · 等效销量 ${fmtNum(meta.equivalentUnits ?? meta.units)} · 电台 ${meta.airplay.toFixed(0)}M听众 · 流媒 ${fmtStreams(meta.streamsTotal)}` : '点击查看详情')
                   : (meta ? `等效销量 ${fmtNum(meta.equivalentUnits ?? meta.chartUnits ?? meta.units)} · 消费量 ${fmtNum(meta.chartUnits ?? meta.units)} · 纯销量 ${fmtNum(meta.units)}${meta.sea ? ` · SEA ${fmtNum(meta.sea)}` : ''}${meta.tea ? ` · TEA ${fmtNum(meta.tea)}` : ''}` : '点击查看详情');
@@ -237,7 +256,7 @@ export function ChartsPage() {
                 </thead>
                 <tbody>
                   {shown.map((r) => {
-                    const m = r.metrics;
+                    const m = metricsOfRow(r);
                     const prev = prevOfRow(r);
                     const dir = r.lastPos == null ? 'new' : r.pos < r.lastPos ? 'up' : r.pos > r.lastPos ? 'down' : 'flat';
                     const ptsPct = pctOf(r.points, prev?.points);
@@ -312,7 +331,7 @@ export function ChartsPage() {
       {tab === 'alltime' && <AllTimeCharts />}
       {tab === 'records' && <RecordsView />}
 
-      {detail && <ChartRowDetail row={detail} kind={tab === 'album' ? 'album' : 'single'} onClose={() => setDetail(null)} runOverride={archiveRunIndex.get(detail.id)} />}
+      {detail && <ChartRowDetail row={detail} kind={tab === 'album' ? 'album' : 'single'} onClose={() => setDetail(null)} runOverride={archiveRunIndex.get(detail.id)} archivedMetrics={metricsOfRow(detail)} />}
       {showRules && <RulesModal onClose={() => setShowRules(false)} />}
     </div>
   );
@@ -410,11 +429,11 @@ function expandRunWeeks(s: GameState, run: { absWeek: number; pos: number; point
   return { labels, values };
 }
 
-function ChartRowDetail({ row, kind, onClose, runOverride }: { row: ChartRow; kind: 'single' | 'album'; onClose: () => void; runOverride?: { absWeek: number; pos: number; points: number }[] }) {
+function ChartRowDetail({ row, kind, onClose, runOverride, archivedMetrics }: { row: ChartRow; kind: 'single' | 'album'; onClose: () => void; runOverride?: { absWeek: number; pos: number; points: number }[]; archivedMetrics?: WeekMetrics }) {
   const s = useStore((st) => st.state)!;
   const rel = row.releaseId ? s.releases.find((r) => r.id === row.releaseId) : undefined;
   const artist = rel ? s.artists.find((a) => a.id === rel.artistId) : undefined;
-  const m = row.metrics ?? rel?.metrics;
+  const m = row.metrics ?? archivedMetrics ?? rel?.metrics;
   const rivalRel = s.rivals.activeSingles.concat(s.rivals.activeAlbums).find((x) => x.id === row.id || x.id === row.rivalId);
   // r89：保留轨迹来源——对手厂牌 run / 归档周回放 runOverride / 虚构补位单曲 fillRuns；所有单曲都有自己的名次序列
   const rivalRun = rivalRel?.run?.length
