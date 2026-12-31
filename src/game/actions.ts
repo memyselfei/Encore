@@ -6,11 +6,11 @@ import {
 import { Rng, clamp, round, stateRng } from './rng';
 import { dollarScale, eraForYear, specialAvailable, specialCost, SPECIAL_MAP, albumModeFor, rollTrackDuration } from './eras';
 import { GENRES, GENRE_MAP, genreMatches } from './genres';
-import { applyDelegationPreset, ensureArtistDelegation, syncDelegationFlags, labelHeadOfArtist, isAllDelegated, delegationOf, DELEGATION_META, type DelegateDomain } from './delegation';
+import { applyDelegationPreset, ensureArtistDelegation, syncDelegationFlags, labelHeadOfArtist, isAllDelegated, delegationOf, isDelegated, DELEGATION_META, type DelegateDomain } from './delegation';
 import { currentImprintPlan, ensureImprintAnnualPlanFor, refreshImprintPlanRoster } from './labelplan';
 import { APPROACHES, IMPRINT_ARCHETYPES, OFFICES, REINVENTION_ARCHETYPES, STUDIO_TIERS, THEMES } from './content';
 import {
-  addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, type ContractOffer,
+  addFans, computeRenewalTerms, customArtistCandidate, demandForType, evaluateOffer, hasTrait, statAvg, type ContractOffer,
 } from './artists';
 import { addCondition, CONDITION_MAP, hasCondition, removeCondition, TREATMENT_MAP, TREATMENTS } from './conditions';
 import { addRecordedSongToAlbum, addReleasedSingleToAlbum, addTrackToProject, addVaultTrackToProject, batchProduceFiller, cancelProject, collectTrackToProject, createAlbumCollection, createProject, defaultTrackCount, finishOpenProject, isRecordedSongProject, moveRecordedSongToVault, producerFee, projectQueueInfo, projectWeeklyCost, projectWeeks, recordingQueueOf, removeTrackToVault, renameAlbumCollection, renameProjectTrack, reworkFiller, setTrackFeat, type AddTrackOpts, type CreateProjectParams } from './projects';
@@ -63,7 +63,7 @@ import { startDiscount, type StartDiscountOpts } from './discounts';
 import { setProjectCredit, type CreditPatch } from './credits';
 import { releaseLyricVideo, releaseOfficialMv, remasterRelease, anniversaryRelease, releaseRemixAlbum, releaseTourDvd, releaseVideoWork, shootTrackMv } from './releaseextras';
 import { resolveEventChoice } from './events';
-import { albumCommitmentOf, albumWaiverPrice, contractBuyoutMult, contractExitBlocker, contractRecordingBlocker, extraAlbumNegotiationCost } from './contracts';
+import { albumCommitmentOf, albumWaiverPrice, contractBuyoutMult, contractExitBlocker, contractRecordingBlocker, extraAlbumNegotiationCost, albumCommitmentForYears } from './contracts';
 
 export interface ActionResult {
   ok: boolean;
@@ -110,9 +110,9 @@ export function setMasterAutopilot(d: GameState, on: boolean): void {
     }
     for (const r of d.releases) {
       if (!r.launched || r.soldCatalog) continue;
-      // 老板亲自保留发片与打单节奏的艺人：不顺手把他的自动宣传投放打开
+      // r1030：发片与宣传两项都被老板亲自保留的艺人，不顺手把他的自动宣传投放打开（只保留发片打单的艺人宣传投放仍归宣传主管）
       const ar = d.artists.find((x) => x.id === r.artistId);
-      if (ar && ar.delegation && !ar.delegation.release) continue;
+      if (ar && ar.delegation && !ar.delegation.release && !ar.delegation.pr) continue;
       r.campaign.auto = true;
     }
   }
@@ -161,6 +161,25 @@ export function setArtistAutoProduce(d: GameState, artistId: string, on: boolean
   }
 }
 
+/** r1030：把「发片 / 宣传」交给团队时，顺手把这位艺人手里压着的成品企划与在宣作品的自动投放交回给员工接手（修「下放了但员工不动」的死档） */
+function handOverReleasePromo(d: GameState, a: Artist): void {
+  const relDeleg = isDelegated(d, a, 'release');
+  const promoDeleg = isDelegated(d, a, 'pr') || relDeleg;
+  if (relDeleg) {
+    for (const p of d.projects) {
+      if (p.artistId !== a.id || p.status === 'abandoned' || p.status === 'released' || p.releaseId) continue;
+      p.autoRelease = true;
+    }
+  }
+  if (promoDeleg) {
+    for (const r of d.releases) {
+      if (r.artistId !== a.id || r.soldCatalog || !r.launched || r.campaign.auto) continue;
+      if (releasePromoBlocker(d, r)) continue;
+      r.campaign.auto = true;
+    }
+  }
+}
+
 /** r1023：切换单个艺人的分工预设（老板全管 / 公司团队代管 / 厂牌全权）——只动这一位艺人 */
 export function setArtistDelegationPresetAction(d: GameState, artistId: string, preset: 'boss' | 'staff' | 'imprint'): ActionResult {
   const a = d.artists.find((x) => x.id === artistId);
@@ -169,11 +188,13 @@ export function setArtistDelegationPresetAction(d: GameState, artistId: string, 
     const lh = labelHeadOfArtist(d, a);
     if (!lh) return fail('厂牌全权需要先把艺人划入一个有在岗主理人的子厂牌');
     applyDelegationPreset(d, a, 'imprint');
+    handOverReleasePromo(d, a);
     refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
     ensureAgentForStaffManaged(d, a);
     return ok(`${a.name} 已改为厂牌全权：由「${lh.imprint.name}」主理人 ${lh.head.name} 按年度规划负责全部经营，老板只看规划与财报。`);
   }
   applyDelegationPreset(d, a, preset);
+  if (preset === 'staff') handOverReleasePromo(d, a);
   // 仍留在子厂牌名册但把部分 / 全部板块收回老板：刷新厂牌规划，让老板保留项和待过目提示同步更新
   const lhAfter = labelHeadOfArtist(d, a);
   if (lhAfter) refreshImprintPlanRoster(d, lhAfter.imprint, d.date.year, 'roster_change');
@@ -189,12 +210,12 @@ export function setArtistKeepReleaseOnlyAction(d: GameState, artistId: string): 
   applyDelegationPreset(d, a, 'custom', { release: false });
   a.policy = a.policy === 'recover' ? 'recover' : 'balanced';
   a.autoProduce = true;
-  // 已发行的作品：关闭自动投放，打单节奏由老板自己掌控
-  for (const r of d.releases) if (r.artistId === a.id) r.campaign.auto = false;
+  // r1030：不再顺手关掉自动投放（宣传投放归宣传主管按三档执行）；要亲自控渠道就在各作品发行档案里取消「自动投放」
+  handOverReleasePromo(d, a);
   const lh = labelHeadOfArtist(d, a);
   if (lh) refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
   ensureAgentForStaffManaged(d, a);
-  return ok(`${a.name} 已设为「只保留发片与打单节奏」：发片、先行曲 / 后续单曲、电台派台与自动投放由老板亲自抓；日常排期、制作企划、公关、粉丝经济、巡演、周边、商务与续约交给${lh ? `厂牌「${lh.imprint.name}」主理人 ${lh.head.name}` : '公司团队'}。只影响这一位艺人。`);
+  return ok(`${a.name} 已设为「只保留发片与打单节奏」：发片时机、先行曲 / 后续单曲与电台派台由老板亲自拍板，宣传渠道投放仍由宣传主管按「猛推 / 维持热度 / 性价比」三档自动执行；日常排期、制作企划、公关、粉丝经济、巡演、周边、商务与续约交给${lh ? `厂牌「${lh.imprint.name}」主理人 ${lh.head.name}` : '公司团队'}。只影响这一位艺人。`);
 }
 
 /** r1023：逐板块切换某位艺人的分工（只改这一个板块 + 这一位艺人） */
@@ -209,10 +230,9 @@ export function toggleArtistDelegationAction(d: GameState, artistId: string, dom
   // 厂牌名下的艺人逐项收回某块时，身份仍保留为「厂牌全权 / 厂牌托管」，老板保留项单独写进规划；
   // 不要被通用全开/全关判定重新打成公司团队代管，避免 A/B 归属看起来像被换了一套。
   if (oldPreset === 'imprint' && labelHeadOfArtist(d, a)) a.delegationPreset = 'imprint';
-  // 若收回 / 下放的是发片节奏，确保旧 release 自动投放不会越权
-  if (domain === 'release' && !on) {
-    for (const r of d.releases) if (r.artistId === a.id) r.campaign.auto = false;
-  }
+  // r1030：收回「发片与打单节奏」只影响发片时机，不再顺带把宣传投放也掐掉（宣传投放归「公关维护与宣传投放」那一项）
+  // 下放发片 / 宣传给团队时：把压着的成品企划与在宣作品的自动投放一并交回给员工接手
+  if (on && (domain === 'release' || domain === 'pr')) handOverReleasePromo(d, a);
   // 厂牌规划重排（老板保留项会写进规划，提醒过目）
   const lh = labelHeadOfArtist(d, a);
   if (lh) refreshImprintPlanRoster(d, lh.imprint, d.date.year, 'roster_change');
@@ -403,13 +423,13 @@ export function signArtistAction(d: GameState, candidateId: string, offer: Contr
     ? `；合约专辑承诺：${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑（年限到了没交齐不能解约；交齐后剩余年限仅可演出/商务，想继续发片需续签或谈判追加）`
     : '';
   const slaveNote = offer.type === 'indentured'
-    ? `；卖身契条款：公司永久持有母带与录音版权、词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%、商务/周边/粉丝分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%，预付金从艺人全部收入（版税 + 词曲 + 经纪/巡演/周边/代言/粉丝等）交叉回收，提前解约需支付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作`
+    ? `；卖身契条款：公司永久持有母带与录音版权、词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%、商务/周边/粉丝分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%，预付金从艺人全部收入（版税 + 词曲 + 经纪/巡演/周边/代言/粉丝等）交叉回收，提前解约需支付 3.2× 惩罚性赎买金，合约前 3/4 期内艺人不会主动提赎买，离队后 7 年内不得重录旧作`
     : '';
   news(d, `✍️ ${artist.name} 正式签约 ${d.label.name}`, offer.type === 'indentured' ? 'drama' : 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}，艺人版税 ${(artist.contract.royalty * 100).toFixed(1)}%${artist.contract.publishingShare ? `，公司词曲分成 ${(artist.contract.publishingShare * 100).toFixed(0)}%` : ''}${artist.contract.bookingShare ? `，商务分成 ${(artist.contract.bookingShare * 100).toFixed(0)}%` : ''}${albumNote}${slaveNote}。${offer.type === 'management' ? '（经纪约无唱片发行权，只能接经纪通告）' : ''}`, 'player', '✍️');
   const nextTip = handedOver
     ? `已自动交给员工代管（均衡发展 + 自动企划，公关/粉丝经济/巡演周边/商务由在岗总监执行），员工安排已放进总览待你过目（可在艺人档案里改回手动经营）。`
     : '前往「制作」为 TA 开启第一个音乐企划吧。';
-  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : offer.type === 'indentured' ? `这是卖身契：${offer.years} 年长约、艺人版税仅 ${(artist.contract.royalty * 100).toFixed(1)}%、公司抽走 ${(artist.contract.publishingShare * 100).toFixed(0)}% 词曲与 ${(artist.contract.bookingShare * 100).toFixed(0)}% 商务/周边/粉丝收入、永久持有母带并从全部收入交叉回收预付金；艺人快乐/忠诚会持续下滑，提前解约需付 2.6× 惩罚性赎买金，离队后 7 年内不得重录旧作。合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。${nextTip}` : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。${nextTip}`}`);
+  return ok(`${artist.name} 签约成功！${offer.type === 'management' ? '这是经纪约，只能接经纪通告，不能开企划发片。' : offer.type === 'indentured' ? `这是卖身契：${offer.years} 年长约、艺人版税仅 ${(artist.contract.royalty * 100).toFixed(1)}%、公司抽走 ${(artist.contract.publishingShare * 100).toFixed(0)}% 词曲与 ${(artist.contract.bookingShare * 100).toFixed(0)}% 商务/周边/粉丝收入、永久持有母带并从全部收入交叉回收预付金；提前解约需付 3.2× 惩罚性赎买金，合约前 3/4 期内艺人不会主动提赎买（老实履行），离队后 7 年内不得重录旧作。合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。${nextTip}` : `合约要求 ${offer.years} 年内交付 ${albumsRequired} 张原创录音室专辑。${nextTip}`}`);
 }
 
 export function computeBuyoutPrice(d: GameState, artist: Artist): number {
@@ -438,6 +458,48 @@ export function buyoutArtistAction(d: GameState, artistId: string): ActionResult
   const ownsMasters = artist.contract.type === 'full360' || artist.contract.type === 'recording' || artist.contract.type === 'indentured';
   news(d, `💰 ${artistName} 支付 $${price.toLocaleString()} 赎买合约离队`, 'drama', `双方达成买断协议：${artistName} 支付 $${price.toLocaleString()} 买断剩余合约，即日起离开 ${d.label.name}。${ownsMasters ? '其已发行作品的母带与录音版权仍归公司所有——旧作继续为公司产生收入，公司也可继续制作精选集 / 再版 / Remix / 影像作品或出售曲库；如果 TA 是创作型歌手，未来可能重录旧作。' : '按合约（经纪约 / 发行授权约）母带与录音版权归艺人所有。'}`, 'player', '💰');
   return ok(`已收取 $${price.toLocaleString()} 赎买金，${artistName} 离队${ownsMasters ? '；已发行作品的母带与录音版权仍归公司' : ''}。`);
+}
+
+/** r1030：加签另一半约（→360 全约）的预付金报价：按艺人当前身价 0.75 倍 */
+export function upgradeTo360Cost(a: Artist, year: number): number {
+  const scale = dollarScale(year);
+  const avg = statAvg(a);
+  const base = (8000 + Math.pow(a.fame, 1.55) * 210 + Math.pow(avg, 1.4) * 55 + (a.diehardFans ?? 0) * 0.2 + a.fans * 0.065) * scale;
+  return Math.max(3000 * scale, Math.round((base * 0.75) / 500) * 500);
+}
+
+/** r1030：给「唱片约 / 经纪约」艺人加签另一半约 → 合并升级为 360 全约（经纪约补上唱片发行权，唱片约补上经纪 / 商务 / 周边 / 粉丝权）。
+ *  预付费：按艺人当前身价 0.75 倍；艺人信任太低（快乐/忠诚 < 35）会拒绝。 */
+export function upgradeTo360Action(d: GameState, artistId: string): ActionResult {
+  const a = d.artists.find((x) => x.id === artistId);
+  if (!a) return fail('找不到艺人');
+  const t = a.contract.type;
+  if (t !== 'recording' && t !== 'management') return fail('只有唱片约 / 经纪约艺人才需要加签另一半约（全约、卖身契、发行授权约不适用）');
+  if (a.contract.endAbsWeek - d.date.absWeek < 26) return fail('合约剩余不足半年，直接等续约时改签 360 全约即可');
+  if (a.happiness < 35 || a.loyalty < 35) return fail(`${a.name} 现在对公司的信任不足（快乐 ${Math.round(a.happiness)} / 忠诚 ${Math.round(a.loyalty)}），不愿意加签`);
+  const cost = upgradeTo360Cost(a, d.date.year);
+  if (d.label.cash < cost) return fail(`现金不足：加签需要支付预付金 $${cost.toLocaleString()}`);
+  d.label.cash -= cost; d.label.totalCosts += cost;
+  const yearsLeft = Math.max(1, Math.ceil((a.contract.endAbsWeek - d.date.absWeek) / 52));
+  const c = a.contract;
+  c.advance = (c.advance ?? 0) + cost;
+  if (t === 'management') {
+    // 经纪约 → 360：补上唱片权（母带归公司、艺人拿录音版税）、词曲分成与专辑承诺
+    c.type = 'full360';
+    c.royalty = Math.max(0.12, 0.16);
+    c.publishingShare = Math.max(c.publishingShare ?? 0, 0.2);
+    c.bookingShare = Math.max(c.bookingShare ?? 0, 0.15);
+    if ((c.albumsRequired ?? 0) <= 0) c.albumsRequired = albumCommitmentForYears(yearsLeft, { fame: a.fame, age: a.age });
+    c.albumsDelivered = Math.min(c.albumsDelivered ?? 0, Math.max(1, c.albumsRequired ?? 1));
+    a.mastersWithCompany = true;
+    news(d, `📝 ${a.name} 在经纪约基础上加签唱片约 → 360 全约`, 'good', `原本只有经纪权的 ${a.name} 加签了唱片约（预付 $${cost.toLocaleString()}）：合约合并为 360 全约——公司获得母带与唱片发行权（艺人录音版税 ${(c.royalty * 100).toFixed(1)}%、公司词曲分成 ${(c.publishingShare * 100).toFixed(0)}%），可以为其开企划发片；经纪 / 商务 / 周边 / 粉丝分成 ${(c.bookingShare * 100).toFixed(0)}% 维持不变，合约剩余 ${yearsLeft} 年、专辑承诺 ${c.albumsRequired} 张。`, 'player', '📝');
+    return ok(`${a.name} 已加签唱片约并合并为 360 全约：现在可以为其开企划发片（母带归公司，艺人录音版税 ${(c.royalty * 100).toFixed(1)}%、公司词曲分成 ${(c.publishingShare * 100).toFixed(0)}%），经纪/商务分成 ${(c.bookingShare * 100).toFixed(0)}% 不变。`);
+  }
+  // 唱片约 → 360：补上经纪 / 商务 / 周边 / 粉丝权
+  c.type = 'full360';
+  c.bookingShare = Math.max(c.bookingShare ?? 0, 0.2);
+  news(d, `📝 ${a.name} 在唱片约基础上加签经纪约 → 360 全约`, 'good', `原本只有唱片权的 ${a.name} 加签了经纪约（预付 $${cost.toLocaleString()}）：合约合并为 360 全约——公司现在可以替 TA 接商务通告、筹办巡演、经营周边与粉丝会员（经纪 / 商务分成 ${(c.bookingShare * 100).toFixed(0)}%），唱片版税 ${(c.royalty * 100).toFixed(1)}% 与专辑承诺不变。`, 'player', '📝');
+  return ok(`${a.name} 已加签经纪约并合并为 360 全约：现在可以替 TA 接商务通告、办巡演、做周边与粉丝会员（公司分成 ${(c.bookingShare * 100).toFixed(0)}%），唱片约条款不变。`);
 }
 
 /** r100：回签离开艺人（实时状态允许 + 关系修复 + 阵容/经纪人位置 + 足够预付金） */

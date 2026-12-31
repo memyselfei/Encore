@@ -28,8 +28,8 @@ export const DELEGATE_DOMAINS: DelegateDomain[] = ['schedule', 'produce', 'relea
 export const DELEGATION_META: Record<DelegateDomain, { label: string; short: string; desc: string; icon: string }> = {
   schedule: { label: '日常排期与照料', short: '排期照料', desc: '员工按经营风格自动安排休整 / 创作 / 排练 / 宣传，并照料艺人的情绪与健康状态。', icon: '🗓️' },
   produce: { label: '制作企划', short: '制作企划', desc: '制作总监按预算自动立项、选制作人 / 录音棚并录音（老板保留发片时，录完会等老板自己安排发行）。', icon: '🎚️' },
-  release: { label: '发片与打单节奏', short: '发片打单', desc: '发行总监决定什么时候发单 / 发专、打哪首先行曲或后续曲、电台派台何时上架，以及回归企划自动执行和自动宣传投放。老板保留这一项 = 发片与打单节奏由老板亲自抓。', icon: '📅' },
-  pr: { label: '公关维护', short: '公关', desc: '宣传与电台总监在出现负面新闻、路人缘偏低时自动反黑澄清。', icon: '🛡️' },
+  release: { label: '发片与打单节奏', short: '发片打单', desc: '发行总监决定什么时候发单 / 发专、打哪首先行曲或后续曲、电台派台何时上架，以及回归企划自动执行。老板保留这一项 = 发片与打单节奏由老板亲自抓（宣传渠道投放归宣传主管，不受这一项影响）。', icon: '📅' },
+  pr: { label: '公关维护与宣传投放', short: '公关宣传', desc: '宣传与电台总监在出现负面新闻、路人缘偏低时自动反黑澄清；并按「猛推 / 维持热度 / 性价比」三档自动配置宣传渠道投放（新人值得推的猛推、火过的维持热度、没价值的只走性价比）。', icon: '🛡️' },
   fan: { label: '粉丝经济', short: '粉丝经济', desc: '自动开会员俱乐部、发会员内容、做 D2C 限定掉落、新作应援冲榜与合规打投。', icon: '💎' },
   tour: { label: '巡演安排', short: '巡演', desc: '巡演与周边总监按号召力自动筹办盈利巡演；全权厂牌按年度规划的巡演档期执行。', icon: '🎫' },
   merch: { label: '周边运营', short: '周边', desc: '巡演与周边总监自动上新周边并控制备货。', icon: '🛍️' },

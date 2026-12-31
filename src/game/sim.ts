@@ -29,6 +29,7 @@ import {
   applySalesBoost, applyStreamBoost, buildAlbumBreakdown, campaignEffects, collectWorld, computeAlbumChart, createAlbumRelease, createCompilationRelease,
   createEditionRelease, createSingleRelease, defaultFormats, defaultPromoStaffSkill, defaultSingleSalesPlan, emptyMetrics, financeDiscount, findArtistById, findProjectById,
   findReleaseById, isTouringNow, launchRelease, news, processReleaseWeek, startOrUpdateCycle, updateCycles, suggestCampaign, competingPressure, companyLifetimeUnits,
+  promoTierOf, type PromoTier,
   type ReleaseConfig, type WeekCtx, type WorldAgg,
   physicalCostMult, suggestedUnitPrice, unitCostFor, priceElasticityFactor, certLevelFromUnits, certLabelFromLevel, releaseAvgHook, PUB_RATE,
   RELEASE_PROMO_WINDOW_WEEKS, releasePromoBlocker,
@@ -739,7 +740,8 @@ function autoDropRadioFirst(s: GameState, rng: Rng): void {
 function autoPromoPass(s: GameState, ctx: WeekCtx): void {
   if (!roleEnabled(s, 'promo')) return;
   const year = ctx.year;
-  let budget = Math.max(0, s.automation.weeklyPromoBudget);
+  const totalBudget = Math.max(0, s.automation.weeklyPromoBudget);
+  let budget = totalBudget;
   const skill = roleStaff(s, 'promo')?.skill ?? 2;
   const candidates = s.releases.filter((r) => !r.soldCatalog && (r.launched ? ((ctx.absWeek - r.releaseAbsWeek <= 34 || r.heat > 10) && ctx.absWeek - r.releaseAbsWeek <= RELEASE_PROMO_WINDOW_WEEKS) : r.releaseAbsWeek <= ctx.absWeek));
   const prio = (r: Release): number => {
@@ -750,22 +752,45 @@ function autoPromoPass(s: GameState, ctx: WeekCtx): void {
     if (r.isHoliday && (ctx.week >= 44 || ctx.week <= 1)) score += 80;
     return score;
   };
-  candidates.sort((a, b) => prio(b) - prio(a));
+  // r1030：先按宣传主管三档评级，再按档分预算（猛推 70% / 维持热度 25% / 性价比 5%，空档的份额让给有作品的档），
+  // 档内按期望花费占比公平分配——不会再出现排第一的一首吃光全周预算、后面作品零投放。
+  type Cand = { rel: Release; tier: PromoTier; prio: number; desire: number };
+  const pool: Cand[] = [];
   for (const rel of candidates) {
     if (!rel.campaign.auto) continue;
     // r100：发行超过 2 年或母带不再归公司 → 自动投放立即停止并清空渠道档位
     if (releasePromoBlocker(s, rel)) { rel.campaign.auto = false; rel.campaign.levels = {}; continue; }
     const artist = findArtistById(s, rel.artistId);
-    // r1023：老板亲自抓发片与打单节奏的艺人——不自动改投放档位（campaign 自动投放归发行/打单板块）
-    if (!artist || !isDelegated(s, artist, 'release')) continue;
-    // 若处于严重状态或体力过低，建议方案里已考虑 tv 等；这里再保守缩减投放
-    const planBudget = Math.min(budget, s.automation.weeklyPromoBudget);
-    const plan = suggestCampaign(s, rel, planBudget);
-    // 技能≥4 的宣传主管会为主打单曲预留更多预算，并停掉连续亏损的投放
-    rel.campaign.levels = plan.levels;
-    budget = Math.max(0, budget - plan.cost);
-    void artist; void skill; void year;
+    // r1030：宣传投放归宣传主管——「公关维护」或「发片与打单」有一项交给团队就照三档自动投放；两项都老板亲自保留才不动。
+    //（以前只认 release：老板「只保留发片与打单」时宣传主管直接罢工，投放全部要老板自己点）
+    if (!artist || (!isDelegated(s, artist, 'pr') && !isDelegated(s, artist, 'release'))) continue;
+    const want = suggestCampaign(s, rel, 1e15).cost;
+    pool.push({ rel, tier: promoTierOf(s, rel).tier, prio: prio(rel), desire: want });
   }
+  if (!pool.length) return;
+  const shareW: Record<PromoTier, number> = { push: 0.70, maintain: 0.25, value: 0.05 };
+  const tiers: PromoTier[] = ['push', 'maintain', 'value'];
+  const present = tiers.filter((t) => pool.some((c) => c.tier === t));
+  const wSum = present.reduce((t, k) => t + shareW[k], 0) || 1;
+  for (const tier of present) {
+    const tierBudget = totalBudget * (shareW[tier] / wSum);
+    const list = pool.filter((c) => c.tier === tier).sort((a, b) => b.prio - a.prio);
+    const totalDesire = list.reduce((t, c) => t + c.desire, 0) || 1;
+    for (const c of list) {
+      const cap = totalDesire <= tierBudget ? c.desire : tierBudget * (c.desire / totalDesire);
+      const plan = suggestCampaign(s, c.rel, Math.max(0, cap));
+      c.rel.campaign.levels = plan.levels;
+      budget = Math.max(0, budget - plan.cost);
+    }
+  }
+  // 余钱先补给猛推档（把因为预算不够被砍掉的主打渠道补回来）
+  if (budget > 1) {
+    for (const c of pool.filter((x) => x.tier === 'push').sort((a, b) => b.prio - a.prio)) {
+      const plan = suggestCampaign(s, c.rel, c.desire);
+      if (plan.cost <= budget) { c.rel.campaign.levels = plan.levels; budget -= plan.cost; }
+    }
+  }
+  void skill; void year;
 }
 
 function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
@@ -782,8 +807,14 @@ function autoProducePass(s: GameState, rng: Rng, report: FinanceReport): void {
     // r52：合约限制（经纪约 / 专辑承诺已交齐但年限未到）不自动开新录音企划
     if (contractRecordingBlocker(artist, s.date.absWeek)) continue;
     if (s.projects.some((p) => p.artistId === artist.id && p.status === 'recording')) continue;
-    // 有已完成但未发行的作品：等待发行，不急着开新项目
-    if (s.projects.some((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId))) continue;
+    // 有已完成但未发行的作品：等待发行，不急着开新项目。
+    // r1030：发片交给团队的艺人照旧等发行主管处理；若发片由老板保留、成品已压了 8 周还没发，制作主管不能永远停摆（最多攒 2 张成品等老板）
+    const finishedUnreleased = s.projects.filter((p) => p.artistId === artist.id && p.status === 'finished' && (p.type === 'single' ? !(p.tracks[0] && isTrackSingled(s, p, p.tracks[0])) : !p.releaseId));
+    if (finishedUnreleased.length > 0) {
+      if (isDelegated(s, artist, 'release')) continue;
+      const oldestWait = Math.max(...finishedUnreleased.map((p) => s.date.absWeek - (p.finishedAbsWeek ?? s.date.absWeek)));
+      if (finishedUnreleased.length >= 2 || oldestWait < 8) continue;
+    }
     // 有正在打单的作品且艺人状态一般时，优先休整而不是无缝进棚
     if (artist.energy < 42 || artist.stress > 70) continue;
     // 有已签的休养/治疗计划时不开新项目

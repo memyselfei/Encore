@@ -9,7 +9,7 @@ import {
 } from '../game/eras';
 import {
   defaultFormats, defaultPricesForFormats, defaultSingleSalesPlan, withheldSingleAirplayAllowed, suggestedUnitPrice, unitCostFor, discTierForDuration, competingPressure,
-  suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset,
+  suggestCampaign, campaignWeeklyCost, isPhysicalFormat, physicalPriceMult, releaseAvgHook, canCreateEdition, canCreateGreatestHits, canCreateLabelComp, lastReleasePlanPreset, promoTierOf,
   albumFunnelBreakdown, releaseFullyLoadedPL, releaseDateInfo, defaultReleaseWeekday, releasePromoWindow, releasePromoBlocker,
 } from '../game/releases';
 import { SPECIAL_KINDS, specialStatus, CLUB_CAMPAIGN_WEEKS, CLUB_DECAY } from '../game/specials';
@@ -705,6 +705,7 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
     const sug = suggestCampaign(s, rel, s.automation.weeklyPromoBudget);
     return sug;
   }, [s, rel]);
+  const promoAiTier = useMemo(() => promoTierOf(s, rel), [s, rel]);
   const tabs = [
     { id: 'control', label: '🎛️ 商业发售与概览' }, { id: 'campaign', label: '📣 渠道投放' }, { id: 'specials', label: '✨ 特别企划' },
     { id: 'stunts', label: '🎪 营销活动' }, { id: 'overseas', label: '🌍 海外营销' },
@@ -950,6 +951,10 @@ export function ReleaseDetailModal({ releaseId, onClose }: { releaseId: string; 
             📣 <b>宣传渠道投放</b>：每周投放费用 = 渠道基础费用 × 档位（轻/中/重）。{rel.campaign.auto ? '当前由宣传主管/托管自动维护：' : '当前为手动控制：'}
             {rel.campaign.auto ? `按每周预算上限 ${fmtMoney(s.automation.weeklyPromoBudget)} 自动配置，当前周投放约 ${fmtMoney(campaignWeeklyCost(s, rel))}。` : `当前周投放约 ${fmtMoney(campaignWeeklyCost(s, rel))}。`}
             本周合计投放费用 <b>{fmtMoney(campaignWeeklyCost(s, rel))}</b>。
+          </div>
+          <div className="notice">
+            {promoAiTier.icon} <b>宣传主管评级：{promoAiTier.label}档</b>（{promoAiTier.reason}）。
+            <span className="tiny muted"> 三档：🔥 猛推（新人 / 值得推）→ 全渠道砸资源；♻️ 维持热度（火过的）→ 中档维持曝光；💰 性价比（没投入价值）→ 只留电台 / 公关稿 / 社媒等低成本渠道。周预算先按档分（猛推 70% · 维持 25% · 性价比 5%），档内按作品优先级分配。</span>
           </div>
           <div className="row wrap">
             <label className="row small" style={{ gap: 6, cursor: promoClosed ? 'not-allowed' : 'pointer', opacity: promoClosed ? 0.5 : 1 }}><input type="checkbox" disabled={promoClosed} checked={rel.campaign.auto} onChange={(e) => { if (promoClosed) return; perform((d) => setReleaseAutoCampaignAction(d, rel.id, e.target.checked)); toast(e.target.checked ? '已交由宣传主管/托管自动投放' : '已切换为手动投放', 'info'); }} /> 自动投放（宣传主管/托管维护）</label>

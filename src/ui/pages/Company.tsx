@@ -786,7 +786,7 @@ function AutoTab() {
                   return <button key={mult} className="opt-btn" style={{ fontSize: 11.5, padding: '2px 7px' }} title={`设为基准预算的 ×${mult}：${fmtMoney(v, false)} / 周`} onClick={() => perform((d) => setPromoBudget(d, v))}>{mult === 1 ? `基准 ${fmtMoney(v)}` : `×${mult} ${fmtMoney(v)}`}</button>;
                 })}
               </div>
-              <div className="tiny muted">当前自动在宣作品每周实际投放约 <b>{fmtMoney(s.releases.filter((r) => r.launched && r.campaign.auto && !r.soldCatalog).reduce((t, r) => t + campaignWeeklyCost(s, r), 0))}</b>（按上周自动方案估算；手动渠道配置见各作品发行档案）。宣传主管会在预算内合理分配，预算越高越能持续维持热度与电台 momentum，但烧钱也越快。</div>
+              <div className="tiny muted">当前自动在宣作品每周实际投放约 <b>{fmtMoney(s.releases.filter((r) => r.launched && r.campaign.auto && !r.soldCatalog).reduce((t, r) => t + campaignWeeklyCost(s, r), 0))}</b>（按上周自动方案估算；手动渠道配置见各作品发行档案）。宣传主管按三档分钱：🔥 猛推（新人 / 值得推）拿 70% 预算砸全渠道；♻️ 维持热度（火过的）拿 25% 中档维持曝光；💰 性价比（没投入价值）只留 5% 做电台 / 公关稿 / 社媒。预算越高越能持续维持热度与电台 momentum，但烧钱也越快。</div>
             </div>
             <div className="hr-dashed" />
             <div className="field">

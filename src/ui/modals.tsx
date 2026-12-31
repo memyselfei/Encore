@@ -109,7 +109,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
     const b = demandForType(cand, 'indentured');
     setType('indentured');
     setOffer({ ...b });
-    setPresetNote('已套用「卖身契」：7–10 年长约、3–8% 艺人版税、公司抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、永久持有母带；预付金从唱片版税 + 词曲/经纪/巡演/周边/代言/粉丝等全部收入交叉回收；提前解约 2.6× 惩罚性赎买金、离队 7 年内不得重录旧作；艺人快乐/忠诚每周缓慢流失。新人最容易接受，创作型与已成名艺人需更高预付或更少抽成才肯签。');
+    setPresetNote('已套用「卖身契」：7–10 年长约、3–8% 艺人版税、公司抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、永久持有母带；预付金从唱片版税 + 词曲/经纪/巡演/周边/代言/粉丝等全部收入交叉回收；提前解约 3.2× 惩罚性赎买金、离队 7 年内不得重录旧作；合约前 3/4 期老实履行，不会主动提赎买。新人最容易接受，创作型与已成名艺人需更高预付或更少抽成才肯签。');
   };
   const submit = () => {
     const res = perform((d) => signArtistAction(d, cand.id, offer));
@@ -224,7 +224,7 @@ function NegotiateModal({ candidateId, onClose }: { candidateId: string; onClose
             </div>
             <div style={{ margin: '6px 0' }}><Bar value={ev.acceptance} color={ev.acceptance >= 70 ? '#2e7d5b' : ev.acceptance >= 50 ? '#c08a2e' : '#b23a2c'} /></div>
             {ev.advice.length > 0 ? <div className="small">对方顾虑：{ev.advice.join('；')}。</div> : <div className="small good">对方对这份报价相当满意。</div>}
-            <div className="tiny muted" style={{ marginTop: 6 }}>签约后：预付金立即从现金扣除；全约(360) 覆盖唱片+经纪+周边+词曲分成，公司持母带；唱片约只做唱片且拿不到经纪收入；经纪约只赚佣金且不能发片；发行授权约艺人保留母带、拿 55–72% 唱片分成、预付极低；<b>卖身契</b>（r94）为 7–10 年苛刻长约：公司永久持有母带、抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、艺人版税仅 3–8%，预付从全部收入交叉回收，提前解约 2.6× 惩罚性赎买金、离队 7 年内不得重录旧作，艺人快乐/忠诚每周下滑。提高预付金是最有效的说服手段。</div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>签约后：预付金立即从现金扣除；全约(360) 覆盖唱片+经纪+周边+词曲分成，公司持母带；唱片约只做唱片且拿不到经纪收入；经纪约只赚佣金且不能发片；发行授权约艺人保留母带、拿 55–72% 唱片分成、预付极低；<b>卖身契</b>（r94）为 7–10 年苛刻长约：公司永久持有母带、抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、艺人版税仅 3–8%，预付从全部收入交叉回收，提前解约 3.2× 惩罚性赎买金、离队 7 年内不得重录旧作（合约前 3/4 期老实履行，不会主动提赎买）。提高预付金是最有效的说服手段。</div>
             {cashShort && <div className="tiny bad" style={{ marginTop: 4 }}>✗ 现金不足（当前 {fmtMoney(s.label.cash)}），可降低预付金或先回款。</div>}
           </div>
         </div>

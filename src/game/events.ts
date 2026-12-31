@@ -1,18 +1,21 @@
 /* 戏剧性事件系统：艺人丑闻/酒驾/入狱/赎买/重录旧作/包装露馅、世界事件、选择结算与自动化处理 */
 import {
-  Artist, EventEffect, FinanceReport, GameState, NewsTone, PendingChoice, PendingEvent, Release, StaffMember, WorldModifier,
+  Artist, EventEffect, FinanceReport, GameState, NewsTone, PendingChoice, PendingEvent, Release, ScoutCandidate, StaffMember, WorldModifier,
 } from './types';
-import { Rng, clamp, round } from './rng';
+import { Rng, clamp, makeRng, round } from './rng';
 import { dollarScale, genreFitLabel } from './eras';
 import { CONDITION_DEFS, CONDITION_MAP, TREATMENTS, TREATMENT_MAP, addCondition, hasCondition, removeCondition, conditionMods } from './conditions';
-import { addFans, bumpRadioRep, FAN_CAP, hasTrait, TRAITS, TRAIT_MAP } from './artists';
+import { addFans, bumpRadioRep, FAN_CAP, hasTrait, TRAITS, TRAIT_MAP, demandForType, generateScoutCandidate, statAvg } from './artists';
 import { findArtistById, findProjectById, findReleaseById, news, applySalesBoost, applyStreamBoost } from './releases';
 import { roleEnabled, roleStaff } from './roles';
 import { GENRE_MAP } from './genres';
 import { scandalHitRegions } from './global';
-import { albumCommitmentOf, albumWaiverPrice, alumniRerecordBlocked, contractBuyoutMult, INDENTURED_RERECORD_BAN_WEEKS } from './contracts';
+import { albumCommitmentOf, albumWaiverPrice, alumniRerecordBlocked, contractBuyoutMult, INDENTURED_RERECORD_BAN_WEEKS, indenturedBuyoutLocked, INDENTURED_POACH_THRESHOLD, albumCommitmentForYears } from './contracts';
 import { isAntiBlackActive } from './community';
 import { clearAlumniLife } from './alumni';
+import { assignNewArtistAgent, applyStaffTakeover } from './staffhandover';
+import { BOSS_AGENT_CAP, officeDef } from './staff';
+import { refreshArtistStatuses } from './status';
 
 /* ------------------------------- 效果执行 ------------------------------- */
 
@@ -200,6 +203,10 @@ export function applyEffects(s: GameState, effects: EventEffect[], sourceLabel?:
       case 'projectHype': {
         const p = findProjectById(s, eff.projectId);
         if (p) p.preHype = clamp(p.preHype + eff.delta, 0, 32);
+        break;
+      }
+      case 'inboundSign': {
+        signInboundCandidate(s, eff.candidateId);
         break;
       }
       case 'news':
@@ -589,6 +596,96 @@ function triggerHistoryEvents(s: GameState): void {
   }
 }
 
+/* ------------------------------- r1030：艺人主动上门求签（唱片约 / 经纪约） ------------------------------- */
+
+export const INBOUND_PITCH_COOLDOWN_WEEKS = 8;
+
+/** 独立随机源：不消耗主 RNG 流，避免「主动上门」打乱既有事件序列与存档还原 */
+function inboundRng(s: GameState): Rng {
+  const seed = ((s.seed ^ Math.imul(s.date.absWeek + 7919, 2654435761)) >>> 0) || 1;
+  return makeRng(seed);
+}
+
+/** 本周触发「主动上门求签」的概率：公司名气越高越有人来投；名册 / 星探池留有空位、8 周冷却、同一时间只谈一单 */
+export function inboundPitchChance(s: GameState): number {
+  if (s.artists.length >= officeDef(s.officeLevel).rosterCap - 1) return 0;
+  if (s.scoutPool.length >= 7) return 0;
+  if (s.pendingEvents.some((e) => e.defId === 'inbound_pitch')) return 0;
+  const last = s.lastInboundPitchAbsWeek;
+  if (last != null && s.date.absWeek - last < INBOUND_PITCH_COOLDOWN_WEEKS) return 0;
+  const fameN = clamp(s.label.fame / 100, 0, 1);
+  return 0.05 + 0.06 * fameN;
+}
+
+/** 每周调用：有概率让一位新人 / 独立音乐人主动找上门求签「唱片约」或「经纪约」——不用老板去星探池一个个翻 */
+export function tryInboundPitch(s: GameState): boolean {
+  const chance = inboundPitchChance(s);
+  if (chance <= 0) return false;
+  const irng = inboundRng(s);
+  if (!irng.chance(chance)) return false;
+  const cand = generateScoutCandidate(s, irng, { labelFame: s.label.fame });
+  const a = cand.artist;
+  const isWriter = a.stats.writing >= 56 || hasTrait(a, 'genius');
+  const contractType: 'recording' | 'management' = isWriter || irng.chance(0.45) ? 'recording' : 'management';
+  const base = demandForType(cand, contractType);
+  const advance = Math.max(500, Math.round(base.advance * 0.85 / 500) * 500);
+  const typeName = contractType === 'recording' ? '唱片约' : '经纪约';
+  cand.inbound = { contractType, week: s.date.absWeek };
+  cand.scoutNote = `主动上门求签：想和贵公司签一份${typeName}（预付 85 折）`;
+  cand.addedAbsWeek = s.date.absWeek;
+  cand.expiresAbsWeek = Math.max(cand.expiresAbsWeek, s.date.absWeek + 6);
+  s.scoutPool.push(cand);
+  s.lastInboundPitchAbsWeek = s.date.absWeek;
+  const terms = contractType === 'recording'
+    ? `唱片约：公司出预付、拿母带和唱片收入；艺人录音版税 ${(base.royalty * 100).toFixed(1)}%、合约专辑承诺 ${base.albums} 张；词曲 100% 归艺人（创作型歌手最看重这点），但公司拿不到经纪 / 商务 / 周边 / 粉丝分成`
+    : `经纪约：公司拿 ${(base.bookingShare * 100).toFixed(0)}% 的经纪 / 商务佣金，负责接洽通告、巡演、周边与粉丝运营；预付只要 $${advance.toLocaleString()}，但经纪约没有唱片发行权（想发片要再加签唱片约）`;
+  const text = `${a.name}（${cand.tier}，${GENRE_MAP[a.genre]?.name ?? a.genre}，${a.age} 岁，名气 ${Math.round(a.fame)} / 粉丝约 ${Math.round(a.fans / 1000)}k）主动找上 ${s.label.name} 的门，想签一份${typeName}（${base.years} 年）：对方开价预付 $${advance.toLocaleString()}（主动上门，给你打了 85 折）。${terms}。对方已进入你的星探候补名单（带「主动上门」标记），也可以在星探页面按自己的条件再谈。`;
+  const ev = mk(s, 'inbound_pitch', 'opportunity', `🤝 ${a.name} 主动上门：想签一份${typeName}`, text, [
+    { id: 'a', label: `按对方条件签下（${typeName}，预付 $${advance.toLocaleString()}）`, hint: `${cashLabel(-advance)} · 直接加盟旗下${contractType === 'management' ? '（经纪约，暂不能发片）' : '（唱片约，可开企划发片）'}`, recommended: true, outcomeText: `双方一拍即合，${a.name} 以${typeName}加盟 ${s.label.name}。`, effects: [{ kind: 'inboundSign', candidateId: cand.id }] },
+    { id: 'b', label: '婉拒：现在不签（人留在星探名单，改天再谈）', hint: '不签 · 对方先回去等消息', outcomeText: `你婉拒了这次邀约，${a.name} 把资料留在了星探名单里。`, effects: [] },
+  ]);
+  s.pendingEvents.push(ev);
+  return true;
+}
+
+/** 结算「按对方条件签下」：按对方开出的条件（预付 85 折）直接签约 */
+export function signInboundCandidate(s: GameState, candidateId: string): void {
+  const idx = s.scoutPool.findIndex((c) => c.id === candidateId);
+  if (idx < 0) return;
+  const cand = s.scoutPool[idx];
+  const type: 'recording' | 'management' = cand.inbound?.contractType ?? 'recording';
+  const base = demandForType(cand, type);
+  const offer = { ...base, advance: Math.max(500, Math.round(base.advance * 0.85 / 500) * 500) };
+  const typeName = type === 'recording' ? '唱片约' : '经纪约';
+  const cap = officeDef(s.officeLevel).rosterCap;
+  if (s.artists.length >= cap) { news(s, `⛔ 名册已满，没能签下主动上门的 ${cand.artist.name}`, 'bad', `旗下艺人已达上限（${cap} 组），${cand.artist.name} 的${typeName}邀约只能作罢。`, 'player', '⛔'); return; }
+  const bossManaged = s.artists.filter((a) => !a.agentId).length;
+  const freeAgent = s.staff.find((st) => st.role === 'manager' && st.enabled && (st.assignedArtistIds?.length ?? 0) < (st.capacity ?? 3));
+  if (bossManaged >= BOSS_AGENT_CAP && !freeAgent) { news(s, `⛔ 经纪人已满，没能签下主动上门的 ${cand.artist.name}`, 'bad', `老板已直管 ${BOSS_AGENT_CAP} 组且没有空闲经纪人，${cand.artist.name} 的${typeName}邀约只能作罢。`, 'player', '⛔'); return; }
+  if (s.label.cash < offer.advance) { news(s, `⛔ 现金不足，没能签下主动上门的 ${cand.artist.name}`, 'bad', `需要预付 $${offer.advance.toLocaleString()}，公司现金不足，${cand.artist.name} 的${typeName}邀约只能作罢。`, 'player', '⛔'); return; }
+  s.label.cash -= offer.advance; s.label.totalCosts += offer.advance;
+  const artist = cand.artist;
+  const albumsRequired = type === 'recording' ? Math.max(1, Math.round(offer.albums || 1)) : 0;
+  artist.contract = {
+    type, signedAbsWeek: s.date.absWeek, startYear: s.date.year, endAbsWeek: s.date.absWeek + Math.round(offer.years * 52),
+    advance: offer.advance, royalty: type === 'management' ? 0 : offer.royalty,
+    publishingShare: type === 'recording' ? offer.publishingShare : 0,
+    bookingShare: type === 'management' ? offer.bookingShare : 0,
+    recouped: 0, totalPaid: 0, totalEarned: 0,
+    albumsRequired, albumsDelivered: 0, overdueNotified: false,
+  };
+  artist.joinedYear = s.date.year;
+  artist.imprintId = s.imprints[0].id;
+  artist.statusId = 'unknown';
+  artist.peakTier = 0;
+  s.artists.push(artist);
+  s.scoutPool.splice(idx, 1);
+  assignNewArtistAgent(s, artist, BOSS_AGENT_CAP);
+  applyStaffTakeover(s, artist, 'sign');
+  refreshArtistStatuses(s, { silent: true });
+  news(s, `✍️ ${artist.name} 主动上门签约 ${s.label.name}`, 'good', `双方签下 ${offer.years} 年${typeName}：预付金 $${offer.advance.toLocaleString()}（主动上门 85 折）${type === 'recording' ? `，艺人录音版税 ${(offer.royalty * 100).toFixed(1)}%，合约专辑承诺 ${albumsRequired} 张原创录音室专辑` : `，公司经纪 / 商务分成 ${(offer.bookingShare * 100).toFixed(0)}%（经纪约无唱片发行权）`}。`, 'player', '✍️');
+}
+
 /* ------------------------------- 每周事件触发 ------------------------------- */
 
 export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
@@ -619,6 +716,9 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
     }
   }
 
+  // 2.5) r1030：艺人 / 经纪人主动上门求签唱片约、经纪约（独立随机源，不扰动主 RNG 流；没有旗下艺人时也会发生）
+  tryInboundPitch(s);
+
   // 3) 艺人事件池
   const candidates: (() => BuiltEvent | null)[] = [];
   const active = eligibleArtists(s);
@@ -648,7 +748,7 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
   }
   // B. 赎买请求：名气不错但过得不开心 / 长期未续约 / 粉圈口碑低 / 有转型阵痛
   if (!event && rng.chance(0.22)) {
-    const a = pickArtist((x) => x.fame >= 48 && x.contract.endAbsWeek - absWeek > 40 && !x.rehab && (x.happiness < 54 || x.loyalty < 46 || x.reinvention?.phase === 'backlash' || hasCondition(x, 'depression')) && can(x, 'buyout_request'));
+    const a = pickArtist((x) => x.fame >= 48 && x.contract.endAbsWeek - absWeek > 40 && !x.rehab && (x.happiness < 54 || x.loyalty < 46 || x.reinvention?.phase === 'backlash' || hasCondition(x, 'depression')) && can(x, 'buyout_request') && !indenturedBuyoutLocked(x, absWeek));
     if (a) {
       a.cooldowns['buyout_request'] = absWeek;
       const yearsLeft = Math.max(0.5, (a.contract.endAbsWeek - absWeek) / 52);
@@ -674,7 +774,8 @@ export function triggerWeeklyEvents(s: GameState, rng: Rng): void {
       const opts: (() => BuiltEvent | null)[] = [];
       if (a.kind === 'band' && a.members.length > 1 && can(a, 'band_fight') && ((a.chemistry ?? 80) < 78 || rng.chance(0.35))) opts.push(() => { a.cooldowns['band_fight'] = absWeek; return buildBandFight(s, rng, a); });
       if (can(a, 'tabloid_scandal') && (a.fame > 22 || hasTrait(a, 'drama'))) opts.push(() => { a.cooldowns['tabloid_scandal'] = absWeek; return buildTabloidScandal(s, rng, a); });
-      if (can(a, 'poach_offer') && a.fame > 38 && (a.loyalty < 68 || a.happiness < 62) && !hasTrait(a, 'loyal')) opts.push(() => { a.cooldowns['poach_offer'] = absWeek; return buildPoach(s, rng, a); });
+      // r1030：卖身契艺人签的是死约——忠诚与快乐都跌破 30 才会被对手挖动（普通艺人 68/62 就动摇）
+      if (can(a, 'poach_offer') && a.fame > 38 && (a.loyalty < 68 || a.happiness < 62) && !hasTrait(a, 'loyal') && !(a.contract.type === 'indentured' && (a.loyalty >= INDENTURED_POACH_THRESHOLD || a.happiness >= INDENTURED_POACH_THRESHOLD))) opts.push(() => { a.cooldowns['poach_offer'] = absWeek; return buildPoach(s, rng, a); });
       if (can(a, 'reality_offer') && year >= 1992 && a.fame > 25) opts.push(() => { a.cooldowns['reality_offer'] = absWeek; return buildRealityOffer(s, rng, a); });
       if (can(a, 'charity_gig')) opts.push(() => { a.cooldowns['charity_gig'] = absWeek; return buildCharity(s, rng, a); });
       if (can(a, 'inspiration_burst') && (a.creativity > 55 || hasCondition(a, 'inspired'))) opts.push(() => { a.cooldowns['inspiration_burst'] = absWeek; return buildInspiration(s, rng, a); });

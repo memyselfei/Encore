@@ -121,7 +121,9 @@ export function albumLongevityParams(
   if (opts.greatest) weight += 0.05; // r1010：0.12→0.05（精选长尾靠老歌目录，但不能再叠加高权重重演「3457 万精选」）
   if (opts.labelComp) weight -= 0.05;
   if (opts.live) weight -= 0.04;
-  if (opts.remix) weight -= 0.02;
+  // r1030：混音 / 现场专辑没有常卖长尾——歌迷要听原版，混音与现场版多是打完首周就沉底（玛丽亚·凯莉《The Remixes》#129、布兰妮《B in the Mix》#134）
+  if (opts.remix) weight *= 0.45;
+  if (opts.live) weight *= 0.75;
   if (opts.holiday) weight *= 0.5;
   if (opts.dvd) weight *= 0.35;
   weight = clamp(weight, 0.02, 0.55);

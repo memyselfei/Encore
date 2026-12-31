@@ -5,7 +5,8 @@ import { dollarScale } from './eras';
 import { news } from './releases';
 import { generateStaffCandidates, staffToMember } from './staff';
 import { generateScoutCandidate } from './artists';
-import { emptyDelegation } from './delegation';
+import { applyStaffTakeover, onDutyTakeoverStaff } from './staffhandover';
+import { applyDelegationPreset } from './delegation';
 import { stateRng } from './rng';
 import { rivalLabelTier, RIVAL_COMPANY_TIER_ICON, RIVAL_COMPANY_TIER_LABEL } from './rivals';
 
@@ -158,8 +159,9 @@ function materializeAcquiredArtist(
   a.statusId = 'unknown';
   a.peakTier = 0;
   a.agentId = null;
-  a.delegation = emptyDelegation();
-  a.delegationPreset = 'boss';
+  // r1030：不再一律「老板全管」——先留空分工（旧语义 = 老板全管），收购流程里若公司在岗员工齐全会按新签艺人一样交给团队代管
+  delete a.delegation;
+  delete a.delegationPreset;
   a.policy = 'manual';
   a.autoProduce = false;
   delete a.staffTakeover;
@@ -317,6 +319,15 @@ export function acquireTarget(d: GameState, targetId: string): { ok: boolean; er
     // 并购继承员工并入收购记录
     const rec = d.acquisitions?.[d.acquisitions.length - 1];
     if (rec) rec.staff = [...rec.staff, ...inheritedStaffNames.map((n) => `${n}（已入职）`)];
+  }
+  // r1030：公司里有在岗员工（含刚随并购进来的团队）→ 并购来的艺人按新签艺人同样交给团队代管，不再全压给老板
+  if (inheritedArtists.length > 0) {
+    if (onDutyTakeoverStaff(d).length > 0) {
+      for (const a of inheritedArtists) applyStaffTakeover(d, a, 'sign');
+    } else {
+      // 公司里没有在岗员工 → 维持老板直管（与旧版一致）
+      for (const a of inheritedArtists) if (!a.delegation) applyDelegationPreset(d, a, 'boss');
+    }
   }
   const artistsNote = inheritedNames.length
     ? `继承 ${inheritedNames.length} 组艺人合约：${inheritedNames.join('、')}（已全部并入旗下艺人名册，可在「旗下艺人」查看与管理）`

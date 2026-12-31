@@ -7,7 +7,7 @@ export const CONTRACT_DESC: Record<ContractType, string> = {
   recording: '只做唱片发行，无经纪/商务收入；创作型歌手常要求词曲 100% 归自己。',
   management: '只赚经纪佣金，预付低；不能发片，只能接通告/巡演/周边。',
   distribution: '艺人保留母带，拿唱片收入 55–72% 分成；预付极低，公司只分发行收益。',
-  indentured: '卖身契（r94）：7–10 年苛刻长约，永久母带，抽 50–85% 词曲与最高 50% 商务/周边/粉丝收入，艺人版税仅 3–8%；预付从全部收入交叉回收，提前解约 2.6× 赎买金、离队 7 年内不得重录；艺人快乐/忠诚持续下滑。',
+  indentured: '卖身契（r94/r1030）：7–10 年苛刻长约，永久母带，抽 50–85% 词曲与最高 50% 商务/周边/粉丝收入，艺人版税仅 3–8%；预付从全部收入交叉回收，提前解约 3.2× 赎买金、合约前 3/4 期不主动提赎买、离队 7 年内不得重录。',
 };
 export const POLICY_LABEL: Record<ArtistPolicy, string> = { manual: '手动经营', balanced: '均衡发展', hit: '冲榜导向', recover: '休整恢复' };
 export const POLICY_DESC: Record<ArtistPolicy, string> = {

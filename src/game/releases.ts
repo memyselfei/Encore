@@ -421,6 +421,46 @@ export function campaignWeeklyCost(s: GameState, release: Release): number {
   return campaignEffects(s, release, artist, release.kind === 'album').cost;
 }
 
+/* =============================== r1030-A：宣传主管三档投放 =============================== */
+
+export type PromoTier = 'push' | 'maintain' | 'value';
+
+export const PROMO_TIER_META: Record<PromoTier, { label: string; icon: string; desc: string }> = {
+  push: { label: '猛推', icon: '🔥', desc: '新人 / 值得推：首发黄金期、新作正热、当红大牌或上升期艺人 → 全渠道放开砸资源，主打渠道打满' },
+  maintain: { label: '维持热度', icon: '♻️', desc: '火过的艺人：有 Top10 / 冠军履历、过了猛推期 → 中档投放维持曝光，不砸重金' },
+  value: { label: '性价比', icon: '💰', desc: '没有投入价值：没起色也没履历 → 只做电台/公关稿/社媒这类低成本高回报渠道' },
+};
+
+export interface PromoTierInfo { tier: PromoTier; label: string; icon: string; reason: string }
+
+/** 宣传主管对一张在宣作品的投入评级：新人或值得推的猛推 / 火过的维持热度 / 没投入价值的只走性价比 */
+export function promoTierOf(s: GameState, release: Release): PromoTierInfo {
+  const artist = findArtistById(s, release.artistId);
+  const wk = Math.max(0, release.weeksSinceRelease);
+  const pos = release.kind === 'album' ? release.lastAlbumPos : release.lastSinglePos;
+  const heat = release.heat ?? 0;
+  const fresh = wk <= 8;
+  const hotNow = (pos != null && pos <= 40) || heat >= 45;
+  const st = artist?.statusId;
+  const isNew = st === 'unknown' || st === 'promising' || st === 'small' || st === 'breakout';
+  const rising = !!artist && artist.fame < 48 && (artist.growth ?? 0) >= 68;
+  const bigNow = !!artist && (artist.fame >= 55 || st === 'superstar' || st === 'icon' || st === 'legend');
+  const h = artist?.history;
+  const hasLegacy = !!artist && ((artist.peakTier ?? 0) >= 2 || (h?.no1Singles ?? 0) > 0 || (h?.top10Singles ?? 0) > 0 || (h?.bestSinglePeak ?? 999) <= 10 || (h?.bestAlbumPeak ?? 999) <= 10);
+  const stalled = wk >= 4 && !hotNow && heat < 18;
+  const mk = (tier: PromoTier, reason: string): PromoTierInfo => ({ tier, ...PROMO_TIER_META[tier], reason });
+
+  if (!stalled) {
+    if (fresh && (hotNow || isNew || rising || bigNow)) {
+      const why = hotNow ? '新作正热（在榜前 40 / 热度 45+）' : bigNow ? '当红大牌 / 传奇艺人新作首发' : isNew ? '新人 / 上升期艺人' : '潜力被看好的上升期艺人';
+      return mk('push', `${why} → 猛推`);
+    }
+    if (hotNow && wk <= 16) return mk('push', '打单期走势仍在榜前列 / 热度高 → 继续猛推');
+  }
+  if (hasLegacy && (heat >= 8 || pos != null || wk <= 16)) return mk('maintain', '火过的（有 Top10 / 冠军履历）→ 维持热度');
+  return mk('value', stalled ? '推了几周没起色 → 只做性价比投放' : '没有投入价值 → 只做性价比投放');
+}
+
 /** 建议投放方案（由宣传主管逻辑生成）：按年代、发行阶段与剩余预算给出各渠道档位 */
 export function suggestCampaign(s: GameState, release: Release, budgetCap: number): { levels: ChannelLevels; cost: number; notes: string[] } {
   const year = s.date.year;
@@ -434,6 +474,8 @@ export function suggestCampaign(s: GameState, release: Release, budgetCap: numbe
   const has = (c: ChannelId) => chan.includes(c);
   const lv: Record<string, number> = {};
   const set = (c: ChannelId, v: number) => { if (has(c)) lv[c] = clamp(Math.round(v), 0, 3); };
+  const tierInfo = promoTierOf(s, release);
+  const tierNote = `${tierInfo.icon} ${tierInfo.label}档：${tierInfo.reason}`;
 
   const launch = wk <= 2;
   const active = (wk <= 14 && inCycle) || (pos != null && pos <= 40) || heat >= 42;
@@ -464,21 +506,33 @@ export function suggestCampaign(s: GameState, release: Release, budgetCap: numbe
   } else {
     // 收尾：只留少量长线渠道
     if (pos != null && pos <= 20 && !isAlbum) set('radio', 1);
-    if (wk > 20) return { levels: {}, cost: 0, notes: ['发行已进入长尾期，建议停止付费投放。'] };
+    if (wk > 20) return { levels: {}, cost: 0, notes: ['发行已进入长尾期，建议停止付费投放。', tierNote] };
   }
   // 节日季：若为节日专辑/单曲，11–12 月重点加投
   if (release.isHoliday && (s.date.week >= 46 || s.date.week <= 52) && s.date.week >= 44) {
     set('radio', 2); set('tvad', 2); set('tiktok', year >= 2018 ? 2 : 0); set('playlist', 2); set('social', 1);
   }
   if (isAlbum && year >= 1990 && (s.date.week >= 46) && !release.isHoliday) set('tvad', 1); // 圣诞送礼季电视广告
-  // 名气分级：新人/小艺人只做性价比最高的低成本投放，避免尚未回本就烧穿预算
-  const fameTier = artist ? (artist.fame < 24 ? 0 : artist.fame < 54 ? 1 : 2) : 1;
-  if (fameTier === 0) {
-    for (const k of Object.keys(lv)) lv[k] = 0;
-    if (!isAlbum) { if (launch) { set('radio', 1); set('press', 1); if (year >= 2010) set('social', 1); } else if (pos != null && pos <= 60) set('radio', 1); }
-    else { if (launch) { set('press', 1); if (year >= 2010) set('social', 1); } }
-  } else if (fameTier === 1) {
+  // r1030-A：宣传主管三档分级——猛推（新人/值得推）/ 维持热度（火过的）/ 性价比（没投入价值）
+  if (tierInfo.tier === 'push') {
+    // 猛推：首发期把当年主打渠道打满
+    if (launch) {
+      if (year <= 2012) set('radio', Math.max(lv.radio ?? 0, 3));
+      else if (year <= 2017) set('mv', Math.max(lv.mv ?? 0, 3));
+      else { set('playlist', Math.max(lv.playlist ?? 0, 3)); set('tiktok', Math.max(lv.tiktok ?? 0, 3)); }
+    }
+  } else if (tierInfo.tier === 'maintain') {
+    // 维持热度：档位封顶 2，不砸满档重金
     for (const k of Object.keys(lv)) lv[k] = Math.min(2, lv[k]);
+  } else {
+    // 性价比：只留低成本、高回报的渠道；MV / 电视 / 广告 / 巡演 / 网红这类重投入一律不做
+    for (const k of Object.keys(lv)) lv[k] = 0;
+    if (launch) {
+      set('press', 1);
+      if (!isAlbum) set('radio', 1);
+      if (year >= 2010) set('social', 1);
+      if (year >= 2018) set('playlist', 1);
+    } else if (!isAlbum && pos != null && pos <= 60) set('radio', 1);
   }
 
   // 预算裁剪：按优先级从低到高削减
@@ -508,7 +562,7 @@ export function suggestCampaign(s: GameState, release: Release, budgetCap: numbe
     if (!changed) break;
     cost = calcCost(levels);
   }
-  return { levels, cost, notes: [] };
+  return { levels, cost, notes: [tierNote] };
 }
 
 /* ------------------------------- 竞争单曲（同艺人销量分流） ------------------------------- */
@@ -2190,8 +2244,14 @@ export function processReleaseWeek(s: GameState, release: Release, ctx: WeekCtx)
     else if (release.editionType === 'repackage') { edSales = 0.58; edStream = 0.88; }
     else if (release.editionType === 'anniversary') { edSales = 0.5 + 0.04 * Math.min(6, (release.editionMilestone ?? 5) / 5); edStream = 0.78; }
     if (release.category === 'dvd') { const vq = clamp((release.videoQuality ?? 60) / 100, 0.2, 1.2); edSales *= (0.45 + vq * 0.95) * 0.13; edStream = 0; }
-    if (release.category === 'remix') { edSales *= 0.82; edStream *= 1.22; }
-    if (release.category === 'live') { edSales *= 0.9; edStream *= 0.85; }
+    // r1030：混音 / 现场专辑按现实体量校准（此前混音专辑按正式专辑 0.82 倍卖、流媒体还 ×1.22，等于「混音比原专还能卖」）
+    //   现实锚点：麦当娜《You Can Dance》(1987) 美国约 120 万（同期《True Blue》约 700 万，≈0.17）；
+    //   玛丽亚·凯莉《The Remixes》(2003) 最高仅 #129、美国约 30 万；布兰妮《B in the Mix》最高 #134；
+    //   只有 J.Lo《J to tha L-O!》(2002，#1、美国约 100–150 万，里面塞了新歌新合作) 这类例外才打得动。
+    //   → 混音专辑整体按正式专辑约 2 成卖，流媒体反而更少（歌迷听的是原版，混音版点播很低）。
+    if (release.category === 'remix') { edSales *= 0.22; edStream *= 0.45; }
+    //   现场专辑同理：通常只有正式专辑的 3–5 成（Adele《Live at the Royal Albert Hall》美国约 50 万，同期《21》约 1100 万）。
+    if (release.category === 'live') { edSales *= 0.45; edStream *= 0.6; }
     if (comp?.kind === 'greatest') {
       // r1010：精选集不是「新专 + 加成」——此前 0.72–1.26 等于给精选比新专还高的乘数，配上长尾能 23 周卖 3457 万（比 Thriller 还猛）。
   // 现实锚点：布兰妮《Greatest Hits: My Prerogative》(2004) 美国约 160 万 / 全球约 500 万；《The Singles Collection》(2009) 美国约 50–100 万；

@@ -775,6 +775,8 @@ export interface ScoutCandidate {
   scoutNote: string;
   expiresAbsWeek: number;
   addedAbsWeek: number;
+  /** r1030：主动上门求签（唱片约 / 经纪约）——候选人自己在待决事件里找上门，不是老板去星探池找的；签下时按对方条件（预付 85 折） */
+  inbound?: { contractType: 'recording' | 'management'; week: number; note?: string };
 }
 
 /* --------------------------------- 项目 --------------------------------- */
@@ -1860,6 +1862,7 @@ export type EventEffect =
   | { kind: 'artistLeave'; artistId: string; waivedAlbums?: boolean }
   | { kind: 'rerecord'; artistId: string; damage: number; labelCash?: number }
   | { kind: 'projectHype'; projectId: string; delta: number }
+  | { kind: 'inboundSign'; candidateId: string }
   | { kind: 'news'; text: string; tone?: NewsTone };
 
 export interface PendingEvent {
@@ -2764,6 +2767,7 @@ export interface GameState {
   community?: CommunityState; // r59：乐迷社区（旧存档缺省时懒初始化）
   formatAirplay?: FormatAirplayState; // r71：美国格式电台榜（Pop/Country/Rhythmic/Rock/Adult/Latin/Dance/Gospel/Jazz Airplay）
   lastTaxAuditAbsWeek?: number; // r64：上一次税务稽查触发的绝对周（52 周冷却；旧存档缺省安全）
+  lastInboundPitchAbsWeek?: number; // r1030：上一次「艺人主动上门求签唱片约 / 经纪约」的绝对周（8 周冷却；旧存档缺省安全）
   saveId: string;
   createdAt: number;
   seed: number;

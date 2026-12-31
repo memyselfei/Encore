@@ -12,11 +12,11 @@ import type { Artist, ContractType, GameState, Project, Release } from './types'
 import { clamp } from './rng';
 import { dollarScale } from './eras';
 
-/* =============================== r94：卖身契（indentured）合约规则 =============================== */
-/** 卖身契的惩罚性买断倍数（全约 1.5×、唱片约 1.2×、经纪约 0.7×、发行授权约 0.45×；卖身契 2.6×） */
+/* =============================== r94 / r1030：卖身契（indentured）合约规则 =============================== */
+/** 惩罚性买断倍数（r1030 上调：全约 360 1.5→2.2、卖身契 2.6→3.2；唱片约 1.2、经纪约 0.7、发行授权约 0.45） */
 export function contractBuyoutMult(type: ContractType): number {
-  if (type === 'indentured') return 2.6;
-  if (type === 'full360') return 1.5;
+  if (type === 'indentured') return 3.2;
+  if (type === 'full360') return 2.2;
   if (type === 'recording') return 1.2;
   if (type === 'management') return 0.7;
   return 0.45;
@@ -30,9 +30,20 @@ export function contractWaiverMult(type: ContractType): number {
   return 0.6;
 }
 
-/** 卖身契每周压榨造成的不满累积（快乐 −0.2 / 周、忠诚 −0.15 / 周） */
-export const INDENTURED_HAPPINESS_DRAIN = 0.2;
-export const INDENTURED_LOYALTY_DRAIN = 0.15;
+/** 卖身契每周压榨造成的不满累积（r1030 下调：0.2/0.15 → 0.08/0.06——签了死约的艺人忍着，不会动不动闹情绪） */
+export const INDENTURED_HAPPINESS_DRAIN = 0.08;
+export const INDENTURED_LOYALTY_DRAIN = 0.06;
+
+/** r1030：卖身契「赎买锁」——签的是死约：合约还剩 1.5 年以上时不会主动上门提赎买（老实履行）；
+ *  只有进入最后 1.5 年、而且确实过得不开心才会开口（现实里被长约锁住的艺人根本付不起赎买金）。 */
+export const INDENTURED_BUYOUT_LOCK_WEEKS = 78;
+export function indenturedBuyoutLocked(a: Artist, absWeek: number): boolean {
+  if (a.contract.type !== 'indentured') return false;
+  return a.contract.endAbsWeek - absWeek > INDENTURED_BUYOUT_LOCK_WEEKS;
+}
+
+/** r1030：卖身契艺人被对手挖角的门槛——忠诚 / 快乐两项都跌破 30 才会被挖动（普通艺人 68/62 就动摇） */
+export const INDENTURED_POACH_THRESHOLD = 30;
 
 export function applyIndenturedMoraleDrain(artist: Artist): void {
   if (artist.contract?.type !== 'indentured') return;

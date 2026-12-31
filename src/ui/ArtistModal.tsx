@@ -12,7 +12,7 @@ import {
   updateArtistLook, renameArtist, setArtistThemePref, setArtistPolicy, setArtistAutoProduce, setArtistAssignment,
   assignAgent, setArtistImprint, renewArtistAction, buyoutArtistAction, computeBuyoutPrice, startTreatmentAction,
   startReinventionAction, negotiateExtraAlbumsAction, negotiateContractWaiverAction, resignAlumniAction,
-  markTakeoverSeenAction,
+  markTakeoverSeenAction, upgradeTo360Action, upgradeTo360Cost,
 } from '../game/actions';
 import { isDelegated } from '../game/delegation';
 import { TAKEOVER_SOURCE_LABEL } from '../game/staffhandover';
@@ -343,9 +343,31 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
             )}
             <div className="small muted" style={{ marginTop: 8 }}>词曲版权池 = 唱片收入 × {Math.round(PUB_RATE * 100)}%；其中公司分成比例归公司，其余计入成本支付给创作方。唱片约/全约的预付金会先从艺人版税中抵扣直至回收完成（recouped）。</div>
             {(a.contract.type === 'distribution' || a.contract.type === 'management') && <div className="notice blue" style={{ marginTop: 8 }}>{a.contract.type === 'management' ? '经纪约：不能为 TA 开启音乐企划，只能接商务通告、巡演与周边（巡演按分成抽佣）。' : '发行授权约：艺人对唱片收入分成 55–72%，但巡演由艺人自理，公司无巡演经营权。'}</div>}
-            {a.contract.type === 'indentured' && <div className="notice warn" style={{ marginTop: 8 }}>📜 <b>卖身契（苛刻长约）</b>：公司永久持有母带与录音版权，享有唱片 + 词曲（最高 85%）+ 商务/巡演/周边/粉丝/代言全部收入分成；艺人版税仅 3–8%。预付金从艺人全部收入（版税与词曲/经纪/巡演/周边/代言/粉丝等艺人份额）<b>交叉回收</b>，回收后才向艺人支付版税。合约期内艺人快乐 / 忠诚每周缓慢下滑；提前解约/离队需支付 <b>2.6× 惩罚性赎买金</b>（专辑豁免 2.0×），离队后 <b>7 年内不得重录旧作</b>。</div>}
+            {a.contract.type === 'indentured' && <div className="notice warn" style={{ marginTop: 8 }}>📜 <b>卖身契（苛刻长约）</b>：公司永久持有母带与录音版权，享有唱片 + 词曲（最高 85%）+ 商务/巡演/周边/粉丝/代言全部收入分成；艺人版税仅 3–8%。预付金从艺人全部收入（版税与词曲/经纪/巡演/周边/代言/粉丝等艺人份额）<b>交叉回收</b>，回收后才向艺人支付版税。合约前 3/4 期内艺人<b>老实履行</b>（不会主动上门提赎买），提前解约/离队需支付 <b>3.2× 惩罚性赎买金</b>（专辑豁免 2.0×），离队后 <b>7 年内不得重录旧作</b>。</div>}
           </div>
           <div className="col">
+            {(a.contract.type === 'recording' || a.contract.type === 'management') && (() => {
+              const cost360 = upgradeTo360Cost(a, s.date.year);
+              const weeksLeft = a.contract.endAbsWeek - s.date.absWeek;
+              const trustLow = a.happiness < 35 || a.loyalty < 35;
+              const noCash = s.label.cash < cost360;
+              const tooShort = weeksLeft < 26;
+              const reason = tooShort ? '合约剩余不足半年，等续约时直接改签 360 全约即可' : trustLow ? `艺人信任不足（快乐 ${Math.round(a.happiness)} / 忠诚 ${Math.round(a.loyalty)}，需都 ≥ 35）` : noCash ? `现金不足（需 ${fmtMoney(cost360, false)}）` : '';
+              return (
+                <div className="card flat">
+                  <div className="card-title">➕ 加签另一半约 → 360 全约</div>
+                  <div className="small">{a.contract.type === 'recording'
+                    ? '现在只有唱片约：公司能发片、拿母带和唱片/词曲收入，但接商务通告、办巡演、做周边与粉丝会员的经纪分成拿不到。加签一份经纪约，合并为 360 全约后这些全归公司管（经纪/商务分成 20%）。'
+                    : '现在只有经纪约：公司能接商务、办巡演、做周边，但没有唱片发行权（不能为 TA 开企划发片）。加签一份唱片约，合并为 360 全约后母带归公司、可发片，艺人录音版税 16%、公司词曲分成 20%。'}</div>
+                  <div className="row between" style={{ marginTop: 8 }}>
+                    <span className="small">加签预付金：<b className="mono">{fmtMoney(cost360, false)}</b></span>
+                    <button className="btn small primary" disabled={!!reason} title={reason || '合并为 360 全约：两边的权利都归公司'} onClick={() => { const r = perform((d) => upgradeTo360Action(d, a.id)); reportResult(r); }}>加签并合并为 360 全约</button>
+                  </div>
+                  {reason && <div className="tiny bad" style={{ marginTop: 4 }}>✗ {reason}</div>}
+                  <div className="tiny muted" style={{ marginTop: 6 }}>加签后原合约剩余年限、唱片条款 / 经纪分成均保留，只把缺少的那一半权利补齐。</div>
+                </div>
+              );
+            })()}
             <div className="card flat">
               <div className="card-title">🔄 续约谈判</div>
               {renewalEval.acceptance >= 70 ? (
@@ -388,7 +410,7 @@ export function ArtistModal({ artistId, initialTab, onClose }: { artistId: strin
             )}
             <div className="card flat">
               <div className="card-title">💔 赎买 / 解约</div>
-              <div className="small">当艺人不开心、忠诚过低或另有公司挖角时，可能有人出资<b>赎买合约</b>（卖身契最贵 2.6×、全约 1.5×、唱片约 1.2×、经纪约 0.7×、发行授权约最低 0.45×）。你也可以主动放人；卖身契艺人的赎买价还包含惩罚性倍率。</div>
+              <div className="small">当艺人不开心、忠诚过低或另有公司挖角时，可能有人出资<b>赎买合约</b>（卖身契最贵 3.2×、全约 2.2×、唱片约 1.2×、经纪约 0.7×、发行授权约最低 0.45×）。你也可以主动放人；卖身契艺人的赎买价还包含惩罚性倍率，且合约前 3/4 期不会主动提赎买、被挖角门槛也更高（忠诚与快乐都跌破 30 才动摇）。</div>
               {commit.left > 0 ? (
                 <div className="notice warn small" style={{ marginTop: 8 }}>⛔ 合约仍欠 {commit.left} 张录音室专辑：不能主动赎买/单方面解约；请先履行、续签新约，或用上方「谈判豁免」由对方补偿后解约。艺人主动提出的赎买则会包含未完成专辑的补偿金。</div>
               ) : (

@@ -37,17 +37,18 @@ export function ScoutPage() {
       </div>
 
       <div className="grid g3">
-        {s.scoutPool.map((cand) => {
+        {[...s.scoutPool].sort((x, y) => Number(!!y.inbound) - Number(!!x.inbound)).map((cand) => {
           const a = cand.artist;
           const creator = a.stats.writing >= 58 || a.traits.includes('genius') || a.traits.includes('stubborn');
           return (
-            <div key={cand.id} className="card artist-card" style={{ cursor: 'default' }}>
+            <div key={cand.id} className="card artist-card" style={{ cursor: 'default', ...(cand.inbound ? { boxShadow: '0 0 0 2px var(--gold)' } : {}) }}>
               <div className="artist-head">
                 <Avatar look={a.look} size={64} />
                 <div className="grow">
                   <div className="row wrap" style={{ gap: 6 }}>
                     <span className="artist-name">{a.name}</span>
                     <span className="chip red">{cand.tier}</span>
+                    {cand.inbound && <span className="chip gold">🤝 主动上门 · 求签{cand.inbound.contractType === 'recording' ? '唱片约' : '经纪约'}（预付 85 折）</span>}
                     {creator && <span className="chip purple">✍️ 创作型歌手</span>}
                   </div>
                   <div className="tiny muted">{a.kind === 'band' ? `乐队 · ${a.members.length} 名成员` : '单人歌手'} · {genderLabel(a.gender) ? `${genderLabel(a.gender)} · ` : ''}{GENRE_MAP[a.genre]?.name}（今年流行度 {Math.round(genrePopularity(a.genre, s.date.year))}）· 年龄 {a.age}</div>
@@ -86,7 +87,7 @@ export function ScoutPage() {
       </div>
       {s.scoutPool.length === 0 && <div className="empty">星探名单空了：点击右上角「刷新星探名单」或「自创一位新人」。</div>}
       <div className="notice" style={{ marginTop: 14 }}>
-        💡 <b>合约速览</b>：<b>全约(360)</b> 母带与词曲/商务分成全归公司，预付与分成要求高；<b>唱片约</b> 只做唱片，拿不到经纪收入，创作型歌手常要求词曲 100% 归自己；<b>经纪约</b> 只赚佣金不能发片；<b>发行授权约</b> 艺人保留母带、拿走唱片收入 55–72%，预付极低，创作型歌手最青睐；<b>卖身契（r94）</b> 7–10 年苛刻长约——永久母带、公司抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、艺人版税仅 3–8%、预付金从全部收入交叉回收，提前解约 2.6× 赎买金、离队 7 年内不得重录；新人最容易被高预付打动，但艺人快乐/忠诚会每周下滑。预付越慷慨，对方越能接受苛刻条款（把新人签成长约低版税），但注意现金压力。
+        💡 <b>合约速览</b>：<b>全约(360)</b> 母带与词曲/商务分成全归公司，预付与分成要求高；<b>唱片约</b> 只做唱片，拿不到经纪收入，创作型歌手常要求词曲 100% 归自己；<b>经纪约</b> 只赚佣金不能发片；<b>发行授权约</b> 艺人保留母带、拿走唱片收入 55–72%，预付极低，创作型歌手最青睐；<b>卖身契（r94）</b> 7–10 年苛刻长约——永久母带、公司抽走 50–85% 词曲与最高 50% 商务/周边/粉丝收入、艺人版税仅 3–8%、预付金从全部收入交叉回收，提前解约 3.2× 赎买金、合约前 3/4 期不主动提赎买、离队 7 年内不得重录；新人最容易被高预付打动，签了死约的艺人会老实履行（被挖角需忠诚与快乐都跌破 30）。预付越慷慨，对方越能接受苛刻条款（把新人签成长约低版税），但注意现金压力。
       </div>
     </div>
   );
